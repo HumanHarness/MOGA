@@ -173,6 +173,7 @@
         "runtime/runtime.ts",
         "runtime/fonts-load.ts",
         "runtime/window-dom.ts",
+        "runtime/clip-video.ts",
         "runtime/footage.ts",
         "runtime/transitions.ts",
         "runtime/depth.ts",

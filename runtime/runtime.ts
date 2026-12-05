@@ -5,7 +5,8 @@
 // class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
-import { park, unpark, unparkAll } from './window-dom.ts';
+import { clipPainter } from './clip-video.ts';
+import { LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
 import {
   compile,
   layerProps,
@@ -131,6 +132,8 @@ type Theme = 'light' | 'dark';
   let pending: Promise<void>[] = [];
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
     const nodes = new Map<string, LayerEl>(),
+      // the marks of texts and shapes not built yet (nodeOf)
+      later = new Map<string, Comment>(),
       sceneEls = new Map<string, HTMLDivElement>(),
       // a group's world, split at each adjustment element (runtime/adjust.ts splitWorlds)
       worldEls = new Map<string, HTMLDivElement[]>(),
@@ -227,62 +230,88 @@ type Theme = 'light' | 'dark';
           continue;
         }
         const l = byId.get(ch.layer!)!;
-        const e: LayerEl = document.createElement('div');
-        if (l.type === 'component') {
-          const mine = own.get(String(l.props.tag));
-          // an unknown tag draws nothing (lint: component/unknown)
-          e._c = mine ? componentElement(`${depth}/${l.id}/${mine.name}`, mine.name) : document.createElement('div');
-          // the element fills the layer's box (w × h) when it has one
-          if (mine) {
-            e._c.style.cssText = 'width:100%;height:100%';
-            e.classList.add('own');
-          }
-          e.appendChild(e._c);
-        }
-        e.classList.add('layer', l.type);
-        e.dataset[depth ? 'nested' : 'layer'] = l.id;
-        if (l.type === 'composition') {
-          // a nested composition draws into its own root; one that nests too deep (a cycle the server let through) is empty
-          const child = C.nested?.[String(l.props.composition)];
-          if (child && depth < 8) {
-            const inner = document.createElement('div');
-            inner.className = 'precomp';
-            e.appendChild(inner);
-            e._v = makeView(inner, child, depth + 1);
-            subs.push(e._v);
-          }
-        }
-        // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
-        if (l.type === 'code') e._code = new CodeFrame(e);
-        // an html layer: a frozen piece of a website, filled once the stage loads (fillHtml)
-        if (l.type === 'html') {
-          const f = document.createElement('div');
-          f.className = 'frozen';
-          e.appendChild(f);
-          if (l.props.src) e.dataset.src = String(l.props.src);
-        }
-        // a shape with a path draws it in SVG; one without is a box (fill, radius, stroke)
-        if (l.type === 'shape' && l.props.d !== undefined) {
-          const svg = document.createElementNS(SVG, 'svg');
-          const path = document.createElementNS(SVG, 'path');
-          path.setAttribute('pathLength', '1');
-          svg.appendChild(path);
-          e.appendChild(svg);
-        }
-        if (l.type === 'image' || l.type === 'video') {
-          const img = document.createElement('img');
-          if (l.type === 'image') img.src = local(String(l.props.src));
-          e.appendChild(img);
-        }
-        if (!l.fixed) world.appendChild(e);
-        else if (world.childElementCount) se.appendChild(e);
-        else se.insertBefore(e, world);
-        nodes.set(l.id, e);
+        // a text or a shape is built when its time first comes (runtime/window-dom.ts): a mark holds its place till then
+        const at: Node = LAZY.has(l.type) ? document.createComment('') : make(l);
+        if (!l.fixed) world.appendChild(at);
+        else if (world.childNodes.length) se.appendChild(at);
+        else se.insertBefore(at, world);
+        if (at instanceof HTMLDivElement) nodes.set(l.id, at);
+        else later.set(l.id, at as Comment);
       }
       const marks = g.children.flatMap((ch) => (ch.layer !== undefined && byId.get(ch.layer)?.type === 'adjustment' ? [ch.layer] : []));
       if (g.shared) return;
       const ground = splitWorlds(se, worldEls.get(g.id)!, marks, nodes, passes, () => makePass(C.meta.width, C.meta.height, passes.size + depth * 1000));
       if (ground) grounds.set(g.id, ground);
+    }
+    /** The element a layer draws into, built now if its time has come for the first time. */
+    function nodeOf(l: CompiledLayer): LayerEl {
+      let e = nodes.get(l.id);
+      if (!e) {
+        e = make(l);
+        later.get(l.id)!.replaceWith(e);
+        later.delete(l.id);
+        nodes.set(l.id, e);
+        mounted(e);
+      }
+      return e;
+    }
+    /** A text or a shape whose time is over goes, a mark in its place: built again if its time comes again. */
+    function unmount(id: string, e: LayerEl) {
+      const at = document.createComment('');
+      unpark(e);
+      e.replaceWith(at);
+      later.set(id, at);
+      nodes.delete(id);
+    }
+    function make(l: CompiledLayer): LayerEl {
+      const e: LayerEl = document.createElement('div');
+      if (l.type === 'component') {
+        const mine = own.get(String(l.props.tag));
+        // an unknown tag draws nothing (lint: component/unknown)
+        e._c = mine ? componentElement(`${depth}/${l.id}/${mine.name}`, mine.name) : document.createElement('div');
+        // the element fills the layer's box (w × h) when it has one
+        if (mine) {
+          e._c.style.cssText = 'width:100%;height:100%';
+          e.classList.add('own');
+        }
+        e.appendChild(e._c);
+      }
+      e.classList.add('layer', l.type);
+      e.dataset[depth ? 'nested' : 'layer'] = l.id;
+      if (l.type === 'composition') {
+        // a nested composition draws into its own root; one that nests too deep (a cycle the server let through) is empty
+        const child = C.nested?.[String(l.props.composition)];
+        if (child && depth < 8) {
+          const inner = document.createElement('div');
+          inner.className = 'precomp';
+          e.appendChild(inner);
+          e._v = makeView(inner, child, depth + 1);
+          subs.push(e._v);
+        }
+      }
+      // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
+      if (l.type === 'code') e._code = new CodeFrame(e);
+      // an html layer: a frozen piece of a website, filled once the stage loads (fillHtml)
+      if (l.type === 'html') {
+        const f = document.createElement('div');
+        f.className = 'frozen';
+        e.appendChild(f);
+        if (l.props.src) e.dataset.src = String(l.props.src);
+      }
+      // a shape with a path draws it in SVG; one without is a box (fill, radius, stroke)
+      if (l.type === 'shape' && l.props.d !== undefined) {
+        const svg = document.createElementNS(SVG, 'svg');
+        const path = document.createElementNS(SVG, 'path');
+        path.setAttribute('pathLength', '1');
+        svg.appendChild(path);
+        e.appendChild(svg);
+      }
+      if (l.type === 'image' || l.type === 'video') {
+        const img = document.createElement('img');
+        if (l.type === 'image') img.src = local(String(l.props.src));
+        e.appendChild(img);
+      }
+      return e;
     }
 
     function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number) {
@@ -631,7 +660,12 @@ type Theme = 'light' | 'dark';
       const ids = new Set(live.map((x) => x.group.id));
       for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
       // a shared group out of its window: its elements, which sit in another group's world, go with it
-      for (const g of C.groups) if (g.shared && !ids.has(g.id)) for (const l of g.layers) hideScene(g.id, nodes.get(l.id)!);
+      for (const g of C.groups)
+        if (g.shared && !ids.has(g.id))
+          for (const l of g.layers) {
+            const e = nodes.get(l.id);
+            if (e) hideScene(g.id, e);
+          }
       const cams = new Map<string, Cam | null>();
       live.forEach(({ group: scene, lt, pin, inType, pout, outType }) => {
         // a shared group is seen through the camera of the space it shares, and has no frame of its own to paint
@@ -679,8 +713,8 @@ type Theme = 'light' | 'dark';
     }
     function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number, prev: Cam | null = null) {
       for (const l of scene.layers) {
-        const e = nodes.get(l.id)!;
         if (l.type === 'adjustment') {
+          const e = nodes.get(l.id)!;
           // outside its window the pass still draws what is under it, ungraded
           e.style.display = 'none';
           const live = layerLive(l, scene, t);
@@ -688,15 +722,20 @@ type Theme = 'light' | 'dark';
           passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
           continue;
         }
-        // outside its own window it is gone (a code layer stays in layout, see hideScene)
-        if (!layerLive(l, scene, t)) {
-          if (l.type === 'code') e.style.visibility = 'hidden';
-          else park(e);
+        // outside its own window, or unseen in it (no opacity, no scale), it is gone (a code layer stays in layout, see
+        // hideScene): out of the page, and a text or a shape not even built (runtime/window-dom.ts)
+        const own = t - l.start;
+        const live = layerLive(l, scene, t);
+        const p = live ? onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme)) : null;
+        if (!p || (l.type !== 'code' && (p.opacity <= 0.001 || p.scale <= 0.001))) {
+          const e = nodes.get(l.id);
+          if (l.type === 'code') e!.style.visibility = 'hidden';
+          else if (e && LAZY.has(l.type)) unmount(l.id, e);
+          else if (e) park(e);
           continue;
         }
+        const e = nodeOf(l);
         unpark(e);
-        const own = t - l.start;
-        const p = onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme));
         paintLayer(e, l, p, own, cam || NO_CAM);
         const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
         if ((l.motionBlur || (prev && !l.fixed && !p.points)) && s) motionBlur(e, l, p, own, cam?.lens && !prev ? { ...cam, zoom: s } : cam || NO_CAM, prev);
@@ -867,50 +906,8 @@ type Theme = 'light' | 'dark';
 
   const sounds = new Sounds(local);
 
-  const clips = new Map<string, Promise<string>>();
-  // a clip that cannot play (a format the browser lacks, bytes that do not decode) fires `error` and never the event
-  // waited for: the frame goes on without it rather than waiting forever
-  const once = (v: HTMLVideoElement, ev: string) =>
-    new Promise<void>((r) => {
-      const done = () => {
-        v.removeEventListener(ev, done);
-        v.removeEventListener('error', done);
-        r();
-      };
-      v.addEventListener(ev, done);
-      v.addEventListener('error', done);
-    });
-  function paintClip(e: LayerEl, p: Record<string, any>, t: number, fps: number) {
-    let v = e.firstElementChild as HTMLVideoElement;
-    if (v.tagName !== 'VIDEO') {
-      const nv = document.createElement('video');
-      nv.muted = true;
-      nv.playsInline = true;
-      nv.preload = 'auto';
-      nv.style.cssText = 'width:100%;height:100%;display:block;border-radius:inherit';
-      e.replaceChild(nv, v);
-      v = nv;
-    }
-    v.style.objectFit = String(p.fit || 'cover');
-    const src = String(p.src);
-    if (!clips.has(src)) clips.set(src, src.startsWith('blob:') ? Promise.resolve(src) : fetch(src).then(async (r) => URL.createObjectURL(await r.blob())));
-    const el = v;
-    pending.push(
-      (async () => {
-        const url = await clips.get(src)!;
-        if (el.dataset.src !== src) {
-          el.dataset.src = src;
-          el.src = url;
-          await once(el, 'loadeddata');
-        }
-        const at = Math.min(t, Math.max(0, el.duration - 1e-3));
-        if (Math.abs(el.currentTime - at) > 0.5 / fps) {
-          el.currentTime = at;
-          await once(el, 'seeked');
-        }
-      })().catch(() => {}),
-    );
-  }
+  // a clip handed in with the document plays in a video element (runtime/clip-video.ts)
+  const paintClip = clipPainter((p) => pending.push(p));
 
   function renderFrame(t: number): Promise<void> | void {
     lastT = t;
