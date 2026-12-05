@@ -11,12 +11,21 @@ import Cocoa
 import WebKit
 
 let a = CommandLine.arguments
-guard a.count >= 8, let url = URL(string: a[1]), let W = Double(a[2]), let H = Double(a[3]), let SW = Double(a[4]),
-  let first = Int(a[5]), let last = Int(a[6]), let step = Int(a[7])
-else {
+// top-level values bound by guard are locals of the script's main; a class cannot capture them, so bind plain globals
+func arg<T>(_ i: Int, _ parse: (String) -> T?) -> T {
+  if a.count >= 8, let v = parse(a[i]) { return v }
   FileHandle.standardError.write("usage: snap.swift url width height snapshotWidth first last step\n".data(using: .utf8)!)
   exit(2)
 }
+let url = arg(1) { URL(string: $0) }
+let W = arg(2) { Double($0) }
+let H = arg(3) { Double($0) }
+let SW = arg(4) { Double($0) }
+let first = arg(5) { Int($0) }
+let last = arg(6) { Int($0) }
+let step = arg(7) { Int($0) }
+// SNAP_PNG=<dir>: also keep every frame whose number is a multiple of 480 as a PNG there, to look at
+let pngDir = ProcessInfo.processInfo.environment["SNAP_PNG"]
 
 let out = FileHandle.standardOutput
 func emit(_ json: [String: Any], _ pixels: Data) {
@@ -82,7 +91,7 @@ final class Probe: NSObject, WKNavigationDelegate {
   }
 
   func webView(_ w: WKWebView, didFinish _: WKNavigation!) {
-    w.callAsyncJavaScript("await window.ready; return [window.FRAMES || 0, window.SETTLE | 0];", arguments: [:], in: nil, in: .page) { r in
+    w.callAsyncJavaScript("await window.ready; for (let i = 0; i < 600 && !window.FRAMES; i++) await new Promise((ok) => setTimeout(ok, 50)); return [window.FRAMES || 0, window.SETTLE | 0];", arguments: [:], in: nil, in: .page) { r in
       switch r {
       case .success(let v): log("ready \(String(describing: v))"); self.next()
       case .failure(let e): log("not ready: \(e)"); exit(1)
@@ -137,6 +146,11 @@ final class Probe: NSObject, WKNavigationDelegate {
           "n": n, "w": w, "h": h, "paintMs": t1 - t0, "snapshotMs": t2 - t1, "readbackMs": t3 - t2,
           "marker": got, "ok": got == (n & 0xffff),
         ]
+        if let dir = pngDir, n % 480 == 0, let rep = img.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)),
+          let png = rep.representation(using: .png, properties: [:])
+        {
+          try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("frame-\(n).png"))
+        }
         self.rows.append(row)
         emit(row, px)
         self.next()
