@@ -54,7 +54,8 @@ export function pickLook(l: Look) {
   look.set(l);
   picked.set(l);
 }
-/** Where the wipe is (0–1 of the frame from the left), or how much of the old one shows over the new. */
+/** Where the wipe is (0–1 of the frame from the left), or how much of the new one shows through the old (0 the old
+ * alone, 1 the new alone: a drag to the right, toward the after side's tag, shows more of the after side). */
 const split = scoped(0.5);
 /** The whole frame, only the element looked at, or an asset alone. */
 const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
@@ -104,7 +105,7 @@ const scrub = (e: Wheel, width: number) => {
   playhead.set(t);
 };
 /** Over a frame: hears the wheel (a stage's page would keep it), and, laid over each other, a drag sideways that sets
- * how much of the old one shows. Side by side, a press or a drag changes nothing: the look changes only when picked. */
+ * how much of the new one shows (to the right, more of it). Side by side, a press or a drag changes nothing: the look changes only when picked. */
 function DragLayer(props: { width: number; left?: number }) {
   const clamp = (v: number) => Math.max(0, Math.min(1, v));
   // the drag goes on from the point pressed, by how far the pointer went
@@ -420,7 +421,7 @@ function Both(props: { width: number; height: number; stacked?: boolean; drag: (
           when={look() === 'wipe'}
           else={
             <>
-              <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
+              <View class="absolute inset-0" style={{ opacity: 1 - split(), pointerEvents: 'none' }} testID="onion-before">
                 <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
               </View>
               <DragLayer width={w()} />
