@@ -17,7 +17,7 @@
 //   POST /v1/items/<hash>/media/<name>/info   what a published media item is, measured from its file (publisher or MOGA)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
-//   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day; a version taken down is gone)
+//   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day, unless ?preview=1; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
 //   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts;
 //                                                                    an item counts a download, as /v1/blobs does)
@@ -218,6 +218,7 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
   // hash is the validator and If-Range always holds
   const key = `blobs/${hash}.mogapkg`;
   const etag = `"${hash}"`;
+  const preview = new URL(req.url).searchParams.get('preview') === '1';
   const ranged = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range') ?? '');
   const ifRange = req.headers.get('if-range');
   const from = ranged && (!ifRange || ifRange === etag) ? Number(ranged[1]) : 0;
@@ -231,8 +232,8 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
     const end = Math.min(size - 1, to ?? size - 1);
     const o = await env.BLOBS.get(key, { range: { offset: from, length: end - from + 1 } });
     if (!o) return fail(404, 'no such package');
-    // the rest of a download counted when it began
-    if (from === 0) ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project')));
+    // the rest of a download counted when it began; a Marketplace preview (?preview=1) is no download
+    if (from === 0 && !preview) ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project')));
     return new Response(o.body ?? (await o.arrayBuffer()), {
       status: 206,
       headers: { ...head, 'content-length': String(end - from + 1), 'content-range': `bytes ${from}-${end}/${size}` },
@@ -240,7 +241,7 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
   }
   const o = await env.BLOBS.get(key);
   if (!o) return fail(404, 'no such package');
-  ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project')));
+  if (!preview) ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project')));
   return new Response(o.body ?? (await o.arrayBuffer()), { headers: { ...head, ...(o.size !== undefined ? { 'content-length': String(o.size) } : {}) } });
 }
 

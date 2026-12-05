@@ -19,7 +19,8 @@ import { LinearProgress } from '../ui/progress';
 import { mode } from '../store';
 import { Avatar } from './account';
 import { copyMarketLink, itemLink } from './market-link';
-import { creditLine, ItemAction, ItemChip, keyOf, lengthOf, Wave, wordsOf, type HubItem, type Items } from './market-items';
+import { creditLine, ItemAction, ItemChip, keyOf, lengthOf, previewable, Wave, wordsOf, type HubItem, type Items } from './market-items';
+import { openMarketPreview } from './market-preview-open';
 import { publisherName, type HubCard } from './online';
 import { itemLook, kindIcon } from './package-kinds';
 import { heard, held, sounding, stopSound, toggleSound } from './listen';
@@ -32,7 +33,7 @@ const TIME = 'tabular-nums text-(length:--type-label-medium) leading-(--type-lab
 export const previewUrl = (file: string) => `${file}${file.includes('?') ? '&' : '?'}preview=1`;
 
 /** A video, playing muted and looping from the start, with ▶/❚❚ and how far it is. */
-function VideoStage(props: { i: HubItem }) {
+export function VideoStage(props: { i: HubItem }) {
   const i = props.i;
   const playing = signal(true);
   const at = signal({ t: 0, d: i.media?.duration ?? 0 });
@@ -73,7 +74,7 @@ function VideoStage(props: { i: HubItem }) {
 }
 
 /** A sound: ▶/❚❚, its waveform filled as far as it has played, where it is and its length. */
-function SoundStage(props: { i: HubItem }) {
+export function SoundStage(props: { i: HubItem }) {
   const i = props.i;
   const key = i.audio ?? '';
   const on = () => !!key && sounding() === key;
@@ -100,7 +101,7 @@ function SoundStage(props: { i: HubItem }) {
 }
 
 /** A picture whole; anything else its cover (or its kind's mark). */
-function PictureStage(props: { i: HubItem }) {
+export function PictureStage(props: { i: HubItem }) {
   const i = props.i;
   const src = i.media?.type === 'image' && i.file && !/\.svg$/i.test(i.name) ? previewUrl(i.file) : (i.previews?.[mode()] ?? i.previews?.light ?? '');
   return (
@@ -185,6 +186,16 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
         </View>
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
           <ItemAction m={{ importing, found }} i={shown()} also={props.from} />
+          {previewable(i()) ? (
+            <Button
+              label={tr('market.preview.open')}
+              icon="eye"
+              variant="tonal"
+              size="sm"
+              onPress={() => openMarketPreview(i())}
+              testID="item-detail-preview"
+            />
+          ) : null}
           <IconButton
             icon="share-2"
             label={tr('market.share')}

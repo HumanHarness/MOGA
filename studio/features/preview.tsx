@@ -54,7 +54,8 @@ import { SaidCard } from './playbar-ticks';
 import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
-import { MediaNote, MediaStage, fileWaiting } from './preview-media';
+import { MediaNote, fileWaiting } from './preview-media';
+import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import {
   SLOW_MS,
@@ -372,9 +373,8 @@ function Outlines(props: { width: number }) {
 }
 
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
-/** A tab with nothing to play or check: a picture or sound, or a text. A layer's tab plays its element unless its
- * source is asked for. */
-const still = () => !!(mediaFile() || (docItem() && (!layerFocus() || layerSource())));
+/** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
+const still = () => !!(mediaFile() || marketOn() || (docItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -686,7 +686,7 @@ export function PreviewPane() {
           {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
           <If
             when={!still() && !fileWaiting()}
-            else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
+            else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
           >
             <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1">
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width

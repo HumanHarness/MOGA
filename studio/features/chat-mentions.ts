@@ -152,7 +152,7 @@ export function mentionOptions(query: string): Option[] {
         });
   }
   for (const t of tabs()) {
-    if (t.kind === 'compare') continue;
+    if (t.kind === 'compare' || t.kind === 'market') continue;
     if (t.kind === 'doc') {
       // an open rule or code file is offered as itself; a skill is reached with /
       const [kind, ...rest] = t.name.split(':');
