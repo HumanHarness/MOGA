@@ -690,7 +690,7 @@ export function PreviewPane() {
           >
             <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1">
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
-            is the whole film, as the wheel); on the frame itself a press picks and a drag boxes or circles */}
+            is the whole film, as the wheel), and a tap plays or pauses; the frame keeps every press on it (to pick, box, circle) */}
               <View
                 class={`flex-1 items-center px-(--space-7) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() && !comparing() ? scrubCursor(around.held()) : 'auto' }}
@@ -701,7 +701,7 @@ export function PreviewPane() {
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }}>
+                    <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }} onStartShouldSetResponder={() => true}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
                           <WebView
