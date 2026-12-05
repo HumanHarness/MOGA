@@ -50,7 +50,11 @@ export function addLater(dir: string, items: Later[]) {
 /** Takes a file off the list to come (one replaced by another before it came). */
 export function dropLater(dir: string, rel: string) {
   const all = mediaLater(dir);
-  if (all.some((x) => x.path === rel)) save(dir, all.filter((x) => x.path !== rel));
+  if (all.some((x) => x.path === rel))
+    save(
+      dir,
+      all.filter((x) => x.path !== rel),
+    );
 }
 
 /** What a file is, by its extension (as import_file says it). */

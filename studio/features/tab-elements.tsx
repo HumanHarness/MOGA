@@ -29,6 +29,7 @@ import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
 import { layerFocus } from './layer-focus';
 import { LookButton } from './visibility';
+import { missingOf, openMissing } from './missing';
 import { iconOfTrack, trackLabel } from './labels';
 import { colorsOf, drawn, hovered, type Near } from './preview-stage';
 import { peek } from './peek';
@@ -241,6 +242,17 @@ export function ElementList() {
                     {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
                     <If when={!r.inline && !r.removed && !iconsOnly()}>
                       <LookButton layer={r.id} name={r.name} />
+                    </If>
+                    {/* its file is not there: a broken link that opens the list of missing files at it (missing.tsx) */}
+                    <If when={!r.removed && !iconsOnly() && composition() && missingOf(composition()!, r.id)}>
+                      <IconButton
+                        icon="unlink"
+                        tone="bad-foreground"
+                        size="sm"
+                        label={tr('missing.element', { name: r.name })}
+                        onPress={() => openMissing(missingOf(composition()!, r.id)!.src)}
+                        testID={`element-missing-${r.id}`}
+                      />
                     </If>
                     {/* a nested composition opens in a tab of its own */}
                     <If when={r.nested && !iconsOnly()}>

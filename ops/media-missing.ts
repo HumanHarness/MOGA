@@ -11,7 +11,7 @@ import type { Doc } from '../core/types.ts';
 import { download, type Download } from './download.ts';
 import { hubUrl, info, parseRef } from './hub.ts';
 import { addLater, dropLater, fetchLater, mediaLater } from './media-later.ts';
-import { idOf, idsIn, mediaTable, MEDIA_REF, pathOf, repoint, type MediaFrom } from './media-ids.ts';
+import { idOf, mediaTable, MEDIA_REF, pathOf, repoint, type MediaFrom } from './media-ids.ts';
 import { readAny } from './package-format.ts';
 import type { Project } from './project.ts';
 import { mediaKind, type MediaKind } from './references.ts';
@@ -116,7 +116,9 @@ export function missingMedia(p: Project): MissingFile[] {
     for (const { layer: l } of docLayers(d))
       for (const s of named(l.props)) {
         const m = check(s);
-        if (m) (useOf(m, { composition: n, elements: [l.id] }), seen.add(s));
+        if (!m) continue;
+        useOf(m, { composition: n, elements: [l.id] });
+        seen.add(s);
       }
     // named outside any element (the composition's own fields)
     for (const s of named({ ...d, elements: [] })) {
@@ -249,11 +251,28 @@ export async function refetchMedia(
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, files[key]);
   } else {
-    addLater(p.dir, [{ path: m.path, size: remote[key].size, from: { hub: hubUrl(), package: manifest.hash, sha256: manifest.files[key], chunks: remote[key].chunks } }]);
+    addLater(p.dir, [
+      { path: m.path, size: remote[key].size, from: { hub: hubUrl(), package: manifest.hash, sha256: manifest.files[key], chunks: remote[key].chunks } },
+    ]);
     await fetchLater(p.dir, { only: m.path, onProgress: o.onProgress, signal: o.signal });
   }
   if (m.id) repoint(p.dir, m.id, m.path);
   return { src: m.src, path: m.path };
+}
+
+/** A missing file as a row of the library (browse): where it was, marked, to relink or download again. */
+export function missingRow(m: MissingFile, folderOf: (kind: string, name: string) => string) {
+  const kind = m.kind === 'video' ? ('reference' as const) : ('media' as const);
+  return {
+    kind,
+    name: m.path,
+    title: m.name,
+    detail: `素材 · 文件丢失 · 用在 ${m.uses.length} 处`,
+    media: m.kind,
+    folder: folderOf(kind, m.path),
+    tags: [] as string[],
+    missing: { src: m.src, refetch: !!m.from, uses: m.uses.length },
+  };
 }
 
 export type { MediaFrom };

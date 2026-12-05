@@ -1,7 +1,12 @@
 // Missing files and relinking them (FR1, ops/media-missing.ts): missing_media lists the files elements name that are
 // not there, relink_media points one at another file (every element follows, by its id), and refetch_media downloads
-// one again from MOGA Hub. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS.
+// one again from MOGA Hub; missing_references and relink_reference do the same for a linked video moved on disk. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS.
+import fs from 'node:fs';
 import path from 'node:path';
+import type { Doc } from '../../core/types.ts';
+import { forget as forgetMedia, mediaTable, moved, resolveMedia } from '../media-ids.ts';
+import type { Reference } from '../references.ts';
+import { runOperation } from '../operation.ts';
 import { reportTo } from '../download.ts';
 import { missingMedia, refetchMedia, relinkMedia, type Replacement } from '../media-missing.ts';
 import { MG } from '../project.ts';
@@ -18,14 +23,82 @@ function rewriteIn(ctx: Context) {
       if (!JSON.stringify(d).includes(JSON.stringify(from))) continue;
       mutateComposition(ctx, n, (doc) => {
         const swap = (v: unknown): unknown =>
-          v === from ? to : Array.isArray(v) ? v.map(swap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v;
+          v === from
+            ? to
+            : Array.isArray(v)
+              ? v.map(swap)
+              : v && typeof v === 'object'
+                ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)]))
+                : v;
         for (const { layer: l } of MG.docLayers(doc, false)) if (l.props) l.props = swap(l.props) as typeof l.props;
       });
     }
   };
 }
 
+/** The linked videos (absolute paths) a composition's video layers use. */
+const clipsOf = (dir: string, d: Doc) =>
+  MG.docLayers(resolveMedia(dir, d))
+    .map((x) => x.layer)
+    .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
+    .map((l) => path.resolve(String(l.props!.src)));
+
 export const MISSING_OPERATIONS: Operation[] = [
+  {
+    name: 'missing_references',
+    fr: 'FR1',
+    description:
+      'Linked videos (used where they are on disk, not copied) that are no longer there, moved or deleted, with the compositions whose video elements use each. Point the project at where one is now with relink_reference.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) =>
+      (ctx.project.config.references ?? [])
+        .map((r) => path.resolve(ctx.project.dir, r))
+        .filter((f) => !fs.existsSync(f))
+        .map((f) => ({
+          path: f,
+          name: path.basename(f),
+          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
+        })),
+  },
+  {
+    name: 'relink_reference',
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video element that used from now use to. Returns the video as search kind reference does.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['from', 'to'],
+      properties: { from: { type: 'string', description: 'The old absolute path' }, to: { type: 'string', description: 'Where the video is now, absolute' } },
+    },
+    positional: ['from', 'to'],
+    run: async (ctx, i) => {
+      if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
+      const from = path.resolve(i.from);
+      if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
+      // the id of the old path now names the new one, so layers that name it by id follow; to's own id goes
+      const known = Object.entries(mediaTable(ctx.project.dir)).find(([, e]) => path.resolve(ctx.project.dir, e.path) === from)?.[0];
+      const r = (await runOperation('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference & { id: string; src: string };
+      if (known && known !== r.id) {
+        forgetMedia(ctx.project.dir, r.id);
+        moved(ctx.project.dir, known, r.path);
+        Object.assign(r, { id: known, src: `media:${known}` });
+      }
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.references = cfg.references;
+      for (const n of ctx.project.list('compositions'))
+        if (clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(from))
+          mutateComposition(ctx, n, (d) => {
+            for (const { layer: l } of MG.docLayers(d, false))
+              if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
+          });
+      return r;
+    },
+  },
   {
     name: 'missing_media',
     fr: 'FR1',
