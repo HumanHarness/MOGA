@@ -17,6 +17,7 @@ import { folders } from '../organize.ts';
 import { HOT_TAGS_OPERATION, PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './library-filing.ts';
 import { describedOf, tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
+import { HUB_REVIEW_OPERATIONS } from './hub-review.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
 import { MEDIA_PACKAGE_OPERATIONS, packMediaFile, publishMediaPreviews } from './media-packages.ts';
 
@@ -377,7 +378,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.",
+      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.",
     input: {
       type: 'object',
       required: ['version'],
@@ -406,6 +407,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
         tags: PACKAGE_TAGS,
+        request_public: { type: 'boolean', description: 'Ask MOGA to list it on the Marketplace (hub_request_public)' },
+        private: { type: 'boolean', description: 'Keep it private even if you are a trusted publisher' },
         preview: { type: 'boolean', default: true },
         item_covers: {
           type: 'boolean',
@@ -419,7 +422,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       if (i.media) {
         if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
         const packed = packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
-        const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
+        const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private });
         const warnings: string[] = [];
         const previews = i.preview !== false ? await publishMediaPreviews(ctx, r.hash, packed.items, warnings) : 0;
         return { ...r, file: packed.file, items: packed.items.length, previews, ...(warnings.length ? { warnings } : {}) };
@@ -433,7 +436,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         warnings?: string[];
         skipped?: unknown[];
       };
-      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
+      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private });
       const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
       const warnings = [...(packed.warnings ?? [])];
       let covered = 0;
@@ -773,6 +776,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
   },
   // whole projects on the Hub: cloud saves and public projects
   ...CLOUD_OPERATIONS,
+  // what is listed: publication requests and MOGA's review of them
+  ...HUB_REVIEW_OPERATIONS,
 ];
 
 /** png, jpeg or webp, from a picture's first bytes; '' for anything else. */

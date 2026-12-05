@@ -53,6 +53,9 @@ export const card = (r: Row, base: string) => {
     // downloads in the last 7 days, on the hot and rising rankings
     ...(r.recent !== undefined ? { recent: Number(r.recent ?? 0) } : {}),
     listed: r.listed === undefined ? true : !!r.listed,
+    // private: reachable by its URLs, in no list until a publication request is approved (review.ts)
+    visibility: r.visibility === 'private' ? 'private' : 'public',
+    ...(r.review ? { review: String(r.review) } : {}),
     publisher: r.owner === 'moga' ? { name: 'MOGA' } : r.owner ? { name: r.owner_name || 'someone', avatar: avatarUrl(r, base) } : undefined,
     updated: r.updated_at,
     // a cover the publisher chose stands for both themes; otherwise the ones packed with the version

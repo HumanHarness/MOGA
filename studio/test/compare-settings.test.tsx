@@ -42,7 +42,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`compare-bar-${colorScheme}`));
     await app.waitUntil(() => app.count('id:compare-inline-bar-range') > 0, { timeout: 8000 });
     // the outlines follow each frame as its page says where the elements are: either side is enough to see them on
-    const outlined = () => app.count('id:compare-mark-before') + app.count('id:compare-mark-after');
+    const outlined = () => ['before-changed', 'before-removed', 'after-changed', 'after-added'].reduce((n, k) => n + app.count(`id:compare-mark-${k}`), 0);
     await app.waitUntil(() => outlined() > 0, { timeout: 25000 });
     // outlining off, and back on
     await app.press('id:compare-marks');

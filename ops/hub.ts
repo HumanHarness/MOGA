@@ -84,6 +84,11 @@ export type HubCard = {
   compositions?: string[];
   /** false once its publisher took it off the Hub (hub_unlist) */
   listed?: boolean;
+  /** private: in no list, reachable by its URLs; public once MOGA approves a request (hub_request_public) */
+  visibility?: 'public' | 'private';
+  /** the request to make it public: pending, approved or rejected (with review_reason, shown to its owner) */
+  review?: 'pending' | 'approved' | 'rejected';
+  review_reason?: string;
   publisher?: { name: string; avatar?: string };
   updated: string;
   /** light and dark covers (the settled last frame), when the package has them */
@@ -205,7 +210,8 @@ export async function itemsFor(
   };
 }
 
-export const info = (name: string) => call<HubInfo>(`/v1/packages/${enc(name)}`);
+// signed in, so its owner also reads why a request was rejected
+export const info = (name: string) => call<HubInfo>(`/v1/packages/${enc(name)}`, { headers: authed() });
 
 /** One package as info gives it, with what this project has of it: the package (imported, as search says) and, of a
  * bundle's items, each one brought in (imported), and what hub_import takes to bring just that one in (import). */
@@ -504,9 +510,12 @@ async function sendPieces(media: Record<string, Uint8Array>, remote: Record<stri
   );
 }
 
-/** Sends a packed package to the Hub; it is listed at once. A bundle's video and sound go first, as pieces kept apart
- * from the package (splitMedia); the package then lists them, and its hash is the same. */
-export async function publish(packed: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
+export type Published = { name: string; version: string; hash: string; latest?: string; already?: boolean; visibility?: 'public' | 'private'; review?: string };
+
+/** Sends a packed package to the Hub: private (in no list) unless its publisher is trusted, or with request, asked to be
+ * listed. A bundle's video and sound go first, as pieces kept apart from the package (splitMedia); the package then
+ * lists them, and its hash is the same. */
+export async function publish(packed: Uint8Array, o: { request?: boolean; private?: boolean } = {}): Promise<Published> {
   if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
   const { bytes, media } = splitMedia(packed);
   if (Object.keys(media).length) await sendPieces(media, readAny(bytes).remote);
@@ -523,6 +532,8 @@ export async function publish(packed: Uint8Array): Promise<{ name: string; versi
     headers: {
       ...authed(),
       'content-type': 'application/zip',
+      ...(o.private ? { 'x-moga-visibility': 'private' } : {}),
+      ...(o.request ? { 'x-moga-request': 'public' } : {}),
       ...(Object.keys(placeholders).length ? { 'x-moga-placeholders': JSON.stringify(placeholders) } : {}),
     },
   });
