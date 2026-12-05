@@ -46,3 +46,20 @@ export function packageTags(own: unknown, items: string[][], max = TAGS_PER_ITEM
   const ranked = [...n].sort((a, b) => b[1] - a[1]).map(([t]) => t);
   return normaliseTags([...normaliseTags(own), ...ranked], max);
 }
+
+/** The tags a package's manifest (moga-package.json, or its JSON text) gives it: its own, else what its items carry, the
+ * most shared first. */
+export function manifestTags(manifest: unknown): string[] {
+  let m: { tags?: unknown; items?: { tags?: unknown }[] } | null;
+  try {
+    m = (typeof manifest === 'string' ? JSON.parse(manifest) : manifest) as typeof m;
+  } catch {
+    return [];
+  }
+  if (!m || typeof m !== 'object') return [];
+  if (Array.isArray(m.tags) && m.tags.length) return normaliseTags(m.tags);
+  return packageTags(
+    [],
+    (Array.isArray(m.items) ? m.items : []).map((i) => (Array.isArray(i?.tags) ? (i.tags as string[]) : [])),
+  );
+}

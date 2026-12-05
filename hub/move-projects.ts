@@ -28,6 +28,8 @@ import {
   type Remote,
 } from '../ops/package-format.ts';
 import { fail, json, now, whoIs, type Env, type Row } from './base.ts';
+import { normaliseTags } from '../ops/tags.ts';
+import { refreshTags } from './tags.ts';
 
 const extOf = (rel: string) => /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase() ?? '';
 type Snapshot = { files: Record<string, { size: number; sha256: string; chunks: string[] }> };
@@ -124,6 +126,8 @@ async function packageOf(env: Env, p: Row, name: string): Promise<{ bytes: Uint8
     description: String(p.description ?? ''),
     license: checkLicense(String(p.license)),
     compositions,
+    // the tags it was published with, written as tags are now
+    ...(normaliseTags(String(p.tags ?? '')).length ? { tags: normaliseTags(String(p.tags ?? '')) } : {}),
     files: hashes,
     ...(Object.keys(remote).length ? { remote } : {}),
     hash: contentHash(hashes),
@@ -178,6 +182,7 @@ export async function moveProjects(env: Env, dry = false): Promise<{ moved: Move
       // published stays: the list leaves it out (package set), and going back is redeploying the Worker before this
       env.DB.prepare(`UPDATE projects SET package = ?, updated_at = ? WHERE id = ?`).bind(name, t, p.id),
     ]);
+    await refreshTags(env, name, m.version);
   }
   return { moved, skipped };
 }
