@@ -222,14 +222,14 @@ settings.tabs:
   fr: "Onglets de l'aperçu"
   pt: 'Abas da prévia'
 settings.tabs_body:
-  en: "Which side of the preview the column of open compositions and assets stands on (the button under its tabs moves it too). Drag its edge to make it wider or narrower; narrow, it shows only icons. Kept on this device."
+  en: 'Which side of the preview the column of open compositions and assets stands on (the button under its tabs moves it too). Drag its edge to make it wider or narrower; narrow, it shows only icons. Kept on this device.'
   zh: '打开的合成和素材那一列在预览的哪一侧（标签下方的按钮也能换边）。拖动它的边可以调宽调窄，窄了只显示图标。只保存在这台设备上。'
   zh-Hant: '開啟的合成和素材那一欄在預覽的哪一側（標籤下方的按鈕也能換邊）。拖動它的邊可以調寬調窄，窄了只顯示圖示。只儲存在這台裝置上。'
   ja: '開いているコンポジションと素材の列をプレビューのどちら側に置くか（タブの下のボタンでも切り替えられます）。端をドラッグして幅を変えられ、狭いとアイコンだけになります。この端末にだけ保存します。'
   ko: '열린 컴포지션과 소재 열을 미리보기의 어느 쪽에 둘지(탭 아래 버튼으로도 바꿀 수 있음). 가장자리를 끌어 너비를 바꾸며, 좁으면 아이콘만 보입니다. 이 기기에만 저장됩니다.'
   es: 'A qué lado de la vista previa va la columna de composiciones y recursos abiertos (el botón bajo sus pestañas también la cambia). Arrastra su borde para ensancharla o estrecharla; estrecha, solo muestra iconos. Se guarda en este dispositivo.'
   de: 'Auf welcher Seite der Vorschau die Spalte offener Kompositionen und Assets steht (die Schaltfläche unter ihren Tabs wechselt sie auch). Am Rand ziehen ändert die Breite; schmal zeigt sie nur Symbole. Wird auf diesem Gerät gespeichert.'
-  fr: 'De quel côté de l''aperçu se trouve la colonne des compositions et ressources ouvertes (le bouton sous ses onglets la déplace aussi). Glissez son bord pour l''élargir ou la rétrécir ; étroite, elle n''affiche que les icônes. Enregistré sur cet appareil.'
+  fr: "De quel côté de l'aperçu se trouve la colonne des compositions et ressources ouvertes (le bouton sous ses onglets la déplace aussi). Glissez son bord pour l'élargir ou la rétrécir ; étroite, elle n'affiche que les icônes. Enregistré sur cet appareil."
   pt: 'De que lado da prévia fica a coluna de composições e recursos abertos (o botão sob as abas também a troca). Arraste a borda para alargar ou estreitar; estreita, mostra só ícones. Fica salvo neste dispositivo.'
 settings.tabs_left:
   en: 'Left'
