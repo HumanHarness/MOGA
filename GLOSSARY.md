@@ -107,7 +107,7 @@ A package a person published that only lives in their private space: it opens by
 _Avoid_: secret, hidden, draft, unlisted (unlisting is the publisher taking a package off the Hub entirely)
 
 **Publication request** (申请公开):
-A package's owner asking MOGA to list their private package on the Marketplace; MOGA approves it (the package becomes public) or rejects it with a reason the owner reads. A later version from an owner who is not trusted is reviewed again.
+A package's owner asking MOGA to list their private package on the Marketplace; MOGA approves it (the package becomes public) or rejects it with a reason the owner reads. An update of a public package from an owner who is not trusted is reviewed on its own, while the version approved before stays listed.
 _Avoid_: submission, moderation ticket
 
 **Trusted publisher**:

@@ -426,8 +426,9 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
   const c = props.c;
   const off = c.listed === false;
   const hidden = c.visibility === 'private';
-  // a private package's state: waiting for MOGA, turned down (with why), or only its owner's
-  const state = !hidden ? null : c.review === 'pending' ? 'pending' : c.review === 'rejected' ? 'rejected' : 'private';
+  // waiting for MOGA, turned down (with why), or only its owner's; a public package's update waits or is turned down the
+  // same way while the version approved before stays listed
+  const state = c.review === 'pending' ? 'pending' : c.review === 'rejected' ? 'rejected' : hidden ? 'private' : null;
   return (
     <ListRow
       index={props.index}
@@ -475,7 +476,7 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
               testID={`my-update-${c.name}`}
             />
           ) : null}
-          {state && state !== 'pending' ? (
+          {hidden && state !== 'pending' ? (
             <IconButton
               icon="send"
               label={tr('account.visibility_request')}

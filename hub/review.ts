@@ -3,10 +3,13 @@
 // hot tags, the registry), and its pages say noindex. To be listed it needs a publication request MOGA approves. MOGA
 // itself and trusted publishers publish publicly at once; MOGA can still take anything down with a reason.
 //
-//   private ──request──▶ pending ──approve──▶ public          a later version from an untrusted owner puts a public
-//                          │                    │               package back to pending (the update is reviewed)
-//                          └──reject (reason)──▶ rejected ◀── reject (a takedown)
+//   private ──request──▶ pending ──approve──▶ public
+//                          │                    │
+//                          └──reject (reason)──▶ rejected ◀── reject with no update waiting (a takedown)
 //   rejected ──request──▶ pending
+//   An untrusted owner's update of a public package is a version waiting (versions.state pending, a request of scope
+//   version): the package stays public at the version approved before; approved, the update becomes the latest;
+//   rejected, it is never listed and the package stays as it was.
 //
 //   POST /v1/packages/<name>/request          ask for it to be public (its owner); a trusted owner's goes public at once
 //   GET  /v1/admin/reviews?state=&limit=&offset=   the requests (pending by default; approved, rejected, all), each with
@@ -19,6 +22,7 @@ import { avatarUrl, fail, json, now, OWNER, whoIs, type Env, type Row, type Who 
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
 import { added, mb, quotaOf, usage } from './projects.ts';
+import { refreshLatest } from './versions.ts';
 import { NAME } from '../ops/package-format.ts';
 
 /** The headers a private package's page and file answer with: no index, no shared cache. */
@@ -37,8 +41,16 @@ export async function trusted(env: Env, who: Who): Promise<boolean> {
   return !!r?.trusted;
 }
 
-/** Opens a request for a package (or points the one already open at its newest version). */
-async function openRequest(env: Env, name: string, version: string | null, owner: string): Promise<number> {
+type Scope = 'package' | 'version';
+
+/** Opens a request for a package (or points the one already open at its newest version). Scope package: a private
+ * package asks to be public; version: an update of a public one waits, the version approved before staying latest. */
+async function openRequest(env: Env, name: string, version: string | null, owner: string, scope: Scope): Promise<number> {
+  // an update sent while an earlier one waits replaces it: only the newest is reviewed
+  if (scope === 'version')
+    await env.DB.prepare(`UPDATE versions SET state = 'yanked', reason = ? WHERE name = ? AND state = 'pending' AND version != ?`)
+      .bind(`replaced by ${version} before review`, name, version)
+      .run();
   const open = await env.DB.prepare(`SELECT id FROM review_requests WHERE name = ? AND state = 'pending'`).bind(name).first<{ id: number }>();
   if (open) {
     await env.DB.prepare(`UPDATE review_requests SET version = ? WHERE id = ?`).bind(version, open.id).run();
@@ -46,14 +58,24 @@ async function openRequest(env: Env, name: string, version: string | null, owner
   }
   const t = now();
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO review_requests (name, version, owner, state, created_at) VALUES (?, ?, ?, 'pending', ?)`).bind(name, version, owner, t),
-    env.DB.prepare(`UPDATE packages SET visibility = 'private', review = 'pending', review_reason = NULL WHERE name = ?`).bind(name),
+    env.DB.prepare(`INSERT INTO review_requests (name, version, owner, scope, state, created_at) VALUES (?, ?, ?, ?, 'pending', ?)`).bind(
+      name,
+      version,
+      owner,
+      scope,
+      t,
+    ),
+    scope === 'package'
+      ? env.DB.prepare(`UPDATE packages SET visibility = 'private', review = 'pending', review_reason = NULL WHERE name = ?`).bind(name)
+      : env.DB.prepare(`UPDATE packages SET review = 'pending', review_reason = NULL WHERE name = ?`).bind(name),
   ]);
   const r = await env.DB.prepare(`SELECT id FROM review_requests WHERE name = ? AND state = 'pending'`).bind(name).first<{ id: number }>();
   return r!.id;
 }
 
-export type PublishPlan = { visibility: Visibility; request: boolean };
+/** Where a publish leaves its package: its visibility, whether it asks for review, and whether the new version waits
+ * for it (pending: an untrusted owner's update of a public package, which stays public at the version before). */
+export type PublishPlan = { visibility: Visibility; request: boolean; pending: boolean };
 
 /** Where a publish leaves its package, from who sends it and what they ask (x-moga-visibility: private keeps it
  * private; x-moga-request: public asks for it to be listed), and whether their private space has room for it. A
@@ -70,10 +92,14 @@ export async function planPublish(
   const owner = had?.owner ?? who.id;
   // MOGA publishing on someone's package changes nothing about who may see it
   const free = who.admin || (await trusted(env, who));
-  const visibility: Visibility = wantsPrivate ? 'private' : free && (!had || had.visibility === 'public' || asks) ? 'public' : 'private';
-  // an untrusted owner's update of a public package goes back to review: it is pending, not just private
-  const request = visibility === 'private' && !wantsPrivate && (asks || had?.visibility === 'public');
-  if (visibility === 'private' && owner !== 'moga') {
+  const plan: PublishPlan = wantsPrivate
+    ? { visibility: 'private', request: false, pending: false }
+    : free
+      ? { visibility: !had || had.visibility === 'public' || asks ? 'public' : 'private', request: false, pending: false }
+      : had?.visibility === 'public'
+        ? { visibility: 'public', request: true, pending: true }
+        : { visibility: 'private', request: asks, pending: false };
+  if ((plan.visibility === 'private' || plan.pending) && owner !== 'moga') {
     const quota = await quotaOf(env, { id: owner, admin: false });
     if (quota !== null) {
       const used = await usage(env, owner);
@@ -91,16 +117,17 @@ export async function planPublish(
         );
     }
   }
-  return { visibility, request };
+  return plan;
 }
 
 /** After a publish: the package's visibility as planned, and its request opened when it needs one. */
 export async function applyPublish(env: Env, name: string, owner: string, version: string | null, plan: PublishPlan) {
   if (plan.request)
     return {
-      visibility: 'private' as const,
+      visibility: plan.visibility,
       review: 'pending',
-      request: await openRequest(env, name, version, owner),
+      ...(plan.pending ? { waiting: version } : {}),
+      request: await openRequest(env, name, version, owner, plan.pending ? 'version' : 'package'),
     };
   await env.DB.prepare(`UPDATE packages SET visibility = ? WHERE name = ?`).bind(plan.visibility, name).run();
   // a request still open is about the newest version now
@@ -125,7 +152,7 @@ async function request(env: Env, who: Who, name: string): Promise<Response> {
     await env.DB.prepare(`UPDATE packages SET visibility = 'public', review = NULL, review_reason = NULL WHERE name = ?`).bind(name).run();
     return json({ name, visibility: 'public' }, 200, 'no-store');
   }
-  const id = await openRequest(env, name, String(p.latest), String(p.owner));
+  const id = await openRequest(env, name, String(p.latest), String(p.owner), 'package');
   return json({ name, visibility: 'private', review: 'pending', request: id }, 200, 'no-store');
 }
 
@@ -143,22 +170,46 @@ type Decided = {
   id: string | number;
   name?: string;
   state?: 'approved' | 'rejected';
+  /** what the decision was about: the whole package, or one update of a public package */
+  scope?: Scope;
+  version?: string | null;
   error?: string;
 };
 
-/** Approves or rejects one package: the request open for it (or a new one, for a package nobody asked about: MOGA
- * listing it directly, or taking a public one down). */
+/** Approves or rejects one package: the request open for it, or a new one for a package nobody asked about (MOGA
+ * listing it directly, or taking a public one down). An update of a public package is decided alone: approved, it
+ * becomes the latest; rejected, it is not listed and the package stays public at the version before. */
 async function decide(env: Env, id: string | number, state: 'approved' | 'rejected', reason: string | null, trust: boolean): Promise<Decided> {
   const t = await target(env, id);
   if (!t) return { id, error: 'no such request or package' };
   const p = await env.DB.prepare(`SELECT owner, latest FROM packages WHERE name = ?`).bind(t.name).first<{ owner: string; latest: string | null }>();
   if (!p) return { id, name: t.name, error: 'the package was deleted' };
-  if (state === 'approved' && !p.latest) return { id, name: t.name, error: 'it has no version on the Hub' };
   const at = now();
-  const open = await env.DB.prepare(`SELECT id FROM review_requests WHERE name = ? AND state = 'pending'`).bind(t.name).first<{ id: number }>();
+  const open = await env.DB.prepare(`SELECT id, scope, version FROM review_requests WHERE name = ? AND state = 'pending'`)
+    .bind(t.name)
+    .first<{ id: number; scope: Scope; version: string | null }>();
+  const trusting = trust && p.owner !== 'moga' ? [env.DB.prepare(`UPDATE users SET trusted = 1, updated_at = ? WHERE id = ?`).bind(at, p.owner)] : [];
+  const close = (r: { id: number }) =>
+    env.DB.prepare(`UPDATE review_requests SET state = ?, reason = ?, decided_at = ?, decided_by = 'moga' WHERE id = ?`).bind(state, reason, at, r.id);
+  if (open?.scope === 'version') {
+    await env.DB.batch([
+      close(open),
+      env.DB.prepare(`UPDATE versions SET state = ?, reason = ? WHERE name = ? AND version = ? AND state = 'pending'`).bind(
+        state === 'approved' ? 'listed' : 'rejected',
+        reason,
+        t.name,
+        open.version,
+      ),
+      env.DB.prepare(`UPDATE packages SET review = ?, review_reason = ? WHERE name = ?`).bind(state, reason, t.name),
+      ...trusting,
+    ]);
+    await refreshLatest(env, t.name);
+    return { id, name: t.name, state, scope: 'version', version: open.version };
+  }
+  if (state === 'approved' && !p.latest) return { id, name: t.name, error: 'it has no version on the Hub' };
   await env.DB.batch([
     open
-      ? env.DB.prepare(`UPDATE review_requests SET state = ?, reason = ?, decided_at = ?, decided_by = 'moga' WHERE id = ?`).bind(state, reason, at, open.id)
+      ? close(open)
       : env.DB.prepare(
           `INSERT INTO review_requests (name, version, owner, state, reason, created_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'moga')`,
         ).bind(t.name, p.latest, p.owner, state, reason, at, at),
@@ -168,9 +219,9 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
       reason,
       t.name,
     ),
-    ...(trust && p.owner !== 'moga' ? [env.DB.prepare(`UPDATE users SET trusted = 1, updated_at = ? WHERE id = ?`).bind(at, p.owner)] : []),
+    ...trusting,
   ]);
-  return { id, name: t.name, state };
+  return { id, name: t.name, state, scope: 'package' };
 }
 
 const page = (u: URL, most = 100) => ({
@@ -192,7 +243,7 @@ async function reviews(env: Env, u: URL): Promise<Response> {
   if (state !== 'all' && !(REVIEW_STATES as readonly string[]).includes(state)) return fail(400, `state is all or one of ${REVIEW_STATES.join(', ')}`);
   const { limit, offset } = page(u);
   const { results } = await env.DB.prepare(
-    `SELECT p.*, r.id AS request_id, r.state AS request_state, r.reason AS request_reason, r.version AS request_version, r.created_at AS requested_at,
+    `SELECT p.*, r.id AS request_id, r.scope AS request_scope, r.state AS request_state, r.reason AS request_reason, r.version AS request_version, r.created_at AS requested_at,
        r.decided_at, r.decided_by, r.owner AS requester, v.hash, v.size, v.previews, v.placeholders, v.manifest, v.items, ${OWNER},
        u.email AS owner_email, u.trusted AS owner_trusted
      FROM review_requests r JOIN packages p ON p.name = r.name
@@ -213,6 +264,8 @@ async function reviews(env: Env, u: URL): Promise<Response> {
       requests: results.map((r) => ({
         id: Number(r.request_id),
         state: r.request_state,
+        // package: make it public; version: list this update of a public package
+        scope: r.request_scope,
         ...(r.request_reason ? { reason: r.request_reason } : {}),
         version: r.request_version,
         requested: r.requested_at,
@@ -320,11 +373,26 @@ async function setUser(env: Env, req: Request, id: string): Promise<Response> {
   return json({ id, trusted: !!r?.trusted, ...(await space(env, id)) }, 200, 'no-store');
 }
 
-/** What a package's owner (or MOGA) sees beyond its card: why it was rejected. */
-export async function reviewFor(env: Env, req: Request, p: Row): Promise<{ review_reason?: string }> {
-  if (!p.review_reason) return {};
+/** What a package's owner sees beyond its card (why a request was rejected), and what MOGA sees to decide on its page
+ * (moderation: who published it, whether they are trusted, the request waiting), so the site's detail page can show
+ * its admin controls, which call the admin routes. Anyone else sees neither. */
+export async function reviewFor(env: Env, req: Request, p: Row): Promise<Record<string, unknown>> {
   const who = await whoIs(req, env);
-  return who && (who.admin || who.id === p.owner) ? { review_reason: String(p.review_reason) } : {};
+  if (!who || (!who.admin && who.id !== p.owner)) return {};
+  const reason = p.review_reason ? { review_reason: String(p.review_reason) } : {};
+  if (!who.admin) return reason;
+  const open = await env.DB.prepare(`SELECT id, scope, version, created_at FROM review_requests WHERE name = ? AND state = 'pending'`)
+    .bind(p.name)
+    .first<Row>();
+  const u = p.owner === 'moga' ? null : await env.DB.prepare(`SELECT trusted FROM users WHERE id = ?`).bind(p.owner).first<{ trusted: number }>();
+  return {
+    ...reason,
+    moderation: {
+      owner: p.owner,
+      trusted: p.owner === 'moga' || !!u?.trusted,
+      ...(open ? { request: { id: Number(open.id), scope: open.scope, version: open.version, requested: open.created_at } } : {}),
+    },
+  };
 }
 
 /** The routes review adds: null for any other request. */

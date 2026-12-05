@@ -10,6 +10,7 @@ export type ReviewState = (typeof REVIEW_STATES)[number];
 export type ReviewRequest = {
   id: number;
   state: 'pending' | 'approved' | 'rejected';
+  scope: 'package' | 'version';
   reason?: string;
   version: string | null;
   requested: string;
@@ -30,7 +31,14 @@ export type HubPerson = {
   used: number;
   quota: number | null;
 };
-export type Decided = { id: string | number; name?: string; state?: 'approved' | 'rejected'; error?: string };
+export type Decided = {
+  id: string | number;
+  name?: string;
+  state?: 'approved' | 'rejected';
+  scope?: 'package' | 'version';
+  version?: string | null;
+  error?: string;
+};
 
 const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 const signedIn = (what: string) => {

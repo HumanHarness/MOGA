@@ -101,15 +101,16 @@ export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string
 
 /** The chunks a person's private space holds (binds: owner, owner): their snapshots' and their private packages' media. */
 const OWNED_CHUNKS = `SELECT sc.hash FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN projects p ON p.id = s.project WHERE p.owner = ?
-  UNION SELECT pc.hash FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages k ON k.name = v.name WHERE k.owner = ? AND k.visibility = 'private'`;
+  UNION SELECT pc.hash FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages k ON k.name = v.name WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending')`;
 
 /** The bytes a person keeps in their private space: the distinct chunks of all their snapshots and of their private
- * packages' media, and their private packages' files, each content counted once (a public package counts nothing). */
+ * packages' media, and their private packages' files (and versions waiting for review), each content counted once (a
+ * public package's listed versions count nothing). */
 export async function usage(env: Env, owner: string): Promise<number> {
   const r = await env.DB.prepare(
     `SELECT (SELECT coalesce(sum(c.size), 0) FROM chunks c WHERE c.hash IN (${OWNED_CHUNKS}))
        + (SELECT coalesce(sum(size), 0) FROM (SELECT max(v.size) AS size FROM versions v JOIN packages k ON k.name = v.name
-          WHERE k.owner = ? AND k.visibility = 'private' GROUP BY v.hash)) AS used`,
+          WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending') GROUP BY v.hash)) AS used`,
   )
     .bind(owner, owner, owner)
     .first<{ used: number }>();
@@ -120,7 +121,7 @@ export async function usage(env: Env, owner: string): Promise<number> {
  * that the space does not already count. */
 export async function added(env: Env, owner: string, hash: string, size: number, pieces: string[]): Promise<number> {
   const had = await env.DB.prepare(
-    `SELECT 1 AS ok FROM versions v JOIN packages k ON k.name = v.name WHERE v.hash = ? AND k.owner = ? AND k.visibility = 'private' LIMIT 1`,
+    `SELECT 1 AS ok FROM versions v JOIN packages k ON k.name = v.name WHERE v.hash = ? AND k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending') LIMIT 1`,
   )
     .bind(hash, owner)
     .first();
@@ -225,7 +226,7 @@ async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<R
   if (pkg !== null) {
     const ok = await env.DB.prepare(
       `SELECT 1 AS ok FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages p ON p.name = v.name
-       WHERE pc.package = ? AND pc.hash = ? AND v.state = 'listed' AND p.listed LIMIT 1`,
+       WHERE pc.package = ? AND pc.hash = ? AND v.state IN ('listed', 'pending') AND p.listed LIMIT 1`,
     )
       .bind(pkg, hash)
       .first();

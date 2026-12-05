@@ -94,38 +94,14 @@ import { normaliseTag } from '../ops/tags.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
 import { applyPublish, planPublish, PRIVATE, reviewFor, reviewRoute } from './review.ts';
+import { compareVersions, refreshLatest } from './versions.ts';
+
+export { compareVersions } from './versions.ts';
 
 export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
 
 export type { D1, Env, R2 } from './base.ts';
-
-/** -1, 0 or 1: semver order, a pre-release before its release. */
-export function compareVersions(a: string, b: string): number {
-  const [x, xp] = a.split('-', 2);
-  const [y, yp] = b.split('-', 2);
-  const xs = x.split('.').map(Number),
-    ys = y.split('.').map(Number);
-  for (let k = 0; k < 3; k++) if (xs[k] !== ys[k]) return xs[k] < ys[k] ? -1 : 1;
-  if (xp === yp) return 0;
-  if (!xp) return 1;
-  if (!yp) return -1;
-  return xp < yp ? -1 : 1;
-}
-
-/** The newest listed version of a package, written back to packages.latest. */
-async function refreshLatest(env: Env, name: string): Promise<string | null> {
-  const { results } = await env.DB.prepare(`SELECT version FROM versions WHERE name = ? AND state = 'listed'`).bind(name).all<{ version: string }>();
-  const latest =
-    results
-      .map((r) => r.version)
-      .sort(compareVersions)
-      .at(-1) ?? null;
-  await env.DB.prepare(`UPDATE packages SET latest = ?, updated_at = ? WHERE name = ?`).bind(latest, now(), name).run();
-  // its tags are its newest listed version's
-  await refreshTags(env, name, latest);
-  return latest;
-}
 
 /** A ThumbHash in base64 (about 25 bytes; ops/placeholder.ts): the publisher's MOGA works it out from the picture. */
 const PLACEHOLDER = /^[A-Za-z0-9+/]{7,64}={0,2}$/;
@@ -206,18 +182,21 @@ async function info(env: Env, req: Request, u: URL, name: string): Promise<Respo
       state: v.state,
       ...(v.reason ? { reason: v.reason } : {}),
       published: v.created_at,
-      url: v.state === 'listed' && p.listed ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
+      url: (v.state === 'listed' || v.state === 'pending') && p.listed ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
     }));
   const head = results.find((v) => v.version === p.latest);
+  const own = await reviewFor(env, req, p);
   const r = json({
     ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews, placeholders: head?.placeholders, manifest: head?.manifest }, u.origin),
-    ...(await reviewFor(env, req, p)),
+    ...own,
     // what the newest version holds, one by one (none for a version published before items were)
     ...(head?.items ? { items: (JSON.parse(String(head.items)) as PackageItem[]).map((it) => itemOut(it, String(head.hash), u.origin)) } : {}),
     versions,
   });
   // a private package answers its link, for no index and no shared cache
   if (p.visibility === 'private') for (const [k, v] of Object.entries(PRIVATE)) r.headers.set(k, v);
+  // what only its owner or MOGA reads is kept by no cache
+  if (Object.keys(own).length) r.headers.set('cache-control', 'private, no-store');
   return r;
 }
 
@@ -235,7 +214,7 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
     .bind(hash)
     .first();
   if (!v) return fail(404, 'no such package');
-  if (v.state !== 'listed') return fail(410, `taken down${v.reason ? `: ${v.reason}` : ''}`);
+  if (v.state !== 'listed' && v.state !== 'pending') return fail(410, `taken down${v.reason ? `: ${v.reason}` : ''}`);
   if (!v.listed) return fail(410, 'its publisher took it off the hub');
   // a download that was cut off asks for the rest (Range: bytes=<from>-); a package never changes under its hash, so its
   // hash is the validator and If-Range always holds; the rest of a download counted when it began
@@ -255,7 +234,7 @@ async function stage(env: Env, hash: string): Promise<Response> {
     .bind(hash)
     .first();
   if (!v) return fail(404, 'no such package');
-  if (v.state !== 'listed' || !v.listed) return fail(410, 'taken down');
+  if ((v.state !== 'listed' && v.state !== 'pending') || !v.listed) return fail(410, 'taken down');
   const key = `stage/${STAGE_FORMAT}/${hash}.json`;
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600', ...cors };
   const kept = await env.BLOBS.get(key);
@@ -359,7 +338,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
           `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, who.id, plan!.visibility, t, t),
     env.DB.prepare(
-      `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, items, publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, items, publisher, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       m.name,
       m.version,
@@ -370,6 +349,8 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
       placeholdersJson(req, pkg.previews),
       JSON.stringify(refreshedItems(same?.items ?? null, itemsOf(m, pkg.files))),
       who.id,
+      // an untrusted owner's update of a public package waits for review, the approved version staying latest
+      plan!.pending ? 'pending' : 'listed',
       t,
     ),
     ...keepPieces,
@@ -551,7 +532,7 @@ async function token(env: Env, req: Request): Promise<Response> {
 
 async function me(env: Env, u: URL, id: string) {
   const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at FROM users WHERE id = ?`).bind(id).first();
-  if (!r) return id === 'moga' ? { id, name: 'MOGA' } : null;
+  if (!r) return id === 'moga' ? { id, name: 'MOGA', admin: true } : null;
   return { id: r.id, name: r.name, email: r.email, avatar: avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin) };
 }
 

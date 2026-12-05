@@ -165,7 +165,7 @@ test('a request waits for MOGA: rejected with a reason its owner reads, asked ag
     /needs a reason/,
   );
   const no = await asMoga(() => run('hub_review', { reject: [String(q.id)], reason: 'the cover shows a real brand' }));
-  assert.deepEqual(no.decided, [{ id: String(q.id), name: 'eve-tile', state: 'rejected' }]);
+  assert.deepEqual(no.decided, [{ id: String(q.id), name: 'eve-tile', state: 'rejected', scope: 'package' }]);
   const mineNow = (await mine())['eve-tile'];
   assert.deepEqual([mineNow.visibility, mineNow.review, mineNow.review_reason], ['private', 'rejected', 'the cover shows a real brand']);
   assert.equal((await run('hub_info', { name: 'eve-tile' })).review_reason, 'the cover shows a real brand', 'its owner reads why');
@@ -185,19 +185,88 @@ test('a request waits for MOGA: rejected with a reason its owner reads, asked ag
   assert.deepEqual(history.requests.map((r: { state: string }) => r.state).sort(), ['approved', 'rejected']);
 });
 
-test('an untrusted owner’s update of a public package is reviewed again; MOGA can take a public one down', async () => {
+test('an untrusted owner’s update of a public package waits for review while the approved version stays listed', async () => {
+  const version = async () => ((await run('hub_search', { query: 'eve-tile' })).packages as { name: string; version: string }[])[0]?.version;
   writeTile('eve-tile', 'Eve 2');
   const up = await publish('eve-tile', '1.0.1');
-  assert.deepEqual([up.visibility, up.review], ['private', 'pending']);
-  assert.deepEqual(await searched('eve-tile'), []);
+  assert.deepEqual([up.visibility, up.review, up.waiting, up.latest], ['public', 'pending', '1.0.1', '1.0.0']);
+  assert.equal(await version(), '1.0.0', 'still listed, at the version approved before');
+  const info = await run('hub_info', { name: 'eve-tile' });
+  assert.equal(info.version, '1.0.0');
+  const waiting = info.versions.find((v: { version: string }) => v.version === '1.0.1');
+  assert.equal(waiting.state, 'pending');
+  assert.equal((await fetch(waiting.url)).status, 200, 'MOGA previews the update by its link');
   const [q] = (await asMoga(() => run('hub_review', {}))).requests;
-  assert.deepEqual([q.name, q.version], ['eve-tile', '1.0.1']);
-  await asMoga(() => run('hub_review', { approve: [String(q.id)] }));
-  assert.deepEqual(await searched('eve-tile'), ['eve-tile']);
-  // a takedown is a rejection of a public package: back to private, with why
+  assert.deepEqual([q.name, q.version, q.scope], ['eve-tile', '1.0.1', 'version']);
+
+  // rejected: never listed; the package stays public as it was
+  const no = await asMoga(() => run('hub_review', { reject: [String(q.id)], reason: 'the new cover is blurry' }));
+  assert.deepEqual([no.decided[0].scope, no.decided[0].version], ['version', '1.0.1']);
+  assert.equal(await version(), '1.0.0');
+  const mineNow = (await mine())['eve-tile'];
+  assert.deepEqual([mineNow.visibility, mineNow.review, mineNow.review_reason], ['public', 'rejected', 'the new cover is blurry']);
+  assert.equal((await fetch(waiting.url)).status, 410);
+
+  // an update sent while another waits replaces it; approved, it becomes the latest
+  writeTile('eve-tile', 'Eve 3');
+  await publish('eve-tile', '1.0.2');
+  writeTile('eve-tile', 'Eve 4');
+  await publish('eve-tile', '1.0.3');
+  const queue = (await asMoga(() => run('hub_review', {}))).requests;
+  assert.deepEqual(
+    queue.map((r: { version: string }) => r.version),
+    ['1.0.3'],
+  );
+  assert.match((await run('hub_info', { name: 'eve-tile' })).versions.find((v: { version: string }) => v.version === '1.0.2').reason, /replaced by 1\.0\.3/);
+  await asMoga(() => run('hub_review', { approve: ['eve-tile'] }));
+  assert.equal(await version(), '1.0.3');
+  assert.equal((await mine())['eve-tile'].review, 'approved');
+
+  // a takedown is a rejection of the package itself (no update waiting): private again, with why
   await asMoga(() => run('hub_review', { reject: ['eve-tile'], reason: 'reported' }));
   assert.deepEqual(await searched('eve-tile'), []);
   assert.equal((await mine())['eve-tile'].review_reason, 'reported');
+});
+
+test('a detail page tells MOGA what it needs for its inline controls, and nobody else; the controls are the admin routes', async () => {
+  await run('hub_request_public', { name: 'eve-tile' });
+  const session = JSON.parse(fs.readFileSync(path.join(process.env.MOGA_HOME!, 'hub.json'), 'utf8')).token as string;
+  const eve = { authorization: `Bearer ${session}` };
+  const page = async (headers: Record<string, string> = {}) => {
+    const r = await fetch(`${base}/v1/packages/eve-tile`, { headers });
+    return { body: (await r.json()) as Record<string, any>, cache: r.headers.get('cache-control') };
+  };
+  assert.equal(((await (await fetch(`${base}/v1/me`, { headers: admin })).json()) as { admin?: boolean }).admin, true, 'the site knows MOGA is signed in');
+  assert.equal(((await (await fetch(`${base}/v1/me`, { headers: eve })).json()) as { admin?: boolean }).admin, undefined);
+
+  const moga = await page(admin);
+  assert.equal(moga.cache, 'private, no-store');
+  assert.deepEqual(
+    { ...moga.body.moderation, request: { ...moga.body.moderation.request, requested: undefined } },
+    {
+      owner: 'user_eve',
+      trusted: false,
+      request: { id: moga.body.moderation.request.id, scope: 'package', version: '1.0.3', requested: undefined },
+    },
+  );
+  assert.equal((await page(eve)).body.moderation, undefined, 'its owner sees no admin controls');
+  assert.equal((await page()).body.moderation, undefined, 'nor does anyone else');
+
+  // the controls call the admin routes, which refuse anyone but MOGA
+  const approve = (headers: Record<string, string>) =>
+    fetch(`${base}/v1/admin/reviews`, { method: 'POST', headers, body: JSON.stringify({ approve: [moga.body.moderation.request.id] }) });
+  const trust = (headers: Record<string, string>) =>
+    fetch(`${base}/v1/admin/users/${moga.body.moderation.owner}`, { method: 'POST', headers, body: JSON.stringify({ trusted: true }) });
+  assert.equal((await approve(eve)).status, 403);
+  assert.equal((await trust(eve)).status, 403);
+  assert.equal((await approve({})).status, 401);
+  assert.equal((await approve(admin)).status, 200);
+  assert.equal((await trust(admin)).status, 200);
+  const after = await page(admin);
+  assert.deepEqual([after.body.visibility, after.body.moderation.trusted, after.body.moderation.request], ['public', true, undefined]);
+  // as it was for the tests after this one
+  await asMoga(() => run('hub_trust', { user: 'user_eve', trusted: false }));
+  await asMoga(() => run('hub_review', { reject: ['eve-tile'], reason: 'reported' }));
 });
 
 test('several requests are decided at once, and trust marks their uploader', async () => {

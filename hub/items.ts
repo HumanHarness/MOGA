@@ -271,7 +271,7 @@ export function mediaFilePath(pathname: string): { hash: string; name: string } 
  * outside MOGA takes just that sound or picture. It counts a download of its package (count). */
 export async function mediaFile(env: Env, p: NonNullable<ReturnType<typeof mediaFilePath>>, count: (name: string) => void): Promise<Response> {
   const v = await env.DB.prepare(
-    `SELECT v.name, v.manifest FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? AND v.state = 'listed' AND p.listed = 1 LIMIT 1`,
+    `SELECT v.name, v.manifest FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? AND v.state IN ('listed', 'pending') AND p.listed = 1 LIMIT 1`,
   )
     .bind(p.hash)
     .first<{ name: string; manifest: string }>();

@@ -5,7 +5,8 @@
 - A person's upload (`hub_publish`) answers `visibility: private`: it is in no search, `/v1/items`, hot tags or `/r/registry.json`, but `/v1/packages/<name>`, its file and covers open by their URLs with `x-robots-tag: noindex, nofollow`. Its owner imports it by name.
 - Its owner asks for it to be listed: `hub_request_public <name>`, `hub_publish --request_public`, the publish dialog's 申请公开 (Request publication), or the send button on its row in Settings › 账号. 我的 shows 私有, 等待审核, or 未通过 with the reason.
 - MOGA (`MOGA_HUB_TOKEN`) reviews: `moga hub-review --list` (or `--full`, `--state all`), `--approve <id,id|name>`, `--reject <id> --reason …`, `--trust`. Approved: listed. Rejected: private, with the reason shown to the owner only. Rejecting a public package takes it down.
-- A later version of a public package from an untrusted owner goes back to pending.
+- An update of a public package from an untrusted owner waits (`waiting`, the version `pending`, request `scope: version`) while the approved version stays listed and latest. Approved, it becomes the latest; rejected, the package stays as it was.
+- `/v1/packages/<name>` with MOGA's token answers `moderation` (owner, trusted, the request waiting) for the site's inline admin controls; `/v1/me` answers `admin: true`.
 - `hub_trust <user id> [--trusted false] [--quota <bytes>]`: a trusted publisher's uploads and requests are public at once. `hub_users` lists people with their private space (used, quota), packages and pending requests.
 - The private space holds 1 GB by default: cloud saves plus private packages, each content counted once. An upload past it is refused with what is left and what it needs.
 - Packages published before review stay public.

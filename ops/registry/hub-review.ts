@@ -30,7 +30,7 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "MOGA's review of what people ask to list on MOGA Hub (MOGA_HUB_TOKEN only). With nothing to decide, lists the requests (state: pending by default, oldest first; approved, rejected or all): each with its id, the package (name, kind, title, description, tags, size, version, page), its uploader (name, trusted, used of quota) and the preview links. approve and reject take request ids or package names, several at once; reject needs a reason, which the uploader reads (rejecting a public package takes it off the Marketplace). trust: true also marks the approved packages' uploaders trusted.",
+      "MOGA's review of what people ask to list on MOGA Hub (MOGA_HUB_TOKEN only). With nothing to decide, lists the requests (state: pending by default, oldest first; approved, rejected or all): each with its id, its scope (package: make a private package public; version: list an update of a public package, whose approved version stays listed meanwhile), the package (name, kind, title, description, tags, size, version, page), its uploader (name, trusted, used of quota) and the preview links. approve and reject take request ids or package names, several at once; reject needs a reason, which the uploader reads (rejecting a public package takes it off the Marketplace). trust: true also marks the approved packages' uploaders trusted.",
     input: {
       type: 'object',
       properties: {
@@ -58,6 +58,8 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
         requests: r.requests.map((q) => ({
           id: q.id,
           state: q.state,
+          // package: make it public; version: list this update of a public package (the one before stays listed)
+          scope: q.scope,
           name: q.package.name,
           kind: q.package.kind,
           title: q.package.title,
