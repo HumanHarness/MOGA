@@ -8,9 +8,11 @@
 //
 //   GET  /v1/packages?q=&sort=&kind=&limit=&offset=  search the listed packages: sort updated (default), new, hot,
 //                                            rising, downloads or favorites (see RANKINGS); kind component, bundle,
-//                                            project or all (none: components and bundles)
-//   GET  /v1/items?q=&kind=&sort=            what the listed packages hold, one by one, a bundle's items too (items.ts)
-//   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts)
+//                                            project, media, or all (none: components and bundles)
+//   GET  /v1/items?q=&kind=&type=&use=&media=&sort=   what the listed packages hold, one by one, a bundle's and a media
+//                                            package's items too (items.ts)
+//   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts); a media item's
+//                                            preview.m4a (a sound to hear) and sprite.jpg (a video's frames) beside it
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day; a version taken down is gone)
@@ -51,7 +53,7 @@ import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, r
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
-import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
+import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, refreshedItems, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { moveRoute } from './move-projects.ts';
@@ -111,8 +113,8 @@ async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
   if (!RANKINGS.includes(sort)) return fail(400, `sort is one of ${RANKINGS.join(', ')}`);
-  // with no kind, the packages one imports into a project: a MOGA from before projects were packages never sees one;
-  // all is every kind, projects too (the Marketplace's 全部)
+  // with no kind, components and bundles: a MOGA from before projects and media were packages never sees one; all is
+  // every kind, projects and media too (the Marketplace's 全部)
   const kind = u.searchParams.get('kind') ?? '';
   if (kind && kind !== 'all' && !(PACKAGE_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is all or one of ${PACKAGE_KINDS.join(', ')}`);
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
@@ -125,7 +127,7 @@ async function search(env: Env, u: URL): Promise<Response> {
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind != 'project' WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\'
        OR p.name IN (SELECT name FROM package_tags WHERE tag = ?))
        ${tagged.sql}
@@ -311,6 +313,9 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   }
   await env.BLOBS.put(`blobs/${m.hash}.mogapkg`, bytes, { httpMetadata: { contentType: 'application/zip' } });
   for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
+  // a new version of the same files (new words or credit for a media item, which are outside the hash) keeps the item
+  // previews the Hub has for that content
+  const same = await env.DB.prepare(`SELECT items FROM versions WHERE hash = ? AND items IS NOT NULL LIMIT 1`).bind(m.hash).first<{ items: string }>();
   const t = now();
   const scope = m.name.startsWith('@') ? m.name.split('/')[0] : null;
   await env.DB.batch([
@@ -336,7 +341,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
       JSON.stringify(m),
       JSON.stringify(Object.keys(pkg.previews)),
       placeholdersJson(req, pkg.previews),
-      JSON.stringify(itemsOf(m, pkg.files)),
+      JSON.stringify(refreshedItems(same?.items ?? null, itemsOf(m, pkg.files))),
       who.id,
       t,
     ),
@@ -674,7 +679,7 @@ const hub = {
         if (u.pathname === '/v1/packages') return await search(env, u);
         if (u.pathname === '/v1/items') return await items(env, u);
         const ip = itemPreviewPath(u.pathname);
-        if (ip) return await itemPreview(env, ip);
+        if (ip) return await itemPreview(env, req, ip);
         const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
         if (b) return await blob(env, ctx, req, b[1]);
         const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);

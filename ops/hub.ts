@@ -21,6 +21,7 @@ import { writeFileAtomic } from './write-atomic.ts';
 import { download, type Download } from './download.ts';
 import { openRemotePack } from './open-link.ts';
 import { addLater } from './media-later.ts';
+import type { MediaInfo } from './media-meta.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -89,7 +90,18 @@ export type HubCard = {
   placeholders?: Record<string, string>;
 };
 /** One thing a package holds (hub_items): a bundle's item, or a component package's one component (whole). */
-export type HubItem = { kind: string; name: string; title: string; description: string; whole: boolean; package: HubCard };
+export type HubItem = {
+  kind: string;
+  name: string;
+  title: string;
+  description: string;
+  whole: boolean;
+  package: HubCard;
+  /** a media item: what it is (media-meta.ts), and where to hear it or see its frames */
+  media?: MediaInfo;
+  audio?: string;
+  sprite?: string;
+};
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 'whole' | 'package'>[] };
 
@@ -161,9 +173,13 @@ export async function searchFor(p: Project, query = '', limit = 30, sort: HubSor
 
 /** What the listed packages hold, one by one (each component, skill, rule, colour look and token, a bundle's too), in
  * their packages' `sort` order, narrowed to one kind; each marked imported when this project has it. */
-export async function itemsFor(p: Project, o: { query?: string; kind?: string; limit?: number; sort?: HubSort } = {}) {
+export async function itemsFor(p: Project, o: { query?: string; kind?: string; type?: string; use?: string; limit?: number; sort?: HubSort } = {}) {
   const qs = new URLSearchParams({ q: o.query ?? '', limit: String(o.limit ?? 30) });
   if (o.kind) qs.set('kind', o.kind);
+  // with no kind, every item this MOGA imports: a media package's too
+  else qs.set('media', '1');
+  if (o.type) qs.set('type', o.type);
+  if (o.use) qs.set('use', o.use);
   if (o.sort && o.sort !== 'updated') qs.set('sort', o.sort);
   const r = await call<{ items: HubItem[] }>(`/v1/items?${qs}`);
   const bundles = bundleRecords(p);
@@ -250,7 +266,7 @@ export function importFetched(
     if (o.items?.length || o.replace) throw new Error('a project opens whole as a new project; items and replace pick from a bundle');
     return { ...openProjectPackage(bytes, { url, name: o.as }), opened: true };
   }
-  if (kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
+  if (kind === 'bundle' || kind === 'media') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
   if (o.items?.length) throw new Error('items picks from a bundle; this package is one component, import it whole');
   return importPackage(p, bytes, { as: o.as, replace: o.replace, url });
 }
@@ -292,15 +308,16 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
   // the Hub's copy of a bundle keeps its video and sound apart: the project opens with the rest, and they come after it
   // (fetch_media), each from its pieces on the Hub it was opened from
   const hub = o.url && /^https?:/.test(o.url) ? new URL(o.url).origin : '';
-  const later = m.kind === 'bundle' && hub ? Object.keys(remote) : [];
-  if (m.kind === 'bundle' && later.length) {
+  const items = m.kind === 'bundle' || m.kind === 'media';
+  const later = items && hub ? Object.keys(remote) : [];
+  if (items && later.length) {
     const rest = m.items.filter((i) => !later.some((rel) => rel === `media/${i.name}`));
     if (rest.length) importBundle(p, bytes, { url: o.url, items: rest.map((i) => `${i.kind}:${i.name}`) });
     addLater(
       dir,
       later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
     );
-  } else if (m.kind === 'bundle') importBundle(p, bytes, { url: o.url });
+  } else if (items) importBundle(p, bytes, { url: o.url });
   else importPackage(p, bytes, { url: o.url });
   // kept beside each component (a dot folder: not part of it), so it still draws after a reload (moduleCode)
   for (const [tag, key, code] of built) {
@@ -616,5 +633,16 @@ export function setItemCover(hash: string, kind: string, name: string, theme: 'l
     method: 'POST',
     body: png as unknown as BodyInit,
     headers: { ...owner("setting an item's cover"), 'content-type': 'image/png', ...placeholderHeader(png) },
+  });
+}
+
+/** A media item's previews the Hub keeps beside a published version (outside its hash): the sound to hear before
+ * importing (audio, an .m4a) or a video's frames side by side to scrub (sprite, a JPEG). Its publisher (or MOGA) only. */
+export function setItemMedia(hash: string, name: string, which: 'audio' | 'sprite', bytes: Uint8Array) {
+  const file = which === 'audio' ? 'preview.m4a' : 'sprite.jpg';
+  return call<{ package: string; version: string }>(`/v1/items/${hash}/media/${encodeURIComponent(name)}/${file}`, {
+    method: 'POST',
+    body: bytes as unknown as BodyInit,
+    headers: { ...owner("setting a media item's preview"), 'content-type': which === 'audio' ? 'audio/mp4' : 'image/jpeg' },
   });
 }

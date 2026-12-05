@@ -41,7 +41,7 @@ export async function hotTags(env: Env, u: URL): Promise<Response> {
             sum(1.0 + coalesce(d.recent, 0) * 1.0 / (coalesce(d.recent, 0) + 10)) AS score
      FROM package_tags t JOIN packages p ON p.name = t.name
      LEFT JOIN (SELECT name, sum(count) AS recent FROM downloads WHERE day >= ? GROUP BY name) d ON d.name = t.name
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind != 'project' WHEN ? = 'all' THEN 1 ELSE p.kind = ? END)
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END)
      GROUP BY t.tag HAVING count(*) >= ?
      ORDER BY score DESC, packages DESC, t.tag LIMIT ?`,
   )
