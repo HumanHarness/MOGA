@@ -27,7 +27,7 @@ import {
 } from '../core/core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
-import { Footage, drawFrame } from './footage.ts';
+import { Footage, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { loadFonts } from './fonts-load.ts';
 import { CodeFrame } from './code.ts';
@@ -50,10 +50,8 @@ const SVG = 'http://www.w3.org/2000/svg';
  * a video linked where it is, by its absolute path (POSIX "/Users/…", Windows "C:\…"), which the server tells apart by
  * the project's links (ops/stage-server.ts). Paths under the project's own folders keep the leading slash off.
  */
-const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
-const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
 type Element_ = HTMLElement & { renderAt?: (t: number, props?: Record<string, unknown>, ctx?: Record<string, unknown>) => void };
-type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame };
+type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame; _box?: string };
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
 type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 /**
@@ -377,6 +375,7 @@ type Theme = 'light' | 'dark';
       e.style.zIndex = z ? String(Math.round(z * 100)) : '';
       const blur = (Number(p.blur) || 0) + (l.fixed ? 0 : cam.aperture * Math.abs(z - cam.focus));
       e.style.filter = blur > 0.05 ? `blur(${(blur / (l.fixed ? 1 : cam.zoom)).toFixed(2)}px)` : '';
+      diag.box(e, p, `${bob}${p.clipW && p.clipH ? e.style.clipPath : ''}${blur}/${cam.zoom}`);
       if (l.type === 'text') {
         const full = String(p.text ?? '');
         const shown = typedText(full, p.typed);

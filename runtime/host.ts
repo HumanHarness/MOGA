@@ -87,6 +87,7 @@ type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 /** The name web/src/stage.ts gives the stage frames it makes. */
 const TAB_STAGE = 'moga-tab-stage';
 
+let perfAt = 0;
 const reply = (m: unknown) => {
   const s = JSON.stringify(m);
   const w = window as NshWindow;
@@ -482,9 +483,16 @@ async function handle(m: Msg) {
         return reply({ type: 'ended' });
       }
       t = at;
+      diag.tally.frames++;
       // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
       if (solo.length || hidden.length) applySolo();
       diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
+      // once a second, what the stage drew (diag.ts tally) and how many elements the page holds, for the Studio's probe
+      const now = performance.now();
+      if (now - perfAt >= 1000) {
+        perfAt = now;
+        reply({ type: 'perf', t: at, ...diag.tally, layers: document.querySelectorAll('.layer').length });
+      }
     });
   } else if (m.type === 'pause') {
     running = false;
