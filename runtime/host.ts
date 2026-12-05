@@ -112,7 +112,15 @@ let t = 0;
 let solo: string[] = [];
 let hidden: string[] = [];
 const scale = () => viewWidth() / window.MOGA.compiled.meta.width;
+/** Whether a nested composition shows nothing at the time shown: past its end (no loop or hold) its box stays laid out
+ * but its picture is gone (runtime.ts hides its `.precomp`), so picking, nearby and outlines never find it there. */
+function ended(l: HTMLElement) {
+  if (!l.classList.contains('composition')) return false;
+  const inner = l.querySelector<HTMLElement>(':scope > .precomp');
+  return !inner || inner.style.display === 'none';
+}
 const visible = (l: HTMLElement) => {
+  if (ended(l)) return false;
   const b = l.getBoundingClientRect();
   return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
 };
@@ -220,6 +228,7 @@ function backToFront<T>(items: T[], el: (x: T) => HTMLElement) {
  * it moves. Null when nothing of it shows.
  */
 function drawnBox(l: HTMLElement, k: number): Box | null {
+  if (ended(l)) return null;
   const r = l.getBoundingClientRect();
   let L = r.left,
     T = r.top,
@@ -500,7 +509,9 @@ async function handle(m: Msg) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
       if (!l?.dataset.layer || found.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l)) continue;
       const box = drawnBox(l, k);
-      if (box) found.push({ layer: l.dataset.layer, box, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '' });
+      // a nested composition with a clear ground is under the point only where it draws: elsewhere the shot beneath shows
+      const off = l.classList.contains('composition') && box && (m.x < box.x || m.x > box.x + box.w || m.y < box.y || m.y > box.y + box.h);
+      if (box && !off) found.push({ layer: l.dataset.layer, box, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '' });
     }
     // what covers the whole frame (a grain, a vignette) comes after what is drawn at this point (core/near.ts)
     const meta = window.MOGA.compiled.meta;

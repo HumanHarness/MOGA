@@ -164,6 +164,7 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import lasso from '../icons/lasso.svg';
+import tag from '../icons/tag.svg';
 import arrowLeft from '../icons/arrow-left.svg';
 import share2 from '../icons/share-2.svg';
 import link from '../icons/link.svg';
@@ -335,6 +336,7 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   lasso: lasso,
+  tag: tag,
   'arrow-left': arrowLeft,
   'share-2': share2,
   link: link,

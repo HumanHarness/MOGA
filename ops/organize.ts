@@ -1,10 +1,13 @@
 // Folders (DP1): compositions, assets, references, templates and judged examples filed in folders, as in After
 // Effects' Project panel. A folder is a path ("片头/卡片"); an item sits in one folder or at the top. Kept in
-// library/folders.json { folders: string[], items: { "<kind>:<name>": folder } }; moving to SQLite makes the folder a
-// parent id without changing the operations.
+// library/folders.json { folders: string[], items: { "<kind>:<name>": folder }, tags: { "<kind>:<name>": tag[] } };
+// moving to SQLite makes the folder a parent id without changing the operations. An item's tags are kept here, beside
+// where it is filed, rather than in the item: tagging a component must not change its content hash (an imported copy
+// would read as changed) nor make its description stale, and every kind of item is tagged the same way.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
+import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
 
 export const KINDS = [
   'composition',
@@ -24,7 +27,11 @@ export const KINDS = [
 ] as const;
 export type Kind = (typeof KINDS)[number];
 export type Item = { kind: Kind; name: string };
-type Store = { folders: string[]; items: Record<string, string> };
+type Store = {
+  folders: string[];
+  items: Record<string, string>;
+  tags?: Record<string, string[]>;
+};
 
 const SEG = /^[^/\\\0]{1,64}$/;
 const file = (p: Project) => path.join(p.dir, 'library', 'folders.json');
@@ -32,6 +39,14 @@ const load = (p: Project): Store => (fs.existsSync(file(p)) ? JSON.parse(fs.read
 const save = (p: Project, s: Store) => {
   fs.mkdirSync(path.dirname(file(p)), { recursive: true });
   s.folders = [...new Set(s.folders)].sort();
+  if (s.tags) {
+    s.tags = Object.fromEntries(
+      Object.entries(s.tags)
+        .filter(([, v]) => v.length)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+    if (!Object.keys(s.tags).length) delete s.tags;
+  }
   fs.writeFileSync(file(p), JSON.stringify(s, null, 2) + '\n');
 };
 export const keyOf = (i: Item) => `${i.kind}:${i.name}`;
@@ -104,12 +119,37 @@ export function removeFolder(p: Project, f: string) {
   return { removed: a, movedTo: up };
 }
 
-/** Forgets an item that was deleted. */
+/** Forgets an item that was deleted: where it was filed and its tags. */
 export function forget(p: Project, i: Item) {
   const s = load(p);
-  if (!(keyOf(i) in s.items)) return;
-  delete s.items[keyOf(i)];
+  const k = keyOf(i);
+  if (!(k in s.items) && !s.tags?.[k]) return;
+  delete s.items[k];
+  if (s.tags) delete s.tags[k];
   save(p, s);
+}
+
+/** Every tagged item's tags, by "<kind>:<name>". */
+export const tagged = (p: Project): Record<string, string[]> => load(p).tags ?? {};
+
+/** Changes items' tags: set replaces them, add puts new ones after them, remove takes some away. Every tag is
+ * normalised (tags.ts); an item keeps at most TAGS_PER_ITEM. Answers each item's tags as they are now. */
+export function tag(p: Project, items: Item[], change: { set?: unknown; add?: unknown; remove?: unknown }): Record<string, string[]> {
+  const s = load(p);
+  const tags = (s.tags ??= {});
+  const gone = new Set(normaliseTags(change.remove, Infinity));
+  const out: Record<string, string[]> = {};
+  for (const i of items) {
+    const k = keyOf(i);
+    const was = change.set !== undefined ? normaliseTags(change.set, Infinity) : (tags[k] ?? []);
+    tags[k] = normaliseTags(
+      [...was, ...normaliseTags(change.add, Infinity)].filter((t) => !gone.has(t)),
+      TAGS_PER_ITEM,
+    );
+    out[k] = tags[k];
+  }
+  save(p, s);
+  return out;
 }
 
 /** Every item filed in a folder or any folder below it. */
@@ -117,15 +157,26 @@ export function itemsIn(p: Project, f: string): Item[] {
   const a = folderPath(f);
   return Object.entries(load(p).items)
     .filter(([, v]) => v === a || v.startsWith(a + '/'))
-    .map(([k]) => ({ kind: k.slice(0, k.indexOf(':')) as Kind, name: k.slice(k.indexOf(':') + 1) }));
+    .map(([k]) => ({
+      kind: k.slice(0, k.indexOf(':')) as Kind,
+      name: k.slice(k.indexOf(':') + 1),
+    }));
 }
 
-/** An item that got a new name (a media file moved on disk) stays in its folder. */
+/** An item that got a new name (a media file moved on disk, a composition renamed) stays in its folder with its tags. */
 export function renamed(p: Project, from: Item, to: Item) {
   const s = load(p);
-  const at = s.items[keyOf(from)];
-  if (at === undefined) return;
-  delete s.items[keyOf(from)];
-  s.items[keyOf(to)] = at;
+  const [a, b] = [keyOf(from), keyOf(to)];
+  const at = s.items[a];
+  const tags = s.tags?.[a];
+  if (at === undefined && !tags) return;
+  if (at !== undefined) {
+    delete s.items[a];
+    s.items[b] = at;
+  }
+  if (tags && s.tags) {
+    delete s.tags[a];
+    s.tags[b] = tags;
+  }
   save(p, s);
 }

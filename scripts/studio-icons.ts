@@ -174,6 +174,7 @@ export const ICONS = [
   'flame',
   'square-dashed',
   'lasso',
+  'tag',
   // the Marketplace's detail view and its links (studio/features/market-detail.tsx)
   'arrow-left',
   'share-2',
