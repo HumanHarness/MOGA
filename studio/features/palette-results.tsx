@@ -8,7 +8,7 @@ import { effect, Scroll, signal, Text, View, type JSX, type ViewRef } from 'nsh'
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { IconButton } from '../ui/button';
-import { holdMenu, RightMenu, type MenuEntries } from '../ui/menu';
+import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
 import { LOOK, kindLabel, labelOf } from '../ui/labels';
 import { bind } from '../scope';
@@ -187,9 +187,9 @@ function Found(props: {
     ) : null;
   // a right click on it, or a finger held on what takes its taps; inside the view measured, whose place is the list's
   const items = () => props.menu(props.index());
-  const hold = holdMenu(items);
+  const opener = menuOpener();
   const withMenu = (body: JSX.Element) => (
-    <RightMenu items={items} hold={hold}>
+    <RightMenu items={items} opener={opener}>
       {body}
     </RightMenu>
   );
@@ -203,7 +203,7 @@ function Found(props: {
             width={props.width}
             testID={`palette-row-${e().key}`}
             onPress={() => props.onChoose(props.index())}
-            onLongPress={hold.onLongPress}
+            onLongPress={opener.hold}
             label={label()}
             cover={
               e().row ? (
@@ -227,7 +227,7 @@ function Found(props: {
         <View
           ref={(r: ViewRef) => (props.refs[props.index()] = r)}
           onPress={() => props.onChoose(props.index())}
-          onLongPress={hold.onLongPress}
+          onLongPress={opener.hold}
           role="button"
           accessibilityState={{ selected: props.selected() }}
           class="h-14 flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) hover:bg-accent selected:bg-secondary-container"

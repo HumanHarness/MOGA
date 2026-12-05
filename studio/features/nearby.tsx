@@ -1,8 +1,8 @@
 // What sits next to what is picked, on the frame shown: a row of chips in the selection toolbar, nearest
-// first (the stage ranks them by the gap between boxes, core/near.ts). Hovered, a chip outlines its element on the
-// preview; pressed, it adds that element to the pick (a circled region becomes the elements it held, and that one), and
-// the row is asked again around the larger pick. With the toolbar's stretch this is how several elements and a time
-// range are picked without a timeline.
+// first (the stage ranks them by the gap between boxes, core/near.ts), each with its main colours as dots. Hovered, or
+// held by a finger, a chip outlines its element on the preview (peek.ts); pressed, it adds that element to the pick (a
+// circled region becomes the elements it held, and that one), and the row is asked again around the larger pick. With
+// the toolbar's stretch this is how several elements and a time range are picked without a timeline.
 import { cleanup, computed, effect, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Region } from '../api';
@@ -11,7 +11,8 @@ import { Chip } from '../ui/chip';
 import { TOUCH } from '../ui/touch';
 import { here } from '../scope';
 import { inView, pickMany, picksOf } from './feedback';
-import { hovered, near, type Near } from './preview-stage';
+import { colorsOf, hovered, near, type Near } from './preview-stage';
+import { peek } from './peek';
 import { elementIcon, elementLabel } from './labels';
 
 /** The element's name as the Studio shows it: its own name when it has one, else its id. */
@@ -72,27 +73,28 @@ export function NearbyRow() {
     <If when={found().length}>
       <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="toolbar-nearby">
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{tr('toolbar.nearby')}</Text>
-        {found().map((n) => (
-          // a long name wraps inside its chip, which keeps to a width a short name never needs
-          <View
-            class="min-w-0 max-w-56"
-            onMouseEnter={() => hovered.set({ layer: n.element, box: n.box })}
-            onMouseLeave={() => hovered()?.layer === n.element && hovered.set(null)}
-          >
-            <Chip
-              label={nameOf(n.element)}
-              icon={elementIcon(n.element)}
-              look={elementLabel(n.element)}
-              size={TOUCH ? 'lg' : undefined}
-              hint={tr('toolbar.nearby_add', { name: nameOf(n.element) })}
-              onPress={() => {
-                hovered.set(null);
-                addNearby(n);
-              }}
-              testID={`toolbar-nearby-${n.element}`}
-            />
-          </View>
-        ))}
+        {found().map((n) => {
+          const p = peek(() => ({ layer: n.element, box: n.box }));
+          return (
+            // a long name wraps inside its chip, which keeps to a width a short name never needs
+            <View class="min-w-0 max-w-56" {...p.hover}>
+              <Chip
+                label={nameOf(n.element)}
+                icon={elementIcon(n.element)}
+                look={elementLabel(n.element)}
+                colors={colorsOf()[n.element]}
+                {...p.press}
+                size={TOUCH ? 'lg' : undefined}
+                hint={tr('toolbar.nearby_add', { name: nameOf(n.element) })}
+                onPress={() => {
+                  hovered.set(null);
+                  addNearby(n);
+                }}
+                testID={`toolbar-nearby-${n.element}`}
+              />
+            </View>
+          );
+        })}
       </View>
     </If>
   );

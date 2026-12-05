@@ -1,6 +1,6 @@
 // A right-click menu, one list of items for every platform: the desktop's own menu (Menu.popup at the pointer), and on
-// the web, where that does nothing, the same items drawn by the app around what was right-clicked, with the same
-// separators, submenus and shortcuts. A view gets one with `RightMenu` (around it) or `menuOn` (its onContextMenu, the
+// the web, where that does nothing, and on touch screens (a finger held: an iPad, a phone), the same items drawn by the
+// app around what was pressed, with the same separators, submenus and shortcuts. A view gets one with `RightMenu` (around it) or `menuOn` (its onContextMenu, the
 // desktop's only: pair it with RightMenu on the web).
 import { keymap, platform, signal, Text, View, type JSX, type Signal, type ViewStyle } from 'nsh';
 import { ContextMenu, MenuItem as MenuRow, MenuSeparator, Submenu } from 'nsh/base';
@@ -34,6 +34,10 @@ export type MenuEntry =
 export type MenuEntries = readonly (MenuEntry | false | null | undefined | '' | 0)[];
 
 const WEB = platform.os === 'web';
+/** Where the app draws a RightMenu's items (nsh/base's ContextMenu): the web, which has no menu of its own, and touch
+ * screens, where a finger held on what it is about opens it (a popup by the finger on an iPad); the desktops show
+ * their own menu at the pointer. */
+const DRAWN = WEB || platform.os === 'ios' || platform.os === 'android';
 
 /** A right-click menu is open: tooltips keep away meanwhile (Hint), or they cover it. */
 export const menuShowing = signal(false);
@@ -75,7 +79,8 @@ function native(items: MenuEntries): MenuItem[] {
 export const popup = (items: MenuEntries, at?: { x: number; y: number }) => Promise.resolve(Menu.popup(native(items), at));
 
 /** What a view's onContextMenu takes: the desktop's menu at the pointer (nothing on the web, where RightMenu draws it). */
-export const menuOn = (items: () => MenuEntries) => (WEB ? undefined : (e: { pagePosition: { x: number; y: number } }) => void popup(items(), e.pagePosition));
+export const menuOn = (items: () => MenuEntries) =>
+  DRAWN ? undefined : (e: { pagePosition: { x: number; y: number } }) => void popup(items(), e.pagePosition);
 /** The old name of `menuOn`. */
 export const popMenu = menuOn;
 
@@ -134,26 +139,12 @@ function Rows(props: { items: MenuEntries }) {
   );
 }
 
-/** Opens `items` at `at` as a right click does: `onOpenChange` hears it first (so a menu about what is under the pointer
- * can pick it before its items are read) and when it closes; an empty menu opens nothing. */
-function showMenu(items: () => MenuEntries, at?: { x: number; y: number }, onOpenChange?: (open: boolean) => void) {
-  onOpenChange?.(true);
-  const now = items();
-  if (!tidy(now).length) return onOpenChange?.(false);
-  menuShowing.set(true);
-  void popup(now, at).finally(() => {
-    menuShowing.set(false);
-    onOpenChange?.(false);
-  });
-}
-
-/** A held finger (or press) that opens a RightMenu's menu from the view inside it that takes the taps (a long press
- * goes to that view, not to the menu around it): give `onLongPress` to that view and the hold to its RightMenu. */
-export type MenuHold = { open: Signal<boolean>; onLongPress: (e: { pagePosition: { x: number; y: number } }) => void };
-export function holdMenu(items: () => MenuEntries): MenuHold {
-  const open = signal(false);
-  // the desktop's and the phone's menu at the finger; on the web, RightMenu's own, opened by the app
-  return { open, onLongPress: (e) => (WEB ? open.set(true) : showMenu(items, e.pagePosition)) };
+/** A button inside a RightMenu takes a finger held on it before the menu does (the innermost view that hears presses
+ * gets the long press too): its `onLongPress={opener.hold}` opens the menu around it, given the same opener. */
+export type MenuOpener = { open: Signal<boolean>; pop?: () => void; hold: () => void };
+export function menuOpener(): MenuOpener {
+  const o: MenuOpener = { open: signal(false), hold: () => (o.pop ? o.pop() : o.open.set(true)) };
+  return o;
 }
 
 /** Wraps what is right-clicked: its menu, the system's on the desktop and drawn by the app on the web. `onOpenChange`
@@ -165,30 +156,38 @@ export function RightMenu(props: {
   /** Where it sits, for one placed by hand (a tick on the play bar). */
   style?: ViewStyle;
   onOpenChange?: (open: boolean) => void;
-  /** A held finger on the view inside that takes the taps opens it too (holdMenu). */
-  hold?: MenuHold;
+  /** Opens it from a long press of a button inside it (menuOpener). */
+  opener?: MenuOpener;
   testID?: string;
 }) {
-  if (!WEB)
+  if (!DRAWN) {
+    const show = (at?: { x: number; y: number }) => {
+      // told first, so a menu about what is under the pointer can pick it before its items are read
+      props.onOpenChange?.(true);
+      const items = props.items();
+      if (!tidy(items).length) return props.onOpenChange?.(false);
+      menuShowing.set(true);
+      void popup(items, at).finally(() => {
+        menuShowing.set(false);
+        props.onOpenChange?.(false);
+      });
+    };
+    if (props.opener) props.opener.pop = () => show();
     return (
-      <View
-        class={props.class ?? 'min-w-0'}
-        style={props.style}
-        onContextMenu={(e) => showMenu(props.items, e.pagePosition, props.onOpenChange)}
-        testID={props.testID}
-      >
+      <View class={props.class ?? 'min-w-0'} style={props.style} onContextMenu={(e) => show(e.pagePosition)} testID={props.testID}>
         {props.children}
       </View>
     );
+  }
   return (
     <ContextMenu
       class={props.class ?? 'min-w-0'}
       style={props.style}
       popupClass={POPUP}
       trigger={props.children}
-      open={props.hold ? props.hold.open() : undefined}
+      open={props.opener ? props.opener.open() : undefined}
       onOpenChange={(e) => {
-        props.hold?.open.set(e.open);
+        props.opener?.open.set(e.open);
         menuShowing.set(e.open);
         props.onOpenChange?.(e.open);
       }}

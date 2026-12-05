@@ -1,24 +1,29 @@
-// The Marketplace panel: MOGA Hub's packages, hottest first, with a search of its own; its rail switch opens it
-// straight away, where the library's 在线 section is a scope switch away. Chips filter by kind (package-kinds.ts): 全部
-// (projects too), 组件, 素材包 and 工程 (whole projects, each opened as a new project of one's own, with a button that
-// publishes this one, as the 工程 menu's item does); each card keeps its own button. Enter searches, a cleared field
-// lists everything again, and the next page comes as the list scrolls near its end. Browsing and importing need no
-// account (signing in is for publishing), so it works signed out. A card's cover or title opens the package's detail
-// view over the list (market-detail.tsx). Under the chips, the Marketplace's hot tags (market-tags.tsx), one of which
-// narrows the list. The media chips (图片, 视频, 音乐, 音效) list files one by one instead, each to see, scrub or hear
-// before importing it alone (market-media.tsx).
-import { effect, Scroll, signal, untracked, View } from 'nsh';
+// The Marketplace panel, laid out as trymoga.app/market is: the search and its order (热门, 上升最快, 最新, 下载最多,
+// 收藏最多, and 我的收藏 once signed in), the kind chips (全部, 工程, 素材包, 组件, 技能, 调色风格, 设计令牌, 规则 | 图片,
+// 视频, 音乐, 音效: package-kinds.ts), the hot tags of what a package chip shows (market-tags.tsx), one of which narrows
+// the list; then the list. 全部, 工程 and 素材包 list packages (online.tsx), the other chips items one by one
+// (market-items.tsx), each to see, scrub or hear before importing it alone; a search under 全部 finds both, the
+// packages and then every item that matches. Enter searches, a cleared field lists everything again, and the next page
+// comes as the list scrolls near its end. Browsing and importing need no account (signing in is for publishing and
+// favorites), so it works signed out. A card's cover or title opens it over the list: a package's page
+// (market-detail.tsx: its items, each to open in turn) or an item's (market-item-detail.tsx: playing, large). Its rail
+// switch opens it straight away, where the library's 在线 section is a scope switch away.
+import { cleanup, effect, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
-import { Chip, ChipGroup } from '../ui/chip';
+import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
+import { Picker } from '../ui/select';
 import { registerPanel } from '../panels';
 import { bind, onScope } from '../scope';
+import { account } from './account';
 import { MarketDetail } from './market-detail';
+import { MarketItemDetail } from './market-item-detail';
+import { ItemList, loadMoreItems, useItems, type HubItem, type ItemsFilter } from './market-items';
 import { HotTags } from './market-tags';
-import { loadMore, OnlineList, useOnline, type HubCard } from './online';
-import { filterLabel, isMediaFilter, kindIcon, kindInk, PACKAGE_FILTERS, type MediaFilter, type PackageFilter } from './package-kinds';
-import { loadMoreMedia, MediaList, useMedia } from './market-media';
+import { loadMore, MARKET_SORTS, OnlineList, useOnline, type HubCard, type HubSort } from './online';
+import { filterLabel, isItemFilter, isMediaFilter, kindIcon, kindInk, PACKAGE_FILTERS, type PackageFilter } from './package-kinds';
+import { stopSound } from './listen';
 import { startPublishWhole } from './publish';
 
 /** How near the end of the list (px) the next page is asked for: about a row of cards before it shows. */
@@ -29,78 +34,112 @@ export function MarketPane() {
   const typed = signal('');
   const query = signal('');
   const filter = signal<PackageFilter>('all');
+  /** the order, or 我的收藏 (mine) */
+  const sort = signal<HubSort | 'mine'>('hot');
   /** the hot tag the list is narrowed to ('' none) */
   const tag = signal('');
-  // the package whose detail view covers the list (which keeps its scroll underneath)
+  // the package whose page covers the list (which keeps its scroll underneath), and the item over that
   const open = signal<HubCard | null>(null);
-  const o = useOnline({ q: query, sort: 'hot', kind: filter, tag, open });
-  const media = () => isMediaFilter(filter());
-  const m = useMedia({ q: query, filter: () => (media() ? (filter() as MediaFilter) : null) });
+  const item = signal<HubItem | null>(null);
+  /** the list an item was opened from: its 导入 there marks it here too */
+  const itemFrom = signal<ReturnType<typeof useItems> | null>(null);
+  const favs = () => sort() === 'mine';
+  const order = (): HubSort => (favs() ? 'hot' : (sort() as HubSort));
+  const o = useOnline({ q: query, sort: order, favs, kind: filter, tag, open });
+  const itemChip = () => isMediaFilter(filter()) || isItemFilter(filter());
+  // one kind of item under its chip; under 全部, what a search finds of every kind after the packages
+  const listed = (): ItemsFilter | null => (favs() ? null : itemChip() ? (filter() as ItemsFilter) : filter() === 'all' && query() ? 'any' : null);
+  const openItem = (from: ReturnType<typeof useItems> | null) => (i: HubItem) => (itemFrom.set(from), item.set(i));
+  const m = useItems({ q: query, filter: listed, sort: order, onOpen: (i) => openItem(m)(i) });
   const type = (v: string) => {
     typed.set(v);
     if (!v.trim() && query()) query.set('');
   };
+  const pick = (f: PackageFilter) => {
+    filter.set(f);
+    tag.set('');
+    stopSound();
+  };
+  // signed out, 我的收藏 has nobody's to list
+  effect(() => {
+    if (!account() && untracked(favs)) sort.set('hot');
+  });
+  // leaving the panel stops what plays in it
+  cleanup(stopSound);
   // the list's height on screen and its content's: scrolled within MORE_AT of the end, the next page comes
   const view = signal(0);
   const content = signal(0);
+  const more = () => (itemChip() ? loadMoreItems(m) : o.more() ? loadMore(o) : listed() ? loadMoreItems(m) : undefined);
   const near = (y: number) => {
-    if (content() && content() - (y + view()) < MORE_AT) void (media() ? loadMoreMedia(m) : loadMore(o));
+    if (content() && content() - (y + view()) < MORE_AT) void more();
   };
   // a page that does not fill the list asks for the next one at once
   effect(() => {
     o.found();
     m.found();
-    const more = media() ? m.more() : o.more();
-    if (more && view() && content() && content() < view() + MORE_AT) untracked(() => void (media() ? loadMoreMedia(m) : loadMore(o)));
+    const left = itemChip() ? m.more() : o.more() || (!!listed() && m.more());
+    if (left && view() && content() && content() < view() + MORE_AT) untracked(() => void more());
   });
+  const sorts = () => [
+    ...MARKET_SORTS.map((s) => ({ value: s, title: tr(`market.sort.${s}`) })),
+    ...(account() ? [{ value: 'mine', title: tr('market.sort.mine'), icon: 'heart' as const }] : []),
+  ];
   return (
     <View class="flex-1 gap-(--space-2)" testID="market">
       <View class="gap-(--space-2) px-(--space-4)">
         <View class="flex-row items-center gap-(--space-2)">
-          {/* packages, then media files one by one: two groups that wrap onto a second line when the panel is narrow */}
-          <View class="min-w-0 flex-1 flex-row flex-wrap gap-(--space-2)">
-            <ChipGroup testID="market-kind">
-              {PACKAGE_FILTERS.filter((f) => !isMediaFilter(f)).map((f) => (
-                <Chip
-                  label={filterLabel(f)}
-                  icon={kindIcon(f)}
-                  ink={kindInk(f)}
-                  selected={filter() === f}
-                  onPress={() => (filter.set(f), tag.set(''))}
-                  testID={`market-kind-${f}`}
-                />
-              ))}
-            </ChipGroup>
-            <ChipGroup testID="market-media-kind">
-              {PACKAGE_FILTERS.filter(isMediaFilter).map((f) => (
-                <Chip
-                  label={filterLabel(f)}
-                  icon={kindIcon(f)}
-                  ink={kindInk(f)}
-                  selected={filter() === f}
-                  onPress={() => (filter.set(f), tag.set(''))}
-                  testID={`market-kind-${f}`}
-                />
-              ))}
-            </ChipGroup>
+          <View class="min-w-0 flex-1">
+            <TextField
+              value={typed()}
+              onChange={type}
+              onSubmit={() => query.set(typed().trim())}
+              onEscape={() => type('')}
+              label={tr('market.search')}
+              placeholder={tr(
+                filter() === 'project'
+                  ? 'market.search_projects_placeholder'
+                  : isMediaFilter(filter())
+                    ? 'market.search_media_placeholder'
+                    : 'market.search_placeholder',
+              )}
+              testID="market-search"
+            />
           </View>
-          {filter() === 'project' ? (
-            <Button label={tr('market.publish_project')} icon="upload" variant="text" size="sm" onPress={startPublishWhole} testID="market-publish-project" />
-          ) : null}
+          <Picker
+            items={sorts()}
+            value={sort()}
+            onChange={(v) => sort.set(v as HubSort | 'mine')}
+            label={tr('market.sort.label')}
+            lead="arrow-down-wide-narrow"
+            size="sm"
+            align="end"
+            testID="market-sort"
+          />
         </View>
-        {/* tags narrow packages; a media chip lists files, which the Hub does not list by tag */}
-        {media() ? null : <HotTags kind={filter} picked={tag} onPick={tag.set} testID="market-tags" />}
-        <TextField
-          value={typed()}
-          onChange={type}
-          onSubmit={() => query.set(typed().trim())}
-          onEscape={() => type('')}
-          label={tr('market.search')}
-          placeholder={tr(
-            filter() === 'project' ? 'market.search_projects_placeholder' : media() ? 'market.search_media_placeholder' : 'market.search_placeholder',
-          )}
-          testID="market-search"
-        />
+        {/* 我的收藏 lists packages: the chips are for browsing the Hub */}
+        {favs() ? null : (
+          <View class="flex-row items-center gap-(--space-2)">
+            <View class="min-w-0 flex-1 flex-row flex-wrap gap-(--space-1)" testID="market-kind">
+              {PACKAGE_FILTERS.map((f) => (
+                <Chip
+                  label={filterLabel(f)}
+                  icon={kindIcon(f)}
+                  ink={kindInk(f)}
+                  selected={filter() === f}
+                  onPress={() => pick(f)}
+                  testID={`market-kind-${f}`}
+                />
+              ))}
+            </View>
+            {filter() === 'project' ? (
+              <Button label={tr('market.publish_project')} icon="upload" variant="text" size="sm" onPress={startPublishWhole} testID="market-publish-project" />
+            ) : null}
+          </View>
+        )}
+        {/* tags are a package's: not for favorites, one kind of item or media files one by one */}
+        {favs() || itemChip() ? null : (
+          <HotTags kind={() => (filter() === 'bundle' || filter() === 'project' ? filter() : undefined)} picked={tag} onPick={tag.set} testID="market-tags" />
+        )}
       </View>
       <Scroll
         class="flex-1"
@@ -110,9 +149,32 @@ export function MarketPane() {
         onScroll={bind((e) => near(e.offset.y))}
         onLayout={bind((e) => view.set(e.bounds.size.height))}
       >
-        <View onLayout={bind((e) => content.set(e.bounds.size.height))}>{media() ? <MediaList m={m} /> : <OnlineList o={o} />}</View>
+        <View class="gap-(--space-3)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
+          {itemChip() ? (
+            <ItemList m={m} empty={{ title: tr(sort() === 'rising' && !query() ? 'market.empty_rising' : 'market.empty') }} />
+          ) : (
+            <>
+              <OnlineList o={o} quiet={() => listed() === 'any' && !!m.found()?.length} />
+              {/* a search under 全部 finds single items too: a sound, a component, a skill of any package */}
+              {listed() === 'any' && m.found()?.length ? (
+                <View class="gap-(--space-2)" testID="market-found-items">
+                  <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('market.found_items')}</Text>
+                  <ItemList m={m} />
+                </View>
+              ) : null}
+            </>
+          )}
+        </View>
       </Scroll>
-      {open() ? <MarketDetail o={o} open={open} /> : null}
+      {open() ? (
+        <MarketDetail
+          o={o}
+          open={open}
+          onItem={openItem(null)}
+          onTag={(t) => (pick(filter() === 'project' || filter() === 'bundle' ? filter() : 'all'), tag.set(t))}
+        />
+      ) : null}
+      {item() ? <MarketItemDetail item={item} from={itemFrom() ?? undefined} onPackage={(c) => open.set(c)} /> : null}
     </View>
   );
 }

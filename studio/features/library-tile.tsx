@@ -5,7 +5,7 @@ import { t as tr } from 'nsh/i18n';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { concentric } from '../ui/shape';
-import { popMenu, RightMenu, type MenuHold } from '../ui/menu';
+import { popMenu, RightMenu, type MenuOpener } from '../ui/menu';
 import { folderMenu } from './assets-actions';
 import { dropFill, dropProps, enter, renameFolder } from './assets-folders';
 import { newName, renaming } from './assets-library';
@@ -99,8 +99,8 @@ export function TileRow(props: {
 export function TileCard(props: {
   fill: string;
   onContextMenu?: ReturnType<typeof popMenu>;
-  /** A held finger (or press) on a card pressed whole: its menu (ui/menu's holdMenu). */
-  onLongPress?: MenuHold['onLongPress'];
+  /** A held finger (or press) on a card pressed whole: its menu (ui/menu's menuOpener). */
+  onLongPress?: MenuOpener['hold'];
   width: number;
   hold?: object;
   testID: string;
