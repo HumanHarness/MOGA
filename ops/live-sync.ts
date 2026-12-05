@@ -35,7 +35,9 @@ export type Socket = {
 export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
 /** joining: this copy has nothing of the project yet (a new device), so it shows 同步中 and takes no edits until the
  * room's project arrives. */
-export type SyncStatus = { room: string; state: SyncState; rev: number; joining?: true; error?: string };
+/** dropped: how many of this copy's changes the room could not apply since it started (an element another copy
+ * deleted meanwhile); they stay in this copy's history. */
+export type SyncStatus = { room: string; state: SyncState; rev: number; joining?: true; dropped?: number; error?: string };
 /** What the room and this copy last agreed on. */
 export type Agreed = { rev: number; files: Files };
 
@@ -85,6 +87,7 @@ export class LiveSync {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private retry = 0;
   private stopped = false;
+  private dropped = 0;
   state: SyncState = 'connecting';
   error?: string;
 
@@ -111,7 +114,14 @@ export class LiveSync {
     this.socket = null;
   }
   status(): SyncStatus {
-    return { room: this.room, state: this.state, rev: this.rev, ...(this.shadow ? {} : { joining: true }), ...(this.error ? { error: this.error } : {}) };
+    return {
+      room: this.room,
+      state: this.state,
+      rev: this.rev,
+      ...(this.shadow ? {} : { joining: true }),
+      ...(this.dropped ? { dropped: this.dropped } : {}),
+      ...(this.error ? { error: this.error } : {}),
+    };
   }
   /** Resolves once everything this copy has to do with the files so far is done. */
   idle(): Promise<void> {
@@ -236,7 +246,8 @@ export class LiveSync {
           const mine = diffFiles(this.shadow, this.read(this.dirty), this.dirty);
           this.shadow = m.files;
           const next = this.pick(files);
-          applyAll(next, mine);
+          // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
+          this.dropped += mine.length - applyAll(next, mine).length;
           this.writeLocal(files, next, true);
         }
         this.rev = m.rev;
@@ -268,7 +279,10 @@ export class LiveSync {
     }
     if (m.t === 'applied') {
       if (!(await this.applyRemote(m))) return;
-      if (m.by === this.you && m.seq === this.waiting) this.waiting = 0;
+      if (m.by === this.you && m.seq === this.waiting) {
+        this.waiting = 0;
+        this.dropped += m.dropped ?? 0;
+      }
       this.emit();
       this.agreed();
       await this.flush();
@@ -291,7 +305,8 @@ export class LiveSync {
       applyAll(shadow, m.changes);
       this.rev = m.rev;
       const next = this.pick(files);
-      applyAll(next, mine);
+      // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
+      this.dropped += mine.length - applyAll(next, mine).length;
       // this copy's own change, answered, is already on disk and in its history: nothing to record
       this.writeLocal(files, next, m.by === this.you ? false : true, m.from);
       for (const f of this.dirty) if (same(shadow[f], next[f])) this.dirty.delete(f);

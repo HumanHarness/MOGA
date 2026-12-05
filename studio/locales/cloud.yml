@@ -511,3 +511,13 @@ cloud.status_offline:
   de: 'Offline'
   fr: 'Hors ligne'
   pt: 'Offline'
+cloud.live_dropped:
+  en: '%{n} changes made while offline could not be applied: what they changed was deleted on another device. They are still in the version history.'
+  zh: '%{n} 处修改没能应用：离线时改的内容已在另一台设备上删除。它们仍在版本历史里。'
+  zh-Hant: '%{n} 處修改沒能套用：離線時改的內容已在另一台裝置上刪除。它們仍在版本紀錄裡。'
+  ja: 'オフライン中の変更 %{n} 件を適用できませんでした：変更した内容が別のデバイスで削除されています。バージョン履歴には残っています。'
+  ko: '오프라인 중 변경 %{n}건을 적용하지 못했습니다: 바꾼 내용이 다른 기기에서 삭제되었습니다. 버전 기록에는 남아 있습니다.'
+  es: 'No se pudieron aplicar %{n} cambios hechos sin conexión: lo que cambiaban se eliminó en otro dispositivo. Siguen en el historial de versiones.'
+  de: '%{n} offline gemachte Änderungen ließen sich nicht anwenden: Was sie änderten, wurde auf einem anderen Gerät gelöscht. Sie bleiben im Versionsverlauf.'
+  fr: '%{n} changements faits hors ligne n’ont pas pu s’appliquer : ce qu’ils modifiaient a été supprimé sur un autre appareil. Ils restent dans l’historique des versions.'
+  pt: '%{n} mudanças feitas offline não puderam ser aplicadas: o que mudavam foi apagado em outro dispositivo. Continuam no histórico de versões.'

@@ -8,7 +8,8 @@
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
 //   room → copy   { t: 'state', you, rev, files }      the whole project (on hello and resync)
 //                 { t: 'catchup', you, rev, applied }  what changed since the rev a copy said it has (on hello)
-//                 { t: 'applied', rev, by, seq, changes }   one change applied (by: the copy it came from)
+//                 { t: 'applied', rev, by, seq, changes, dropped? }   one change applied (by: the copy it came from;
+//                                                     dropped: how many of its changes found what they change gone)
 //                 { t: 'error', error }
 //
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
@@ -78,7 +79,8 @@ export class RoomCore {
       const touched = new Set(applied.map((c) => c.file));
       // where it came from is passed on as the copy said it, for the other copies' histories; the room keeps none of it
       const from = origin(m.from);
-      const msg: Applied = { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied, ...(from ? { from } : {}) };
+      const dropped = m.changes.length - applied.length;
+      const msg: Applied = { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied, ...(from ? { from } : {}), ...(dropped ? { dropped } : {}) };
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg);
       return [{ to: 'all', msg }];
     }

@@ -255,6 +255,34 @@ test('a copy further behind than the room keeps gets the whole project; a new co
   two.stop();
 });
 
+test('offline edits replay on the project as it is now; one to an element deleted meanwhile is dropped and counted', async () => {
+  const { room, one, two } = await pair();
+  room.drop();
+  await settle();
+  one.stop();
+  // away: this copy moves a and changes b; the other copy deletes b
+  const mine = structuredClone(comp);
+  mine.scenes[0]!.layers[0]!.props.x = 50;
+  mine.scenes[0]!.layers[1]!.props.x = 60;
+  write(one, 'compositions/main.json', mine);
+  await new Promise((r) => setTimeout(r, 1300));
+  await settle();
+  const theirs = structuredClone(comp);
+  theirs.scenes[0]!.layers.splice(1, 1);
+  write(two, 'compositions/main.json', theirs);
+  await settle();
+  one.start();
+  await settle();
+  for (const s of [one, two])
+    assert.deepEqual(
+      read(s.dir, 'compositions/main.json').scenes[0].layers.map((l: { id: string; props: { x: number } }) => [l.id, l.props.x]),
+      [['a', 50]],
+    );
+  assert.equal(one.status().dropped, 1);
+  one.stop();
+  two.stop();
+});
+
 test('someone else is turned away', async () => {
   const room = memoryRoom();
   const one = new LiveSync(project({ 'moga.json': { name: 'P' } }), 'room-0002', {

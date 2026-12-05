@@ -27,8 +27,9 @@ export type Origin = {
 
 /** What a copy says to its room (hub/room.ts has the whole conversation). */
 export type ToRoom = { t: 'hello'; token?: string; rev?: number } | { t: 'change'; seq: number; changes: Change[]; from?: Origin } | { t: 'resync' };
-/** One change a room applied, as it tells every copy. */
-export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin };
+/** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
+ * they changed was removed meanwhile). */
+export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number };
 /** What a room says to a copy. */
 export type FromRoom =
   | { t: 'state'; you: string; rev: number; files: Files }

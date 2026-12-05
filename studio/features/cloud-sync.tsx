@@ -17,7 +17,9 @@ import { account } from './account';
 import { when } from './history';
 
 type Last = { state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error'; at: string; theirs?: string; error?: string };
-type Live = { state: 'off' } | { state: 'connecting' | 'live' | 'offline' | 'error'; room: string; rev: number; joining?: true; error?: string };
+type Live =
+  | { state: 'off' }
+  | { state: 'connecting' | 'live' | 'offline' | 'error'; room: string; rev: number; joining?: true; dropped?: number; error?: string };
 type Status = {
   auto: boolean;
   live: boolean;
@@ -45,6 +47,7 @@ const load = (w = here()) =>
 /** Asks again what the project's last sync did; a new conflict says so once, with what the person can do. */
 onScope((s) => {
   let told = '';
+  let dropped = 0;
   const ask = () => {
     if (s.closed) return;
     // not on the start screen, nor before it is known whether it shows (null): it asks about the project
@@ -53,6 +56,10 @@ onScope((s) => {
       s.run(() => {
         const l = status()?.liveSync;
         setTimeout(ask, status()?.syncing || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY);
+        // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
+        const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
+        if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
+        dropped = n;
         const last = status()?.auto ? status()?.last : null;
         if (last?.state !== 'conflict' || last.theirs === told) return;
         told = last.theirs ?? last.at;
