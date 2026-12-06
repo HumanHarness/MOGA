@@ -31,7 +31,7 @@ const row = (app: App) => [
   ...['play', 'clock-chip', 'comment-frame', 'volume', 'loop', 'playbar'].map((id) => app.layout(`id:${id}`)!).map((r) => `${r.x},${r.y},${r.width}`),
   `tool-row ${app.layout('id:tool-row')!.height}`,
 ];
-/** The play row on one line: the loop button level with play. */
+/** The controls under the play bar on one line: the loop button level with play. */
 const oneLine = (app: App) => {
   const mid = (id: string) => app.layout(`id:${id}`)!.y + app.layout(`id:${id}`)!.height / 2;
   return Math.abs(mid('loop') - mid('play')) < 2;

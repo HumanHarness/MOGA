@@ -25,9 +25,9 @@ import { VisibilityBadge } from './visibility';
  * above the track (`KeyRow`), and dragging time stops at one near the pointer (`snapTo`); in a compare tab, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
  * (`TrimBar`); under the track, which seconds are baked (`BakeBar`). The preview's own (`badge`) carries the what-is-hidden
- * chip above its right end (visibility.tsx). It sits in the preview's one play row, between the play button and the
- * clock, and takes all the width they leave; rows of moments over the track (keyframes, then what was said) stack above
- * it and never move the track or the controls beside it. */
+ * chip above its right end (visibility.tsx). It is a line of its own under the frame, as wide as the preview, over the
+ * row of controls; rows of moments over the track (keyframes, then what was said) stack above it, growing the bar
+ * upward, and never move the track or the controls under it. */
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
   const width = signal(0);
@@ -38,7 +38,8 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
   return (
     // the bar is a column with the track at its foot: rows that mark moments on the track stack above it, nearest
     // first (the keyframes, then what was said), each only when it has something, as wide as the track so a moment
-    // stands over its time; the controls beside it line up with the track, not with the column
+    // stands over its time: a row goes here, before the track's row, takes `from` and `to` and lays its marks out on
+    // its own width, as KeyRow does
     <View class="min-w-0 flex-1 justify-end gap-(--space-1)" onLayout={(e) => height.set(e.bounds.size.height)}>
       {/* an element's tab with keyframes: one diamond per moment, over the track (param-keys.tsx) */}
       <KeyRow from={from()} to={end()} />

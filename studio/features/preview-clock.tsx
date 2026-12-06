@@ -1,4 +1,4 @@
-// The preview's clock, in its play row after the bar: where the playhead is, as a time or a frame number, and a field
+// The preview's clock, at the right of its control row under the play bar: where the playhead is, as a time or a frame number, and a field
 // that takes one to go to. Split from preview.tsx.
 import { signal, Text, View, type InputRef } from 'nsh';
 import { Button as Press, Input } from 'nsh/base';

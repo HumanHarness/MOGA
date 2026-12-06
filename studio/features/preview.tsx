@@ -588,22 +588,12 @@ function StageSkeleton() {
 
 /** The frame's inset from the preview's sides (--space-7), and from its top when there is room. */
 const FRAME_INSET = 24;
-/** How wide the play row must be for 批注 to say its name; narrower, it is its icon and the bar keeps the room. */
-const ROW_WORDS = 560;
-/** The least width the play bar keeps in the row (px): with less (a narrow preview), it takes a line of its own above it. */
-const BAR_MIN = 140;
-/** The play button's width and the row's gap (px), for the room the bar has left. */
-const PLAY_W = 40;
-const ROW_GAP = 12;
+/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
+const ROW_WORDS = 480;
 
 export function PreviewPane() {
   const jump = signal('');
   const rowWidth = signal(0);
-  // what follows the bar in the row (the clock to the loop): its width is the same wherever the bar is, so the bar
-  // takes a line of its own only when it truly has no room, and never flickers between the two; in a stage narrower
-  // still (a preview beside its tab column), they wrap under each other rather than run under the column
-  const restWidth = signal(0);
-  const barAbove = () => rowWidth() > 0 && rowWidth() - PLAY_W - restWidth() - 2 * ROW_GAP < BAR_MIN;
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
   const size = computed(() => {
@@ -681,36 +671,23 @@ export function PreviewPane() {
                 <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
                   {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
                   <CompareBar end={<RevertButton />} />
-                  {/* a row too narrow to hold the bar: it runs above, the whole width */}
-                  <If when={barAbove()}>
-                    <View class="flex-row">
-                      <PlayBar d={d()} onDown={takeKeys} badge />
-                    </View>
-                  </If>
-                  {/* one row: play, the bar (all the width left), the clock, 批注, how loud, looping; lined up at their foot, so
-                  rows over the bar's track grow it upward and the controls stay level with the track */}
-                  <View class="flex-row items-end gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
-                    <IconButton
-                      icon={playing() ? 'pause' : 'play'}
-                      label={playing() ? tr('preview.pause') : tr('preview.play')}
-                      variant="filled"
-                      onPress={() => playing.set(!playing())}
-                      testID="play"
-                    />
-                    <If when={!barAbove()} else={<View class="flex-1" />}>
-                      <PlayBar d={d()} onDown={takeKeys} badge />
-                    </If>
-                    <View
-                      class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)"
-                      onLayout={(e) => restWidth.set(e.bounds.size.width)}
-                      testID="tool-row-rest"
-                    >
-                      {/* an element's tab with keyframes: to the one before and after, which value the keyframe row follows,
-                    and snapping (param-keys.tsx) */}
-                      <SnapToggle />
-                      <Clock jump={jump()} onJump={jump.set} />
+                  {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}
+                  <View class="flex-row">
+                    <PlayBar d={d()} onDown={takeKeys} badge />
+                  </View>
+                  {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
+                  heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
+                  <View class="flex-row flex-wrap items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
+                    <View class="flex-row items-center gap-(--space-3)" testID="tool-row-start">
+                      <IconButton
+                        icon={playing() ? 'pause' : 'play'}
+                        label={playing() ? tr('preview.pause') : tr('preview.play')}
+                        variant="filled"
+                        onPress={() => playing.set(!playing())}
+                        testID="play"
+                      />
                       {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is; its hint names
-                    its key (C, or what the person set in Settings); in a narrow row, its icon alone */}
+                    its key (C, or what the person set in Settings); as tall as play, and in a narrow row its icon alone */}
                       <If when={composition()}>
                         <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
                           <If
@@ -729,13 +706,17 @@ export function PreviewPane() {
                               label={tr('common.comment')}
                               icon="message-square-plus"
                               variant="tonal"
-                              size="sm"
                               onPress={commentOnPreviewed}
                               testID="comment-frame"
                             />
                           </If>
                         </View>
                       </If>
+                    </View>
+                    <View class="min-w-0 shrink grow flex-row flex-wrap items-center justify-end gap-(--space-3)" testID="tool-row-rest">
+                      {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
+                      <SnapToggle />
+                      <Clock jump={jump()} onJump={jump.set} />
                       {/* how loud it is heard here (never what is exported), and looping */}
                       <PlayOptions />
                     </View>

@@ -1,9 +1,10 @@
-// The preview's play row and header. Under the frame, one row: play, the bar, the clock, 批注, the volume chip and the
-// loop button; in a preview too narrow for the bar to keep its room, the bar runs on a line of its own just above, and
-// in a stage narrower than the controls they wrap under it. The volume chip shows how loud it is heard; dragged
-// sideways it goes up to 150%, a tap mutes and a second plays at 100% again, all remembered. In the header, up a level
-// and the pick switches; in a narrow preview the switches fold into one settings button that opens them in words. At a
-// desktop's size, an iPad's (the preview beside the conversation) and a narrow window's, light and dark.
+// The preview's play bar and controls, and its header. Under the frame, the play bar on a line of its own, the
+// preview's whole width; under it the controls: play and 批注 (as tall as play) at the left, the clock, the volume chip
+// and the loop button at the right; in a stage narrower than the controls the right group wraps under, still inside it.
+// The volume chip shows how loud it is heard; dragged sideways it goes up to 150%, a tap mutes and a second plays at
+// 100% again, all remembered. In the header, up a level and the pick switches; in a narrow preview the switches fold
+// into one settings button that opens them in words. At a desktop's size, an iPad's (the preview beside the
+// conversation) and a narrow window's, light and dark.
 // nsh test --target web test/volume.test.tsx, against a seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
@@ -27,33 +28,36 @@ const SIZES = { desktop: { width: 1440, height: 900 }, ipad: { width: 1180, heig
 type App = Awaited<ReturnType<typeof open>>;
 const label = (app: App, id: string) => app.accessibility(`id:${id}`)?.label ?? '';
 const mid = (app: App, id: string) => app.layout(`id:${id}`)!.y + app.layout(`id:${id}`)!.height / 2;
-const CONTROLS = ['play', 'clock-chip', 'comment-frame', 'volume', 'loop'];
-/** Play, the clock, 批注, the volume and the loop button on one line, with the bar on it or, when the row would leave it
- * too little room, on a line of its own just above, as wide as the row. */
-const oneLine = (app: App, barAbove: boolean) => {
-  const row = CONTROLS.every((id) => Math.abs(mid(app, id) - mid(app, 'play')) < 2);
+const CONTROLS = ['play', 'comment-frame', 'clock-chip', 'volume', 'loop'];
+/** The bar above the controls, as wide as their row; play leftmost with 批注 beside it at the same height, the loop
+ * button at the row's right end; every control inside the row (none run on under the tab column, where presses would
+ * not reach them); and, with `line`, all of them on one line. */
+const laidOut = (app: App, line: boolean) => {
   const bar = app.layout('id:playbar')!;
   const tools = app.layout('id:tool-row')!;
-  if (!barAbove) return row && Math.abs(mid(app, 'playbar') - mid(app, 'play')) < 2;
-  return row && bar.y + bar.height <= tools.y + 1 && bar.width > tools.width * 0.9;
-};
-/** The stage at its narrowest, beside the tab column: the bar above, and the controls wrapped under it, each inside the
- * stage's width rather than run on under the tab column, where they could not be pressed. */
-const wrapped = (app: App) => {
-  const bar = app.layout('id:playbar')!;
-  const tools = app.layout('id:tool-row')!;
+  const play = app.layout('id:play')!;
+  const annotate = app.layout('id:comment-frame')!;
+  const loop = app.layout('id:loop')!;
+  const inside = CONTROLS.every((id) => {
+    const r = app.layout(`id:${id}`)!;
+    return r.x >= tools.x - 1 && r.x + r.width <= tools.x + tools.width + 1;
+  });
   return (
     bar.y + bar.height <= tools.y + 1 &&
-    CONTROLS.every((id) => {
-      const r = app.layout(`id:${id}`)!;
-      return r.x >= tools.x - 1 && r.x + r.width <= tools.x + tools.width + 1;
-    })
+    bar.width > tools.width * 0.95 &&
+    Math.abs(play.x - tools.x) < 2 &&
+    annotate.x > play.x + play.width &&
+    Math.abs(annotate.height - play.height) < 1 &&
+    Math.abs(mid(app, 'comment-frame') - mid(app, 'play')) < 2 &&
+    Math.abs(loop.x + loop.width - (tools.x + tools.width)) < 2 &&
+    inside &&
+    (!line || CONTROLS.every((id) => Math.abs(mid(app, id) - mid(app, 'play')) < 2))
   );
 };
 
 for (const [size, box] of Object.entries(SIZES))
   for (const colorScheme of ['light', 'dark'] as const)
-    test(`the play row is one line and the volume chip mutes and turns up (${size}, ${colorScheme})`, async () => {
+    test(`the play bar runs over the controls and the volume chip mutes and turns up (${size}, ${colorScheme})`, async () => {
       const app = await open('../App.tsx', {
         locale: 'zh-CN',
         ...box,
@@ -64,14 +68,13 @@ for (const [size, box] of Object.entries(SIZES))
       await app.waitFor('id:stage-ready', { timeout: 20000 });
       await quiet(app);
       await app.screenshot(out(`volume-${size}-${colorScheme}`));
-      // beside the conversation on an iPad, the row leaves the bar too little room: it runs above; in a narrow window
-      // the stage is at its narrowest and the controls wrap under it
-      const above = size !== 'desktop';
-      const fits = () => (size === 'narrow' ? wrapped(app) : oneLine(app, above));
+      // at a desktop's and an iPad's size the controls are one line; in a narrow window the stage is at its narrowest
+      // and the right group wraps under play, still at the right
+      const fits = () => laidOut(app, size !== 'narrow');
       expect(fits()).toBe(true);
-      // the bar takes the width the rest leave, left of the clock, and never less than a useful length
-      if (!above) expect(app.layout('id:playbar')!.x).toBeLessThan(app.layout('id:clock-chip')!.x);
-      expect(app.layout('id:playbar')!.width).toBeGreaterThan(140);
+      // the clock, the volume and the loop in that order at the right
+      if (size !== 'narrow') expect(app.layout('id:clock-chip')!.x).toBeLessThan(app.layout('id:volume')!.x);
+      expect(app.layout('id:volume')!.x).toBeLessThan(app.layout('id:loop')!.x);
       // the level it had last time, on the chip
       expect(label(app, 'volume')).toBe('音量 60%');
       expect(app.shows('id:volume >> text:60%')).toBe(true);
