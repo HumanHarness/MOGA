@@ -15,6 +15,28 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 async function settle() {
   for (let i = 0; i < 20; i++) await tick();
 }
+/** Waits until cond holds, at most ms: a folder watcher (FSEvents on a Mac) can take far longer than a few ticks to
+ * report a write while the whole suite runs at once. */
+async function until(cond: () => boolean, ms = 5000) {
+  for (const end = Date.now() + ms; !cond() && Date.now() < end;) await tick();
+}
+/** Watches a copy's folder for live sync, once the watcher reports writes: FSEvents starts a moment after fs.watch
+ * returns, and a write made before then is never reported. A file in out/, which live sync does not carry, shows when. */
+async function watching(sync: LiveSync): Promise<() => void> {
+  const probe = path.join(sync.dir, 'out', 'watch-probe');
+  fs.mkdirSync(path.dirname(probe), { recursive: true });
+  let seen = false;
+  const stop = writes.watch(sync.dir, (abs) => {
+    if (abs === probe) seen = true;
+    sync.noteWrite(abs);
+  });
+  for (const end = Date.now() + 10_000; !seen && Date.now() < end;) {
+    fs.writeFileSync(probe, String(Date.now()));
+    await until(() => seen, 200);
+  }
+  assert.ok(seen, 'the folder watcher started');
+  return stop;
+}
 
 function memoryRoom(owner = 'u1', keep = LOG) {
   let saved = { rev: 0, owner: null as string | null, files: {} as Files };
@@ -286,12 +308,12 @@ test('offline edits replay on the project as it is now; one to an element delete
 
 test('a file changed outside MOGA (an editor, git) is sent, and what the room wrote here is not sent back', async () => {
   const { one, two } = await pair();
-  const stop = [writes.watch(one.dir, (abs) => one.noteWrite(abs)), writes.watch(two.dir, (abs) => two.noteWrite(abs))];
+  const stop = [await watching(one), await watching(two)];
   // an editor saves the composition on the first computer: nothing tells live sync but the folder
   const edited = structuredClone(comp);
   edited.meta.title = 'saved in an editor';
   fs.writeFileSync(path.join(one.dir, 'compositions/main.json'), JSON.stringify(edited, null, 2) + '\n');
-  for (let i = 0; i < 40 && read(two.dir, 'compositions/main.json').meta.title !== 'saved in an editor'; i++) await tick();
+  await until(() => read(two.dir, 'compositions/main.json').meta.title === 'saved in an editor');
   assert.equal(read(two.dir, 'compositions/main.json').meta.title, 'saved in an editor');
   // the second computer's watcher saw the room's write too: nothing goes back, so the revision stays
   await new Promise((r) => setTimeout(r, 200));
@@ -446,7 +468,7 @@ test("a message to a chat from another device runs on the chat's home device, on
   assert.ok(heard.includes('c1'), 'the Studio hears that the chat it shows changed');
   // the Mac comes back: it runs both, one after the other, and the browser gets the conversation
   home.start();
-  for (let i = 0; i < 100 && read(browser.dir, 'chats/c1.json').messages.length < 4; i++) await tick();
+  await until(() => read(browser.dir, 'chats/c1.json').messages.length >= 4);
   await home.idle();
   await settle();
   assert.deepEqual(ran, ['one', 'two']);

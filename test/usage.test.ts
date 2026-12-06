@@ -219,7 +219,8 @@ test("a period by project, latest used first: each project's cost, the models it
   // the projects add up to the period
   assert.equal(Math.round(r.projects.reduce((s, p) => s + p.cost, 0) * 1e6), Math.round(r.totals.cost * 1e6));
   assert.equal(promo.last, new Date(2026, 11, 1, 12).toISOString());
-  assert.equal((await run('usage', {})).projects.length, 3);
+  // the operation is the same report, over the 7 days up to the real now (the calls above may have left it by then)
+  assert.deepEqual((await run('usage', {})).projects, usageReport({ period: '7d' }).projects);
   // one project's calls alone: the whole report narrows to it
   const one = usageReport({ period: '7d', project: 'Launch', now });
   assert.deepEqual([one.totals.calls, one.totals.cost, one.projects.map((p) => p.project)], [1, 5, ['Launch']]);
