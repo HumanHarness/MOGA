@@ -1,6 +1,6 @@
 ---
 name: verify-stage-hello
-description: Model-check that the Studio's preview always gets its stage page running and drawn, and that library covers never start while it loads. Use when a change touches studio/features/preview-stage.ts (stageHtml fetch, attachStage, releaseStage, detachStage, the watchdog, helloWait, owed, retry, onMessage hello/loaded, load), StageView in studio/features/preview.tsx, studio/background.ts (later, work, look, holdWhile), or studio/features/library-cover.tsx, or when the preview stays on 预览加载中 with "stage page: fetched, never said hello".
+description: Model-check that the Studio's preview always gets its stage page running and drawn, and that library covers never start while it loads. Use when a change touches studio/features/preview-stage.ts (stageHtml fetch, attachStage, releaseStage, detachStage, the watchdog, helloWait, owed, retry, onMessage hello/loaded, load), StageView in studio/features/stage-view.tsx, studio/background.ts (later, work, look, holdWhile), or studio/features/library-cover.tsx, or when the preview stays on 预览加载中 with "stage page: fetched, never said hello".
 ---
 
 # Verify the stage's hello
@@ -44,7 +44,7 @@ These are the rules the code keeps, each with the config that shows it is needed
 - **A watchdog, not a timer** (`Watch`; `PR574`, `Timers`). Every second, while the preview has a page (`st().web`), it checks whether the page owes an answer (`owed()`: its hello, or the answer to the newest load handed to it) and has said nothing for `helloWait`. If so, it starts the page again (`helloAt = 0`, `retry`), with no limit. Any message from the page counts as life, and silence is measured from the page's start, its last message or the last load sent, whichever is latest. A timer armed per fetch ran out on the start screen; a timer for the hello alone never caught a page that stopped after it.
 - **A wait that keeps growing** (`Grow`, `NoGrow`). `helloWait` doubles from 8 s up to 2 min, and a load gets one step more (16 s to start). With a 30 s ceiling, a page that needed longer was cut every time.
 - **The count resets only once the page draws** (`ResetAtHello`). `restarts` goes back to 0 at `loaded` (or at a hello when there is nothing to show). Reset at every hello, a load slower than the wait would be cut, start again, say hello, and be cut again forever.
-- **A web view that goes is released** (`Release`, `NoRelease`). `StageView` in `preview.tsx` calls `releaseStage` on unmount, which clears `st().web`, `helloAt` and `ready` unless a newer web view has already attached. Otherwise the covers' hold kept waiting on a page that was gone.
+- **A web view that goes is released** (`Release`, `NoRelease`). `StageView` (`studio/features/stage-view.tsx`) calls `releaseStage` on unmount, which clears `st().web`, `helloAt` and `ready` unless a newer web view has already attached. Otherwise the covers' hold kept waiting on a page that was gone.
 - **Covers hold while the preview loads** (`Hold`, `NoHold`). `holdWhile` in `preview-stage.ts` counts as busy any preview that has a web view and a target, is not ready, has not failed, and is not comparing.
 
 ## Replay on a real build
@@ -68,7 +68,7 @@ By default this replays the late-open path that `PR574` finds. It opens the tab 
 | Model part | Code |
 | --- | --- |
 | `Fetch` | `preview-stage.ts`: the effect that fetches `${base}/runtime/stage.html`, sets `startedAt` and `stageHtml` |
-| `Mount`, `Unmount`, `Release` | `StageView` in `preview.tsx` (`attachStage`, `releaseStage` on cleanup), `detachStage` and `phone-stage.tsx`; `view` is the web view in the page, `mounted` is `st().web` |
+| `Mount`, `Unmount`, `Release` | `StageView` (`studio/features/stage-view.tsx`) (`attachStage`, `releaseStage` on cleanup), `detachStage` and `phone-stage.tsx`; `view` is the web view in the page, `mounted` is `st().web` |
 | `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`) |
 | `Answer`, `Edit` | `onMessage` loaded for the newest `seq` (`restarts = 0`), and the effect on `revision()` that calls `load()` (`send` sets `sentSeq`, `sentAt`) |
 | `Watchdog`, `Owes`, `TooQuiet`, `Grow`, `ResetAtHello` | the watchdog effect (`WATCH_MS`, `HELLO_MS`, `helloWait`, `owed`, `heardAt`), `retry()` |

@@ -25,7 +25,7 @@ EXTENDS Naturals
 CONSTANTS
     Watch,       \* TRUE: the watchdog (the code): every second, a page that owes an answer and has been silent too long is
                  \* started again, whatever it owes; FALSE: the hello timer before it (Cap, ArmOnMount below)
-    Release,     \* TRUE: a web view that goes clears st().web (preview.tsx StageView, releaseStage)
+    Release,     \* TRUE: a web view that goes clears st().web (stage-view.tsx StageView, releaseStage)
     ResetAtHello,\* TRUE: the restart count goes back to 0 at a hello; FALSE: only once the page draws (Answer)
     Cap,         \* TRUE: a silent page is started again at most twice (the code before #574)
     ArmOnMount,  \* TRUE: a new stage page (attachStage) arms the hello timer too, not only the stageHtml fetch

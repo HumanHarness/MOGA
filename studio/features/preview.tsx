@@ -3,7 +3,7 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { cleanup, computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ViewRef, type WebViewRef } from 'nsh';
+import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
 import { keyLabel } from '../shortcuts';
@@ -12,7 +12,7 @@ import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
-import { base, op, WEB } from '../api';
+import { op, WEB } from '../api';
 import {
   asset,
   composition,
@@ -59,17 +59,15 @@ import { MediaNote, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
+import { StageView } from './stage-view';
 import {
   SLOW_MS,
-  attachStage,
-  releaseStage,
   copyDiagnosis,
   failed,
   followed,
   hit,
   hovered,
   loadProgress,
-  onMessage,
   picksKey,
   post,
   ready,
@@ -77,7 +75,6 @@ import {
   slow,
   st,
   stageHtml,
-  stageSrc,
   trace,
   type Picked,
 } from './preview-stage';
@@ -577,29 +574,6 @@ function DocStage(props: { item: string }) {
 
 /** The frame while the stage loads: a pulsing block at the composition's size with its name, format and how far the load
  * is, then why it waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
-/** The preview's stage page. Gone (a text, a picture or a compare shown instead, or started again), it is released:
- * nothing waits on a page that is no longer there (the covers' hold, the watchdog). */
-function StageView() {
-  const w = here();
-  let mine: WebViewRef | null = null;
-  cleanup(() => w.run(() => releaseStage(mine)));
-  return (
-    <WebView
-      ref={bind((r: WebViewRef | null) => {
-        if (r) mine = r;
-        attachStage(r);
-      })}
-      src={stageSrc() || undefined}
-      html={stageSrc() ? undefined : stageHtml()}
-      baseUrl={`${base()}/runtime/stage.html`}
-      scrollable={false}
-      onMessage={bind((e) => onMessage(e.data))}
-      class="absolute inset-0"
-      testID="stage"
-    />
-  );
-}
-
 function StageSkeleton() {
   const pulse = createMotion({ initial: { opacity: 1 } });
   void pulse.play({ keyframes: { opacity: [1, 0.55, 1] }, duration: 1600, iterations: 'infinite' });
