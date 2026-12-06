@@ -306,6 +306,56 @@ test('a file changed outside MOGA (an editor, git) is sent, and what the room wr
   two.stop();
 });
 
+test("while a turn runs, the other copies show it: the person's message and the reply as it grows, its last state included", async () => {
+  const room = memoryRoom();
+  let turn = false;
+  const one = new LiveSync(project({ 'moga.json': { name: 'P' } }), 'room-0014', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    holds: (rel) => rel.startsWith('chats/') && turn,
+  }).start();
+  await settle();
+  const two = new LiveSync(project({}), 'room-0014', { token: () => 'good', connect: () => room.connect('good'), gather: 0 }).start();
+  await settle();
+  const before = {
+    id: 'c1',
+    messages: [
+      { id: 'u0', role: 'user', text: 'hi' },
+      { id: 'a0', role: 'agent', text: 'hello', status: 'done' },
+    ],
+  };
+  write(one, 'chats/c1.json', before);
+  await settle();
+  turn = true;
+  const user = { id: 'u1', role: 'user', text: '把开头改成中文' };
+  const at = (tools: number, text: string) => ({
+    ...before,
+    messages: [
+      ...before.messages,
+      user,
+      { id: 'a1', role: 'agent', text, status: 'running', tools: Array.from({ length: tools }, (_, i) => ({ name: `t${i}` })) },
+    ],
+  });
+  // three saves inside one second: the first goes at once, the last one second later
+  write(one, 'chats/c1.json', at(0, ''));
+  write(one, 'chats/c1.json', at(1, ''));
+  write(one, 'chats/c1.json', at(2, '改好了'));
+  await new Promise((r) => setTimeout(r, 1200));
+  await settle();
+  const shown = two.show(read(two.dir, 'chats/c1.json'));
+  assert.deepEqual(
+    shown.messages.map((m: { id: string }) => m.id),
+    ['u0', 'a0', 'u1', 'a1'],
+    "the person's message is shown with the reply",
+  );
+  assert.equal(shown.messages[3].tools.length, 2, 'the reply as it last was');
+  assert.equal(shown.messages[3].text, '改好了');
+  assert.equal(shown.messages[3].status, 'running');
+  one.stop();
+  two.stop();
+});
+
 test('a conversation syncs, sent whole when its turn ends, not while it streams', async () => {
   const room = memoryRoom();
   let turn = false;

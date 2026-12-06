@@ -35,7 +35,7 @@ export type Env = {
   WORKOS_API?: string;
   /** esbuild, for live previews: esbuild-wasm on the edge (edge.ts), the npm package on this computer (local.ts) */
   BUILD?: Builder;
-  /** how many bytes a person may keep in the cloud unless users.quota says otherwise (default 1 GB) */
+  /** how many bytes a person may keep in the cloud unless users.quota says otherwise (default 5 GB) */
   HUB_QUOTA?: string;
   /** live sync's rooms, one Durable Object per synced project (room.ts) */
   ROOMS?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };

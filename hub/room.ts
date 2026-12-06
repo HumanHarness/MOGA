@@ -8,7 +8,7 @@
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
 //                 { t: 'progress', file, done, total, name? }   a file's bytes on their way to the Hub from device name (passed on, not kept)
 //                 { t: 'ask', ask }                   a message to a chat, for its home device to run (kept until done)
-//                 { t: 'turn', chat, message }        a turn's reply as it grows, from the device running it (passed on)
+//                 { t: 'turn', chat, messages }       a turn as it grows (the person's message, the reply so far), from the device running it (passed on)
 //                 { t: 'done', id }                   the home device ran an ask
 //                 { t: 'stop', chat }                 stop the turn running in a chat (passed on to every copy)
 //   room → copy   { t: 'state', you, rev, files }      the whole project (on hello and resync)
@@ -18,7 +18,7 @@
 //                 { t: 'progress', by, file, done, total }   another copy's upload
 //                 { t: 'ask', ask, online }           an ask waiting (to every copy; to its home device, to run it);
 //                                                     online: whether the home device is here to run it now
-//                 { t: 'turn', by, chat, message }    a turn as it grows
+//                 { t: 'turn', by, chat, messages }   a turn as it grows
 //                 { t: 'done', id }                   an ask was run
 //                 { t: 'error', error }
 //
@@ -119,8 +119,8 @@ export class RoomCore {
       return [{ to: 'all', msg: { t: 'stop', chat: m.chat } }];
     }
     if (m.t === 'turn') {
-      if (typeof m.chat !== 'string') return [];
-      return [{ to: 'all', msg: { t: 'turn', by: copy, chat: m.chat, message: m.message } }];
+      if (typeof m.chat !== 'string' || !Array.isArray(m.messages)) return [];
+      return [{ to: 'all', msg: { t: 'turn', by: copy, chat: m.chat, messages: m.messages } }];
     }
     if (m.t === 'progress') {
       if (typeof m.file !== 'string' || !PATH.test(m.file) || !Number.isFinite(m.done) || !Number.isFinite(m.total)) return [];

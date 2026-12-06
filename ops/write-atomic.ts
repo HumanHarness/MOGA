@@ -4,7 +4,15 @@
 // the new one, never a part.
 import fs from 'node:fs';
 
+/** Who hears each file written here, by its path: a file replaced by a rename is one Linux's recursive fs.watch stops
+ * reporting, so live sync, following a conversation as it is saved, hears it here (ops/live-sync.ts writes). */
+export const atomicWrites = new Set<(file: string) => void>();
+
 export function writeFileAtomic(file: string, data: string, options: { mode?: number } = {}) {
+  write(file, data, options);
+  for (const f of atomicWrites) f(file);
+}
+function write(file: string, data: string, options: { mode?: number }) {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   fs.writeFileSync(tmp, data, options);
   // Windows refuses the rename for a moment while another process has the file open: try again, then write in place

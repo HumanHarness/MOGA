@@ -14,7 +14,7 @@ import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
-import { readOr, SAVE_MS, writeWhole } from './chat-files.ts';
+import { readOr, throttled, writeWhole } from './chat-files.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
@@ -809,14 +809,9 @@ export class Chats {
     const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
-    let last = 0;
     // what the turn's model calls used; `read`: how much the model read on its last request, how big the conversation has grown
     const used = turnUsage(c.engine, { chat: c.id, turn: reply.id }, this.project.name);
-    const flush = (force = false) => {
-      if (!force && Date.now() - last < SAVE_MS) return;
-      last = Date.now();
-      this.save(c);
-    };
+    const flush = throttled(() => this.save(c));
     // every step of the turn, and every operation it runs in this process, carries the turn in the log (FR11)
     const scope = { chat: c.id, turn: reply.id };
     log('info', 'agent.turn', { ...scope, data: { engine: c.engine, skill: i.skill ?? null, chars: i.text.length } });

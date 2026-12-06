@@ -1,6 +1,6 @@
 // Whole projects on MOGA Hub: cloud saves, and the ones made public before projects were packages (DP14). Two acts on one upload:
 //   - saving to the cloud keeps a snapshot of the project's files that only its owner sees and opens, on any computer
-//     they sign in on. Each person may keep up to their quota (users.quota, else HUB_QUOTA, else 1 GB), counted over
+//     they sign in on. Each person may keep up to their quota (users.quota, else HUB_QUOTA, else 5 GB), counted over
 //     the distinct chunks of all their snapshots and their private packages (review.ts), so a video kept in ten
 //     snapshots counts once.
 //   - publishing makes one snapshot public: listed for anyone to find and open a copy of. Later saves stay private
@@ -36,7 +36,7 @@ export const MAX_FILE = 2 * 1024 ** 3;
 export const MAX_FILES = 20_000;
 /** How many snapshots a project keeps besides the published one. */
 export const KEEP = 10;
-export const DEFAULT_QUOTA = 1024 ** 3;
+export const DEFAULT_QUOTA = 5 * 1024 ** 3;
 export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
 type ProjectSort = (typeof PROJECT_SORTS)[number];
 /** Hot and rising read the opens per day, as the packages' rankings read their downloads (docs/decisions/hub.md#popularity). */

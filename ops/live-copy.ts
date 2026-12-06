@@ -164,6 +164,7 @@ export class LiveSync {
   /** Each chat's turn as it grows on the copy running it; when it last went out from here. */
   private streams = new Map<string, unknown>();
   private streamed = new Map<string, number>();
+  private streaming = new Map<string, ReturnType<typeof setTimeout>>();
   state: SyncState = 'connecting';
   error?: string;
 
@@ -192,6 +193,8 @@ export class LiveSync {
   }
   stop() {
     this.stopped = true;
+    for (const t of this.streaming.values()) clearTimeout(t);
+    this.streaming.clear();
     this.socket?.close();
     this.socket = null;
   }
@@ -240,14 +243,25 @@ export class LiveSync {
         any = true;
       }
     if (any) this.schedule();
-    // a conversation whose turn runs here: its reply goes to the other copies as it grows, at most once a second
+    // a conversation whose turn runs here: the turn (the person's message and the reply, with its thinking and tool
+    // calls) goes to the other copies as it grows, at most once a second, and the last write of a second always goes
     const chat = /^chats\/([^/]+)\.json$/.exec(rel)?.[1];
-    if (chat && this.o.holds?.(rel) && Date.now() - (this.streamed.get(chat) ?? 0) > 1000) {
-      this.streamed.set(chat, Date.now());
-      try {
-        const last = (JSON.parse(fs.readFileSync(abs, 'utf8')) as { messages?: { role?: string }[] }).messages?.at(-1);
-        if (last?.role === 'agent') this.send({ t: 'turn', chat, message: last });
-      } catch {}
+    if (chat && this.o.holds?.(rel) && !this.streaming.has(chat)) {
+      const wait = Math.max(0, 1000 - (Date.now() - (this.streamed.get(chat) ?? 0)));
+      this.streaming.set(
+        chat,
+        setTimeout(() => {
+          this.streaming.delete(chat);
+          if (!this.o.holds?.(rel)) return;
+          this.streamed.set(chat, Date.now());
+          try {
+            const messages = (JSON.parse(fs.readFileSync(abs, 'utf8')) as { messages?: { role?: string }[] }).messages ?? [];
+            const from = messages.findLastIndex((x) => x.role === 'user');
+            const turn = messages.slice(Math.max(0, from));
+            if (turn.at(-1)?.role === 'agent') this.send({ t: 'turn', chat, messages: turn });
+          } catch {}
+        }, wait),
+      );
     }
   }
 
@@ -285,10 +299,13 @@ export class LiveSync {
    * another copy as it grows (until the turn, sent whole, is in the conversation). */
   show<C extends { id: string; messages: Shown[] }>(c: C): C {
     const waiting = [...this.asks.values()].filter((x) => x.ask.chat === c.id).sort((a, b) => (a.ask.at < b.ask.at ? -1 : 1));
-    const live = this.streams.get(c.id) as Shown | undefined;
-    if (!waiting.length && !live) return c;
+    // the turn running on another copy, what of it is not in the conversation yet: the person's message, the reply
+    const live = ((this.streams.get(c.id) as Shown[] | undefined) ?? []).filter((m) => !c.messages.some((x) => x.id === m.id));
+    const replying = live.some((m) => m.role === 'agent');
+    if (!waiting.length && !live.length) return c;
     const messages = [...c.messages];
-    for (const { ask } of waiting)
+    // the ask that turn runs is its message now: shown once
+    for (const { ask } of live.some((m) => m.role === 'user') ? waiting.slice(1) : waiting)
       messages.push({
         id: ask.id,
         role: 'user',
@@ -297,7 +314,8 @@ export class LiveSync {
         later: 'queued',
         ...(ask.input.refs ? { refs: ask.input.refs } : {}),
       });
-    if (live && !c.messages.some((m) => m.id === live.id)) messages.push({ ...live, status: 'running' });
+    // the turn goes before the asks still waiting behind it
+    if (replying) messages.splice(c.messages.length, 0, ...live.map((m) => (m.role === 'agent' ? { ...m, status: 'running' as const } : m)));
     else if (waiting.length) {
       const first = waiting[0]!;
       messages.push({
@@ -485,7 +503,7 @@ export class LiveSync {
     }
     if (m.t === 'turn') {
       if (m.by === this.you) return;
-      this.streams.set(m.chat, m.message);
+      if (Array.isArray(m.messages)) this.streams.set(m.chat, m.messages);
       this.o.onChat?.(m.chat);
       return;
     }

@@ -11,6 +11,7 @@ import { bindingOf, cloudSave, fetchBytes, uploadFile, type Progress } from './c
 import { home, idOf } from './projects.ts';
 import { Project } from './project.ts';
 import * as history from './history.ts';
+import { atomicWrites } from './write-atomic.ts';
 import { LiveSync, type Agreed, type Socket, type SyncStatus } from './live-copy.ts';
 
 export { LiveSync, type Agreed, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
@@ -65,7 +66,12 @@ export const writes: { watch: (dir: string, f: (abs: string) => void) => () => v
     const w = fs.watch(dir, { recursive: true }, (_, name) => name && f(path.join(dir, String(name))));
     // a folder gone by the time it is listed (Linux) is an error event: without a listener it ends the process
     w.on('error', () => {});
-    return () => w.close();
+    // and what this process writes beside a file and renames over it (a conversation as it is saved), which Linux's
+    // watch stops reporting
+    const root = path.resolve(dir) + path.sep;
+    const heard = (file: string) => path.resolve(file).startsWith(root) && f(path.resolve(file));
+    atomicWrites.add(heard);
+    return () => (w.close(), atomicWrites.delete(heard));
   },
 };
 /** A conversation is sent whole when its turn ends (sync.md#chats): the agent says whether a turn runs in a project,

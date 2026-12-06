@@ -32,7 +32,7 @@ export type ToRoom =
   | { t: 'resync' }
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
-  | { t: 'turn'; chat: string; message: unknown }
+  | { t: 'turn'; chat: string; messages: unknown[] }
   | { t: 'done'; id: string }
   | { t: 'stop'; chat: string };
 export type Device = { id: string; name: string };
@@ -50,7 +50,7 @@ export type FromRoom =
   | Applied
   | { t: 'progress'; by: string; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask; online: boolean }
-  | { t: 'turn'; by: string; chat: string; message: unknown }
+  | { t: 'turn'; by: string; chat: string; messages: unknown[] }
   | { t: 'done'; id: string }
   | { t: 'stop'; chat: string }
   | { t: 'error'; error: string };
