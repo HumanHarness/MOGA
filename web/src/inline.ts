@@ -26,6 +26,12 @@ const TYPES: Record<string, string> = {
 export function dataUrl(f: string): string {
   return `data:${TYPES[f.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'};base64,${Buffer.from(fs.readFileSync(f) as Uint8Array).toString('base64')}`;
 }
+/** The media/… files a document names (its layers', and those a code layer's page names as /media/…). */
+export function mediaPaths(v: unknown): string[] {
+  const out = new Set<string>();
+  for (const m of JSON.stringify(v).matchAll(/(?:^|["'(=\s/])\.?\/?(media\/[^"')\s>\\]+)/g)) out.add(m[1]!);
+  return [...out];
+}
 /** Every media/… path in a document as a data: URL of the file's bytes. */
 export function inlineMedia<T>(v: T, dir: string): T {
   const seen = new Map<string, string>();

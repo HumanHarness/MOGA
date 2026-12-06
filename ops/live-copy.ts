@@ -59,6 +59,8 @@ export type SyncStatus = {
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;
+  /** files a lazy copy left in the cloud, by size: brought when played or exported */
+  away?: Record<string, number>;
   full?: string;
   error?: string;
 };
@@ -68,6 +70,9 @@ export type SyncStatus = {
 export type MediaMover = {
   upload(abs: string, rel: string, f: ManifestFile, progress: (done: number, total: number) => void): Promise<void>;
   fetch(rel: string, f: ManifestFile, progress?: (done: number) => void): Promise<Uint8Array>;
+  /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
+   * exports it, and meanwhile leaves it in the cloud. */
+  lazy?: boolean;
 };
 /** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here. */
 export type Agreed = { rev: number; files: Files; fetching?: Record<string, Bytes> };
@@ -138,11 +143,13 @@ export class LiveSync {
    * not yet here is never taken for one removed here). */
   private fetching = new Map<string, Bytes>();
   private fetches = new Set<Promise<void>>();
-  private active = new Set<string>();
+  private active = new Map<string, Promise<void>>();
   private hashes: Record<string, Cached> = {};
   private uploading: SyncStatus['uploading'];
   private incoming: Record<string, { done: number; total: number; name?: string }> = {};
   private received = new Map<string, number>();
+  /** Bytes files left in the cloud (a lazy copy): the room's pointer for each, which reading the file answers. */
+  private away = new Map<string, Bytes>();
   /** Whose commits a file's bytes held back from the last change come from: its own change says so too. */
   private later?: Origin;
   private full?: string;
@@ -170,6 +177,8 @@ export class LiveSync {
       // what changed here while this copy was away is found by comparing every file; a file still on its way is not
       // a change here
       for (const [f, b] of Object.entries(o.agreed.fetching ?? {})) this.fetching.set(f, b);
+      if (o.media?.lazy)
+        for (const [f, v] of Object.entries(this.shadow)) if (isBytes(v) && !this.fetching.has(f) && !fs.existsSync(path.join(dir, f))) this.away.set(f, v);
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     }
   }
@@ -198,6 +207,7 @@ export class LiveSync {
       ...(this.fetching.size
         ? { fetching: Object.fromEntries([...this.fetching].map(([f, b]) => [f, { done: this.received.get(f) ?? 0, total: b.$bytes.size }])) }
         : {}),
+      ...(this.away.size ? { away: Object.fromEntries([...this.away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
       ...(this.full ? { full: this.full } : {}),
       ...(this.error ? { error: this.error } : {}),
     };
@@ -581,6 +591,7 @@ export class LiveSync {
       try {
         if (!syncedBytes(f)) out[f] = parseFile(f, fs.readFileSync(path.join(this.dir, f), 'utf8'));
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
+        else if (this.away.has(f) && !fs.existsSync(path.join(this.dir, f))) out[f] = this.away.get(f);
         else {
           const { size, sha256, chunks } = hashFile(path.join(this.dir, f), f, this.hashes);
           out[f] = { $bytes: { size, sha256, chunks } } satisfies Bytes;
@@ -592,12 +603,12 @@ export class LiveSync {
 
   /** Gets a file's bytes the room points at, outside the lock (it may take minutes), and puts them in place whole once
    * they are here and still the ones the room points at; then the change is recorded. */
-  private fetch(f: string, want: Bytes, from: Origin | undefined) {
+  private fetch(f: string, want: Bytes, from: Origin | undefined | null): Promise<void> {
     const key = `${f}\0${want.$bytes.sha256}`;
     this.fetching.set(f, want);
     this.emit();
-    if (this.active.has(key)) return;
-    this.active.add(key);
+    const going = this.active.get(key);
+    if (going) return going;
     const job = (async () => {
       let bytes: Uint8Array;
       try {
@@ -620,7 +631,8 @@ export class LiveSync {
             try {
               fs.writeFileSync(`${p}.partial`, bytes);
               fs.renameSync(`${p}.partial`, p);
-              this.o.commit?.(from);
+              // a file brought on demand changes nothing in the project: no commit
+              if (from !== null) this.o.commit?.(from);
             } finally {
               this.writing = false;
             }
@@ -634,10 +646,22 @@ export class LiveSync {
       );
     })();
     this.fetches.add(job);
+    this.active.set(key, job);
     void job.finally(() => {
       this.fetches.delete(job);
       this.active.delete(key);
     });
+    return job;
+  }
+
+  /** Gets a file a lazy copy left in the cloud (to play or export it); true once it is here. */
+  async bring(rel: string): Promise<boolean> {
+    const want = this.away.get(rel) ?? this.fetching.get(rel);
+    if (want && this.o.media) {
+      this.away.delete(rel);
+      await this.fetch(rel, want, this.fetching.has(rel) ? undefined : null);
+    }
+    return fs.existsSync(path.join(this.dir, rel));
   }
 
   /** Makes the files at these paths on disk what `want` says (absent: removed), touching only those that differ, and
@@ -651,13 +675,18 @@ export class LiveSync {
         if (!this.carries(f) || same(have[f], want[f])) continue;
         const p = path.join(this.dir, f);
         if (isBytes(want[f])) {
-          // bytes come from the Hub, not the room: fetched, then put in place
-          this.fetch(f, want[f], from);
+          // bytes come from the Hub, not the room: fetched, then put in place; a lazy copy leaves them there until
+          // asked, and drops the version it had (read back, it would be taken for a change here)
+          if (this.o.media?.lazy) {
+            this.away.set(f, want[f]);
+            fs.rmSync(p, { force: true });
+          } else this.fetch(f, want[f], from);
           continue;
         }
         if (want[f] === undefined) {
           this.fetching.delete(f);
           this.received.delete(f);
+          this.away.delete(f);
           fs.rmSync(p, { force: true });
         } else {
           fs.mkdirSync(path.dirname(p), { recursive: true });

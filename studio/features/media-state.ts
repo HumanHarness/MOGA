@@ -19,6 +19,8 @@ export type MediaState = {
   received?: number;
   /** coming from another device (live sync): its bytes up to the Hub so far, and that device's name */
   uploading?: { done: number; from?: string };
+  /** left in the cloud by live sync until played (the web version): brought when its tab opens */
+  cloud?: true;
   error?: string;
   preview: 'plays' | 'waits' | 'none';
 };
@@ -77,7 +79,12 @@ scopeEffect(() => {
   if (!p || !p.replace(/^\//, '').startsWith('media/')) return;
   const w = here();
   void op<MediaState[]>('media_state', { path: p })
-    .then((all) => w.run(() => merge(all)))
+    .then((all) => {
+      w.run(() => merge(all));
+      // one live sync left in the cloud comes now, its tab being open
+      const away = all.filter((s) => s.cloud);
+      if (away.length) void w.run(() => bring(away));
+    })
     .catch(() => {});
 });
 

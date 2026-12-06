@@ -190,3 +190,32 @@ test("an edit does not wait on a large file's upload: the other copy has the edi
   assert.equal(two.status().incoming, undefined);
   mac.stop();
 });
+
+test('a lazy copy (the web version) leaves media in the cloud, never takes them for deleted, and brings one when asked', async () => {
+  const late = crypto.randomBytes(120_000);
+  write(one, 'media/late.mp4', late);
+  await until(() => has(two, 'media/late.mp4'), 'a file every copy has');
+  const commits: unknown[] = [];
+  const tab = new LiveSync(project({}), ROOM, {
+    token: () => 'x',
+    connect,
+    gather: 0,
+    media: { ...media, lazy: true },
+    commit: (f) => commits.push(f),
+  }).start();
+  await until(() => tab.status().state === 'live' && has(tab, 'moga.json'), 'the tab joins');
+  await tab.idle();
+  assert.equal(has(tab, 'media/late.mp4'), false, 'not fetched');
+  assert.equal(tab.status().away?.['media/late.mp4'], late.length);
+  // an edit in the tab sends the edit, not the media's removal
+  fs.writeFileSync(path.join(tab.dir, 'moga.json'), '{"name":"Q"}\n');
+  tab.noteWrite(path.join(tab.dir, 'moga.json'));
+  await until(() => fs.readFileSync(path.join(one.dir, 'moga.json'), 'utf8').includes('"Q"'), 'the edit arrives');
+  assert.ok(has(one, 'media/late.mp4'), 'the media stays everywhere');
+  const before = commits.length;
+  assert.equal(await tab.bring('media/late.mp4'), true);
+  assert.ok(fs.readFileSync(path.join(tab.dir, 'media/late.mp4')).equals(late));
+  assert.equal(tab.status().away?.['media/late.mp4'], undefined);
+  assert.equal(commits.length, before, 'a file brought changes nothing in the project');
+  tab.stop();
+});

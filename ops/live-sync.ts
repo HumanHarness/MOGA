@@ -116,10 +116,10 @@ export function liveShow<C extends { id: string; messages: unknown[] }>(dir: str
 /** Told when another copy's change was written into a project here. */
 export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
 /** Whether this process keeps projects in sync: the app (`moga serve`) and the web version do; a CLI command or an
- * agent's MCP server only edits the files, which the app's watcher sends. One copy per folder, never two. media: it
- * moves media files too (the app does; the web version not yet: its storage is small, and it is to fetch a file when
- * it plays or exports it). */
-export const host = { on: false, media: true };
+ * agent's MCP server only edits the files, which the app's watcher sends. One copy per folder, never two. media: how it
+ * moves media files: all of them (the app), or 'lazy' (the web version, whose storage is small: it sends its own and
+ * fetches another device's when it plays or exports it, liveBring). */
+export const host: { on: boolean; media: boolean | 'lazy' } = { on: false, media: true };
 
 /** Who hears that what a file shows changed in a project (by its resolved folder) without the Studio seeing a write: a
  * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
@@ -147,6 +147,7 @@ function begin(dir: string, room: string): LiveSync {
             let done = 0;
             return fetchBytes(room, rel, f, { onBytes: (n) => progress?.((done += n)) });
           },
+          lazy: host.media === 'lazy',
         }
       : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
@@ -198,12 +199,19 @@ function mediaMoved(dir: string, s: SyncStatus) {
   }
 }
 
+/** Gets a media file the project names that this copy left in the cloud (the web version, to play or export it);
+ * true once it is here, or was all along. */
+export function liveBring(dir: string, rel: string): Promise<boolean> {
+  const r = running.get(dir) ?? [...running].find(([d]) => path.resolve(d) === path.resolve(dir))?.[1];
+  return r ? r.sync.bring(rel) : Promise.resolve(fs.existsSync(path.join(dir, rel)));
+}
+
 /** The media files of a project on their way, as live sync knows them: another device uploading (incoming, by its
  * name) and this copy fetching. Nothing when the project is not live here. */
-export function liveMedia(dir: string): Pick<SyncStatus, 'incoming' | 'fetching'> {
+export function liveMedia(dir: string): Pick<SyncStatus, 'incoming' | 'fetching' | 'away'> {
   const r = running.get(dir) ?? [...running].find(([d]) => path.resolve(d) === path.resolve(dir))?.[1];
   const s = r?.sync.status();
-  return { incoming: s?.incoming, fetching: s?.fetching };
+  return { incoming: s?.incoming, fetching: s?.fetching, away: s?.away };
 }
 
 function end(dir: string) {

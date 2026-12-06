@@ -5,7 +5,8 @@
 // on its own.
 //   phase    ready        the file is in the project
 //            coming       still to come (media-later.json), no download running; or, live sync, still going up to the
-//                         Hub from another device (uploading: how far, and the device's name)
+//                         Hub from another device (uploading: how far, and the device's name), or left in the cloud
+//                         until played (the web version)
 //            downloading  on its way: received of size bytes (downloads, keyed later:<path>; or live sync fetching it)
 //            failed       its last download failed (error); still listed, so fetch_media tries again
 //            missing      named by an element, not in the project and not coming
@@ -30,6 +31,8 @@ export type MediaState = {
   received?: number;
   /** coming from another device (live sync): its bytes up to the Hub so far, and that device's name */
   uploading?: { done: number; from?: string };
+  /** left in the cloud by live sync until played (the web version): fetch_media with its path brings it */
+  cloud?: true;
   error?: string;
   preview: MediaPreview;
 };
@@ -61,6 +64,9 @@ export function mediaStates(dir: string, paths?: Iterable<string>): MediaState[]
     const fetching = live.fetching?.[rel];
     if (fetching) return { path: rel, kind, phase: 'downloading', size: fetching.total, received: fetching.done, preview: previewOf('downloading', rel) };
     const up = live.incoming?.[rel];
+    // left in the cloud by this copy (the web version), brought when the preview asks for it
+    const away = live.away?.[rel];
+    if (away !== undefined && !coming) return { path: rel, kind, phase: 'coming', size: away, cloud: true, preview: previewOf('coming', rel) };
     if (!coming) {
       const size = fileSize(f);
       if (size === null && up)
