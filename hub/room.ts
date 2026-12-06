@@ -66,6 +66,8 @@ export class RoomCore {
   private files: Files = {};
   private asks = new Map<string, Ask>();
   private store: RoomStore;
+  /** The message being answered: the next waits for it (see receive). */
+  private turn: Promise<unknown> = Promise.resolve();
   constructor(store: RoomStore) {
     this.store = store;
   }
@@ -81,7 +83,17 @@ export class RoomCore {
 
   /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in
    * as when it said hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). */
-  async receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<{ to: string; msg: FromRoom }[]> {
+  receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<{ to: string; msg: FromRoom }[]> {
+    // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its
+    // own storage (D1, another object): a change that waited there for its media's chunks to be counted would get its
+    // revision after one that came later but changed the files first, and every copy would apply the two in the other
+    // order than the room did, ending different from it (docs/decisions/sync.md#atomic)
+    const run = this.turn.then(() => this.answer(copy, who, m, online));
+    this.turn = run.catch(() => {});
+    return run;
+  }
+
+  private async answer(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean): Promise<{ to: string; msg: FromRoom }[]> {
     await this.load();
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     if (m.t === 'hello') {
@@ -283,7 +295,17 @@ export class Room {
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
-  async webSocketMessage(ws: Socket, data: string | ArrayBuffer) {
+  /** The message being handled: the next waits for it, so what the room sends goes out in the order it decided it,
+   * and two devices joining at once are counted one after the other against the plan's limit. */
+  private turn: Promise<unknown> = Promise.resolve();
+
+  webSocketMessage(ws: Socket, data: string | ArrayBuffer) {
+    const run = this.turn.then(() => this.handle(ws, data));
+    this.turn = run.catch(() => {});
+    return run;
+  }
+
+  private async handle(ws: Socket, data: string | ArrayBuffer) {
     const a = ws.deserializeAttachment() as { id: string; who: Who | null; device: string | null };
     let m: ToRoom;
     try {
