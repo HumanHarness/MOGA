@@ -121,6 +121,9 @@ export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
  * it plays or exports it). */
 export const host = { on: false, media: true };
 
+/** Who hears that a chat's shown state changed in a project (by its resolved folder): the Studio's event streams. */
+export const chatHeard = new Set<(dir: string, chat: string) => void>();
+
 const running = new Map<string, { sync: LiveSync; unwatch: () => void }>();
 
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;
@@ -147,6 +150,7 @@ function begin(dir: string, room: string): LiveSync {
     device: thisDevice(),
     run: (chat, input) => asks.run(dir, chat, input),
     stop: (chat) => asks.stop(dir, chat),
+    onChat: (chat) => chatHeard.forEach((f) => f(path.resolve(dir), chat)),
     origin: () => {
       // the commits made here since the last message: whose they are travels with the change
       const commits = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start');

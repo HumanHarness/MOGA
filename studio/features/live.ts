@@ -3,9 +3,9 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
 import { effect } from 'nsh';
-import { base } from '../api';
+import { base, op, working, type Chat } from '../api';
 import { here, perScope } from '../scope';
-import { asset, composition, openTab, refresh, revision, tabs, timeline } from '../store';
+import { asset, chat, composition, follow, openTab, refresh, revision, tabs, timeline } from '../store';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
@@ -39,10 +39,26 @@ function changed(file: string) {
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
   const made = /^compositions\/([^/]+)\.json$/.exec(f);
   if (made && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
+  // the open conversation, a message or reply from another device in it
+  const talk = /^chats\/([^/]+)\.json$/.exec(f);
+  if (talk) void chatChanged(talk[1]!);
   clearTimeout(kept().wait);
   // and what agents changed waits for a look in the stack over the preview
   const pruned = kept().pruned;
   kept().wait = setTimeout(() => void pruned.then(() => w.run(() => Promise.all([refresh(), loadPending()]))), 150);
+}
+/** The open chat's file changed outside this window (another device's message or reply, live sync): read it again,
+ * following a turn that is going there. A turn this window is following or sending already reads it. */
+async function chatChanged(id: string) {
+  const w = here();
+  const open = chat();
+  if (open?.id !== id || working(open)) return;
+  const c = await op<Chat>('get_chat', { id }, w);
+  if (chat.of(w)()?.id !== id) return;
+  w.run(() => {
+    chat.set(c);
+    if (working(c)) follow(id);
+  });
 }
 async function show(s: Show) {
   // the stream may tell one show twice (the file is written once, watched twice)

@@ -19,6 +19,7 @@ import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
+import { chatHeard } from '../ops/live-sync.ts';
 
 export { listen };
 
@@ -136,12 +137,18 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
         downloadEvents.on('download', onDownload);
+        // a chat whose reply another device is making: its file stays as it was until the turn ends, so say it changed
+        const onChat = (dir: string, chat: string) => {
+          if (dir === mine) res.write(`data: ${JSON.stringify({ file: `chats/${chat}.json` })}\n\n`);
+        };
+        chatHeard.add(onChat);
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
         const end = () => {
           ends.delete(end);
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
+          chatHeard.delete(onChat);
           res.end();
         };
         ends.add(end);

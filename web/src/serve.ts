@@ -15,6 +15,7 @@ import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
+import { chatHeard } from '../../ops/live-sync.ts';
 import type { registry as Registry } from '../../ops/registry.ts';
 
 export type Wire = { method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
@@ -155,6 +156,11 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
   // and how this project's downloads are going (hub_import), as the desktop server sends them
   downloadEvents.on('download', (download: Download) => {
     if (download.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ download })}\n\n`));
+  });
+
+  // and a chat whose reply another device is making (its file stays as it was until the turn ends)
+  chatHeard.add((dir, chat) => {
+    if (dir === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ file: `chats/${chat}.json` })}\n\n`));
   });
 
   // a request for the project's files (media, a stage, a page) reads the project from browser storage first; an

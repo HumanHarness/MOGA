@@ -370,11 +370,13 @@ test("a message to a chat from another device runs on the chat's home device, on
   await settle();
   home.stop();
   await settle();
+  const heard: string[] = [];
   const browser = new LiveSync(project({}), 'room-0005', {
     token: () => 'good',
     connect: () => room.connect('good'),
     gather: 0,
     device: { id: 'web', name: 'Chrome' },
+    onChat: (chat) => heard.push(chat),
   }).start();
   await settle();
   const c = read(browser.dir, 'chats/c1.json');
@@ -391,6 +393,7 @@ test("a message to a chat from another device runs on the chat's home device, on
     ],
   );
   assert.match(shown.messages[2].text, /离线/, 'the Mac is offline: said so');
+  assert.ok(heard.includes('c1'), 'the Studio hears that the chat it shows changed');
   // the Mac comes back: it runs both, one after the other, and the browser gets the conversation
   home.start();
   for (let i = 0; i < 100 && read(browser.dir, 'chats/c1.json').messages.length < 4; i++) await tick();

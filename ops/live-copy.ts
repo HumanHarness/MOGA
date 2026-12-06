@@ -103,6 +103,8 @@ export type LiveSyncOptions = {
   run?: (chat: string, input: Record<string, unknown>) => Promise<void>;
   /** Stops the turn running here in a chat, another copy having asked. */
   stop?: (chat: string) => void;
+  /** A chat's shown state changed here without its file changing: an ask came or ended, or the home device's turn grew. */
+  onChat?: (chat: string) => void;
 };
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
@@ -446,6 +448,7 @@ export class LiveSync {
       this.asks.set(m.ask.id, { ask: m.ask, online: m.online });
       if (this.o.device && this.o.run && m.ask.home.id === this.o.device.id && !this.ran.has(m.ask.id)) this.runAsk(m.ask);
       this.emit();
+      this.o.onChat?.(m.ask.chat);
       return;
     }
     if (m.t === 'done') {
@@ -454,10 +457,13 @@ export class LiveSync {
       this.asks.delete(m.id);
       if (chat && ![...this.asks.values()].some((x) => x.ask.chat === chat)) this.streams.delete(chat);
       this.emit();
+      if (chat) this.o.onChat?.(chat);
       return;
     }
     if (m.t === 'turn') {
-      if (m.by !== this.you) this.streams.set(m.chat, m.message);
+      if (m.by === this.you) return;
+      this.streams.set(m.chat, m.message);
+      this.o.onChat?.(m.chat);
       return;
     }
     if (m.t === 'stop') {
