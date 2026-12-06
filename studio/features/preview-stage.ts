@@ -353,7 +353,7 @@ export function onMessage(data: string) {
       return;
     }
     // 等烘焙: a heavy second not baked yet stops playing before it until it is (bake-buffer.ts)
-    const wait = stallAt(composition(), t);
+    const wait = stallAt(composition(), t, timeline()?.fps ?? 30);
     if (wait !== null) return stall(composition(), wait);
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);

@@ -4,6 +4,8 @@
 //   1. seconds this computer could not paint at the film's rate when they last played, just ahead of the playhead;
 //   2. the other seconds it could not paint, nearest the playhead first;
 //   3. every other second, outward from the playhead (ahead before behind).
+// Before any of them, on a Mac, one frame of each second is timed in WebKit (the bake op's probe), so seconds too heavy
+// to play live are known before they first play, and 等烘焙 (bake-buffer.ts) stops before them the first time too.
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
 // Only where the Studio has its own MOGA (the desktop app or `moga serve`): the web version has no encoder.
 import { op, WEB } from '../api';
@@ -28,6 +30,16 @@ export function heardPace(name: string, fps: number, m: { t: number; frames: num
   const seconds: number[] = [];
   for (let s = Math.floor(was.t); s <= Math.floor(m.t); s++) seconds.push(s);
   markSlow(name, seconds);
+}
+
+/** Seconds probed at a time (ops/registry/bake.ts probe): about a second of work on a Mac, so playing stops little. */
+const PROBE = 8;
+/** The seconds a probe found too heavy to paint live: a frame that took the film's frame time longer than the lightest
+ * one probed (which is the capture's own cost of reading a frame back). */
+export function heavySeconds(probe: Record<string, number> | null | undefined, fps: number, lightest = Infinity): number[] {
+  const ms = Object.entries(probe ?? {});
+  const base = Math.min(lightest, ...ms.map(([, v]) => v));
+  return ms.filter(([, v]) => v > base + 1000 / fps).map(([s]) => Number(s));
 }
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
@@ -63,6 +75,27 @@ export function bakeAsShown() {
     const view = `${name}|${theme}|${motion}|${scale}|${gen}`;
     startView(view);
     const seconds = Math.ceil(tl.duration);
+    // first, which seconds are too heavy to play live, before they play (probe), PROBE at a time, nearest first; the
+    // lightest frame of any batch so far is what a frame costs the capture itself
+    let lightest = Infinity;
+    for (let from = 0; from < seconds; from += PROBE) {
+      const batch = Array.from({ length: Math.min(PROBE, seconds - from) }, (_, k) => from + k);
+      later({
+        priority: () => (now() && !w.closed ? w.run(() => 5000 - Math.abs(from - Math.floor(playhead()))) : 1e9),
+        run: async (signal) => {
+          if (!now() || w.closed) return;
+          const r = await op<{ probe?: Record<string, number> | null }>(
+            'bake',
+            { composition: name, theme, motion, scale, seconds: batch, probe: true },
+            w,
+            signal,
+          );
+          const heavy = heavySeconds(r.probe, tl.fps, lightest);
+          lightest = Math.min(lightest, ...Object.values(r.probe ?? {}));
+          if (heavy.length) w.run(() => markSlow(name, heavy));
+        },
+      });
+    }
     for (let s = 0; s < seconds; s++)
       later({
         // one asked for before the latest edit goes first: it is dropped at once

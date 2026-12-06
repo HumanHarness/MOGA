@@ -84,6 +84,35 @@ export function encode(
 const versions = new WeakMap<object, number>();
 let version = 0;
 
+/** Where moga-capture paints a composition's stage, and at what size. */
+async function stagePage(ctx: Context, c: Compiled, composition: string, theme: string, how: { motion: string; scale: number }) {
+  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
+  // small text at its smallest size); sizes even, as 4:2:0 needs
+  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
+  if (!versions.has(c)) versions.set(c, ++version);
+  const q = new URLSearchParams({ composition, theme, motion: how.motion, v: String(versions.get(c)) });
+  return { url: `${await ctx.renderer.stage()}/runtime/stage.html?${q}`, W: even(c.meta.width), H: even(c.meta.height) };
+}
+
+/** How long one frame from the middle of each of `seconds` takes moga-capture to paint and hand over (ms), one after
+ * another; null where it cannot run. The page is loaded first, so its loading is not counted. */
+async function probeCaptured(ctx: Context, c: Compiled, composition: string, theme: string, how: { motion: string; scale: number }, seconds: number[]) {
+  const cap = capture();
+  if (!cap) return null;
+  const { url, W, H } = await stagePage(ctx, c, composition, theme, how);
+  const fps = Math.round(c.meta.fps);
+  const at = (s: number) => Math.min(c.frames - 1, s * fps + Math.floor(fps / 2));
+  await cap.frames(url, W, H, how.scale !== 1, [at(seconds[0] ?? 0)], () => {});
+  const ms: Record<number, number> = {};
+  for (const s of seconds) {
+    ctx.signal?.throwIfAborted();
+    const t0 = performance.now();
+    await cap.frames(url, W, H, how.scale !== 1, [at(s)], () => {});
+    ms[s] = Math.round(performance.now() - t0);
+  }
+  return ms;
+}
+
 /** Bakes frames [from, to) of the stage with moga-capture (ops/capture-mac.ts) into `out`; false where it cannot run. */
 async function bakeCaptured(
   ctx: Context,
@@ -97,20 +126,8 @@ async function bakeCaptured(
 ): Promise<boolean> {
   const cap = capture();
   if (!cap) return false;
-  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
-  // small text at its smallest size); sizes even, as 4:2:0 needs
-  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
-  const [W, H] = [even(c.meta.width), even(c.meta.height)];
-  const motion = how.motion;
+  const { url, W, H } = await stagePage(ctx, c, composition, theme, how);
   const fps = Math.round(c.meta.fps);
-  if (!versions.has(c)) versions.set(c, ++version);
-  const q = new URLSearchParams({
-    composition,
-    theme,
-    motion,
-    v: String(versions.get(c)),
-  });
-  const url = `${await ctx.renderer.stage()}/runtime/stage.html?${q}`;
   const frames = Array.from({ length: to - from }, (_, k) => from + k);
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
   try {
@@ -189,6 +206,11 @@ export const BAKE_OPERATIONS: Operation[] = [
           enum: [1, 0.5],
           description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
+        probe: {
+          type: 'boolean',
+          description:
+            "Bake nothing: time how long one frame from the middle of each second takes the Mac's WebKit capture to paint (ms per second, null without it), so the preview knows which seconds are too heavy to play live before they play.",
+        },
         keep: {
           type: 'number',
           minimum: 0.25,
@@ -208,6 +230,7 @@ export const BAKE_OPERATIONS: Operation[] = [
       const segment = bakeSegmentKeyer(c, theme, motion, scale);
       const all = bakeSeconds(c);
       const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);
+      if (i.probe) return { composition: i.composition, probe: await probeCaptured(ctx, c, i.composition, theme, { motion, scale }, seconds) };
       const dir = path.join(ctx.outDir, 'baked');
       fs.mkdirSync(dir, { recursive: true });
       const touched = new Set<string>();
