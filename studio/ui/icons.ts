@@ -180,6 +180,7 @@ import listX from '../icons/list-x.svg';
 import volume2 from '../icons/volume-2.svg';
 import volume1 from '../icons/volume-1.svg';
 import volumeX from '../icons/volume-x.svg';
+import starFilled from '../icons/star-filled.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -363,5 +364,6 @@ export const ICONS = {
   'volume-2': volume2,
   'volume-1': volume1,
   'volume-x': volumeX,
+  'star-filled': starFilled,
 };
 export type IconName = keyof typeof ICONS;
