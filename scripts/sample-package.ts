@@ -13,6 +13,7 @@ import { buildError, readProjectComponents } from '../ops/components.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { REPO } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
+import { actAsMoga } from '../ops/hub.ts';
 
 /** Each official sample: where it is made, its package name, its title (the sample's name in its language) and the
  * composition its cover shows. */
@@ -74,6 +75,7 @@ async function main() {
   const version = arg('--version') ?? '1.0.0';
   const publish = process.argv.includes('--publish');
   if (publish && !process.env.MOGA_HUB_TOKEN) throw new Error("publishing as @moga/ needs MOGA's admin token in MOGA_HUB_TOKEN");
+  if (publish) actAsMoga();
 
   for (const s of SAMPLES) {
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sample-'));
