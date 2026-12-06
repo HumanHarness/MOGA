@@ -71,14 +71,18 @@ async function bakeCaptured(
   c: Compiled,
   composition: string,
   theme: string,
-  motion: string,
+  how: { motion: string; scale: number },
   from: number,
   to: number,
   out: string,
 ): Promise<boolean> {
   const cap = capture();
   if (!cap) return false;
-  const { width: W, height: H } = c.meta;
+  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
+  // small text at its smallest size); sizes even, as 4:2:0 needs
+  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
+  const [W, H] = [even(c.meta.width), even(c.meta.height)];
+  const motion = how.motion;
   const fps = Math.round(c.meta.fps);
   if (!versions.has(c)) versions.set(c, ++version);
   const q = new URLSearchParams({ composition, theme, motion, v: String(versions.get(c)) });
@@ -87,7 +91,7 @@ async function bakeCaptured(
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
   try {
     await encode(input, fps, out, ctx.signal, (write) =>
-      cap.frames(url, W, H, frames, (n, w, h, px) => {
+      cap.frames(url, W, H, how.scale !== 1, frames, (n, w, h, px) => {
         if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
         return write(px);
       }),
@@ -152,6 +156,11 @@ export const BAKE_OPERATIONS: Operation[] = [
           description:
             "Motion blur as the preview draws it (full by default; fast leaves whole-frame layers unstreaked; off draws none). Only full bakes without the Mac's WebKit capture.",
         },
+        scale: {
+          type: 'number',
+          enum: [1, 0.5],
+          description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
+        },
       },
     },
     positional: ['composition'],
@@ -161,7 +170,8 @@ export const BAKE_OPERATIONS: Operation[] = [
       const theme = i.theme ?? c.meta.theme ?? 'light';
       const fps = Math.round(c.meta.fps);
       const motion: string = i.motion ?? 'full';
-      const segment = bakeSegmentKeyer(c, theme, motion);
+      const scale: number = i.scale === 0.5 ? 0.5 : 1;
+      const segment = bakeSegmentKeyer(c, theme, motion, scale);
       const all = bakeSeconds(c);
       const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);
       const dir = path.join(ctx.outDir, 'baked');
@@ -186,9 +196,10 @@ export const BAKE_OPERATIONS: Operation[] = [
             to = Math.min(c.frames, from + fps);
           const tmp = `${file}.${process.pid}.part`;
           try {
-            if (!(await bakeCaptured(ctx, c, i.composition, theme, motion, from, to, tmp))) {
-              // the render's pages draw motion blur in full only: a preview that draws less plays such seconds live
-              if (motion !== 'full') {
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale }, from, to, tmp))) {
+              // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
+              // seconds live
+              if (motion !== 'full' || scale !== 1) {
                 skipped++;
                 continue;
               }
@@ -225,7 +236,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         prune(dir, touched);
         writeIndex(dir);
       }
-      return { composition: i.composition, theme, motion, seconds: seconds.length, baked, kept, skipped, ms: Date.now() - t0 };
+      return { composition: i.composition, theme, motion, scale, seconds: seconds.length, baked, kept, skipped, ms: Date.now() - t0 };
     },
   },
 ];

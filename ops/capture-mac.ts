@@ -130,12 +130,13 @@ class Capture {
     }
   }
   /** Paints `frames` of the stage at `url` and hands each one's pixels to onFrame, in order. */
-  frames(url: string, width: number, height: number, frames: number[], onFrame: Asked['onFrame']): Promise<void> {
+  /** `fit`: the stage is laid out at the composition's size and scaled down whole to width × height. */
+  frames(url: string, width: number, height: number, fit: boolean, frames: number[], onFrame: Asked['onFrame']): Promise<void> {
     clearTimeout(this.idle);
     this.hold(true);
     const id = ++this.id;
     const done = new Promise<void>((resolve, reject) => this.asked.set(id, { onFrame, resolve, reject }));
-    this.proc.stdin.write(JSON.stringify({ id, url, width, height, frames }) + '\n');
+    this.proc.stdin.write(JSON.stringify({ id, url, width, height, fit, frames }) + '\n');
     return done.finally(() => {
       if (this.asked.size) return;
       // idle, it keeps no MOGA running: a CLI that baked ends at once

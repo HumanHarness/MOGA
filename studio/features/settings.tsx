@@ -37,7 +37,16 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
-import { MOTION_LEVELS, previewMotion, setPreviewMotion, type MotionLevel } from './motion-setting';
+import {
+  MOTION_LEVELS,
+  previewMotion,
+  previewResolution,
+  RESOLUTIONS,
+  setPreviewMotion,
+  setPreviewResolution,
+  type MotionLevel,
+  type Resolution,
+} from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -323,6 +332,12 @@ const MOTIONS: { value: MotionLevel; label: string }[] = MOTION_LEVELS.map((valu
     return tr(`settings.motion.${value}`);
   },
 }));
+const RESOLUTION_ITEMS: { value: Resolution; label: string }[] = RESOLUTIONS.map((value) => ({
+  value,
+  get label() {
+    return tr(`settings.resolution.${value}`);
+  },
+}));
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
   get label() {
@@ -383,6 +398,9 @@ export function Page(props: { id: Section }) {
           </Row>
           <Row title={tr('settings.motion')} body={tr('settings.motion_body')}>
             <Segmented value={previewMotion()} onChange={setPreviewMotion} items={MOTIONS} testID="settings-motion" />
+          </Row>
+          <Row title={tr('settings.resolution')} body={tr('settings.resolution_body')}>
+            <Segmented value={previewResolution()} onChange={setPreviewResolution} items={RESOLUTION_ITEMS} testID="settings-resolution" />
           </Row>
           {/* the preview's language is one of the open project's; none open (the start screen), there is none to pick */}
           <If when={info()}>

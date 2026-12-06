@@ -158,7 +158,7 @@ const MAX_STREAK = 300;
  * the layer's box (w × h, 0 when unknown) and the streak's reach, so a long streak on many layers stays cheap.
  */
 /**
- * How the preview draws motion blur, set in the Studio's settings (studio/features/motion-setting.ts): full, as a render
+ * How the preview draws motion blur, set in the Studio's settings (studio/features/preview-quality.ts): full, as a render
  * draws it; fast, no streak on a big layer (a whole shot, a panel), whose filter WebKit draws on the CPU (about 5 times
  * the cost of a frame of the sample's heaviest stretch on an M3); off, none. A render is always full; a baked second
  * is baked as the preview draws it (ops/registry/bake.ts). Set by the stage's load, or ?motion= on a page that bakes.
