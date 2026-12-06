@@ -168,6 +168,15 @@ export function segFrame(stops: readonly CurveStop[], i: number, view: CurveView
   };
 }
 
+/** How far (x, y) is from the segment from (ax, ay) to (bx, by): to its nearest point, an end when it lies past one. */
+export function toSegment(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax,
+    dy = by - ay;
+  const len = dx * dx + dy * dy;
+  const u = len > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
+  return Math.hypot(x - (ax + u * dx), y - (ay + u * dy));
+}
+
 /** The keyframes a box covers (indices), by where their points are drawn. */
 export function inBox(points: readonly { i: number; x: number; y: number }[], box: { x0: number; y0: number; x1: number; y1: number }): number[] {
   const [ax, bx] = [Math.min(box.x0, box.x1), Math.max(box.x0, box.x1)];
