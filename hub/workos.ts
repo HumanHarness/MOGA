@@ -19,15 +19,46 @@ export async function workos<T>(env: Env, path: string, init: RequestInit = {}):
   return b as T;
 }
 
-/** A person's organizations: what their space says, read again from WorkOS when it is older than STALE_MS. */
-export async function freshOrgs(env: Env, user: string, orgs: Record<string, Role>, at: string | null): Promise<Record<string, Role>> {
-  if (!env.WORKOS_API_KEY || (at && Date.now() - Date.parse(at) < STALE_MS)) return orgs;
-  return refreshOrgs(env, user).catch(() => orgs);
+/** The WorkOS user metadata that makes a person someone who runs MOGA Hub: moga_admin "true", set in the WorkOS
+ * dashboard (or its API) on their user. They then review uploads, see the people and set plans, as MOGA's token may. */
+export const ADMIN_KEY = 'moga_admin';
+export const isAdmin = (metadata: Record<string, string> | null | undefined) => metadata?.[ADMIN_KEY] === 'true';
+
+/** The user a WorkOS sign-in brings. */
+export type WorkosUser = {
+  id: string;
+  email?: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  profile_picture_url?: string | null;
+  metadata?: Record<string, string>;
+};
+
+/** At sign-in: keeps whether they run the Hub as WorkOS says now (fresh() reads it again every few minutes). */
+export async function signedInAdmin(env: Env, user: string, metadata: Record<string, string> | undefined): Promise<boolean> {
+  const staff = isAdmin(metadata);
+  if (env.SPACES) await orgAsk(env, user, { op: 'orgs', staff });
+  return staff;
+}
+
+type Fresh = { orgs: Record<string, Role>; staff: boolean };
+/** A person's organizations and whether they run the Hub: what their space says, read again from WorkOS when it is
+ * older than STALE_MS (so a moga_admin set or taken away counts within that). */
+export async function fresh(env: Env, user: string, kept: Fresh, at: string | null): Promise<Fresh> {
+  if (!env.WORKOS_API_KEY || (at && Date.now() - Date.parse(at) < STALE_MS)) return kept;
+  return refresh(env, user).catch(() => kept);
 }
 
 /** Reads a person's memberships from WorkOS (an invitation they accepted is one), takes each role from its
  * organization's space, and keeps them in the person's space. */
-export async function refreshOrgs(env: Env, user: string): Promise<Record<string, Role>> {
+export const refreshOrgs = (env: Env, user: string) => refresh(env, user).then((r) => r.orgs);
+
+async function refresh(env: Env, user: string): Promise<Fresh> {
+  // unread (WorkOS did not answer for the user): left as the space keeps it
+  const staff = await workos<{ metadata?: Record<string, string> }>(env, `/user_management/users/${encodeURIComponent(user)}`).then(
+    (u) => isAdmin(u.metadata),
+    () => undefined,
+  );
   const { data } = await workos<{ data: { id: string; organization_id: string; status: string }[] }>(
     env,
     `/user_management/organization_memberships?user_id=${encodeURIComponent(user)}&limit=100`,
@@ -41,6 +72,6 @@ export async function refreshOrgs(env: Env, user: string): Promise<Record<string
     if (!me) me = (await orgAsk(env, m.organization_id, { op: 'member', user, role: 'member', membership: m.id })).members?.find((x) => x.user === user);
     if (me) out[m.organization_id] = me.role;
   }
-  await orgAsk(env, user, { op: 'orgs', set: out });
-  return out;
+  const kept = await orgAsk(env, user, { op: 'orgs', set: out, ...(staff === undefined ? {} : { staff }) });
+  return { orgs: out, staff: !!kept.staff };
 }

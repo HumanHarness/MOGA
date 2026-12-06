@@ -51,6 +51,13 @@ const json = (body: unknown, what: string): RequestInit => ({
   headers: { ...signedIn(what), 'content-type': 'application/json' },
 });
 
+/** A person's plan (user_…) or an organization's (org_…), as it stands now; with set, changed first. */
+export const plan = (id: string, set?: Record<string, unknown>) =>
+  call<Record<string, unknown>>(
+    `/v1/admin/plans/${encodeURIComponent(id)}`,
+    set ? { ...json(set, 'setting a plan'), method: 'PUT' } : { headers: signedIn('reading a plan') },
+  );
+
 /** Asks MOGA to list one of your packages; a trusted publisher's is public at once. */
 export const requestPublic = (name: string) =>
   call<{ name: string; visibility: 'public' | 'private'; review?: string; request?: number }>(`/v1/packages/${enc(name)}/request`, {

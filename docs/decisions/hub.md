@@ -248,6 +248,10 @@ No organization is free: Team gives 50 GB a seat (at least 2 seats), Enterprise 
 
 Storage add-ons are grants of bytes until a date, stacked on any plan. When a grant or a plan ends, what is over the quota stays readable and deletable but nothing new is kept until it fits; the Hub never deletes it.
 
-Devices at once are counted per live-synced room: a device joining a project's room when as many other devices of its owner's space are already in it is refused (`devices`). The Hub charges nothing yet: MOGA sets a plan with `PUT /v1/admin/plans/<user or org>` until billing (Stripe or a merchant of record) is wired.
+Devices at once are counted per live-synced room: a device joining a project's room when as many other devices of its owner's space are already in it is refused (`devices`). The Hub charges nothing yet: MOGA sets a plan with `PUT /v1/admin/plans/<user or org>` (`GET` reads it; `hub_plan` in the app and MCP) until billing (Stripe or a merchant of record) is wired.
+
+<a id="admins"></a>
+
+Who runs the Hub besides MOGA's own token: a person whose WorkOS user has the metadata `moga_admin: "true"`, set in the WorkOS dashboard. WorkOS stays the one place that says who is who. The Hub reads the mark at each sign-in and again with the person's organizations every ten minutes, so taking it away in WorkOS takes the Hub away within that. Signed in as themselves, in the app or through its MCP, they do what the token does for people: review uploads, see the people, mark them trusted, set plans, seats and quotas (`governs` in `hub/base.ts`). Everywhere else they stay themselves: their own profile, their own space and their own plan.
 
 Enforced by: [plans](../../test/hub-plans.test.ts), [organizations](../../test/hub-orgs.test.ts).

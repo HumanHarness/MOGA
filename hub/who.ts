@@ -2,7 +2,7 @@
 // which also says the organizations they belong to), or nobody; and what they may act for.
 import { hex, type Env, type Role, type Who } from './base.ts';
 import { session } from './space.ts';
-import { freshOrgs } from './workos.ts';
+import { fresh } from './workos.ts';
 
 /** Whether `who` may act for what `owner` owns: their own, an organization's they belong to (with at least `least`'s
  * role), or anything for MOGA. */
@@ -32,7 +32,8 @@ export async function whoIs(req: Request, env: Env): Promise<Who | null> {
   if (user && env.SPACES) {
     const s = await session(env, user, 'session', h);
     if (!s.ok) return null;
-    return { id: user, admin: false, orgs: await freshOrgs(env, user, s.orgs ?? {}, s.orgsAt ?? null) };
+    const f = await fresh(env, user, { orgs: s.orgs ?? {}, staff: !!s.staff }, s.orgsAt ?? null);
+    return { id: user, admin: false, orgs: f.orgs, ...(f.staff ? { staff: true } : {}) };
   }
   // a session from before spaces kept them: read in D1 until its person signs in again
   const s = await env.DB.prepare(`SELECT user_id FROM sessions WHERE token_hash = ?`).bind(h).first<{ user_id: string }>();

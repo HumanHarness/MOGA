@@ -20,7 +20,7 @@
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
-import { fail, json, now, type Env, type Role, type Who } from './base.ts';
+import { fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
 import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
@@ -175,7 +175,7 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   if (!who) return fail(401, 'sign in first');
   if (!env.WORKOS_API_KEY || !env.SPACES) return fail(503, 'organizations are not set up on this hub');
   if (admin) {
-    if (!who.admin) return fail(403, "only MOGA changes an organization's seats or quota");
+    if (!governs(who)) return fail(403, "only MOGA changes an organization's seats or quota");
     const b = (await req.json().catch(() => ({}))) as { seats?: number; quota?: number | null };
     const set: Partial<OrgProfile> = {};
     if (b.seats !== undefined) set.seats = Math.max(1, Math.floor(Number(b.seats)));
