@@ -480,8 +480,11 @@ export function stacks(p: Project): { done: Commit[]; undone: Commit[] } {
 }
 /** Puts each file a commit changed back to one side of it: before (undo) or after (redo). A JSON document changed
  * since by someone else (another device, live sync) goes back property by property, so their later change stays;
- * otherwise exactly. */
+ * otherwise exactly. Every file's new content is worked out before any is written, and each is written beside itself
+ * and moved in: a file that cannot be read leaves the project as it was, never half taken back
+ * (docs/decisions/sync.md#atomic). */
 function apply(p: Project, c: Commit, side: 'before' | 'after') {
+  const plan: { abs: string; text: string | Buffer | null }[] = [];
   for (const ch of c.changes) {
     const abs = path.join(p.dir, ch.path);
     const h = ch[side];
@@ -492,17 +495,24 @@ function apply(p: Project, c: Commit, side: 'before' | 'after') {
         try {
           const files = { [ch.path]: JSON.parse(now) as unknown };
           applyAll(files, changesBetween(ch.path, JSON.parse(fs.readFileSync(objFile(p, other), 'utf8')), JSON.parse(fs.readFileSync(objFile(p, h), 'utf8'))));
-          fs.writeFileSync(abs, formatFile(ch.path, files[ch.path]));
+          plan.push({ abs, text: formatFile(ch.path, files[ch.path]) });
           continue;
         } catch {
           // a side that is not JSON: the whole file, as below
         }
       }
     }
-    if (h) {
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.copyFileSync(objFile(p, h), abs);
-    } else fs.rmSync(abs, { force: true });
+    plan.push({ abs, text: h ? fs.readFileSync(objFile(p, h)) : null });
+  }
+  for (const { abs, text } of plan) {
+    if (text === null) {
+      fs.rmSync(abs, { force: true });
+      continue;
+    }
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    const tmp = `${abs}.moga-undo`;
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, abs);
   }
   // moga.json going back or forward needs nothing more: Project.config reads it again when it changes
 }
