@@ -19,13 +19,14 @@ import { MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compactEdit } from './compact.ts';
+import { unreadCount } from '../ops/inbox.ts';
 import { exclusive } from '../ops/history.ts';
 import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
 /** An outside agent's own tools: CORE, and what making a film from nothing takes, so a first film needs no load_tools. */
-export const MCP_CORE = [...CORE, 'lookup', 'new_composition', 'put_composition', 'add_code', 'lint', 'render', 'jobs'];
+export const MCP_CORE = [...CORE, 'note', 'lookup', 'new_composition', 'put_composition', 'add_code', 'lint', 'render', 'jobs'];
 
 /** These pick the project the tools after them work on. */
 const SWITCHES = new Set(['open_project', 'new_project']);
@@ -247,15 +248,21 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         project && typeof named === 'string' && project.list('compositions').includes(named)
           ? await exclusive(project, () => structuredClone(project.get('compositions', named) as Doc))
           : undefined;
-      const raw = await registry.run(name, args || {}, {
+      const called: Context = {
         ...(ctx ?? ({} as Context)),
         surface: 'mcp',
         session,
         signal: extra.signal,
         ...progressOf(token, extra),
         ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
-      });
+      };
+      const raw = await registry.run(name, args || {}, called);
       const result = edits ? compactEdit(raw, named, before) : raw;
+      // a person reviewing while the agent edits: each edit says how many notes have news for it (ops/inbox.ts)
+      if (edits && result && typeof result === 'object' && !Array.isArray(result)) {
+        const n = unreadCount(called);
+        if (n) (result as Record<string, unknown>).inbox = n;
+      }
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
       // compact: an agent reads every answer again on each later step of its turn
       const content: Content[] = [{ type: 'text', text: JSON.stringify(result) }];
@@ -311,6 +318,7 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
   Every project you make opens in the Studio later, where a person selects and changes elements, so either way: put words people may change or translate in text elements over a code element where you can; declare the values someone may want to tune (a colour, a speed, where the key object sits) as params, which become knobs in the Studio (suggested, not required); and when a part of a code scene is worth reusing (in another shot or another film), make it its own component or asset rather than copying its code, so films are built from parts like building blocks.
 - Batch: look at everything you want to check at once, then fix everything it showed before you look again. edit_elements takes every element you change, patch_composition every change, and run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to a code element's file that do not depend on each other go out together in one step (parallel calls), then one add_code.
 - Check cheaply: lint once after building (overlap, overflow, small text, contrast); look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
+- A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
 - Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong (overlaps, cut-off or unreadable words, a missing beat of the brief), not what could be a little nicer.
 - Render the final video once, and change nothing after it. A render that outlasts the call answers with its job: wait with jobs { job, wait: true } (each call waits up to 45 s), never render it again. Its answer says what the file holds (playable, codec, fps, length, sound); look { media: "out/<file>.mp4", t: [...] } shows frames of it, so it needs no ffprobe or ffmpeg.`;
 /** The guides an outside agent can read, by name. */

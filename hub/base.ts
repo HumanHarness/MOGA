@@ -27,7 +27,8 @@ export type Env = {
   /** reads of content-addressed bytes (a chunk, a package blob), limited apart: opening one project fetches a chunk
    * per file, more than RATE allows a minute */
   READS?: Limiter;
-  /** MOGA's own key: publishes as "moga" and may act on any package */
+  /** MOGA's own key, the break-glass entry: publishes as "moga" and may act on any package. Day to day a person who runs
+   * the Hub signs in and acts as MOGA per request (x-moga-as: moga, who.ts); this one is kept for when that cannot. */
   HUB_ADMIN_TOKEN?: string;
   /** WorkOS's API key: organizations, their members and invitations (orgs.ts); without it there are none */
   WORKOS_API_KEY?: string;
@@ -76,7 +77,7 @@ export type Ctx = { waitUntil(p: Promise<unknown>): void };
 
 export const cors = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, content-type, x-moga-project, range, if-range, x-moga-placeholders, x-moga-placeholder',
+  'access-control-allow-headers': 'authorization, content-type, x-moga-as, x-moga-project, range, if-range, x-moga-placeholders, x-moga-placeholder',
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag, retry-after',
 };
@@ -91,8 +92,9 @@ export const hex = (s: string) => hexBytes(new TextEncoder().encode(s));
 
 export type Role = 'owner' | 'admin' | 'member';
 /** Who is asking: their id, whether they are MOGA itself, the organizations they belong to with their role in each,
- * and whether they are a person who runs the Hub (staff: org-moga-admin in WorkOS) (who.ts says who). */
-export type Who = { id: string; admin: boolean; orgs?: Record<string, Role>; staff?: boolean };
+ * and whether they are a person who runs the Hub (staff: org-moga-admin in WorkOS) (who.ts says who). A staff member
+ * acting as MOGA is MOGA (id 'moga', admin) with `by` their own id, which the audit trail keeps (audit.ts). */
+export type Who = { id: string; admin: boolean; orgs?: Record<string, Role>; staff?: boolean; by?: string };
 /** Whether `who` may run the Hub: MOGA itself, or a person with the org-moga-admin role in MOGA's WorkOS organization (workos.ts). */
 export const governs = (who: Who | null | undefined) => !!who && (who.admin || !!who.staff);
 

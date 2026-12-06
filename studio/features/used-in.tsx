@@ -1,4 +1,4 @@
-// Up a level from a nested composition (After Effects' composition navigator): the play bar names the compositions that
+// Up a level from a nested composition (After Effects' composition navigator): the preview header names the compositions that
 // use the one shown (used_in), and a press opens one in a preview tab with nothing picked (so the feedback panel stays
 // shut) and the playhead where this one's time plays in it. One use goes up at once; several are a list to search and
 // pick from.
@@ -100,7 +100,7 @@ const UpMark = (props: { composition?: string }) => (
   </View>
 );
 
-/** The play bar's chip: nothing for a composition nothing uses; the one that uses it, pressed to go up; or how many
+/** The preview header's chip, after its title: nothing for a composition nothing uses; the one that uses it, pressed to go up; or how many
  * do, opening the list of every use. */
 export function UsedIn() {
   const parents = () => [...new Set(uses().map((u) => u.composition))];
@@ -119,7 +119,7 @@ export function UsedIn() {
               usesOpen.set(open);
               if (!open) query.set('');
             }}
-            placement="top"
+            placement="bottom"
             align="start"
             offset={6}
             margin={8}
@@ -130,7 +130,6 @@ export function UsedIn() {
                 mark={<UpMark composition={parents().length > 1 ? undefined : parents()[0]} />}
                 hint={tr('preview.used_in_hint')}
                 selected={usesOpen()}
-                size="md"
                 testID="used-in"
               />
             }
@@ -186,7 +185,6 @@ export function UsedIn() {
           mark={<UpMark composition={one()} />}
           hint={tr('preview.up_to', { name: titleOf(one()) })}
           onPress={() => upOneLevel()}
-          size="md"
           testID="used-in"
         />
       </If>

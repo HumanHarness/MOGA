@@ -20,6 +20,10 @@
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day, unless ?preview=1; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
+//   GET  /v1/previews/<hash>/<light|dark>.640.webp   the same cover 640 pixels wide, as a card shows it (cached for good:
+//                                            the listing's thumbs URL names its content, ?v=)
+//   PUT  /v1/previews/<hash>/<light|dark>.640.webp   sets it: a WebP up to 256 KB the publisher's MOGA made from the
+//                                            cover (ops/thumb.ts), after the package (owner or MOGA)
 //   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts;
 //                                                                    an item counts a download, as /v1/blobs does)
 //   GET  /m/player.js, /m/<name>[/<tag>].js                          the same components as ES modules, imported with no build
@@ -40,6 +44,7 @@
 //                                            x-moga-placeholder: its ThumbHash
 //   DELETE /v1/packages/<name>/cover         back to the covers packed with each version     (owner)
 //   GET  /v1/covers/<key>                    a chosen cover (named by its hash: cached for good)
+//   GET|PUT /v1/covers/<key without type>.640.webp   its thumbnail, as a packed cover's                (PUT: owner)
 //   POST /v1/auth/device                     start signing in: a code to confirm in the browser (WorkOS)
 //   POST /v1/auth/token  { device_code }     once confirmed: a session token for this computer
 //   POST /v1/auth/logout                     end this session                               (signed in)
@@ -52,6 +57,8 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
+// A person's own curve presets are curve-presets.ts's: /v1/me/curve-presets.
+import { coverRoute, PLACEHOLDER, placeholdersJson } from './covers.ts';
 import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import {
   avatarUrl,
@@ -72,25 +79,16 @@ import {
 } from './base.ts';
 import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
-import {
-  itemOut,
-  itemPreview,
-  itemPreviewKeys,
-  itemPreviewPath,
-  items,
-  mediaFile,
-  mediaFilePath,
-  mediaInfoPath,
-  refreshedItems,
-  setItemInfo,
-  setItemPreview,
-} from './items.ts';
+import { curvePresetRoute } from './curve-presets.ts';
+import { itemOut, itemPreview, itemPreviewPath, items, mediaFile, mediaFilePath, mediaInfoPath, refreshedItems, setItemInfo, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
-import { session, syncPackages } from './space.ts';
+import { session } from './space.ts';
 import { signedInAdmin, type WorkosUser } from './workos.ts';
 import { orgRoute, planOf } from './orgs.ts';
-import { may, SESSION, spaceOf, whoIs } from './who.ts';
+import { asMogaRefused, may, SESSION, spaceOf, whoIs } from './who.ts';
+import { audit, auditRoute } from './audit.ts';
+import { owned, remove, setListed, yank } from './takedown.ts';
 import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
@@ -106,21 +104,6 @@ import { STAGE_FORMAT, stageOf } from './stage.ts';
 
 export type { D1, Env, R2 } from './base.ts';
 
-/** A ThumbHash in base64 (about 25 bytes; ops/placeholder.ts): the publisher's MOGA works it out from the picture. */
-const PLACEHOLDER = /^[A-Za-z0-9+/]{7,64}={0,2}$/;
-/** The placeholders a publish sends in its header, `{ "light": "…", "dark": "…" }`: only well-formed ones are kept. */
-const sentPlaceholders = (req: Request): Record<string, string> => {
-  try {
-    const v = JSON.parse(req.headers.get('x-moga-placeholders') ?? '{}') as Record<string, unknown>;
-    return Object.fromEntries(Object.entries(v).filter(([k, p]) => (k === 'light' || k === 'dark') && typeof p === 'string' && PLACEHOLDER.test(p))) as Record<
-      string,
-      string
-    >;
-  } catch {
-    return {};
-  }
-};
-
 async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
@@ -135,7 +118,7 @@ async function search(env: Env, u: URL): Promise<Response> {
   const r = rankedJoin(sort);
   const tagged = tagWhere(u);
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}${r.cols}
+    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}${r.cols}
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
@@ -252,20 +235,6 @@ async function stage(env: Env, hash: string): Promise<Response> {
   return new Response(body, { headers });
 }
 
-async function preview(env: Env, hash: string, file: string): Promise<Response> {
-  if (!/^sha256-[0-9a-f]{64}$/.test(hash) || !/^(light|dark)\.png$/.test(file)) return fail(400, 'not a preview');
-  const o = await env.BLOBS.get(`previews/${hash}/${file}`);
-  if (!o) return fail(404, 'no such preview');
-  // a cover can be replaced (it is outside the package hash), so it is cached for an hour, not for good
-  return new Response(await o.arrayBuffer(), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', ...cors } });
-}
-
-/** The placeholders sent with a publish, for the covers it packs, as stored (null: none). */
-const placeholdersJson = (req: Request, previews: Record<string, unknown>) => {
-  const p = Object.fromEntries(Object.entries(sentPlaceholders(req)).filter(([k]) => `${k}.png` in previews));
-  return Object.keys(p).length ? JSON.stringify(p) : null;
-};
-
 async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const bytes = new Uint8Array(await req.arrayBuffer());
   if (bytes.length > MAX_PACKAGE_BYTES) return fail(413, 'the package is too large');
@@ -319,9 +288,16 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     // the same content again: its covers (outside the hash) may be new, so they replace the old ones
     for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
     if (Object.keys(pkg.previews).length)
-      await env.DB.prepare(`UPDATE versions SET previews = ?, placeholders = ? WHERE name = ? AND version = ?`)
-        .bind(JSON.stringify(Object.keys(pkg.previews)), placeholdersJson(req, pkg.previews), m.name, m.version)
-        .run();
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE versions SET previews = ?, placeholders = ? WHERE name = ? AND version = ?`).bind(
+          JSON.stringify(Object.keys(pkg.previews)),
+          placeholdersJson(req, pkg.previews),
+          m.name,
+          m.version,
+        ),
+        // the thumbnails were of the old covers: none until MOGA sends the new ones
+        env.DB.prepare(`UPDATE versions SET thumbs = NULL WHERE hash = ?`).bind(m.hash),
+      ]);
     return json({ name: m.name, version: m.version, hash: m.hash, already: true }, 200, 'no-store');
   }
   await env.BLOBS.put(`blobs/${m.hash}.mogapkg`, bytes, { httpMetadata: { contentType: 'application/zip' } });
@@ -361,10 +337,13 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
       plan!.pending ? 'pending' : 'listed',
       t,
     ),
+    // the covers were written again: an earlier version of the same content no longer has thumbnails of them
+    ...(Object.keys(pkg.previews).length ? [env.DB.prepare(`UPDATE versions SET thumbs = NULL WHERE hash = ?`).bind(m.hash)] : []),
     ...keepPieces,
   ]);
   const latest = await refreshLatest(env, m.name);
   const seen = await applyPublish(env, m.name, space, m.version, plan!);
+  if (who.admin) await audit(env, who, 'publish', `${m.name}@${m.version}`, { hash: m.hash, ...(owner ? {} : { new: true }) });
   return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews), ...seen }, 201, 'no-store');
 }
 
@@ -385,76 +364,13 @@ async function refreshManifest(env: Env, m: { name: string; version: string; has
 const latestOf = async (env: Env, name: string) =>
   (await env.DB.prepare(`SELECT latest FROM packages WHERE name = ?`).bind(name).first<{ latest: string | null }>())?.latest ?? null;
 
-async function yank(env: Env, req: Request, who: Who, name: string, version: string): Promise<Response> {
-  const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
-  if (p && !may(who, p.owner)) return fail(403, `${name} belongs to someone else`);
-  const body = (await req.json().catch(() => ({}))) as { reason?: string };
-  const reason = String(body.reason ?? '').slice(0, 500);
-  const v = await env.DB.prepare(`SELECT version FROM versions WHERE name = ? AND version = ?`).bind(name, version).first();
-  if (!v) return fail(404, `no version ${name}@${version}`);
-  await env.DB.prepare(`UPDATE versions SET state = 'yanked', reason = ? WHERE name = ? AND version = ?`)
-    .bind(reason || null, name, version)
-    .run();
-  const latest = await refreshLatest(env, name);
-  await syncPackages(env, p?.owner);
-  return json({ name, version, state: 'yanked', latest }, 200, 'no-store');
-}
-
-/** Only a package's publisher (or MOGA) may unlist, relist or delete it. */
-async function owned(env: Env, who: Who, name: string): Promise<Response | null> {
-  const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
-  if (!p) return fail(404, `no package ${name}`);
-  if (!may(who, p.owner)) return fail(403, `${name} belongs to someone else`);
-  return null;
-}
-
-async function setListed(env: Env, who: Who, name: string, listed: boolean): Promise<Response> {
-  const no = await owned(env, who, name);
-  if (no) return no;
-  await env.DB.prepare(`UPDATE packages SET listed = ?, updated_at = ? WHERE name = ?`)
-    .bind(listed ? 1 : 0, now(), name)
-    .run();
-  return json({ name, listed }, 200, 'no-store');
-}
-
-/** Deletes a package: its rows, its files and covers. Projects that imported it keep their copies. */
-async function remove(env: Env, who: Who, name: string): Promise<Response> {
-  const no = await owned(env, who, name);
-  if (no) return no;
-  const { results } = await env.DB.prepare(`SELECT hash, previews, items FROM versions WHERE name = ?`)
-    .bind(name)
-    .all<{ hash: string; previews: string | null; items: string | null }>();
-  const c = await env.DB.prepare(`SELECT cover, owner FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null; owner: string | null }>();
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM downloads WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM module_loads WHERE name = ?`).bind(name),
-    // favorites stay on each person's list, marked deleted, so a package that later takes the name is not kept by them
-    env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),
-    env.DB.prepare(`DELETE FROM package_tags WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
-    // its media's chunks, unless another package has the same content; a sweep deletes the ones nothing uses
-    env.DB.prepare(`DELETE FROM package_chunks WHERE package NOT IN (SELECT hash FROM versions)`),
-  ]);
-  const keys = results.flatMap((v) => [
-    `blobs/${v.hash}.mogapkg`,
-    // previews kept under every format so far
-    ...Array.from({ length: STAGE_FORMAT }, (_, k) => `stage/${k + 1}/${v.hash}.json`),
-    ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`),
-    ...itemPreviewKeys(v.hash, v.items),
-  ]);
-  if (c?.cover) keys.push(c.cover);
-  if (keys.length) await env.BLOBS.delete(keys);
-  await syncPackages(env, c?.owner);
-  return json({ name, deleted: true, versions: results.length }, 200, 'no-store');
-}
-
 /** Sets a package's cover (bytes), or takes it back to the packed ones (null); the old picture is deleted. */
 async function setCover(env: Env, req: Request, u: URL, who: Who, name: string, clear: boolean): Promise<Response> {
   const no = await owned(env, who, name);
   if (no) return no;
-  const had = await env.DB.prepare(`SELECT cover FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null }>();
+  const had = await env.DB.prepare(`SELECT cover, cover_thumb FROM packages WHERE name = ?`)
+    .bind(name)
+    .first<{ cover: string | null; cover_thumb: string | null }>();
   let key: string | null = null;
   if (!clear) {
     const b = new Uint8Array(await req.arrayBuffer());
@@ -466,20 +382,13 @@ async function setCover(env: Env, req: Request, u: URL, who: Who, name: string, 
   }
   // its placeholder comes with it (x-moga-placeholder); a cover sent without one has none, never the old one's
   const ph = req.headers.get('x-moga-placeholder') ?? '';
-  await env.DB.prepare(`UPDATE packages SET cover = ?, cover_placeholder = ?, updated_at = ? WHERE name = ?`)
+  // its thumbnail comes after it (PUT /v1/covers/<key>.640.webp); the old one's goes with the old picture
+  await env.DB.prepare(`UPDATE packages SET cover = ?, cover_placeholder = ?, cover_thumb = NULL, updated_at = ? WHERE name = ?`)
     .bind(key, key && PLACEHOLDER.test(ph) ? ph : null, now(), name)
     .run();
   if (had?.cover && had.cover !== key) await env.BLOBS.delete(had.cover);
+  if (had?.cover_thumb) await env.BLOBS.delete(had.cover_thumb);
   return json({ name, cover: key ? `${u.origin}/v1/${key}` : null }, 200, 'no-store');
-}
-
-async function cover(env: Env, key: string): Promise<Response> {
-  if (!/^covers\/[a-z0-9-]+\/[0-9a-f]{32}\.(png|jpeg|webp)$/.test(key)) return fail(400, 'not a cover');
-  const o = await env.BLOBS.get(key);
-  if (!o) return fail(404, 'no such cover');
-  return new Response(await o.arrayBuffer(), {
-    headers: { 'content-type': `image/${key.split('.').pop()}`, 'cache-control': 'public, max-age=31536000, immutable', ...cors },
-  });
 }
 
 // Accounts. Signing in is WorkOS's device flow, as a CLI does it: MOGA asks for a code, the person confirms it in their
@@ -583,7 +492,7 @@ async function myPackages(env: Env, u: URL, who: Who): Promise<Response> {
   const space = u.searchParams.get('space') ?? who.id;
   if (!may(who, space)) return fail(404, 'no such organization');
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
+    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner WHERE p.owner = ? ORDER BY p.updated_at DESC`,
   )
     .bind(space)
@@ -602,7 +511,7 @@ const unavailable = (r: Row): 'deleted' | 'unlisted' | 'taken-down' | undefined 
 async function favorites(env: Env, u: URL, who: Who): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT p.*, f.name AS fav_name, f.title AS fav_title, f.created_at AS favorited, f.deleted_at, p.name AS pkg_name,
-       v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}
+       v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}
      FROM favorites f LEFT JOIN packages p ON p.name = f.name AND f.deleted_at IS NULL
      LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
@@ -717,7 +626,12 @@ const hub = {
     }
     try {
       const pr =
+        // acting as MOGA (x-moga-as: moga) is for the admin token and staff: anyone else is refused before any route
+        (await asMogaRefused(req, env)) ??
+        (await auditRoute(req, env, u)) ??
         (await feedbackRoute(req, env, u)) ??
+        (await curvePresetRoute(req, env, u)) ??
+        (await coverRoute(req, env, u)) ??
         (await orgRoute(req, env, u)) ??
         (await reviewRoute(req, env, u)) ??
         (await projectRoute(req, env, ctx, u)) ??
@@ -738,9 +652,6 @@ const hub = {
         if (b) return await blob(env, ctx, req, b[1]);
         const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);
         if (st) return await stage(env, st[1]);
-        const pv = /^\/v1\/previews\/([^/]+)\/([^/]+)$/.exec(u.pathname);
-        if (pv) return await preview(env, pv[1], pv[2]);
-        if (u.pathname.startsWith('/v1/covers/')) return await cover(env, u.pathname.slice('/v1/'.length));
         const av = /^\/v1\/avatars\/([^/]+)$/.exec(u.pathname);
         if (av) return await avatar(env, decodeURIComponent(av[1]));
         if (u.pathname.startsWith('/v1/packages/')) {
@@ -760,7 +671,7 @@ const hub = {
         if (u.pathname === '/v1/auth/device') return await device(env);
         if (u.pathname === '/v1/auth/token') return await token(env, req);
         const who = await whoIs(req, env);
-        if (!who) return fail(401, 'sign in first (or publish with MOGA_HUB_TOKEN)');
+        if (!who) return fail(401, 'sign in first (hub_sign_in)');
         if (u.pathname === '/v1/auth/logout') return await logout(env, req);
         if (u.pathname === '/v1/me') return await setMe(env, req, u, who);
         if (u.pathname === '/v1/packages') return await publish(env, req, who);

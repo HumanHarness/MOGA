@@ -2,6 +2,7 @@
 // and the items list (items.ts) order packages by.
 import { avatarUrl, type Row } from './base.ts';
 import { manifestTags } from '../ops/tags.ts';
+import { thumbFile } from '../ops/thumb-file.ts';
 
 /** A bundle's items counted by kind (a media package's by type), and the folder it was packed from; a project's compositions, components and media
  * counted, with its compositions' names (the cover's first). */
@@ -63,9 +64,24 @@ export const card = (r: Row, base: string) => {
       ? { light: `${base}/v1/${String(r.cover)}`, dark: `${base}/v1/${String(r.cover)}` }
       : Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
     ...(r.cover ? { cover: true } : {}),
+    // the same covers 640 pixels wide as WebP, for a card (ops/thumb.ts); none for one published before them
+    ...thumbsOf(r, base),
     // each picture's blurred stand-in (a ThumbHash in base64), shown until the picture has loaded
     ...placeholdersOf(r),
   };
+};
+
+/** The card's thumbnails: a chosen cover's for both themes, else the packed covers', each URL naming its content
+ * (?v=), as the Hub serves them for good. */
+const thumbsOf = (r: Row, base: string): { thumbs?: { light?: string; dark?: string } } => {
+  if (r.cover) return r.cover_thumb ? { thumbs: { light: `${base}/v1/${String(r.cover_thumb)}`, dark: `${base}/v1/${String(r.cover_thumb)}` } } : {};
+  const t = r.thumbs ? (JSON.parse(String(r.thumbs)) as Record<string, string>) : {};
+  const out = Object.fromEntries(
+    Object.entries(t)
+      .filter(([theme]) => theme === 'light' || theme === 'dark')
+      .map(([theme, v]) => [theme, `${base}/v1/previews/${r.hash}/${thumbFile(theme)}?v=${v}`]),
+  );
+  return Object.keys(out).length ? { thumbs: out } : {};
 };
 
 /** The card's placeholders: a chosen cover's for both themes (none when it has none), else the packed covers'. */

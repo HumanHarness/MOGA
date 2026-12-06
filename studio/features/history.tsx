@@ -52,6 +52,7 @@ const OPS = new Set([
   'patch_composition',
   'set_props',
   'set_keyframe',
+  'set_param',
   'set_motion',
   'put_asset',
   'delete_composition',

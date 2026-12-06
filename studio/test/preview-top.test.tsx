@@ -1,12 +1,13 @@
-// Where the frame stands in the preview: at the top, as far from it as from the sides (--space-7), so the height left
-// over goes under it, by the play bar; with less room than that over it (the frame bound by the height), as high as
-// it can, which is where it stood before. Still centred sideways. With the tabs down either side or along the header,
-// a landscape and a portrait composition. nsh test --target web test/preview-top.test.tsx (the headless host keeps its
-// window at 1440 × 900), against a seeded demo.
+// Where the frame stands in the preview: at the top, level with the tab column's pin block, and as far from the
+// panel's side and from the column (--space-3) as the column stands from the panel's other side, so the height left
+// over goes under it, by the play bar. Bound by the height, it is centred sideways in that room. With the tabs down
+// either side, a landscape and a portrait composition. nsh test --target web test/preview-top.test.tsx (the headless
+// host keeps its window at 1440 × 900), against a seeded demo.
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const INSET = 24;
+/** The frame's margin at its sides, and the tab column's from the panel's edge (--space-3). */
+const INSET = 8;
 type App = Awaited<ReturnType<typeof open>>;
 const launch = (width: number, height: number, place: string, entry = '../App.tsx') =>
   open(entry, {
@@ -17,15 +18,23 @@ const launch = (width: number, height: number, place: string, entry = '../App.ts
     platform: 'macos',
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ place, chosen: true }) },
   });
-/** The frame's gap over it: the inset, or what room there is over it when that is less. Centred sideways. */
-function stands(app: App) {
-  const around = app.layout('id:preview-around')!;
+/** The frame's top is the pin block's; its gaps to what stands either side of it (the panel's edge, the column). */
+function stands(app: App, place: string) {
+  const panel = app.layout('id:panel-preview')!;
+  const pins = app.layout('id:pin-grid')!;
   const frame = app.layout('id:stage-frame')!;
-  const slack = around.height - frame.height;
-  const over = frame.y - around.y;
-  expect(Math.abs(over - Math.min(INSET, slack))).toBeLessThan(1.5);
-  expect(Math.abs(frame.x - around.x - (around.x + around.width - frame.x - frame.width))).toBeLessThan(1.5);
-  return { over, slack };
+  expect(Math.abs(frame.y - pins.y)).toBeLessThan(1.5);
+  const leftEdge = place === 'left' ? pins.x + pins.width : panel.x;
+  const rightEdge = place === 'left' ? panel.x + panel.width : pins.x;
+  // the column stands INSET from the panel's edge on its own side
+  if (place === 'left') expect(Math.abs(pins.x - panel.x - INSET)).toBeLessThan(1.5);
+  else expect(Math.abs(panel.x + panel.width - pins.x - pins.width - INSET)).toBeLessThan(1.5);
+  const left = frame.x - leftEdge;
+  const right = rightEdge - frame.x - frame.width;
+  // centred sideways, never nearer either side than INSET
+  expect(Math.abs(left - right)).toBeLessThan(1.5);
+  expect(left).toBeGreaterThan(INSET - 1.5);
+  return { left, right };
 }
 
 for (const place of ['left', 'right'])
@@ -33,20 +42,18 @@ for (const place of ['left', 'right'])
     const app = await launch(1440, 900, place);
     await app.waitFor('id:stage-frame', { timeout: 20000 });
     await app.wait(800);
-    const { over, slack } = stands(app);
-    // a tall panel: room to spare, all of it under the frame
-    expect(slack).toBeGreaterThan(INSET * 2);
-    expect(Math.round(over)).toBe(INSET);
+    // a tall panel: the frame takes the width, INSET from either side, and the height to spare goes under it
+    const { left } = stands(app, place);
+    expect(Math.round(left)).toBe(INSET);
   }, 60000);
 
-test('a frame bound by the height stands where it did', async () => {
+test('a frame bound by the height stands at the top, centred sideways', async () => {
   // a wide, low window: the preview is wider than the frame can be at its height
   const app = await launch(3200, 760, 'left');
   await app.waitFor('id:stage-frame', { timeout: 20000 });
   await app.wait(800);
-  const { over, slack } = stands(app);
-  expect(slack).toBeLessThan(INSET);
-  expect(over).toBeLessThan(INSET);
+  const { left } = stands(app, 'left');
+  expect(left).toBeGreaterThan(INSET * 2);
 }, 60000);
 
 test('a portrait frame', async () => {
@@ -59,7 +66,7 @@ test('a portrait frame', async () => {
     await app.wait(1500);
     const frame = app.layout('id:stage-frame')!;
     expect(frame.height).toBeGreaterThan(frame.width);
-    stands(app);
+    stands(app, 'left');
   } finally {
     await app.keyboard.press('f7');
     await app.wait(1500);

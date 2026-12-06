@@ -26,7 +26,7 @@ Every component takes `accent` (yellow, lime, ice, amber or a hex), `paper` (neu
 
 ```
 node scripts/official-package.ts industrial-ui [project…]     # pack out/packages/moga-industrial-ui-<v>.mogapkg, import it into each project
-node scripts/official-package.ts industrial-ui --publish      # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/official-package.ts industrial-ui --publish      # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render pv --project examples/industrial-ui
 ```
 

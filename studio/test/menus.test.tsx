@@ -4,6 +4,7 @@
 // (node scripts/studio-seed.ts). Pictures land in out/menus/.
 // nsh test --target web test/menus.test.tsx
 import { expect, open, test } from 'nsh/test';
+import { said } from './said';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/menus/${name}.png`;
@@ -69,11 +70,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`tab-${colorScheme}`));
     await app.keyboard.press('Escape');
 
-    // a tick on the play bar: open it, go there, quote it, settle it
-    await app.rightClick('id:playbar-ticks >> label:标题停太久，最后半秒画面是死的，提前接下一个动作');
+    // what was said on the play bar (here a row of the chip it shares with a mark): open it, go there, quote it, settle it
+    await app.rightClick(await said(app, '标题停太久，最后半秒画面是死的，提前接下一个动作'));
     await app.waitFor('text:跳到这里', { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`tick-${colorScheme}`));
+    await app.keyboard.press('Escape');
     await app.keyboard.press('Escape');
 
     // a version in 历史: compare it, restore it or go back to before it, copy its id

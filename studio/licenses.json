@@ -98,10 +98,22 @@
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/roboto"
     },
     {
+      "name": "@jsquash/webp",
+      "version": "1.5.0",
+      "license": "Apache-2.0",
+      "url": "https://github.com/jamsinclair/jSquash"
+    },
+    {
       "name": "lucide-react",
       "version": "1.87.0",
       "license": "ISC",
       "url": "https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react"
+    },
+    {
+      "name": "@material/material-color-utilities",
+      "version": "0.4.0",
+      "license": "Apache-2.0",
+      "url": "https://github.com/material-foundation/material-color-utilities/tree/HEAD/typescript"
     },
     {
       "name": "mediabunny",

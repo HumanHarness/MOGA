@@ -27,7 +27,8 @@ export type Origin = {
 
 /** What a copy says to its room (hub/room.ts has the whole conversation). */
 export type ToRoom =
-  | { t: 'hello'; token?: string; rev?: number; device?: Device }
+  /** copy: this copy's id for as long as it runs; seq: the last number it gave a change (sync.md#reconnect) */
+  | { t: 'hello'; token?: string; rev?: number; device?: Device; copy?: string; seq?: number }
   | { t: 'change'; seq: number; changes: Change[]; from?: Origin }
   | { t: 'resync' }
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
@@ -43,10 +44,11 @@ export type Ask = { id: string; chat: string; home: Device; input: Record<string
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
 export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number };
-/** What a room says to a copy. */
+/** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
+ * with its id, sync.md#reconnect). */
 export type FromRoom =
-  | { t: 'state'; you: string; rev: number; files: Files }
-  | { t: 'catchup'; you: string; rev: number; applied: Applied[] }
+  | { t: 'state'; you: string; rev: number; files: Files; last?: number }
+  | { t: 'catchup'; you: string; rev: number; applied: Applied[]; last?: number }
   | Applied
   | { t: 'progress'; by: string; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask; online: boolean }

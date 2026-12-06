@@ -260,6 +260,8 @@ export type Note = {
   to?: number;
   text: string;
   author: string;
+  /** Who wrote it: a person or an agent, whose account, on which device, in which program (ops/inbox.ts). */
+  by?: Who;
   status: 'open' | 'resolved';
   resolution?: string;
   /** The element it is about (a nested composition: all of it); none: the moment, or the stretch t..to. */
@@ -324,10 +326,28 @@ export type Tuned = {
   person: unknown;
 };
 export type NoteReply = {
+  /** Its own id, so two copies answering the same note at once both land (live sync merges the thread by id). */
+  id?: string;
   author: 'person' | 'agent';
+  /** Who exactly: whose account, which device, which program (ops/inbox.ts). */
+  by?: Who;
   text: string;
   at: string;
   commit?: string;
+  /** What it did to the note, when it did more than speak: resolved (fixed, or closed), opened again, a fix accepted. */
+  status?: 'resolved' | 'open' | 'accepted';
+};
+/**
+ * Who wrote a note or a reply. kind is the side (a person, or an agent working for one); user the account signed in
+ * where it was written (several people on one project), device the computer or tab, client the program an agent runs
+ * in (claude-code, codex) and chat the MOGA conversation it answered. Read state is kept per reader (ops/inbox.ts).
+ */
+export type Who = {
+  kind: 'person' | 'agent';
+  user?: { id: string; name: string };
+  device?: { id: string; name: string };
+  client?: string;
+  chat?: string;
 };
 /**
  * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured
@@ -557,11 +577,17 @@ export type Issue = {
 /** JSON Schema of a component's props (components/<tag>/schema.json). */
 export type PropSchema = {
   type: 'number' | 'string' | 'boolean' | 'array';
+  /** The name a person sees for it in the Studio's params (镜头角度), in the project's language; the prop's name if unset. */
+  title?: string;
   description?: string;
   default?: unknown;
   enum?: string[];
   minimum?: number;
   maximum?: number;
+  /** A number's step in the Studio's params (0.1, 5). */
+  multipleOf?: number;
+  /** A number's unit, shown after it (°, px, s, %). */
+  'x-moga-unit'?: string;
   'x-m3e-animatable'?: boolean;
   'x-m3e-token'?: string;
   'x-m3e-text'?: boolean;

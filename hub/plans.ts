@@ -13,6 +13,7 @@ import { fail, governs, json, type Env } from './base.ts';
 import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.ts';
 import { orgAsk, planAsk, type OrgProfile, type PlanRecord, type TestSubscriptionRecord } from './space.ts';
 import { whoIs } from './who.ts';
+import { audit } from './audit.ts';
 
 const GB = 1024 ** 3;
 export const PERSON_PLANS = {
@@ -108,7 +109,8 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
   const m = /^\/v1\/admin\/plans\/([^/]+)$/.exec(u.pathname);
   if (!m) return null;
   if (req.method !== 'PUT' && req.method !== 'GET') return fail(405, 'method not allowed');
-  if (!governs(await whoIs(req, env))) return fail(403, 'only MOGA sets plans');
+  const who = await whoIs(req, env);
+  if (!who || !governs(who)) return fail(403, 'only MOGA sets plans');
   if (!env.SPACES) return fail(503, 'this Hub has no spaces');
   const id = decodeURIComponent(m[1]!);
   if (req.method === 'GET') {
@@ -130,10 +132,13 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
       ...(b.grants ? { grants: b.grants } : {}),
     };
     const o = (await orgAsk(env, id, { op: 'org', set })).org;
+    if (o) await audit(env, who, 'plan', id, set);
     return o ? json({ id, ...o, quota: orgQuota(o) }, 200, 'no-store') : fail(404, 'no such organization');
   }
   if (b.plan !== undefined && !(b.plan in PERSON_PLANS)) return fail(400, `a person's plan is one of ${Object.keys(PERSON_PLANS).join(', ')}`);
   const set: Partial<PlanRecord> = {};
   for (const k of ['plan', 'until', 'trial', 'grants'] as const) if (b[k] !== undefined) (set as Record<string, unknown>)[k] = b[k];
-  return json({ id, ...personPlan((await planAsk(env, id, set)).plan) }, 200, 'no-store');
+  const plan = (await planAsk(env, id, set)).plan;
+  await audit(env, who, 'plan', id, set);
+  return json({ id, ...personPlan(plan) }, 200, 'no-store');
 }

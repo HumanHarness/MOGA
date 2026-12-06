@@ -20,6 +20,7 @@
 //   POST /v1/admin/users/<id> { trusted?, quota? }  mark someone trusted, or set what they may keep        (MOGA)
 import { avatarUrl, fail, governs, json, now, OWNER, type Env, type Row, type Who } from './base.ts';
 import { may, spaceOf, whoIs } from './who.ts';
+import { actorOf, audit } from './audit.ts';
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
 import { mb, quotaOf } from './projects.ts';
@@ -190,7 +191,8 @@ type Decided = {
 /** Approves or rejects one package: the request open for it, or a new one for a package nobody asked about (MOGA
  * listing it directly, or taking a public one down). An update of a public package is decided alone: approved, it
  * becomes the latest; rejected, it is not listed and the package stays public at the version before. */
-async function decide(env: Env, id: string | number, state: 'approved' | 'rejected', reason: string | null, trust: boolean): Promise<Decided> {
+async function decide(env: Env, who: Who, id: string | number, state: 'approved' | 'rejected', reason: string | null, trust: boolean): Promise<Decided> {
+  const by = actorOf(who);
   const t = await target(env, id);
   if (!t) return { id, error: 'no such request or package' };
   const p = await env.DB.prepare(`SELECT owner, latest FROM packages WHERE name = ?`).bind(t.name).first<{ owner: string; latest: string | null }>();
@@ -201,7 +203,7 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
     .first<{ id: number; scope: Scope; version: string | null }>();
   const trusting = trust && p.owner !== 'moga' ? [env.DB.prepare(`UPDATE users SET trusted = 1, updated_at = ? WHERE id = ?`).bind(at, p.owner)] : [];
   const close = (r: { id: number }) =>
-    env.DB.prepare(`UPDATE review_requests SET state = ?, reason = ?, decided_at = ?, decided_by = 'moga' WHERE id = ?`).bind(state, reason, at, r.id);
+    env.DB.prepare(`UPDATE review_requests SET state = ?, reason = ?, decided_at = ?, decided_by = ? WHERE id = ?`).bind(state, reason, at, by, r.id);
   if (open?.scope === 'version') {
     await env.DB.batch([
       close(open),
@@ -216,6 +218,7 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
     ]);
     await refreshLatest(env, t.name);
     await syncPackages(env, p.owner);
+    await audit(env, who, 'review', `${t.name}@${open.version}`, { state, ...(reason ? { reason } : {}), ...(trusting.length ? { trust: true } : {}) });
     return { id, name: t.name, state, scope: 'version', version: open.version };
   }
   if (state === 'approved' && !p.latest) return { id, name: t.name, error: 'it has no version on the Hub' };
@@ -223,8 +226,8 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
     open
       ? close(open)
       : env.DB.prepare(
-          `INSERT INTO review_requests (name, version, owner, state, reason, created_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'moga')`,
-        ).bind(t.name, p.latest, p.owner, state, reason, at, at),
+          `INSERT INTO review_requests (name, version, owner, state, reason, created_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(t.name, p.latest, p.owner, state, reason, at, at, by),
     env.DB.prepare(`UPDATE packages SET visibility = ?, review = ?, review_reason = ? WHERE name = ?`).bind(
       state === 'approved' ? 'public' : 'private',
       state,
@@ -234,6 +237,7 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
     ...trusting,
   ]);
   await syncPackages(env, p.owner);
+  await audit(env, who, 'review', t.name, { state, ...(reason ? { reason } : {}), ...(trusting.length ? { trust: true } : {}) });
   return { id, name: t.name, state, scope: 'package' };
 }
 
@@ -257,7 +261,7 @@ async function reviews(env: Env, u: URL): Promise<Response> {
   const { limit, offset } = page(u);
   const { results } = await env.DB.prepare(
     `SELECT p.*, r.id AS request_id, r.scope AS request_scope, r.state AS request_state, r.reason AS request_reason, r.version AS request_version, r.created_at AS requested_at,
-       r.decided_at, r.decided_by, r.owner AS requester, v.hash, v.size, v.previews, v.placeholders, v.manifest, v.items, ${OWNER},
+       r.decided_at, r.decided_by, r.owner AS requester, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, v.items, ${OWNER},
        u.email AS owner_email, u.trusted AS owner_trusted
      FROM review_requests r JOIN packages p ON p.name = r.name
      LEFT JOIN versions v ON v.name = r.name AND v.version = coalesce(r.version, p.latest)
@@ -309,7 +313,7 @@ async function reviews(env: Env, u: URL): Promise<Response> {
 }
 
 /** POST /v1/admin/reviews: approve and reject several at once; every id answers on its own. */
-async function decideMany(env: Env, req: Request): Promise<Response> {
+async function decideMany(env: Env, req: Request, who: Who): Promise<Response> {
   const b = (await req.json().catch(() => ({}))) as {
     approve?: unknown;
     reject?: unknown;
@@ -324,8 +328,8 @@ async function decideMany(env: Env, req: Request): Promise<Response> {
   const reason = typeof b.reason === 'string' ? b.reason.trim().slice(0, 500) : '';
   if (reject.length && !reason) return fail(400, 'a rejection needs a reason (its owner reads it)');
   const decided: Decided[] = [];
-  for (const id of approve) decided.push(await decide(env, id, 'approved', null, b.trust === true));
-  for (const id of reject) decided.push(await decide(env, id, 'rejected', reason, false));
+  for (const id of approve) decided.push(await decide(env, who, id, 'approved', null, b.trust === true));
+  for (const id of reject) decided.push(await decide(env, who, id, 'rejected', reason, false));
   return json({ decided }, 200, 'no-store');
 }
 
@@ -365,7 +369,7 @@ async function users(env: Env, u: URL): Promise<Response> {
 }
 
 /** POST /v1/admin/users/<id>: trusted or not; a quota of their own (bytes), or null for the Hub's default. */
-async function setUser(env: Env, req: Request, id: string): Promise<Response> {
+async function setUser(env: Env, req: Request, who: Who, id: string): Promise<Response> {
   const b = (await req.json().catch(() => ({}))) as {
     trusted?: unknown;
     quota?: unknown;
@@ -383,6 +387,7 @@ async function setUser(env: Env, req: Request, id: string): Promise<Response> {
       .run();
   if (b.quota !== undefined) await env.DB.prepare(`UPDATE users SET quota = ?, updated_at = ? WHERE id = ?`).bind(b.quota, t, id).run();
   const r = await env.DB.prepare(`SELECT trusted FROM users WHERE id = ?`).bind(id).first<{ trusted: number }>();
+  await audit(env, who, 'user', id, { ...(b.trusted !== undefined ? { trusted: b.trusted } : {}), ...(b.quota !== undefined ? { quota: b.quota } : {}) });
   return json({ id, trusted: !!r?.trusted, ...(await space(env, id)) }, 200, 'no-store');
 }
 
@@ -421,8 +426,8 @@ export async function reviewRoute(req: Request, env: Env, u: URL): Promise<Respo
   if (asks) return request(env, who, name);
   if (!governs(who)) return fail(403, 'only MOGA reviews uploads');
   if (u.pathname === '/v1/admin/reviews')
-    return req.method === 'GET' ? reviews(env, u) : req.method === 'POST' ? decideMany(env, req) : fail(405, 'method not allowed');
+    return req.method === 'GET' ? reviews(env, u) : req.method === 'POST' ? decideMany(env, req, who) : fail(405, 'method not allowed');
   if (u.pathname === '/v1/admin/users') return req.method === 'GET' ? users(env, u) : fail(405, 'method not allowed');
   const id = decodeURIComponent(u.pathname.slice('/v1/admin/users/'.length));
-  return req.method === 'POST' && id ? setUser(env, req, id) : fail(405, 'method not allowed');
+  return req.method === 'POST' && id ? setUser(env, req, who, id) : fail(405, 'method not allowed');
 }

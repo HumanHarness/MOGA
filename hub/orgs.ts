@@ -24,6 +24,7 @@ import { fail, governs, json, now, type Env, type Role, type Who } from './base.
 import { billingRoute } from './billing.ts';
 import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
+import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
 import { refreshOrgs, workos, workosEvents } from './workos.ts';
 
@@ -186,6 +187,7 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
     if (b.seats !== undefined) set.seats = Math.max(1, Math.floor(Number(b.seats)));
     if (b.quota !== undefined) set.quota = b.quota === null ? null : Math.max(0, Number(b.quota));
     await orgAsk(env, admin[1]!, { op: 'org', set });
+    await audit(env, who, 'seats', admin[1]!, set);
     return json(await view(env, admin[1]!, u), 200, 'no-store');
   }
   if (p === '/v1/me/orgs' && req.method === 'GET') return mine(env, who);

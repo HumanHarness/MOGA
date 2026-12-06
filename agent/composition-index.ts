@@ -50,6 +50,25 @@ export function compositionNow(project: Project, name: string): string {
     } catch {
       // a composition that does not compile still gets its index, with the times it states
     }
+    // a code element's or component's tuned values with their keyframes, as moment=value, so a keyframe a person set in
+    // the Studio's params (set_param) shows in what changed since the agent's last turn: angle 0s=50,1s=100,2s=180
+    const tuned = (l: Layer) => {
+      const out: string[] = [];
+      for (const [k, v] of Object.entries(l.props ?? {}))
+        if (/^(param|attr):/.test(k) && !(l.anim ?? []).some((g) => g.prop === k)) out.push(`${k.slice(k.indexOf(':') + 1)}=${brief(v, 40)}`);
+      const props = [...new Set((l.anim ?? []).map((g) => g.prop).filter((k) => /^(param|attr):/.test(k)))];
+      for (const k of props) {
+        const stops: string[] = [];
+        for (const g of (l.anim ?? []).filter((x) => x.prop === k).sort((a, b) => sec(a.at ?? 0) - sec(b.at ?? 0))) {
+          const at = sec(g.at ?? 0);
+          if (g.from !== undefined && !stops.at(-1)?.startsWith(`${at}s=`)) stops.push(`${at}s=${brief(g.from, 24)}`);
+          if (g.dur) stops.push(`${+(at + g.dur).toFixed(3)}s=${brief(g.to, 24)}`);
+          else if (g.from === undefined || JSON.stringify(g.from) !== JSON.stringify(g.to)) stops.push(`${at}s→${brief(g.to, 24)}`);
+        }
+        out.push(`${k.slice(k.indexOf(':') + 1)} ${stops.join(',')}`);
+      }
+      return out.length ? ` values:{${out.join('; ')}}` : '';
+    };
     const walk = (els: Layer[], base: string, depth: number) =>
       [...els.entries()].reverse().forEach(([li, l]) => {
         const pad = '  '.repeat(depth + 1);
@@ -74,6 +93,7 @@ export function compositionNow(project: Project, name: string): string {
             (Object.keys(props).length ? ` ${brief(props, 160)}` : '') +
             (l.motion?.length ? ` motion:${l.motion.map((x) => `${(x as { use?: string }).use}@${(x as { at?: unknown }).at ?? 0}`).join(',')}` : '') +
             (keys.length ? ` keyed:${keys.join(',')}` : '') +
+            tuned(l) +
             feedback(l.id),
         );
       });

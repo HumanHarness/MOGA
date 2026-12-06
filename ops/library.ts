@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
-import type { Asset, Attempt, Doc, DocV1, Layer, NoteReply, Scene } from '../core/types.ts';
+import type { Asset, Attempt, Doc, DocV1, Layer, NoteReply, Scene, Who } from '../core/types.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 import { relPath, toSlashes } from './rel.ts';
@@ -59,6 +59,8 @@ export type Example = {
   /** Reusable feedback it says (library/phrases.json ids), e.g. 画面太简陋, linked rather than retyped. */
   phrases?: string[];
   author: string;
+  /** Who wrote it, exactly (core/types.ts Who). */
+  by?: Who;
   createdAt: string;
   /** The judged frame, relative to the project. */
   still?: string;

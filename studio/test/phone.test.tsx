@@ -5,6 +5,8 @@
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
+// the drawer's strip is held and pulled, or tapped: no button to press, so a drag that goes nowhere taps it
+const tapStrip = (app: Awaited<ReturnType<typeof open>>) => app.drag('id:phone-chat-peek', { x: 0, y: 0 });
 const out = (name: string) => `../out/phone/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
@@ -63,6 +65,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:phone-settings-list');
 
     // the conversation pulled up again: still there, as it was left
-    await app.press('id:phone-chat-peek');
+    await tapStrip(app);
     await app.waitFor('id:chat-pane');
   }, 180000);
