@@ -5,124 +5,225 @@
 \* last agreed (its shadow) and keeps what it changed meanwhile on top (ops/live-copy.ts applyRemote, flush).
 \* One property of one file stands for the project: a change sets it (core/sync-patch.ts, the later wins).
 \*
-\* Property: when nothing is on its way and no copy has anything to send, every copy agrees with the room.
+\* Properties:
+\*   Agree  when nothing is on its way and no copy has anything to send, every copy agrees with the room.
+\*   Kept   what the room sends never overwrites a change made here that the room does not have (an undo of a change
+\*          still on its way, say), and never leaves as "changed here" a change the room already applied (which the
+\*          copy would then send again, over what other copies changed since).
+\*   Once   the room applies a copy's change only while that copy still stands by it: never once the copy has given it
+\*          up (measured it again and sent what it has now, or taken it back), so never twice.
+\*   Knows  (Ids) the copy's link knows which change it has on its way exactly as the room does.
+\* Kept and Once are checked against what an all-knowing copy would do (ghost: took, gwait): the room's own record of
+\* which of a copy's changes it applied.
+\*
+\* Ids = TRUE is the code: each copy has an id of its own for as long as it runs and numbers its changes; the room
+\* keeps, per copy id, the last number it applied (persisted with the room's files), answers a hello with it, and from
+\* then on ignores any number up to the copy's newest (a message still on its way on a socket the copy gave up). The
+\* copy's link is a state machine (ops/live-copy.ts Link): its change on its way across a dropped socket is "unsure"
+\* until the hello's answer says whether the room applied it. Ids = FALSE is the code before: a copy was named by its
+\* socket, and a dropped socket's change on its way was forgotten on hello.
 \* Interleave = TRUE is the room before it answered one message at a time: a change whose media chunks it counted
 \* first (RoomStore.bytes: D1 and the owner's space, I/O during which a Durable Object takes the next message) changed
 \* the files at once but took its revision only after.
 EXTENDS Naturals, Sequences
 
-CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave
+CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave, Ids
 
 VARIABLES
   files,    \* the room's value (RoomCore.files)
   rev,      \* the room's revision (RoomCore.rev)
+  log,      \* the changes the room applied, in order (RoomStore.since, for a copy catching up)
+  last,     \* per copy id: the last change number the room applied or fenced (RoomCore.seen; Ids only)
   waits,    \* changes applied to files, still waiting on bytes() for their revision (Interleave only)
-  up,       \* per copy: changes on their way to the room, in order (one WebSocket)
+  up,       \* per copy: changes on their way to the room on its socket, in order
+  late,     \* per copy: changes still on their way on a socket the copy gave up (they may yet arrive)
   down,     \* per copy: what the room sent, on its way, in order
   joined,   \* per copy: has a socket that said hello (Room: a socket whose attachment has who)
+  ep,       \* per copy: its socket's number; before Ids, the copy's name in the room was its socket
+  live,     \* per copy: heard the room's answer to its hello (LiveSync.state = 'live')
   shadow,   \* per copy: the room's value as this copy last heard it (LiveSync.shadow)
+  crev,     \* per copy: the revision of that (LiveSync.rev)
   local,    \* per copy: the value on this copy's disk
-  waiting,  \* per copy: a change sent, its answer not heard yet (LiveSync.waiting)
-  sent,     \* per copy: the value that change carries (LiveSync.sent)
+  seqn,     \* per copy: the last number it gave a change (LiveSync.seq)
+  waiting,  \* per copy: the number of its change on its way, 0 when none (Link sending / unsure)
+  sent,     \* per copy: the value that change carries
+  took,     \* ghost, per copy: the last change number the room applied from it
+  gwait,    \* ghost, per copy: its change the room has applied or will, as an all-knowing copy would track it
+  kept, once,  \* ghost: Kept and Once held at every step
   edits, drops
 
-vars == <<files, rev, waits, up, down, joined, shadow, local, waiting, sent, edits, drops>>
+vars == <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent,
+          took, gwait, kept, once, edits, drops>>
+
+Max(a, b) == IF a > b THEN a ELSE b
 
 Init ==
-  /\ files = 0 /\ rev = 0 /\ waits = <<>>
-  /\ up = [c \in Copies |-> <<>>] /\ down = [c \in Copies |-> <<>>]
-  /\ joined = [c \in Copies |-> TRUE]
-  /\ shadow = [c \in Copies |-> 0] /\ local = [c \in Copies |-> 0]
-  /\ waiting = [c \in Copies |-> FALSE] /\ sent = [c \in Copies |-> 0]
+  /\ files = 0 /\ rev = 0 /\ log = <<>> /\ last = [c \in Copies |-> 0] /\ waits = <<>>
+  /\ up = [c \in Copies |-> <<>>] /\ late = [c \in Copies |-> <<>>] /\ down = [c \in Copies |-> <<>>]
+  /\ joined = [c \in Copies |-> TRUE] /\ ep = [c \in Copies |-> 0] /\ live = [c \in Copies |-> TRUE]
+  /\ shadow = [c \in Copies |-> 0] /\ crev = [c \in Copies |-> 0] /\ local = [c \in Copies |-> 0]
+  /\ seqn = [c \in Copies |-> 0] /\ waiting = [c \in Copies |-> 0] /\ sent = [c \in Copies |-> 0]
+  /\ took = [c \in Copies |-> 0] /\ gwait = [c \in Copies |-> 0] /\ kept = TRUE /\ once = TRUE
   /\ edits = 0 /\ drops = 0
 
-Applied(r, v, by) == [t |-> "applied", rev |-> r, v |-> v, by |-> by]
-State(r, v) == [t |-> "state", rev |-> r, v |-> v]
+\* every message the room sends has the same fields (TLC compares them); last/took: the hello's answer's
+Msg(t, r, v, by, s, e, l, k) == [t |-> t, rev |-> r, v |-> v, by |-> by, seq |-> s, ep |-> e, last |-> l, took |-> k]
+Applied(r, v, by, s, e) == Msg("applied", r, v, by, s, e, 0, 0)
 
 \* sends m to every copy that joined (Room.handle, to 'all')
 Broadcast(m) == [c \in Copies |-> IF joined[c] THEN Append(down[c], m) ELSE down[c]]
 
-\* an operation writes the project on one copy
+\* an operation writes the project on one copy (an undo is one too: it sets the value back)
 Edit(c, v) ==
   /\ edits < MaxEdits /\ v # local[c]
   /\ local' = [local EXCEPT ![c] = v] /\ edits' = edits + 1
-  /\ UNCHANGED <<files, rev, waits, up, down, joined, shadow, waiting, sent, drops>>
+  /\ UNCHANGED <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, seqn, waiting, sent,
+                 took, gwait, kept, once, drops>>
 
-\* LiveSync.flush: what differs from the shadow, one change at a time
+\* LiveSync.flush: what differs from the shadow, one change at a time (Link idle -> sending)
 Flush(c) ==
-  /\ joined[c] /\ ~waiting[c] /\ local[c] # shadow[c]
-  /\ up' = [up EXCEPT ![c] = Append(@, local[c])]
-  /\ waiting' = [waiting EXCEPT ![c] = TRUE] /\ sent' = [sent EXCEPT ![c] = local[c]]
-  /\ UNCHANGED <<files, rev, waits, down, joined, shadow, local, edits, drops>>
+  /\ joined[c] /\ live[c] /\ waiting[c] = 0 /\ local[c] # shadow[c]
+  /\ seqn' = [seqn EXCEPT ![c] = @ + 1]
+  /\ up' = [up EXCEPT ![c] = Append(@, [v |-> local[c], seq |-> seqn[c] + 1, ep |-> ep[c]])]
+  /\ waiting' = [waiting EXCEPT ![c] = seqn[c] + 1] /\ sent' = [sent EXCEPT ![c] = local[c]]
+  /\ gwait' = [gwait EXCEPT ![c] = seqn[c] + 1]
+  /\ UNCHANGED <<files, rev, log, last, waits, late, down, joined, ep, live, shadow, crev, local, took, kept, once,
+                 edits, drops>>
 
-\* RoomCore "change", start to end
-Take(c) ==
-  /\ up[c] # <<>> /\ (Interleave \/ waits = <<>>)
-  /\ LET v == Head(up[c]) IN
-       /\ up' = [up EXCEPT ![c] = Tail(@)]
-       /\ files' = v
-       /\ rev' = rev + 1
-       /\ down' = Broadcast(Applied(rev + 1, v, c))
-  /\ UNCHANGED <<waits, joined, shadow, local, waiting, sent, edits, drops>>
+\* RoomCore "change", start to end, from the copy's socket or one it gave up (q); Ids: a number it applied or fenced
+\* already is ignored
+Take(c, q) ==
+  /\ (IF q = "up" THEN up[c] ELSE late[c]) # <<>> /\ (Interleave \/ waits = <<>>)
+  /\ LET m == Head(IF q = "up" THEN up[c] ELSE late[c]) IN
+       /\ IF q = "up" THEN up' = [up EXCEPT ![c] = Tail(@)] /\ UNCHANGED late
+                    ELSE late' = [late EXCEPT ![c] = Tail(@)] /\ UNCHANGED up
+       /\ IF Ids /\ m.seq <= last[c]
+            THEN UNCHANGED <<files, rev, log, last, down, took, once>>
+            ELSE /\ files' = m.v
+                 /\ rev' = rev + 1
+                 /\ log' = Append(log, Applied(rev + 1, m.v, c, m.seq, m.ep))
+                 /\ down' = Broadcast(Applied(rev + 1, m.v, c, m.seq, m.ep))
+                 /\ last' = [last EXCEPT ![c] = Max(@, m.seq)]
+                 /\ took' = [took EXCEPT ![c] = Max(@, m.seq)]
+                 /\ once' = (once /\ m.seq = gwait[c])
+  /\ UNCHANGED <<waits, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, edits, drops>>
 
 \* RoomCore "change" with media, before: the files change, then bytes() is awaited
 TakeMedia(c) ==
   /\ Interleave /\ up[c] # <<>>
-  /\ LET v == Head(up[c]) IN
+  /\ LET m == Head(up[c]) IN
        /\ up' = [up EXCEPT ![c] = Tail(@)]
-       /\ files' = v
-       /\ waits' = Append(waits, [v |-> v, by |-> c])
-  /\ UNCHANGED <<rev, down, joined, shadow, local, waiting, sent, edits, drops>>
+       /\ files' = m.v
+       /\ waits' = Append(waits, [v |-> m.v, by |-> c, seq |-> m.seq, ep |-> m.ep])
+       /\ last' = [last EXCEPT ![c] = Max(@, m.seq)]
+       /\ took' = [took EXCEPT ![c] = Max(@, m.seq)]
+       /\ once' = (once /\ m.seq = gwait[c])
+  /\ UNCHANGED <<rev, log, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, edits,
+                 drops>>
 
 \* ... and bytes() answers: the revision, the broadcast
 Number(i) ==
   /\ i \in 1..Len(waits)
   /\ LET w == waits[i] IN
        /\ rev' = rev + 1
-       /\ down' = Broadcast(Applied(rev + 1, w.v, w.by))
+       /\ log' = Append(log, Applied(rev + 1, w.v, w.by, w.seq, w.ep))
+       /\ down' = Broadcast(Applied(rev + 1, w.v, w.by, w.seq, w.ep))
        /\ waits' = [j \in 1..Len(waits) - 1 |-> IF j < i THEN waits[j] ELSE waits[j + 1]]
-  /\ UNCHANGED <<files, up, joined, shadow, local, waiting, sent, edits, drops>>
+  /\ UNCHANGED <<files, last, up, late, joined, ep, live, shadow, crev, local, seqn, waiting, sent, took, gwait, kept,
+                 once, edits, drops>>
 
-\* LiveSync.receive: "applied" (applyRemote) and "state"
+\* an all-knowing copy's change on its way: the room applied it, or it is on the copy's socket still
+Alive(c, g) == g # 0 /\ (took[c] >= g \/ \E i \in 1..Len(up[c]) : up[c][i].seq = g)
+\* ... and what it measures this copy's changes from: the room's files with that change
+IBase(c) == IF Alive(c, gwait[c]) THEN sent[c] ELSE shadow[c]
+
+\* LiveSync.receive: "applied" (applyRemote), "state", "catchup" and its changes, then live
 Hear(c) ==
   /\ down[c] # <<>>
-  /\ LET m == Head(down[c]) IN
+  /\ LET m == Head(down[c])
+         g == gwait[c]
+     IN
        /\ down' = [down EXCEPT ![c] = Tail(@)]
-       /\ shadow' = [shadow EXCEPT ![c] = m.v]
-       \* what this copy changed since its change on its way was sent (an undo of it, too) stays on top, and so does
-       \* that change until the room answers it; "state" measures from the shadow (the change may or may not be in it)
-       /\ LET pending == m.t = "applied" /\ waiting[c] /\ m.by # c
-               base == IF m.t = "applied" /\ waiting[c] THEN sent[c] ELSE shadow[c]
-           IN local' = [local EXCEPT ![c] = IF local[c] # base \/ pending THEN local[c] ELSE m.v]
-       /\ waiting' = [waiting EXCEPT ![c] = IF m.t = "state" \/ m.by = c THEN FALSE ELSE @]
-  /\ UNCHANGED <<files, rev, waits, up, joined, sent, edits, drops>>
+       /\ CASE m.t = "applied" /\ m.rev <= crev[c] ->
+                 UNCHANGED <<live, shadow, crev, local, waiting, gwait, kept>>
+            [] m.t = "applied" ->
+                 \* the copy's own change answered: Ids names a copy by its id, before by its socket
+                 LET own == IF Ids THEN m.by = c ELSE m.by = c /\ m.ep = ep[c]
+                     answered == own /\ waiting[c] # 0 /\ m.seq = waiting[c]
+                     \* what changed here is measured from the room's files with this copy's change on its way
+                     base == IF waiting[c] # 0 THEN sent[c] ELSE shadow[c]
+                     \* until the room answers that change, it stays on top of another copy's
+                     pending == waiting[c] # 0 /\ ~answered
+                     next == IF local[c] # base \/ pending THEN local[c] ELSE m.v
+                     mine == m.by = c /\ g # 0 /\ m.seq = g
+                     want == IF local[c] # IBase(c) THEN local[c] ELSE IF ~mine /\ Alive(c, g) THEN sent[c] ELSE m.v
+                 IN /\ local' = [local EXCEPT ![c] = next]
+                    /\ shadow' = [shadow EXCEPT ![c] = m.v] /\ crev' = [crev EXCEPT ![c] = m.rev]
+                    /\ waiting' = [waiting EXCEPT ![c] = IF answered THEN 0 ELSE @]
+                    /\ gwait' = [gwait EXCEPT ![c] = IF mine THEN 0 ELSE @]
+                    /\ kept' = (kept /\ next = want)
+                    /\ UNCHANGED live
+            [] m.t = "state" ->
+                 \* Ids: the hello's answer says whether the room applied the change on its way (Link unsure)
+                 LET base == IF Ids /\ waiting[c] # 0 /\ waiting[c] <= m.last THEN sent[c] ELSE shadow[c]
+                     next == IF local[c] # base THEN local[c] ELSE m.v
+                     later == g # 0 /\ m.took < g /\ Alive(c, g)
+                     want == IF local[c] # IBase(c) THEN local[c] ELSE IF later THEN sent[c] ELSE m.v
+                 IN /\ local' = [local EXCEPT ![c] = next]
+                    /\ shadow' = [shadow EXCEPT ![c] = m.v] /\ crev' = [crev EXCEPT ![c] = m.rev]
+                    /\ waiting' = [waiting EXCEPT ![c] = 0]
+                    /\ gwait' = [gwait EXCEPT ![c] = IF later THEN g ELSE 0]
+                    /\ kept' = (kept /\ next = want)
+                    /\ live' = [live EXCEPT ![c] = TRUE]
+            [] m.t = "catchup" ->
+                 \* Ids: the change on its way, applied, is among the changes that follow, and answered there
+                 /\ waiting' = [waiting EXCEPT ![c] = IF Ids /\ @ # 0 /\ @ <= m.last THEN @ ELSE 0]
+                 /\ gwait' = [gwait EXCEPT ![c] = IF g # 0 /\ (m.took >= g \/ took[c] >= g) THEN g ELSE 0]
+                 /\ UNCHANGED <<live, shadow, crev, local, kept>>
+            [] m.t = "live" ->
+                 /\ live' = [live EXCEPT ![c] = TRUE]
+                 /\ UNCHANGED <<shadow, crev, local, waiting, gwait, kept>>
+  /\ UNCHANGED <<files, rev, log, last, waits, up, late, joined, ep, seqn, sent, took, once, edits, drops>>
 
-\* the network drops a copy's socket: what was on its way either way is lost
+\* the network drops a copy's socket: what the room sends it is lost; what it sent may still arrive (late)
 Drop(c) ==
   /\ drops < MaxDrops /\ joined[c]
-  /\ joined' = [joined EXCEPT ![c] = FALSE]
+  /\ joined' = [joined EXCEPT ![c] = FALSE] /\ live' = [live EXCEPT ![c] = FALSE]
+  /\ late' = [late EXCEPT ![c] = @ \o up[c]]
   /\ up' = [up EXCEPT ![c] = <<>>] /\ down' = [down EXCEPT ![c] = <<>>]
   /\ drops' = drops + 1
-  /\ UNCHANGED <<files, rev, waits, shadow, local, waiting, sent, edits>>
+  /\ UNCHANGED <<files, rev, log, last, waits, ep, shadow, crev, local, seqn, waiting, sent, took, gwait, kept, once,
+                 edits>>
 
-\* the copy is back: hello, and the room sends its project (RoomCore.join, "state")
+\* the copy is back on a new socket: hello, and the room sends its project (RoomCore.join, "state") or what changed
+\* since the copy's revision ("catchup"), with the last number it applied from this copy; Ids: then it fences every
+\* number up to the copy's newest, so a change still on its way on the old socket is never applied
 Back(c) ==
   /\ ~joined[c]
-  /\ joined' = [joined EXCEPT ![c] = TRUE]
-  /\ down' = [down EXCEPT ![c] = <<State(rev, files)>>]
-  /\ UNCHANGED <<files, rev, waits, up, shadow, local, waiting, sent, edits, drops>>
+  /\ joined' = [joined EXCEPT ![c] = TRUE] /\ ep' = [ep EXCEPT ![c] = @ + 1]
+  /\ \/ down' = [down EXCEPT ![c] = <<Msg("state", rev, files, c, 0, 0, last[c], took[c])>>]
+     \/ down' = [down EXCEPT ![c] = <<Msg("catchup", rev, files, c, 0, 0, last[c], took[c])>>
+                                     \o SelectSeq(log, LAMBDA a : a.rev > crev[c])
+                                     \o <<Msg("live", rev, files, c, 0, 0, 0, 0)>>]
+  /\ last' = IF Ids THEN [last EXCEPT ![c] = Max(@, seqn[c])] ELSE last
+  /\ UNCHANGED <<files, rev, log, waits, up, late, live, shadow, crev, local, seqn, waiting, sent, took, gwait, kept,
+                 once, edits, drops>>
 
 Next ==
   \/ \E c \in Copies, v \in Values : Edit(c, v)
-  \/ \E c \in Copies : Flush(c) \/ Take(c) \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
+  \/ \E c \in Copies : Flush(c) \/ Take(c, "up") \/ Take(c, "late") \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
   \/ \E i \in 1..Len(waits) : Number(i)
 
 Spec == Init /\ [][Next]_vars
 
-\* nothing on its way, every copy joined, nothing left to send
+\* nothing on its way, every copy joined and live, nothing left to send
 Quiet ==
   /\ waits = <<>>
-  /\ \A c \in Copies : up[c] = <<>> /\ down[c] = <<>> /\ joined[c] /\ ~waiting[c] /\ local[c] = shadow[c]
+  /\ \A c \in Copies : up[c] = <<>> /\ late[c] = <<>> /\ down[c] = <<>> /\ joined[c] /\ live[c] /\ waiting[c] = 0
+                       /\ local[c] = shadow[c]
 
 Agree == Quiet => \A c \in Copies : local[c] = files
+Kept == kept
+Once == once
+Knows == \A c \in Copies : waiting[c] = gwait[c]
 =============================================================================

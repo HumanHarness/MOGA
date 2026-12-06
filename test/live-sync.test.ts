@@ -8,7 +8,7 @@ import path from 'node:path';
 import { commitOf, LiveSync, writes, type Agreed, type Socket } from '../ops/live-sync.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
-import { LOG, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
+import { joinedAs, LOG, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -49,6 +49,7 @@ function memoryRoom(owner = 'u1', keep = LOG) {
     },
     connect(token: string | undefined): Socket {
       const id = `c${++n}`;
+      let name = id;
       const s: Socket = {
         onopen: null,
         onmessage: null,
@@ -65,7 +66,8 @@ function memoryRoom(owner = 'u1', keep = LOG) {
             if (!sockets.get(id)?.up) return;
             const who = m.t === 'hello' || sockets.get(id)!.joined ? (token === 'good' ? { id: owner, admin: false } : null) : null;
             if (m.t === 'hello') sockets.get(id)!.device = m.device?.id;
-            const out = await core.receive(id, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d));
+            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d));
+            if (m.t === 'hello') name = joinedAs(out) ?? id;
             if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
             if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
             for (const { to, msg } of out) {

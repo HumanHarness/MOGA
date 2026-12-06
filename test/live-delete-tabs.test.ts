@@ -12,7 +12,7 @@ import path from 'node:path';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const { LiveSync } = await import('../ops/live-sync.ts');
-const { RoomCore } = await import('../hub/room.ts');
+const { RoomCore, joinedAs } = await import('../hub/room.ts');
 const { createContext } = await import('../ops/context.ts');
 const { createHandler, listen } = await import('../server/http.ts');
 const { registry } = await import('../ops/registry.ts');
@@ -46,6 +46,7 @@ function memoryRoom() {
   let n = 0;
   return (): Socket => {
     const id = `c${++n}`;
+    let name = id;
     const s: Socket = {
       onopen: null,
       onmessage: null,
@@ -55,7 +56,8 @@ function memoryRoom() {
       send: (text) => {
         const m = JSON.parse(text) as ToRoom;
         chain = chain.then(async () => {
-          const out = await core.receive(id, { id: 'u1', admin: false }, m);
+          const out = await core.receive(m.t === 'hello' ? id : name, { id: 'u1', admin: false }, m);
+          if (m.t === 'hello') name = joinedAs(out) ?? id;
           if (m.t === 'hello') joined.add(s);
           for (const { to, msg } of out)
             for (const x of to === 'all' ? [...joined] : [s]) setTimeout(() => x.onmessage?.({ data: JSON.stringify(msg satisfies FromRoom) }), 0);
