@@ -164,7 +164,7 @@ export const KIND_ICON: Record<Kind, IconName> = {
   example: 'quote',
 };
 
-export type Scope = 'here' | 'all' | 'shared' | 'online';
+export type Scope = 'here' | 'all' | 'shared' | 'online' | 'cloud';
 export const SCOPES: { id: Scope; label: string; icon: IconName }[] = [
   {
     id: 'here',
@@ -195,8 +195,18 @@ export const SCOPES: { id: Scope; label: string; icon: IconName }[] = [
     },
     icon: 'globe',
   },
+  // MOGA Hub: what one published, or an organization of theirs (its private packages too)
+  {
+    id: 'cloud',
+    get label() {
+      return tr('library.scope.cloud');
+    },
+    icon: 'cloud',
+  },
 ];
 export const scope = scoped<Scope>('here');
+/** The library lists MOGA Hub's packages, not a project's: 在线 or 云端. */
+export const onHub = () => scope() === 'online' || scope() === 'cloud';
 export const folder = scoped('');
 export const kinds = scoped<Kind[]>([]);
 export const query = scoped('');
@@ -314,7 +324,7 @@ export function sortedDetail(r: Row, detail: string) {
   return note ? `${detail} · ${note}` : detail;
 }
 export async function browse() {
-  if (scope() === 'online') return;
+  if (onHub()) return;
   const set = listing.set;
   const got = await op<Listing>('browse', {
     folder: folder(),

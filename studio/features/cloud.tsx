@@ -18,7 +18,8 @@ import { op, WEB, type ProjectEntry } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
-import { loadOrgs, myOrgs, openOrg, orgName } from './orgs';
+import { loadOrgs, myOrgs } from './orgs';
+import { inSpace, loadSpacePackages, SpacePackages, SpaceSwitch, spaceLine } from './cloud-space';
 import { exportProject, packProject } from './projects';
 import { startPublishWhole } from './publish';
 import type { HubCard } from './online';
@@ -215,6 +216,7 @@ export function loadMine() {
   // one's own and one's organizations' (each marked with its organization's name)
   if (account()) {
     void loadOrgs();
+    loadSpacePackages();
     void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects', { space: 'all' }).then(mine.set, () => mine.set(null));
   } else mine.set(null);
 }
@@ -262,19 +264,30 @@ export function ProjectShelves(props: {
       (e: Error) => tellError(e.message, e),
     );
   };
-  const mineShown = computed(() => mine()?.projects ?? []);
+  // the projects of the space picked above them (one's own, or an organization's)
+  const mineShown = computed(() => (mine()?.projects ?? []).filter((p) => inSpace(p.space)));
+  const line = computed(() => spaceLine(mine()));
   // how many cards of at least basis-56 (224) a row holds, its gap --space-3 (8) between them
   const shelfWidth = signal(0);
   const perRow = computed(() => Math.max(1, Math.floor((shelfWidth() + 8) / (224 + 8))));
   return (
     <>
-      {props.only !== 'explore' && mineShown().length ? (
+      {props.only !== 'explore' && account() && mine() ? (
         <Shelf
           title={tr('cloud.mine')}
-          body={tr('cloud.mine_body', { used: bytes(mine()!.used), quota: mine()!.quota ? bytes(mine()!.quota!) : '∞' })}
+          body={line() ? tr('cloud.mine_body', { used: bytes(line()!.used), quota: line()!.quota ? bytes(line()!.quota!) : '∞' }) : ''}
+          tools={<SpaceSwitch />}
           testID="launch-cloud"
         >
           <View class="gap-(--space-1)">
+            {mineShown().length ? null : (
+              <Text
+                class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+                testID="home-space-no-projects"
+              >
+                {tr('cloud.space_no_projects')}
+              </Text>
+            )}
             {mineShown().map((p) => (
               <RightMenu
                 items={() => (opening() ? [] : cloudMenu(p, () => openMine(p), loadMine, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined))}
@@ -290,9 +303,6 @@ export function ProjectShelves(props: {
                       {p.dir ?? bytes(p.latestSize)}
                     </Text>
                   </View>
-                  {p.space && p.space !== account()?.id ? (
-                    <Chip label={orgName(p.space) ?? p.space} icon="users" onPress={() => openOrg(p.space!)} testID={`cloud-org-${p.id}`} />
-                  ) : null}
                   {p.public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p.id}`} /> : null}
                   {opening() === p.id ? (
                     <View class="w-24">
@@ -311,6 +321,7 @@ export function ProjectShelves(props: {
                 </View>
               </RightMenu>
             ))}
+            <SpacePackages />
           </View>
         </Shelf>
       ) : null}
