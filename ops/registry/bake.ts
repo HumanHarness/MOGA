@@ -114,9 +114,9 @@ async function bakeCaptured(
   }
 }
 
-/** How much out/baked/ may hold: about half an hour of 1080p60 film at the encoder's rate. Past it the segments
- * least recently baked or asked for go first (an edit leaves the seconds it changed behind). */
-const BUDGET = 1 << 30;
+/** How much out/baked/ may hold unless told (the Studio's Settings): about an hour of 1080p60 film at the encoder's
+ * rate. Past it the segments least recently baked or asked for go first (an edit leaves the seconds it changed behind). */
+const BUDGET = 2 * 2 ** 30;
 
 /** Removes the segments least recently baked or asked for until out/baked/ is within its budget, never one of `keep`. */
 export function prune(dir: string, keep: Set<string>, budget = BUDGET) {
@@ -173,6 +173,12 @@ export const BAKE_OPERATIONS: Operation[] = [
           type: 'number',
           enum: [1, 0.5],
           description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
+        },
+        keep: {
+          type: 'number',
+          minimum: 0.25,
+          maximum: 1024,
+          description: 'GiB of disk out/baked/ may hold (2 by default); past it the segments used least recently are removed.',
         },
       },
     },
@@ -252,7 +258,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         }
       } finally {
         // what was baked before a stop counts too
-        prune(dir, touched);
+        prune(dir, touched, i.keep ? i.keep * 2 ** 30 : BUDGET);
         writeIndex(dir);
       }
       return {

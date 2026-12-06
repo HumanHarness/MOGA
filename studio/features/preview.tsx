@@ -43,6 +43,7 @@ import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, seek
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
+import { PreviewQuality } from './preview-quality-menu';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
@@ -437,6 +438,10 @@ function Toolbar() {
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
       {/* the tabs are down the preview's side (tab-column.tsx): the header is the title and the tools at its right end */}
       <View class="flex-1" />
+      {/* how the preview draws while it plays: picked here, by the picture, and kept on this device */}
+      <If when={composition() && !still()}>
+        <PreviewQuality />
+      </If>
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton

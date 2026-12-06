@@ -37,16 +37,7 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
-import {
-  MOTION_LEVELS,
-  previewMotion,
-  previewResolution,
-  RESOLUTIONS,
-  setPreviewMotion,
-  setPreviewResolution,
-  type MotionLevel,
-  type Resolution,
-} from './preview-quality';
+import { BAKE_CACHES, bakeCache, setBakeCache } from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -326,18 +317,7 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
     return tr(`settings.launch.${value}`);
   },
 }));
-const MOTIONS: { value: MotionLevel; label: string }[] = MOTION_LEVELS.map((value) => ({
-  value,
-  get label() {
-    return tr(`settings.motion.${value}`);
-  },
-}));
-const RESOLUTION_ITEMS: { value: Resolution; label: string }[] = RESOLUTIONS.map((value) => ({
-  value,
-  get label() {
-    return tr(`settings.resolution.${value}`);
-  },
-}));
+const CACHES = BAKE_CACHES.map((g) => ({ value: String(g), label: `${g} GB` }));
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
   get label() {
@@ -396,12 +376,12 @@ export function Page(props: { id: Section }) {
           <Row title={tr('settings.ui_lang')} body={tr('settings.ui_lang_body')}>
             <LanguagePick testID="settings-ui-lang" />
           </Row>
-          <Row title={tr('settings.motion')} body={tr('settings.motion_body')}>
-            <Segmented value={previewMotion()} onChange={setPreviewMotion} items={MOTIONS} testID="settings-motion" />
-          </Row>
-          <Row title={tr('settings.resolution')} body={tr('settings.resolution_body')}>
-            <Segmented value={previewResolution()} onChange={setPreviewResolution} items={RESOLUTION_ITEMS} testID="settings-resolution" />
-          </Row>
+          {/* the baked preview's disk (only where the Studio bakes: the web version has no encoder) */}
+          {WEB ? null : (
+            <Row title={tr('settings.bake_cache')} body={tr('settings.bake_cache_body')}>
+              <Segmented value={String(bakeCache())} onChange={(v) => setBakeCache(Number(v))} items={CACHES} testID="settings-bake-cache" />
+            </Row>
+          )}
           {/* the preview's language is one of the open project's; none open (the start screen), there is none to pick */}
           <If when={info()}>
             <Row title={tr('settings.lang')} body={tr('settings.lang_body')}>

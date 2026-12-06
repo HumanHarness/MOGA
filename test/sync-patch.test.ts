@@ -95,3 +95,16 @@ test('files are made and removed whole', () => {
   assert.deepEqual(files, { 'TASTE.md': '# taste\n' });
   assert.deepEqual(diff('TASTE.md', '# a\n', '# b\n'), [{ file: 'TASTE.md', path: [], value: '# b\n' }]);
 });
+
+test('two copies adding the first item to an empty list both keep theirs; clearing a list keeps one added meanwhile', () => {
+  const empty = { layers: [] as { id: string }[] };
+  const one = diff('c.json', empty, { layers: [{ id: 'a' }] });
+  const two = diff('c.json', empty, { layers: [{ id: 'b' }] });
+  const room: Files = { 'c.json': structuredClone(empty) };
+  applyAll(room, [...one, ...two]);
+  assert.deepEqual(room['c.json'], { layers: [{ id: 'a' }, { id: 'b' }] });
+  const cleared = diff('c.json', { layers: [{ id: 'a' }] }, { layers: [] });
+  const later: Files = { 'c.json': { layers: [{ id: 'a' }, { id: 'b' }] } };
+  applyAll(later, cleared);
+  assert.deepEqual(later['c.json'], { layers: [{ id: 'b' }] });
+});
