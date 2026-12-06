@@ -402,12 +402,15 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
               </If>
             </View>
           </Press>
+          {/* what is in front now against this version (a waiting one too) */}
+          <If when={!props.latest && (over() || opened())}>
+            <IconButton icon="scan-eye" label={tr('history.diff_now')} size="sm" onPress={() => diffAgainst(c, s)} testID={`diff-${c.id}`} />
+          </If>
           <If
             when={waits()}
             else={
               <If when={!props.latest && (over() || opened())}>
-                {/* what is in front now against this version, then taking this one change back, or going back to it */}
-                <IconButton icon="scan-eye" label={tr('history.diff_now')} size="sm" onPress={() => diffAgainst(c, s)} testID={`diff-${c.id}`} />
+                {/* taking this one change back, or going back to it */}
                 <If when={comparable(c)}>
                   <IconButton icon="undo-2" label={tr('history.revert')} size="sm" onPress={() => void revertChange(c, s)} testID={`revert-${c.id}`} />
                   <IconButton
@@ -570,7 +573,7 @@ const elementLists = scoped<Record<string, Commit[]>>({});
 const asking = perScope(() => new Set<string>());
 export function versionsIn(s: NonNullable<Scope>): Commit[] | null {
   const file = `compositions/${s.composition}.json`;
-  if (!s.element) return versions().filter((c) => c.changes.some((x) => x.path === file));
+  if (!s.element) return versions().filter((c) => c.op === 'start' || c.changes.some((x) => x.path === file));
   const key = `${s.composition}#${s.element}@${versions()[0]?.id ?? ''}`;
   const got = elementLists()[key];
   const busy = asking();
