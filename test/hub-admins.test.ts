@@ -1,4 +1,4 @@
-// People who run MOGA Hub signed in as themselves (the moga-admin role in MOGA's WorkOS organization, hub/workos.ts):
+// People who run MOGA Hub signed in as themselves (the org-moga-admin role in MOGA's WorkOS organization, hub/workos.ts):
 // they read and set plans as MOGA's token may, and stay themselves everywhere else; WorkOS's webhook changes that at
 // once. Against the Worker in this process, with a stand-in for WorkOS.
 import { test, after } from 'node:test';
@@ -16,7 +16,7 @@ import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
 /** WorkOS's memberships, as its dashboard sets them: Ana has moga-admin in MOGA's organization. */
-const memberships = [{ id: 'om_1', user_id: 'user_ana', organization_id: 'org_moga', status: 'active', role: { slug: 'moga-admin' } }];
+const memberships = [{ id: 'om_1', user_id: 'user_ana', organization_id: 'org_moga', status: 'active', role: { slug: 'org-moga-admin' } }];
 const workos = http.createServer((req, res) => {
   const u = new URL(req.url!, 'http://x');
   const send = (v: unknown, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
@@ -75,7 +75,7 @@ function event(e: { event: string; data: unknown }, o: { secret?: string; at?: n
 }
 
 test("WorkOS's webhook gives and takes the Hub at once; an unsigned or old event is refused", async () => {
-  const m = { id: 'om_2', user_id: 'user_bo', organization_id: 'org_moga', status: 'active', role: { slug: 'moga-admin' } };
+  const m = { id: 'om_2', user_id: 'user_bo', organization_id: 'org_moga', status: 'active', role: { slug: 'org-moga-admin' } };
   memberships.push(m);
   assert.equal(await event({ event: 'organization_membership.created', data: m }, { secret: 'other' }), 401);
   assert.equal(await event({ event: 'organization_membership.created', data: m }, { at: Date.now() - 10 * 60_000 }), 401);

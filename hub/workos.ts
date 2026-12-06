@@ -22,7 +22,7 @@ export async function workos<T>(env: Env, path: string, init: RequestInit = {}):
 
 /** Who runs MOGA Hub besides its token: a person with the role ADMIN_ROLE in the WorkOS organization HUB_ADMIN_ORG
  * (MOGA's own, set in the WorkOS dashboard). They review uploads, see the people and set plans, as MOGA's token may. */
-export const ADMIN_ROLE = 'moga-admin';
+export const ADMIN_ROLE = 'org-moga-admin';
 export type Membership = { id: string; user_id: string; organization_id: string; status: string; role?: { slug: string }; roles?: { slug: string }[] };
 export const runsHub = (env: Env, m: Membership) =>
   !!env.HUB_ADMIN_ORG && m.organization_id === env.HUB_ADMIN_ORG && m.status === 'active' && [m.role, ...(m.roles ?? [])].some((r) => r?.slug === ADMIN_ROLE);
