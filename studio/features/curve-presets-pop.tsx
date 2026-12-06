@@ -2,7 +2,9 @@
 // curve into every keyframe the curve area edits (any kind: a speed curve, a spring, a named curve), as one change. The
 // project's own ease tokens come first, then the built-in groups (curve-presets.ts) and a spring made by feel with two
 // sliders. 保存为预设 ▾ keeps the curve of the first keyframe edited: 存到工程 writes it as an ease token of the project
-// (put_token), so collaborators and the packages made of it carry it, and it is listed here from then on.
+// (put_token), so collaborators and the packages made of it carry it, and it is listed here from then on; 存为我的预设
+// keeps it as one of the person's own (save_curve_preset: on this computer, and with their MOGA Hub account when signed
+// in), listed under 我的预设 in every project, where a right-click deletes one.
 import { Canvas, computed, Scroll, signal, Text, token, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -18,7 +20,7 @@ import { layerFocus } from './layer-focus';
 import { reloadTokens, tokenList } from './choices';
 import { easeStops } from './params';
 import { progressAt, specInto, type CurveStop } from './curve-maths';
-import { asToken, CURVE_GROUPS, DRAFT_SPRING, easeRef, sameEase, type CurvePreset } from './curve-presets';
+import { asOwn, asToken, CURVE_GROUPS, DRAFT_SPRING, easeRef, sameEase, type CurvePreset } from './curve-presets';
 
 /** The kinds of token a keyframe can be eased by. */
 const EASE_TYPES = new Set(['spring', 'cubicBezier', 'curve', 'transition']);
@@ -28,6 +30,17 @@ const CELL_W = 82;
 const POP_W = 380;
 const LIST_H = 420;
 const THUMB = { width: 64, height: 34 };
+
+/** The person's own presets as curve_presets last answered (null: not asked yet), and whether they are on the account. */
+type Mine = { presets: { id: string; name: string; ease: CurvePreset['ease'] }[]; synced: boolean };
+const mine = signal<Mine | null>(null);
+const keepMine = (r: Mine) => mine.set({ presets: r.presets, synced: r.synced });
+/** Asks for the person's own presets again (syncing them with the account when signed in). */
+const loadMine = () => void op<Mine>('curve_presets').then(keepMine, () => undefined);
+const deleteMine = (id: string) =>
+  void op<Mine>('delete_curve_preset', { id })
+    .then(keepMine)
+    .catch((e: Error) => tell(e.message));
 
 /** `name`: the value whose keyframes it eases; `stops` its keyframes, `active` the ones edited. */
 export function CurvePresets(props: { name: () => string | null; stops: () => CurveStop[]; active: () => number[]; tokens: () => Tokens }) {
@@ -72,12 +85,35 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
       })
       .catch((e: Error) => tell(e.message));
   };
+  const saveMine = () => {
+    const ease = asOwn(eases()[0], props.tokens());
+    if (!ease) return tell(tr('curve.save_token_already'));
+    const label = name().trim() || tr('curve.save_default_name');
+    void op<Mine>('save_curve_preset', { name: label, ease })
+      .then((r) => {
+        keepMine(r);
+        name.set('');
+        tell(tr('curve.saved_mine', { name: label }));
+      })
+      .catch((e: Error) => tell(e.message));
+  };
   const saver = menuOpener();
-  const saveItems = (): MenuEntries => [{ label: tr('curve.save_project'), icon: 'folder', onSelect: saveToProject, testID: 'curve-save-project' }];
+  const saveItems = (): MenuEntries => [
+    { label: tr('curve.save_mine'), icon: 'user', onSelect: saveMine, testID: 'curve-save-mine' },
+    { label: tr('curve.save_project'), icon: 'folder', onSelect: saveToProject, testID: 'curve-save-project' },
+  ];
+  /** A right-click on one of the person's own: delete it. */
+  const mineMenu = (p: CurvePreset): MenuEntries => [
+    { label: tr('curve.delete_mine'), icon: 'trash', destructive: true, onSelect: () => p.id && deleteMine(p.id), testID: 'curve-delete-mine' },
+  ];
   return (
     <Popover
       open={open()}
-      onOpenChange={({ open: o }) => open.set(o)}
+      onOpenChange={({ open: o }) => {
+        open.set(o);
+        // the person's own, synced with the account each time the popover opens (another computer may have added some)
+        if (o) loadMine();
+      }}
       placement="top"
       align="end"
       offset={6}
@@ -111,6 +147,18 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
         </View>
         <Scroll style={{ maxHeight: LIST_H }}>
           <View class="gap-(--space-3)">
+            <If when={mine()?.presets.length}>
+              <Group
+                title={tr('curve.group_mine')}
+                note={mine()?.synced ? undefined : tr('curve.mine_here')}
+                items={(mine()?.presets ?? []).map((p): CurvePreset => ({ name: p.name, ease: p.ease, id: p.id }))}
+                id="mine"
+                apply={apply}
+                common={common}
+                tokens={props.tokens}
+                menu={mineMenu}
+              />
+            </If>
             <If when={own().length}>
               <Group title={tr('curve.group_project')} items={own()} id="project" apply={apply} common={common} tokens={props.tokens} />
             </If>
@@ -191,15 +239,31 @@ function Cell(props: Pick & { p: CurvePreset; id: string }) {
   );
 }
 
-/** A group of presets under its title, as many to a row as the popup holds. */
-function Group(props: Pick & { title: string; items: CurvePreset[]; id: string }) {
+/** A group of presets under its title (and a note beside it), as many to a row as the popup holds; with `menu`, a
+ * right-click on one opens its menu. */
+function Group(props: Pick & { title: string; note?: string; items: CurvePreset[]; id: string; menu?: (p: CurvePreset) => MenuEntries }) {
   return (
-    <View class="gap-(--space-2)">
-      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">{props.title}</Text>
+    <View class="gap-(--space-2)" testID={`curve-group-${props.id}`}>
+      <View class="flex-row items-center gap-(--space-2)">
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">{props.title}</Text>
+        <If when={props.note}>
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID={`curve-group-${props.id}-note`}>
+            {props.note}
+          </Text>
+        </If>
+      </View>
       <View class="flex-row flex-wrap gap-(--space-2)">
-        {props.items.map((p, k) => (
-          <Cell p={p} id={`${props.id}-${k}`} apply={props.apply} common={props.common} tokens={props.tokens} />
-        ))}
+        {props.items.map((p, k) => {
+          const cell = <Cell p={p} id={`${props.id}-${k}`} apply={props.apply} common={props.common} tokens={props.tokens} />;
+          const menu = props.menu;
+          return menu ? (
+            <RightMenu class="" items={() => menu(p)} testID={`curve-preset-${props.id}-${k}-menu`}>
+              {cell}
+            </RightMenu>
+          ) : (
+            cell
+          );
+        })}
       </View>
     </View>
   );
