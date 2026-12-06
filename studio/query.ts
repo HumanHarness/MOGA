@@ -17,7 +17,8 @@ export const queries = new QueryClient({
       staleTime: FRESH,
       // kept half an hour after the last list showing it went (one per app here, so in practice: kept)
       gcTime: 30 * 60_000,
-      retry: 1,
+      // once, and only when nothing answered (the network): an error MOGA answered with (it carries a ref) would only come again
+      retry: (failures, e) => failures < 1 && !(e as { ref?: string }).ref,
       // the Studio asks when a screen shows (fresh()), not on focus: a window coming forward asks nothing
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
@@ -166,4 +167,38 @@ export function paged<T>(key: QueryKey, page: (offset: number) => Promise<T[]>, 
       w.write();
     },
   };
+}
+
+/** Reads key through the cache: an answer younger than staleTime comes from it, else fn is asked, once however many ask
+ * at the same time. For a list kept in a component's own signals (the Marketplace's searches, a package's page). */
+export const ask = <T>(key: QueryKey, fn: () => Promise<T>, staleTime = FRESH): Promise<T> => queries.fetchQuery({ queryKey: key, queryFn: fn, staleTime });
+
+/** The answer kept for key, fresh or not: shown at once while ask() brings a fresh one. */
+export const kept = <T>(key: QueryKey): T | undefined => queries.getQueryData<T>(key);
+
+/** The hub_ and cloud_ operations that change none of the lists: the reads, an import (it only counts a download) and
+ * the start of a sign-in (its check changes who is signed in). Any other one does. */
+const READS = new Set([
+  'hub_import',
+  'hub_sign_in',
+  'hub_search',
+  'hub_info',
+  'hub_items',
+  'hub_mine',
+  'hub_favorites',
+  'hub_hot_tags',
+  'hub_me',
+  'hub_orgs',
+  'hub_org',
+  'hub_outdated',
+  'cloud_projects',
+  'cloud_sync_status',
+]);
+
+/** After an operation succeeded: one that changed the Hub or the cloud (publishing, a favorite, signing in or out, an
+ * organization, a cloud save or move) makes everything read from them stale, so the lists on screen ask again now and
+ * the others when they next show, instead of showing what one just changed for up to a minute. */
+export function afterOp(name: string) {
+  if (!/^(hub|cloud)_/.test(name) || READS.has(name)) return;
+  void queries.invalidateQueries();
 }

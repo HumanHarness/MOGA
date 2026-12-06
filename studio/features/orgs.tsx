@@ -12,6 +12,7 @@ import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { ListCard, ListRow } from '../ui/list';
 import { op } from '../api';
+import { ask as cachedAsk } from '../query';
 import { tell, tellError } from '../store';
 import { size } from './imports';
 
@@ -33,8 +34,10 @@ export type Org = {
 
 /** The organizations one belongs to (null: not read yet). */
 export const myOrgs = signal<OrgCard[] | null>(null);
+/** The person's organizations, through the Studio's cache (query.ts): asked again once older than a minute, or after
+ * anything changed one. */
 export const loadOrgs = () =>
-  op<{ orgs: OrgCard[] }>('hub_orgs').then(
+  cachedAsk(['hub_orgs'], () => op<{ orgs: OrgCard[] }>('hub_orgs')).then(
     (r) => (myOrgs.set(r.orgs), r.orgs),
     () => (myOrgs.set([]), []),
   );
