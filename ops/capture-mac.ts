@@ -120,7 +120,12 @@ class Capture {
         this.held = true;
         this.proc.stdout.pause();
         void Promise.resolve(wait)
-          .catch(() => {})
+          .catch((e: Error) => {
+            // the asker gave up (its encoder stopped): the rest of its frames are passed over
+            if (this.asked.get(id) !== a) return;
+            this.asked.delete(id);
+            a.reject(e);
+          })
           .then(() => {
             this.held = false;
             this.proc.stdout.resume();

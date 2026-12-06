@@ -31,7 +31,7 @@ function encodeArgs(pixels: number): string[] {
 /** Encodes a second's frames, of `pixels` each, into one video at `out`, without holding up the server meanwhile:
  * `input` says how they come (ffmpeg's input arguments), `feed` writes them, waiting while ffmpeg is behind; `signal`
  * ends ffmpeg. */
-function encode(
+export function encode(
   input: string[],
   pixels: number,
   fps: number,
@@ -52,9 +52,24 @@ function encode(
     ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`))));
     // EPIPE when ffmpeg ends early: its exit says why
     ff.stdin.on('error', () => {});
-    const write = async (b: Buffer) => {
-      if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r));
-    };
+    // a write waits while ffmpeg is behind, and fails once ffmpeg is gone (stopped by `signal`, or ended early): waiting
+    // for a drain that never comes held moga-capture's reading, and every bake after it, for good
+    const write = (b: Buffer) =>
+      new Promise<void>((resolve, reject) => {
+        const gone = () => reject(new Error('ffmpeg ended'));
+        if (signal?.aborted || ff.stdin.destroyed) return gone();
+        if (ff.stdin.write(b)) return resolve();
+        const settle = (ok: boolean) => {
+          ff.stdin.off('drain', drained);
+          ff.stdin.off('close', closed);
+          if (ok) resolve();
+          else gone();
+        };
+        const drained = () => settle(true);
+        const closed = () => settle(false);
+        ff.stdin.once('drain', drained);
+        ff.stdin.once('close', closed);
+      });
     feed(write).then(
       () => ff.stdin.end(),
       (e) => {
