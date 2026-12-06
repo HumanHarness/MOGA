@@ -61,7 +61,7 @@ export type Ask =
   /** an organization's members as WorkOS has them: new ones join as members, ones gone leave, roles stay */
   | { op: 'members'; list: { user: string; membership: string }[] }
   /** a person's organizations and their role in each (set: as just read from WorkOS) */
-  | { op: 'orgs'; set?: Record<string, Role> }
+  | { op: 'orgs'; set?: Record<string, Role>; staff?: boolean }
   /** a person's plan (plans.ts): read it, or change it */
   | { op: 'plan'; set?: Partial<PlanRecord> };
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
@@ -89,6 +89,8 @@ export type Answer = {
   orgs?: Record<string, Role>;
   /** when orgs was last read from WorkOS */
   orgsAt?: string | null;
+  /** the person runs MOGA Hub (the org-moga-admin role in MOGA's WorkOS organization), as last read with orgs */
+  staff?: boolean;
   scopes?: Record<string, Item[]>;
   plan?: PlanRecord | null;
 };
@@ -132,8 +134,12 @@ export class SpaceCore {
     return [...new Set([...items.map((i) => i.hash), ...gone])].filter((h) => isChunk(h) && !this.held(h));
   }
 
-  private orgs(): Pick<Answer, 'orgs' | 'orgsAt'> {
-    return { orgs: JSON.parse(String(this.meta('orgs') ?? '{}')) as Record<string, Role>, orgsAt: (this.meta('orgs_at') as string | undefined) ?? null };
+  private orgs(): Pick<Answer, 'orgs' | 'orgsAt' | 'staff'> {
+    return {
+      orgs: JSON.parse(String(this.meta('orgs') ?? '{}')) as Record<string, Role>,
+      orgsAt: (this.meta('orgs_at') as string | undefined) ?? null,
+      staff: this.meta('staff') === '1',
+    };
   }
 
   private org(): Answer {
@@ -152,6 +158,7 @@ export class SpaceCore {
   private orgAnswer(a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>): Answer {
     if (a.op === 'orgs') {
       if (a.set) this.sql.tx(() => (this.setMeta('orgs', JSON.stringify(a.set)), this.setMeta('orgs_at', new Date().toISOString())));
+      if (a.staff !== undefined) this.setMeta('staff', a.staff ? '1' : '0');
       return { used: this.used(), ...this.orgs() };
     }
     if (a.op === 'org') {

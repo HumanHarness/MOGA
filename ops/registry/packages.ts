@@ -531,7 +531,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
   {
     name: 'hub_me',
     fr: 'FR1',
-    description: 'Who is signed in to MOGA Hub on this computer: { user: { id, name, email, avatar } }, or { user: null }.',
+    description:
+      'Who is signed in to MOGA Hub on this computer: { user: { id, name, email, avatar, plan, staff } }, or { user: null }. staff: they run the Hub (hub_plan, hub_users, hub_review, hub_trust).',
     input: { type: 'object', properties: {} },
     run: async () => ({ user: await hub.me() }),
   },

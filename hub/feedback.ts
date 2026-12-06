@@ -6,7 +6,7 @@
 //   PUT /v1/feedback/<key>/report.json      the feedback as given and the conversation before it (up to 1 MB)
 //   GET /v1/feedback/<key>/screenshot.png   anyone with the link (PostHog shows it beside the feedback_shared event)
 //   GET /v1/feedback/<key>/report.json      the MOGA team only (HUB_ADMIN_TOKEN)
-import { cors, fail, imageType, json, type Env } from './base.ts';
+import { cors, fail, governs, imageType, json, type Env } from './base.ts';
 import { whoIs } from './who.ts';
 
 const KEY = /^[a-f0-9]{32}$/;
@@ -40,7 +40,7 @@ export async function feedbackRoute(req: Request, env: Env, u: URL): Promise<Res
     return json({ key, file }, 201, 'no-store');
   }
   if (req.method !== 'GET') return fail(405, 'method not allowed');
-  if (file === 'report.json' && !(await whoIs(req, env))?.admin) return fail(404, 'not found');
+  if (file === 'report.json' && !governs(await whoIs(req, env))) return fail(404, 'not found');
   const o = await env.BLOBS.get(at);
   if (!o) return fail(404, 'not found');
   return new Response(o.body ?? new Uint8Array(await o.arrayBuffer()), {

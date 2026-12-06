@@ -88,6 +88,7 @@ import {
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { session, syncPackages } from './space.ts';
+import { signedInAdmin, type WorkosUser } from './workos.ts';
 import { orgRoute, planOf } from './orgs.ts';
 import { may, SESSION, spaceOf, whoIs } from './who.ts';
 import { moveRoute } from './move-projects.ts';
@@ -510,8 +511,6 @@ async function device(env: Env): Promise<Response> {
   );
 }
 
-type WorkosUser = { id: string; email?: string; first_name?: string | null; last_name?: string | null; profile_picture_url?: string | null };
-
 async function token(env: Env, req: Request): Promise<Response> {
   if (!env.WORKOS_CLIENT_ID) return fail(503, 'signing in is not set up on this hub');
   const { device_code } = (await req.json().catch(() => ({}))) as { device_code?: string };
@@ -537,14 +536,14 @@ async function token(env: Env, req: Request): Promise<Response> {
   const token = `mh_${w.id}.${secret}`;
   if (!SESSION.test(token)) return fail(502, `the sign-in brought a user id the Hub does not read: ${w.id}`);
   await session(env, w.id, 'login', await hex(token));
-  return json({ token, user: await me(env, new URL(req.url), w.id) }, 200, 'no-store');
+  return json({ token, user: await me(env, new URL(req.url), w.id, await signedInAdmin(env, w.id)) }, 200, 'no-store');
 }
 
-async function me(env: Env, u: URL, id: string) {
+async function me(env: Env, u: URL, id: string, staff = false) {
   const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at FROM users WHERE id = ?`).bind(id).first();
   if (!r) return id === 'moga' ? { id, name: 'MOGA', admin: true } : null;
   const avatar = avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin);
-  return { id: r.id, name: r.name, email: r.email, avatar, plan: await planOf(env, String(r.id)) };
+  return { id: r.id, name: r.name, email: r.email, avatar, plan: await planOf(env, String(r.id)), ...(staff ? { staff } : {}) };
 }
 
 const MAX_AVATAR = 512 * 1024;
@@ -569,7 +568,7 @@ async function setMe(env: Env, req: Request, u: URL, who: Who): Promise<Response
     }
     await env.DB.prepare(`UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?`).bind(key, now(), who.id).run();
   }
-  return json(await me(env, u, who.id), 200, 'no-store');
+  return json(await me(env, u, who.id, who.staff), 200, 'no-store');
 }
 
 async function avatar(env: Env, id: string): Promise<Response> {
@@ -753,7 +752,7 @@ const hub = {
           const who = await whoIs(req, env);
           if (!who) return fail(401, 'not signed in');
           if (u.pathname === '/v1/me/favorites') return await favorites(env, u, who);
-          return u.pathname === '/v1/me' ? json(await me(env, u, who.id), 200, 'no-store') : await myPackages(env, u, who);
+          return u.pathname === '/v1/me' ? json(await me(env, u, who.id, who.staff), 200, 'no-store') : await myPackages(env, u, who);
         }
         return fail(404, 'not found');
       }

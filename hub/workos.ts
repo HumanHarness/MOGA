@@ -1,6 +1,7 @@
 // What the Hub asks WorkOS beyond signing in (worker.ts): organizations, their memberships and invitations, with the
-// Hub's key (WORKOS_API_KEY); and a person's organizations, read from WorkOS and kept in their space (orgs.ts).
-import { type Env, type Role } from './base.ts';
+// Hub's key (WORKOS_API_KEY); a person's organizations and whether they run the Hub, read from WorkOS and kept in their
+// space (orgs.ts, who.ts); and WorkOS's events, which read them again at once.
+import { fail, json, type Env, type Role } from './base.ts';
 import { orgAsk } from './space.ts';
 
 /** How long a person's organizations are trusted before they are read from WorkOS again. */
@@ -19,21 +20,43 @@ export async function workos<T>(env: Env, path: string, init: RequestInit = {}):
   return b as T;
 }
 
-/** A person's organizations: what their space says, read again from WorkOS when it is older than STALE_MS. */
-export async function freshOrgs(env: Env, user: string, orgs: Record<string, Role>, at: string | null): Promise<Record<string, Role>> {
-  if (!env.WORKOS_API_KEY || (at && Date.now() - Date.parse(at) < STALE_MS)) return orgs;
-  return refreshOrgs(env, user).catch(() => orgs);
+/** Who runs MOGA Hub besides its token: a person with the role ADMIN_ROLE in the WorkOS organization HUB_ADMIN_ORG
+ * (MOGA's own, set in the WorkOS dashboard). They review uploads, see the people and set plans, as MOGA's token may. */
+export const ADMIN_ROLE = 'org-moga-admin';
+export type Membership = { id: string; user_id: string; organization_id: string; status: string; role?: { slug: string }; roles?: { slug: string }[] };
+export const runsHub = (env: Env, m: Membership) =>
+  !!env.HUB_ADMIN_ORG && m.organization_id === env.HUB_ADMIN_ORG && m.status === 'active' && [m.role, ...(m.roles ?? [])].some((r) => r?.slug === ADMIN_ROLE);
+
+/** The user a WorkOS sign-in brings. */
+export type WorkosUser = { id: string; email?: string; first_name?: string | null; last_name?: string | null; profile_picture_url?: string | null };
+
+/** At sign-in: whether they run the Hub, read from WorkOS now (kept as their space had it when WorkOS cannot say). */
+export async function signedInAdmin(env: Env, user: string): Promise<boolean> {
+  if (!env.WORKOS_API_KEY || !env.SPACES) return false;
+  return refresh(env, user).then(
+    (r) => r.staff,
+    () => false,
+  );
+}
+
+type Fresh = { orgs: Record<string, Role>; staff: boolean };
+/** A person's organizations and whether they run the Hub: what their space says, read again from WorkOS when it is
+ * older than STALE_MS. WorkOS's events (workosEvents) read them again at once; this is the fallback when one is lost. */
+export async function fresh(env: Env, user: string, kept: Fresh, at: string | null): Promise<Fresh> {
+  if (!env.WORKOS_API_KEY || (at && Date.now() - Date.parse(at) < STALE_MS)) return kept;
+  return refresh(env, user).catch(() => kept);
 }
 
 /** Reads a person's memberships from WorkOS (an invitation they accepted is one), takes each role from its
  * organization's space, and keeps them in the person's space. */
-export async function refreshOrgs(env: Env, user: string): Promise<Record<string, Role>> {
-  const { data } = await workos<{ data: { id: string; organization_id: string; status: string }[] }>(
-    env,
-    `/user_management/organization_memberships?user_id=${encodeURIComponent(user)}&limit=100`,
-  );
+export const refreshOrgs = (env: Env, user: string) => refresh(env, user).then((r) => r.orgs);
+
+async function refresh(env: Env, user: string): Promise<Fresh> {
+  const { data } = await workos<{ data: Membership[] }>(env, `/user_management/organization_memberships?user_id=${encodeURIComponent(user)}&limit=100`);
+  const staff = data.some((m) => runsHub(env, m));
   const out: Record<string, Role> = {};
   for (const m of data) {
+    if (m.organization_id === env.HUB_ADMIN_ORG) continue;
     const view = await orgAsk(env, m.organization_id, { op: 'org' });
     // an organization of the same WorkOS account made elsewhere is not one of the Hub's
     if (!view.org || view.org.owner === '') continue;
@@ -41,6 +64,37 @@ export async function refreshOrgs(env: Env, user: string): Promise<Record<string
     if (!me) me = (await orgAsk(env, m.organization_id, { op: 'member', user, role: 'member', membership: m.id })).members?.find((x) => x.user === user);
     if (me) out[m.organization_id] = me.role;
   }
-  await orgAsk(env, user, { op: 'orgs', set: out });
-  return out;
+  await orgAsk(env, user, { op: 'orgs', set: out, staff });
+  return { orgs: out, staff };
 }
+
+/** How old a WorkOS event may be (its signature's time) before it is refused as a replay. */
+const EVENT_TOLERANCE_MS = 5 * 60_000;
+
+/** POST /v1/workos/events: WorkOS's webhook. A membership made, changed or removed reads its person's organizations
+ * and whether they run the Hub again at once. Signed with WORKOS_WEBHOOK_SECRET (WorkOS-Signature: t=…, v1=…, an
+ * HMAC-SHA256 of `${t}.${body}`); anything unsigned or older than EVENT_TOLERANCE_MS is refused. */
+export async function workosEvents(req: Request, env: Env): Promise<Response> {
+  if (req.method !== 'POST') return fail(405, 'method not allowed');
+  if (!env.WORKOS_WEBHOOK_SECRET || !env.WORKOS_API_KEY || !env.SPACES) return fail(503, 'WorkOS events are not set up on this hub');
+  const body = await req.text();
+  const sig = Object.fromEntries((req.headers.get('workos-signature') ?? '').split(',').map((p) => p.trim().split('=') as [string, string])) as {
+    t?: string;
+    v1?: string;
+  };
+  const t = Number(sig.t);
+  // WorkOS sends milliseconds; seconds are read too
+  const at = t < 1e12 ? t * 1000 : t;
+  if (!sig.v1 || !Number.isFinite(at) || Math.abs(Date.now() - at) > EVENT_TOLERANCE_MS) return fail(401, 'not a WorkOS event');
+  if (!equal(await hmac(env.WORKOS_WEBHOOK_SECRET, `${sig.t}.${body}`), sig.v1)) return fail(401, 'not a WorkOS event');
+  const e = JSON.parse(body) as { event?: string; data?: Partial<Membership> };
+  if (e.event?.startsWith('organization_membership.') && e.data?.user_id) await refresh(env, e.data.user_id);
+  return json({ ok: true }, 200, 'no-store');
+}
+
+async function hmac(secret: string, text: string) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(text)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+const equal = (a: string, b: string) => a.length === b.length && [...a].reduce((d, c, i) => d | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
