@@ -4,7 +4,7 @@
 // keep effects for what lives outside the UI: a timer, a subscription, a DOM or player handle.
 //   effect/react  React's useEffect, useLayoutEffect and useInsertionEffect are banned outside REACT_EFFECT_OK, the
 //                 adapters that mount MOGA's imperative player into a host's React tree.
-//   effect/nsh    NSH's `effect()` (Studio and web) may not be added: the ones from before the rule are counted per file
+//   effect/nsh    NSH's `effect()` and the Studio's `scopeEffect()` (Studio and web) may not be added: the ones from before the rule are counted per file
 //                 in design/effects.json and may only go down (`pnpm design` lowers the counts).
 
 /** The only places React effects may run: they hand a DOM node to the player and destroy it on unmount. */
@@ -26,17 +26,19 @@ export function reactEffects(text: string): number[] {
   return [...src.matchAll(/\buse(?:Layout|Insertion)?Effect\b/g)].map((m) => lineAt(src, m.index));
 }
 
-/** Calls of NSH's `effect` in a file that imports it from 'nsh' (by its own name or an alias). */
+/** Calls of NSH's `effect` in a file that imports it from 'nsh', and of the Studio's `scopeEffect` (by their own names or
+ * an alias). */
 export function nshEffects(text: string): number[] {
   const src = code(text);
   const names = new Set<string>();
-  for (const m of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]nsh['"]/g))
+  // nsh's own, and the Studio's per-window wrapper around it (studio/scope.ts scopeEffect)
+  for (const m of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"](nsh|(?:\.\.?\/)+scope(?:\.ts)?)['"]/g))
     for (const part of m[1]!.split(',')) {
       const [name, alias] = part
         .trim()
         .replace(/^type\s+/, '')
         .split(/\s+as\s+/);
-      if (name === 'effect') names.add(alias ?? name);
+      if ((m[2] === 'nsh' && name === 'effect') || (m[2] !== 'nsh' && name === 'scopeEffect')) names.add(alias ?? name!);
     }
   const lines: number[] = [];
   for (const name of names) for (const m of src.matchAll(new RegExp(`(?<![\\w.$])${name}\\s*\\(`, 'g'))) lines.push(lineAt(src, m.index));
