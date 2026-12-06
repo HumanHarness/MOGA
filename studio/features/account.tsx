@@ -18,6 +18,7 @@ import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { mode, tell, tellError } from '../store';
+import { OrgsSection } from './orgs';
 
 export type HubUser = { id: string; name: string; email?: string; avatar?: string };
 type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
@@ -580,6 +581,7 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
           </View>
         )}
       </Row>
+      {account() ? <OrgsSection me={account()?.id} Row={Row} /> : null}
       {account() ? (
         <Row title={tr('account.manage_title')} body={tr('account.manage_body')}>
           {myError() ? (

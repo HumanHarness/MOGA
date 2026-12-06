@@ -18,6 +18,7 @@ import { op, WEB, type ProjectEntry } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
+import { loadOrgs, orgName } from './orgs';
 import { exportProject, packProject } from './projects';
 import { startPublishWhole } from './publish';
 import type { HubCard } from './online';
@@ -42,7 +43,7 @@ export type ProjectCard = {
   official?: boolean;
   cover?: string;
 };
-type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSize: number; updated: string; dir?: string };
+type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSize: number; updated: string; dir?: string; space?: string };
 
 /** 840 KB, 14 MB, 2 GB: as the import module writes sizes. */
 export const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
@@ -211,8 +212,11 @@ function loadExplore(by: Discover) {
 export const loadDiscover = () => loadExplore(discover());
 /** Asks again for the person's cloud projects (none when signed out): each time the start screen shows, and on signing in. */
 export function loadMine() {
-  if (account()) void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects').then(mine.set, () => mine.set(null));
-  else mine.set(null);
+  // one's own and one's organizations' (each marked with its organization's name)
+  if (account()) {
+    void loadOrgs();
+    void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects', { space: 'all' }).then(mine.set, () => mine.set(null));
+  } else mine.set(null);
 }
 
 /** The person's cloud projects, then the Marketplace's projects to explore; enter goes into a project once it is here.
@@ -283,6 +287,7 @@ export function ProjectShelves(props: {
                       {p.dir ?? bytes(p.latestSize)}
                     </Text>
                   </View>
+                  {p.space && p.space !== account()?.id ? <Chip label={orgName(p.space) ?? p.space} icon="users" testID={`cloud-org-${p.id}`} /> : null}
                   {p.public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p.id}`} /> : null}
                   {opening() === p.id ? (
                     <View class="w-24">
