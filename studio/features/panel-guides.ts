@@ -12,7 +12,6 @@ import { spots } from '../ui/spot';
 import { registerGuide, type Guide } from './guides';
 import { hideDemoRows, libraryView, setView, showDemoRows } from './assets';
 import { seek } from './feedback';
-import { resetHistory } from './history';
 import { hideDemoExports, showDemoExports, exportDialog } from './export';
 
 /** What the person had before a guide's demos moved it, put back when it ends. */
@@ -301,50 +300,6 @@ const CHAT: Guide = {
   ],
 };
 
-// ---- history: every version, by a person or an agent, looked at before and after and gone back to
-const HISTORY: Guide = {
-  id: 'history',
-  panel: true,
-  get title() {
-    return tr('guide.history.title');
-  },
-  enter: () => keep(),
-  leave: () => {
-    resetHistory();
-    putBack();
-  },
-  tasks: [
-    {
-      id: 'back',
-      get title() {
-        return tr('guide.history.back.title');
-      },
-      get why() {
-        return tr('guide.history.back.title');
-      },
-      demo: [
-        { do: 'point', target: 'version-latest', say: () => tr('guide.history.back.say1') },
-        { do: 'point', target: 'version-latest', say: () => tr('guide.history.back.say2') },
-      ],
-    },
-    {
-      id: 'snapshot',
-      get title() {
-        return tr('guide.history.snapshot.title');
-      },
-      get why() {
-        return tr('guide.history.snapshot.title');
-      },
-      demo: [
-        { do: 'press', target: 'snapshot', say: () => tr('guide.history.snapshot.say1') },
-        { do: 'type', target: 'snapshot-name', text: () => tr('guide.history.demo_name'), say: () => tr('guide.history.snapshot.say1') },
-        { do: 'point', target: 'snapshot-save', say: () => tr('guide.history.snapshot.say2') },
-      ],
-      reset: () => resetHistory(),
-    },
-  ],
-};
-
 // ---- exports: two rows to show (one exporting, one done), never rendered
 const EXPORTS: Guide = {
   id: 'exports',
@@ -403,4 +358,4 @@ const EXPORTS: Guide = {
   ],
 };
 
-for (const g of [LIBRARY, PREVIEW, CHAT, HISTORY, EXPORTS]) registerGuide(g);
+for (const g of [LIBRARY, PREVIEW, CHAT, EXPORTS]) registerGuide(g);

@@ -122,22 +122,20 @@ export type Target = { near: string; where: 'tab'; index?: number } | { near: st
 let seq = 0;
 const uid = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
 const stack = (...tabs: string[]): Stack => ({ t: 'stack', id: uid(), tabs });
-/** The conversation on the left, the preview in the middle, 反馈与历史 on the right. */
-const FULL = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW), stack('history')] });
-/** The conversation and the preview only: every other panel is a switch on the rail away. */
+/** The conversation and the preview: every other panel is a switch on the rail away, and the history is the preview
+ * header's (features/history-popover.tsx). */
 const SIMPLE = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] });
-/** The conversation, with 反馈与历史 at its right: files dropped on the conversation come into the project, and each
- * change is looked at before and after in the history (its own frames while there is no preview). The preview and
- * every other panel are a switch on the rail away, for when the film itself is wanted. */
-const CHAT = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack('history')] });
-/** The web version starts simple. */
-const DEFAULT = (): Node => (WEB ? SIMPLE() : FULL());
+/** The conversation alone: files dropped on it come into the project, and each change is looked at before and after
+ * under its reply. The preview and every other panel are a switch on the rail away, for when the film itself is
+ * wanted. */
+const CHAT = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat')] });
+const DEFAULT = SIMPLE;
 
 /** Ways to lay the window out to start from, asked the first time a project opens: all by talking (each change seen
- * before and after), talking beside the preview (the other panels a switch on the rail away), and the preview with
- * 反馈与历史 beside it. Each is a place to start; panels can still be moved and opened
- * after. */
-export type Preset = 'chat' | 'simple' | 'default';
+ * before and after), or talking beside the preview (the other panels a switch on the rail away). Each is a place to
+ * start; panels can still be moved and opened after. The third, the preview with 反馈与历史 beside it, went with the
+ * History panel: a layout saved as it is read as the simple one. */
+export type Preset = 'chat' | 'simple';
 const PRESET = (id: Preset, title: () => string, body: () => string, make: () => Node) => ({
   id,
   get title() {
@@ -161,12 +159,6 @@ export const PRESETS: { id: Preset; title: string; body: string; make: () => Nod
     () => tr('preset.simple_body'),
     SIMPLE,
   ),
-  PRESET(
-    'default',
-    () => tr('preset.default'),
-    () => tr('preset.default_body'),
-    FULL,
-  ),
 ];
 
 export const layout = scoped<Node | null>(DEFAULT());
@@ -182,8 +174,8 @@ export const floating = scoped<string[]>([]);
 const KEY = 'moga.layout.v2';
 /** Panels that are gone, which a saved layout may still name: the sample project's 参考 plugin (its reference videos
  * and their marks), and the timeline (its picking moved onto the preview and the selection toolbar: the toolbar's
- * stretch and its nearby elements), removed. */
-const RETIRED = ['marks', 'timeline'];
+ * stretch and its nearby elements), removed, and History (反馈与历史), now a popover in the preview header. */
+const RETIRED = ['marks', 'timeline', 'history'];
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
@@ -234,7 +226,7 @@ export function restoreLayout(s: LayoutSnapshot) {
   save();
 }
 /** The preset last picked (null once the layout was laid out by hand from one, it is still the one it started as). */
-export const preset = signal<Preset>(WEB ? 'simple' : 'default');
+export const preset = signal<Preset>('simple');
 void Storage.getItem('moga.preset').then((v) => {
   if (PRESETS.some((p) => p.id === v)) preset.set(v as Preset);
 });
@@ -408,9 +400,6 @@ function firstPlace(id: string): Target {
   const p = def(id);
   if (p?.place === 'sub') return isShown(PREVIEW) ? { near: PREVIEW, where: 'bottom' } : { edge: 'bottom' };
   if (id === PREVIEW) return { edge: 'right' };
-  // the feedback and history panel is where what is picked on the preview gets said: a column of its own at the right, the
-  // window's whole height, so the card and the list under it both have room
-  if (id === 'history') return { edge: 'right' };
   const side = stacks(layout()).find((s) => s.tabs.some((x) => def(x)?.place === 'side' && def(x)?.chrome !== false));
   if (side && p?.chrome !== false) return { near: side.tabs[0]!, where: 'tab' };
   return { edge: 'left' };

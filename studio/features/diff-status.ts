@@ -7,8 +7,8 @@ import { scoped, scopedComputed } from '../scope';
 import type { Label } from '../ui/labels';
 import { changes } from './review';
 
-/** The tab in front is a compare tab. */
-export const comparing = () => activeTab()?.kind === 'compare';
+/** The tab in front compares: a compare tab, or a composition's or element's own tab against a version (in place). */
+export const comparing = () => !!activeTab()?.compare;
 // these read straight off the tab, not kept in computeds of their own: one made from activeTab could keep the tab it
 // saw while a compare tab was opening, and show no change (nor its stages) once it was in front
 export const target = () => activeTab()?.compare ?? null;
