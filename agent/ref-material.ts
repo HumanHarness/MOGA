@@ -65,3 +65,10 @@ export function documentRef(dir: string, id: string, tag: string): string {
       : `\n  <opening>\n${words(d.opening ?? '')}\n  </opening>`;
   return `${head}${outline}${shown}\n  <read>${esc(d.read)}</read>\n</${tag}>`;
 }
+
+/** How to treat a kind of thing once the person points at one. */
+export const GUIDE = {
+  reference: `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); look with reference_frame, and recreate exactly the marked stretch and region.`,
+  site: `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html element takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`,
+  rule: `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`,
+};

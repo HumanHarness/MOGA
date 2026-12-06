@@ -5,6 +5,14 @@ import * as esbuild from 'esbuild-wasm/esm/browser.js';
 import wasm from 'esbuild-wasm/esbuild.wasm';
 import worker, { type Env } from './worker.ts';
 
+// live sync's rooms: the Durable Object class wrangler.jsonc binds as ROOMS
+export { Room } from './room.ts';
+// the spaces whose storage the Hub counts: the Durable Object class wrangler.jsonc binds as SPACES
+export { Space } from './space.ts';
+// each package's tally of downloads and module loads: the Durable Object class wrangler.jsonc binds as TALLIES
+export { Tally } from './tally.ts';
+import { reconcile } from './space.ts';
+
 let ready: Promise<void> | undefined;
 const BUILD = {
   async build(o: Parameters<typeof esbuild.build>[0]) {
@@ -17,4 +25,6 @@ const BUILD = {
 
 export default {
   fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...env, BUILD }, ctx),
+  // once a day (wrangler.jsonc triggers): every space put in line (space.ts reconcile)
+  scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => ctx.waitUntil(reconcile(env)),
 };

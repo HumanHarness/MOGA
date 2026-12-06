@@ -8,13 +8,14 @@ import path from 'node:path';
 import { createHandler } from '../../server/http.ts';
 import { onClosed, projectById } from '../../ops/projects.ts';
 import { footage, ready } from './media.ts';
-import { dataUrl, inlineMedia } from './inline.ts';
+import { dataUrl, inlineMedia, mediaPaths } from './inline.ts';
 import fs, { written } from './node/fs.ts';
 import { ensureProject, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
+import { heard, liveBring } from '../../ops/live-sync.ts';
 import type { registry as Registry } from '../../ops/registry.ts';
 
 export type Wire = { method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
@@ -157,20 +158,38 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
     if (download.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ download })}\n\n`));
   });
 
+  // and live sync's: a chat whose reply another device is making, a media file on its way (no write seen here)
+  heard.add((dir, file) => {
+    if (dir === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ file })}\n\n`));
+  });
+
   // a request for the project's files (media, a stage, a page) reads the project from browser storage first; an
   // operation reads what it needs itself (moga.ts projectsFor), so the start screen's asks read no project
   function handle(w: Wire, sink: Sink, closed: AbortSignal) {
     const at = new URL(w.url, 'http://x').pathname;
     const op = /^\/api\/ops\/(\w+)$/.exec(at)?.[1];
-    if (!unloadedProjects().includes(o.projectDir) || (op && HOME_OPS.has(op)) || at === '/api/events') return serve(w, sink, closed);
+    if (!unloadedProjects().includes(o.projectDir) || (op && HOME_OPS.has(op)) || at === '/api/events') return bringing(w, sink, closed);
     ensureProject(o.projectDir).then(
-      () => serve(w, sink, closed),
+      () => bringing(w, sink, closed),
       (e: Error) => {
         sink.head(503, { 'content-type': 'application/json' });
         sink.chunk(new TextEncoder().encode(JSON.stringify({ ok: false, error: e.message })));
         sink.end();
       },
     );
+  }
+  // a media file live sync left in the cloud (this tab keeps another device's media there until it needs them) is
+  // brought first, for a request that reads it: a video played or pictured, a file shown on its own
+  function bringing(w: Wire, sink: Sink, closed: AbortSignal) {
+    const u = new URL(w.url, 'http://x');
+    const rel =
+      u.pathname === '/footage'
+        ? u.searchParams.get('src')
+        : u.pathname === '/reference'
+          ? u.searchParams.get('path')
+          : /(?:^|\/)(media\/.+)$/.exec(decodeURIComponent(u.pathname))?.[1];
+    if (!rel) return serve(w, sink, closed);
+    void liveBring(o.projectDir, rel.replace(/^\//, '')).finally(() => serve(w, sink, closed));
   }
   function serve(w: Wire, sink: Sink, closed: AbortSignal) {
     const req = new Req(w.method, w.url, w.headers, w.body);
@@ -200,8 +219,11 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
           : asset
             ? p.assetDoc(asset, lang)
             : p.stageDoc(composition, lang);
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
+        // what live sync left in the cloud comes first (sent inline, the frame cannot ask for it later)
+        void Promise.all(mediaPaths(doc).map((rel) => liveBring(o.projectDir, rel))).finally(() => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
+        });
       } catch (e) {
         // an answer, not a hang: the preview says it cannot open
         res.writeHead(404, { 'content-type': 'application/json' });

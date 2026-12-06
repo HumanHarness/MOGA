@@ -1,0 +1,242 @@
+// Organizations on MOGA Hub (hub/orgs.ts, docs/decisions/hub.md#organizations): a space several people share, its
+// members and invitations kept by WorkOS (a stand-in here), its roles, seats and quota by its space. Against the Worker
+// in this process.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createHash } from 'node:crypto';
+import type { Env } from '../hub/worker.ts';
+import { d1, r2, serve } from '../hub/local.ts';
+import { session } from '../hub/space.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
+
+/** WorkOS's organizations, memberships and invitations, in memory. */
+const orgs = new Map<string, { id: string; name: string }>();
+const memberships: { id: string; user_id: string; organization_id: string; status: string }[] = [];
+const invitations: { id: string; email: string; organization_id: string; state: string }[] = [];
+let n = 0;
+const workos = http.createServer(async (req, res) => {
+  let body = '';
+  for await (const c of req) body += c;
+  const b = JSON.parse(body || '{}');
+  const u = new URL(req.url!, 'http://x');
+  const send = (v: unknown, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+  if (req.headers.authorization !== 'Bearer sk_test') return send({ message: 'unauthorized' }, 401);
+  if (u.pathname === '/organizations' && req.method === 'POST') {
+    const o = { id: `org_${++n}`, name: b.name };
+    orgs.set(o.id, o);
+    return send(o, 201);
+  }
+  const org = /^\/organizations\/(org_\w+)$/.exec(u.pathname);
+  if (org && req.method === 'PUT') return send({ ...orgs.get(org[1]!), name: b.name });
+  if (org && req.method === 'DELETE') return (orgs.delete(org[1]!), res.writeHead(202).end());
+  if (u.pathname === '/user_management/organization_memberships' && req.method === 'POST') {
+    const m = { id: `om_${++n}`, user_id: b.user_id, organization_id: b.organization_id, status: 'active' };
+    memberships.push(m);
+    return send(m, 201);
+  }
+  if (u.pathname === '/user_management/organization_memberships')
+    return send({ data: memberships.filter((m) => m.user_id === u.searchParams.get('user_id') && orgs.has(m.organization_id)) });
+  const om = /^\/user_management\/organization_memberships\/(om_\w+)$/.exec(u.pathname);
+  if (om && req.method === 'DELETE') {
+    memberships.splice(
+      memberships.findIndex((m) => m.id === om[1]),
+      1,
+    );
+    return res.writeHead(202).end();
+  }
+  if (u.pathname === '/user_management/invitations' && req.method === 'POST') {
+    const i = { id: `inv_${++n}`, email: b.email, organization_id: b.organization_id, state: 'pending' };
+    invitations.push(i);
+    return send(i, 201);
+  }
+  if (u.pathname === '/user_management/invitations')
+    return send({ data: invitations.filter((i) => i.organization_id === u.searchParams.get('organization_id')) });
+  const revoke = /^\/user_management\/invitations\/(inv_\w+)\/revoke$/.exec(u.pathname);
+  if (revoke)
+    return send(
+      Object.assign(
+        invitations.find((i) => i.id === revoke[1])!,
+        { state: 'revoked' },
+      ),
+    );
+  send({ message: `no route ${req.method} ${u.pathname}` }, 404);
+});
+await new Promise<void>((r) => workos.listen(0, '127.0.0.1', r));
+after(() => workos.close());
+
+const env: Env = {
+  DB: d1(),
+  BLOBS: r2(),
+  HUB_ADMIN_TOKEN: 'secret',
+  WORKOS_API_KEY: 'sk_test',
+  WORKOS_API: `http://127.0.0.1:${(workos.address() as { port: number }).port}`,
+};
+const { server, url } = await serve(env);
+after(() => server.close());
+
+const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
+
+/** Signs a person in: their user row, and a session in their own space. */
+async function person(id: string, name: string, email: string) {
+  await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, name, email).run();
+  const token = tokenOf(id);
+  await session(env, id, 'login', createHash('sha256').update(token).digest('hex'));
+  return async (path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; raw?: Uint8Array } = {}) => {
+    const r = await fetch(`${url}${path}`, {
+      method: init.method ?? (init.body || init.raw ? 'POST' : 'GET'),
+      headers: { authorization: `Bearer ${token}`, ...init.headers },
+      body: (init.raw as BodyInit | undefined) ?? (init.body ? JSON.stringify(init.body) : undefined),
+    });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+}
+const ana = await person('user_ana', 'Ana', 'ana@example.com');
+const bo = await person('user_bo', 'Bo', 'bo@example.com');
+const cy = await person('user_cy', 'Cy', 'cy@example.com');
+const moga = (path: string, body: unknown) =>
+  fetch(`${url}${path}`, { method: 'PUT', headers: { authorization: 'Bearer secret' }, body: JSON.stringify(body) }).then(async (r) => (await r.json()) as any);
+
+/** Bo accepts the invitation WorkOS emailed: WorkOS makes the membership. */
+function accept(email: string, user: string) {
+  const i = invitations.find((x) => x.email === email && x.state === 'pending')!;
+  i.state = 'accepted';
+  memberships.push({ id: `om_${++n}`, user_id: user, organization_id: i.organization_id, status: 'active' });
+}
+
+/** A one-file save of `bytes` into project `id`, as a cloud save sends it. */
+async function save(as: typeof ana, id: string, bytes: Uint8Array) {
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  await as(`/v1/chunks/sha256-${hash}`, { method: 'PUT', raw: bytes });
+  const moga = new TextEncoder().encode('{}');
+  const mh = createHash('sha256').update(moga).digest('hex');
+  await as(`/v1/chunks/sha256-${mh}`, { method: 'PUT', raw: moga });
+  const file = (h: string, size: number) => ({ size, sha256: `sha256-${h}`, chunks: [`sha256-${h}`] });
+  return as(`/v1/projects/${id}/snapshots`, {
+    body: { manifest: { format: 1, name: 'p', files: { 'moga.json': file(mh, 2), 'clip.bin': file(hash, bytes.length) } } },
+  });
+}
+
+test('an organization: made by its owner, paid by the seat, invitations by WorkOS, a member once they accept', async () => {
+  const made = await ana('/v1/orgs', { body: { name: 'Studio A' } });
+  assert.equal(made.status, 201);
+  const org = made.body.id as string;
+  assert.deepEqual(
+    { owner: made.body.owner, seats: made.body.seats, quota: made.body.quota, members: made.body.members.map((m: any) => [m.name, m.role]) },
+    { owner: 'user_ana', seats: 0, quota: 0, members: [['Ana', 'owner']] },
+  );
+  // none is free: no one is invited until it is on a plan
+  assert.equal((await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'bo@example.com' } })).status, 402);
+  assert.equal((await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 1 })).error, 'team has at least 2 seats');
+  assert.equal((await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 3 })).quota, 150 * 1024 ** 3, 'Team: 50 GB a seat, pooled');
+  assert.deepEqual(
+    (await ana('/v1/me/orgs')).body.orgs.map((o: any) => [o.name, o.role]),
+    [['Studio A', 'owner']],
+  );
+
+  assert.equal((await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'bo@example.com' } })).status, 201);
+  assert.equal((await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'cy@example.com' } })).status, 201);
+  const full = await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'dee@example.com' } });
+  assert.equal(full.status, 409, 'members and open invitations take the 3 seats');
+  assert.match(full.body.error, /all 3 seats are taken/);
+  // taking an invitation back frees its seat
+  const cyInvite = invitations.find((i) => i.email === 'cy@example.com')!.id;
+  assert.equal((await ana(`/v1/orgs/${org}/invitations/${cyInvite}`, { method: 'DELETE' })).body.taken, 2);
+
+  // not in it yet: Bo cannot see it
+  assert.equal((await bo(`/v1/orgs/${org}`)).status, 404);
+  accept('bo@example.com', 'user_bo');
+  assert.deepEqual(
+    (await bo('/v1/me/orgs')).body.orgs.map((o: any) => [o.name, o.role]),
+    [['Studio A', 'member']],
+  );
+  assert.equal((await bo(`/v1/orgs/${org}`)).body.members.length, 2);
+  // a member does not invite; an admin does
+  assert.equal((await bo(`/v1/orgs/${org}/invitations`, { body: { email: 'cy@example.com' } })).status, 403);
+  assert.equal((await ana(`/v1/orgs/${org}/members/user_bo`, { method: 'PUT', body: { role: 'admin' } })).status, 200);
+  assert.equal((await bo(`/v1/orgs/${org}/invitations`, { body: { email: 'cy@example.com' } })).status, 201);
+  // only the owner hands it on
+  assert.equal((await bo(`/v1/orgs/${org}/members/user_bo`, { method: 'PUT', body: { role: 'owner' } })).status, 403);
+
+  // MOGA gives it more seats
+  assert.equal((await moga(`/v1/admin/orgs/${org}`, { seats: 5 })).quota, 250 * 1024 ** 3);
+});
+
+test("an organization's projects: its members work on them, its space counts them, a project moves in and out", async () => {
+  const org = (await ana('/v1/me/orgs')).body.orgs[0].id as string;
+  // Bo makes a project in the organization; Ana, a member too, sees it; Cy, outside, does not
+  const p = (await bo('/v1/projects', { body: { name: 'Launch film', space: org } })).body;
+  assert.equal(p.space, org);
+  assert.equal((await save(bo, p.id, new Uint8Array(3000).fill(1))).status, 201);
+  const listed = (await ana(`/v1/me/projects?space=${org}`)).body;
+  assert.deepEqual(
+    listed.projects.map((x: any) => x.name),
+    ['p'],
+  );
+  assert.equal(listed.used, 3002, "counted in the organization's space");
+  assert.equal((await ana('/v1/me/projects')).body.used, 0, "not in Ana's own");
+  assert.equal((await cy(`/v1/me/projects?space=${org}`)).status, 404);
+  assert.equal((await cy(`/v1/projects/${p.id}/snapshots`, { body: {} })).status, 403);
+  assert.equal((await cy('/v1/projects', { body: { name: 'x', space: org } })).status, 403);
+
+  // Ana moves a project of her own in: its bytes now count there
+  const mine = (await ana('/v1/projects', { body: { name: 'Teaser' } })).body;
+  await save(ana, mine.id, new Uint8Array(500).fill(2));
+  assert.equal((await ana('/v1/me/projects')).body.used, 502);
+  assert.equal((await ana(`/v1/projects/${mine.id}/move`, { body: { space: org } })).body.space, org);
+  assert.equal((await ana('/v1/me/projects')).body.used, 0);
+  assert.equal((await ana(`/v1/me/projects?space=${org}`)).body.used, 3002 + 500, 'moga.json is the same content, counted once');
+  // taking it out needs an admin: Bo is one, a plain member is not
+  await ana(`/v1/orgs/${org}/members/user_bo`, { method: 'PUT', body: { role: 'member' } });
+  assert.equal((await bo(`/v1/projects/${mine.id}/move`, { body: { space: 'user_bo' } })).status, 403);
+  assert.equal((await ana(`/v1/projects/${mine.id}/move`, { body: { space: 'user_ana' } })).status, 200);
+
+  // a member's save fills the organization's quota, not their own
+  await moga(`/v1/admin/orgs/${org}`, { quota: 5000 });
+  const over = await save(bo, p.id, new Uint8Array(4000).fill(3));
+  assert.equal(over.status, 413);
+  assert.equal(over.body.quota, 5000);
+  await moga(`/v1/admin/orgs/${org}`, { quota: null });
+});
+
+test('leaving, removing, and deleting an organization once it owns nothing', async () => {
+  const org = (await ana('/v1/me/orgs')).body.orgs[0].id as string;
+  assert.equal((await ana(`/v1/orgs/${org}/members/user_ana`, { method: 'DELETE' })).status, 409, 'the owner hands it on first');
+  assert.deepEqual((await bo(`/v1/orgs/${org}/members/user_bo`, { method: 'DELETE' })).body, { left: org });
+  assert.deepEqual((await bo('/v1/me/orgs')).body.orgs, []);
+  assert.equal((await bo(`/v1/me/projects?space=${org}`)).status, 404, 'gone with the membership');
+  const del = await ana(`/v1/orgs/${org}`, { method: 'DELETE' });
+  assert.equal(del.status, 409, 'it still owns a project');
+  const { projects } = (await ana(`/v1/me/projects?space=${org}`)).body;
+  for (const x of projects) await ana(`/v1/projects/${x.id}`, { method: 'DELETE' });
+  assert.deepEqual((await ana(`/v1/orgs/${org}`, { method: 'DELETE' })).body, { id: org, deleted: true });
+  assert.deepEqual((await ana('/v1/me/orgs')).body.orgs, []);
+});
+
+test('the operations: an organization made, a project saved into it and moved out, as the Studio and agents ask', async () => {
+  process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  process.env.MOGA_HUB_URL = url;
+  delete process.env.MOGA_HUB_TOKEN;
+  fs.writeFileSync(path.join(process.env.MOGA_HOME, 'hub.json'), JSON.stringify({ hub: url, token: tokenOf('user_cy'), user: { id: 'user_cy', name: 'Cy' } }));
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, ctx);
+  const made = await run('hub_org_create', { name: 'Cy & Co' });
+  assert.deepEqual(
+    (await run('hub_orgs')).orgs.map((o: any) => [o.name, o.role]),
+    [['Cy & Co', 'owner']],
+  );
+  // paid for (as billing will): two Team seats
+  await moga(`/v1/admin/plans/${made.id}`, { plan: 'team', seats: 2 });
+  await run('cloud_save', { space: made.id });
+  const inOrg = await run('cloud_projects', { space: made.id });
+  assert.equal(inOrg.projects.length, 1);
+  assert.ok(inOrg.used > 0);
+  assert.equal((await run('cloud_move', { space: 'user_cy' })).space, 'user_cy');
+  assert.equal((await run('cloud_projects', { space: made.id })).used, 0);
+  assert.equal((await run('hub_org_invite', { id: made.id, email: 'dee@example.com' })).taken, 2);
+});

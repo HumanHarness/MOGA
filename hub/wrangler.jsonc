@@ -9,6 +9,23 @@
   "main": "edge.ts",
   "d1_databases": [{ "binding": "DB", "database_name": "moga-hub", "database_id": "a5731dc9-7f89-473d-8128-cfefaea18faf", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub" }],
+  // live sync: a room per synced project (room.ts), its project kept in the object's own SQLite storage; a space per
+  // person (later per organization) counting the storage they keep (space.ts); a tally per package counting its
+  // downloads, written to D1 once a minute (tally.ts)
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "SPACES", "class_name": "Space" },
+      { "name": "TALLIES", "class_name": "Tally" },
+    ],
+  },
+  "migrations": [
+    { "tag": "rooms", "new_sqlite_classes": ["Room"] },
+    { "tag": "spaces", "new_sqlite_classes": ["Space"] },
+    { "tag": "tallies", "new_sqlite_classes": ["Tally"] },
+  ],
+  // once a day: rooms' 30-day-old deletions let go, packages put in line (space.ts reconcile)
+  "triggers": { "crons": ["17 3 * * *"] },
   // READS: chunks and blobs, read or sent by hash (opening, pulling or saving a project: one per file); RATE: everything else
   "ratelimits": [
     { "name": "RATE", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
@@ -16,7 +33,8 @@
   ],
   // motioncn.dev reaches this Worker through motioncn-site's service binding (moga-site wrangler.motioncn.jsonc)
   "routes": [{ "pattern": "hub.trymoga.app", "custom_domain": true }],
-  // secrets: HUB_ADMIN_TOKEN (publish and take down as MOGA itself). WORKOS_CLIENT_ID is the AuthKit client people sign
+  // secrets: HUB_ADMIN_TOKEN (publish and take down as MOGA itself); WORKOS_API_KEY (organizations: hub/orgs.ts makes
+  // them, their memberships and invitations in WorkOS; without it the Hub has none). WORKOS_CLIENT_ID is the AuthKit client people sign
   // in with: WorkOS project MOGA, environment Production (public; the device flow needs no WorkOS secret key). Without
   // it, signing in answers 503.
   "vars": { "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR" },

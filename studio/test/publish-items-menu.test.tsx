@@ -1,4 +1,4 @@
-// Which library items offer 发布到素材市场… in their menu (features/assets-actions.ts publishEntry, publish-pick.ts): every
+// Which library items offer 上传到云端… in their menu (features/assets-actions.ts publishEntry, publish-pick.ts): every
 // kind a bundle carries (a composition, a project component, a skill, a code rule, a picture) does; MOGA's own skills
 // do not. A composition, a skill and two pictures picked publish as one bundle of them and the components the
 // composition draws, the dialog saying what comes along and why a picture whose name a package cannot hold stays. nsh test
@@ -8,7 +8,7 @@ import { expect, open, test } from 'nsh/test';
 import { pickFilter } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const PUBLISH = '发布到素材市场…';
+const PUBLISH = '上传到云端…';
 
 test('every kind a bundle carries offers publishing from its own menu', async () => {
   const app = await open('../App.tsx', {

@@ -19,6 +19,7 @@ import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
 import { bind, here } from '../scope';
 import { account, Avatar, loadAccount, requireSignIn } from './account';
+import { loadOrgs, myOrgs } from './orgs';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';
@@ -71,6 +72,10 @@ export type Online = {
   importing: Signal<string>;
   /** 我的: what the signed-in person published, instead of the search. */
   mine: Signal<boolean>;
+  /** With mine: whose space ('' one's own, else an organization of theirs, whose packages its members see). */
+  space: Signal<string>;
+  /** 云端: mine stays on, its chips only pick whose. */
+  keep: boolean;
   /** 我的收藏: the packages the signed-in person keeps, instead of the search. */
   favs: () => boolean;
   sort: () => HubSort;
@@ -116,7 +121,7 @@ async function searchOnline(o: Online, q: string, next = false) {
             .map((f) => f.package!),
         }
       : o.mine()
-        ? await op<{ packages: HubCard[] }>('hub_mine')
+        ? await op<{ packages: HubCard[] }>('hub_mine', o.space() ? { space: o.space() } : {})
         : await op<{ packages: HubCard[] }>('hub_search', {
             query: q.trim(),
             limit: o.limit,
@@ -401,9 +406,12 @@ const openAccount = () => {
 
 /** Who is signed in, or why one would sign in; and 我的, what they published. */
 function AccountBar(props: { o: Online; q: () => string }) {
-  const { mine } = props.o;
-  const show = (m: boolean) => {
+  const { mine, space } = props.o;
+  if (account() && myOrgs() === null) void loadOrgs();
+  const show = (on: boolean, s = '') => {
+    const m = on || props.o.keep;
     mine.set(m);
+    space.set(m ? s : '');
     props.o.found.set(null);
     void searchOnline(props.o, props.q());
   };
@@ -414,7 +422,17 @@ function AccountBar(props: { o: Online; q: () => string }) {
         <View class="flex-row items-center gap-(--space-2) px-(--space-1)" testID="account-bar">
           <Avatar user={account()} size={24} />
           <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{account()!.name}</Text>
-          <Chip label={tr('account.mine')} icon="user" selected={mine()} onPress={() => show(!mine())} testID="account-mine" />
+          <Chip label={tr('account.mine')} icon="user" selected={mine() && !space()} onPress={() => show(!(mine() && !space()))} testID="account-mine" />
+          {/* each organization's packages, private ones included, as its members see them */}
+          {(myOrgs() ?? []).map((g) => (
+            <Chip
+              label={g.name}
+              icon="users"
+              selected={mine() && space() === g.id}
+              onPress={() => show(space() !== g.id, g.id)}
+              testID={`account-org-${g.id}`}
+            />
+          ))}
           <IconButton icon="settings" label={tr('account.manage')} size="sm" onPress={openAccount} testID="account-manage" />
         </View>
       ) : (
@@ -429,6 +447,8 @@ function AccountBar(props: { o: Online; q: () => string }) {
 
 type OnlineProps = {
   q: () => string;
+  /** 云端: only what one published (or an organization of theirs), never the search */
+  mine?: boolean;
   sort?: () => HubSort;
   /** 我的收藏 instead of the search */
   favs?: () => boolean;
@@ -447,7 +467,9 @@ export function useOnline(props: OnlineProps): Online {
     found: signal<HubCard[] | null>(null),
     failed: signal(''),
     importing: signal(''),
-    mine: signal(false),
+    mine: signal(!!props.mine),
+    space: signal(''),
+    keep: !!props.mine,
     favs: () => props.favs?.() ?? false,
     sort: () => props.sort?.() ?? 'updated',
     kind: () => props.kind?.(),
@@ -518,7 +540,7 @@ export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
         )
       ) : (
         <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">
-          {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine()} />) : null}
+          {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine() && !o.space()} />) : null}
         </View>
       )}
       {/* the next page on its way, under the cards */}

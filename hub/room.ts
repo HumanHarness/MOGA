@@ -1,0 +1,342 @@
+// Live sync's room (docs/decisions/sync.md#room): one per project with live sync on, a Durable Object on the Hub.
+// Every copy of the project (a browser tab, the desktop app, a local agent) holds a WebSocket to it and sends what it
+// changed (core/sync-patch.ts); the room applies each change in the order it arrives, raises the revision, and sends
+// what it applied to every copy, the sender included (its answer). Two changes to one property: the later wins.
+//
+//   copy → room   { t: 'hello', token, rev? }        join, signed in as the project's owner; rev: what it has
+//                 { t: 'change', seq, changes }       what this copy changed, numbered by it
+//                 { t: 'resync' }                     send me the whole project again (a revision went missing)
+//                 { t: 'progress', file, done, total, name? }   a file's bytes on their way to the Hub from device name (passed on, not kept)
+//                 { t: 'ask', ask }                   a message to a chat, for its home device to run (kept until done)
+//                 { t: 'turn', chat, messages }       a turn as it grows (the person's message, the reply so far), from the device running it (passed on)
+//                 { t: 'done', id }                   the home device ran an ask
+//                 { t: 'stop', chat }                 stop the turn running in a chat (passed on to every copy)
+//   room → copy   { t: 'state', you, rev, files }      the whole project (on hello and resync)
+//                 { t: 'catchup', you, rev, applied }  what changed since the rev a copy said it has (on hello)
+//                 { t: 'applied', rev, by, seq, changes, dropped? }   one change applied (by: the copy it came from;
+//                                                     dropped: how many of its changes found what they change gone)
+//                 { t: 'progress', by, file, done, total }   another copy's upload
+//                 { t: 'ask', ask, online }           an ask waiting (to every copy; to its home device, to run it);
+//                                                     online: whether the home device is here to run it now
+//                 { t: 'turn', by, chat, messages }   a turn as it grows
+//                 { t: 'done', id }                   an ask was run
+//                 { t: 'error', error }
+//
+// RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
+import { applyAll, chunksOf, isBytes, type Applied, type Ask, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
+
+export type { FromRoom, ToRoom };
+import { type Env, type Who } from './base.ts';
+import { may, whoIs } from './who.ts';
+import { keepRoomBytes } from './space.ts';
+import { deviceRoom, devicesOf } from './plans.ts';
+
+/** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
+export interface RoomStore {
+  load(): Promise<{ rev: number; owner: string | null; files: Files; asks?: Ask[] }>;
+  /** Keeps an ask until its home device ran it (null: done). */
+  ask?(id: string, ask: Ask | null): Promise<void>;
+  /** Keeps the new revision and the files that changed (undefined: removed), and the change that made it, to send
+   * to a copy catching up (the oldest beyond LOG let go). */
+  save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied): Promise<void>;
+  /** The changes kept after this revision, in order; null when they no longer reach back to it. */
+  since(rev: number): Promise<Applied[] | null>;
+  /** The chunks the project's bytes now point at that they did not (added), and those no file points at any more
+   * (gone): the Hub keeps the first in the owner's space and the second 30 days (sync.md#media). */
+  bytes?(added: string[], gone: string[]): Promise<void>;
+  /** Whose space the project is in now (its cloud project's owner: a person, or an organization whose members all
+   * join), asked on each hello so a project moved to another space is joined by that space's people. */
+  ownerOf?(): Promise<string | null>;
+}
+
+/** How many of its last changes a room keeps for copies catching up; one further behind gets the whole project. */
+export const LOG = 1000;
+/** A catch-up at most this long; a longer one is sent as the whole project. */
+const MAX_CATCHUP = 4 * 1024 * 1024;
+
+/** A message at most this long (a whole project can be sent at once when a copy starts the room). */
+export const MAX_MESSAGE = 8 * 1024 * 1024;
+/** A path the room keeps: relative, inside the project, no `..`. */
+const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\0]{1,300}$/;
+
+export class RoomCore {
+  private loaded: Promise<void> | null = null;
+  private rev = 0;
+  private owner: string | null = null;
+  private files: Files = {};
+  private asks = new Map<string, Ask>();
+  private store: RoomStore;
+  constructor(store: RoomStore) {
+    this.store = store;
+  }
+
+  private load() {
+    return (this.loaded ??= this.store.load().then((s) => {
+      this.rev = s.rev;
+      this.owner = s.owner;
+      this.files = s.files;
+      for (const a of s.asks ?? []) this.asks.set(a.id, a);
+    }));
+  }
+
+  /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in
+   * as when it said hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). */
+  async receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<{ to: string; msg: FromRoom }[]> {
+    await this.load();
+    const back = (msg: FromRoom) => [{ to: copy, msg }];
+    if (m.t === 'hello') {
+      if (!who) return back({ t: 'error', error: 'sign in to MOGA Hub to sync this project' });
+      const owner = (await this.store.ownerOf?.()) ?? this.owner;
+      if (owner && !may(who, owner)) return back({ t: 'error', error: 'this project is not yours' });
+      if (this.owner !== (owner ?? who.id)) {
+        this.owner = owner ?? who.id;
+        await this.store.save(this.rev, this.owner, {});
+      }
+      // the asks waiting, said to the copy that joins: run by it when it is their home device
+      const mine = typeof m.device?.id === 'string' ? m.device.id : '';
+      return [
+        { to: copy, msg: await this.join(copy, m.rev) },
+        ...[...this.asks.values()].map((ask) => ({ to: copy, msg: { t: 'ask', ask, online: online(ask.home.id) || ask.home.id === mine } as FromRoom })),
+      ];
+    }
+    if (!who || !may(who, this.owner)) return back({ t: 'error', error: 'say hello first' });
+    if (m.t === 'resync') return back(this.state(copy));
+    if (m.t === 'ask') {
+      const a = m.ask;
+      if (!a || typeof a.id !== 'string' || typeof a.chat !== 'string' || typeof a.home?.id !== 'string' || !a.input || typeof a.input !== 'object')
+        return back({ t: 'error', error: 'an ask is not one this room takes' });
+      const ask: Ask = {
+        id: a.id.slice(0, 64),
+        chat: a.chat.slice(0, 64),
+        home: { id: a.home.id.slice(0, 64), name: String(a.home.name ?? '').slice(0, 80) },
+        input: a.input,
+        at: String(a.at ?? ''),
+      };
+      this.asks.set(ask.id, ask);
+      await this.store.ask?.(ask.id, ask);
+      return [{ to: 'all', msg: { t: 'ask', ask, online: online(ask.home.id) } }];
+    }
+    if (m.t === 'done') {
+      if (!this.asks.delete(m.id)) return [];
+      await this.store.ask?.(m.id, null);
+      return [{ to: 'all', msg: { t: 'done', id: m.id } }];
+    }
+    if (m.t === 'stop') {
+      if (typeof m.chat !== 'string') return [];
+      return [{ to: 'all', msg: { t: 'stop', chat: m.chat } }];
+    }
+    if (m.t === 'turn') {
+      if (typeof m.chat !== 'string' || !Array.isArray(m.messages)) return [];
+      return [{ to: 'all', msg: { t: 'turn', by: copy, chat: m.chat, messages: m.messages } }];
+    }
+    if (m.t === 'progress') {
+      if (typeof m.file !== 'string' || !PATH.test(m.file) || !Number.isFinite(m.done) || !Number.isFinite(m.total)) return [];
+      const name = typeof m.name === 'string' ? { name: m.name.slice(0, 80) } : {};
+      return [{ to: 'all', msg: { t: 'progress', by: copy, file: m.file, done: m.done, total: m.total, ...name } }];
+    }
+    if (m.t === 'change') {
+      if (!Array.isArray(m.changes) || !m.changes.every(valid)) return back({ t: 'error', error: 'a change is not one this room takes' });
+      const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
+      const had = media ? chunksOf(this.files) : null;
+      const applied = applyAll(this.files, m.changes);
+      if (had) {
+        const has = chunksOf(this.files);
+        await this.store.bytes?.(
+          [...has].filter((c) => !had.has(c)),
+          [...had].filter((c) => !has.has(c)),
+        );
+      }
+      this.rev++;
+      const touched = new Set(applied.map((c) => c.file));
+      // where it came from is passed on as the copy said it, for the other copies' histories; the room keeps none of it
+      const from = origin(m.from);
+      const dropped = m.changes.length - applied.length;
+      const msg: Applied = { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied, ...(from ? { from } : {}), ...(dropped ? { dropped } : {}) };
+      await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg);
+      return [{ to: 'all', msg }];
+    }
+    return back({ t: 'error', error: 'unknown message' });
+  }
+
+  /** What a copy that says hello gets: the changes since the revision it has when the room still keeps them all (a
+   * copy back after a while, the desktop app opening), the whole project otherwise (a new copy, or one too far
+   * behind). The room's files are always its newest snapshot, so a new copy never replays history. */
+  private async join(copy: string, rev: number | undefined): Promise<FromRoom> {
+    if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
+      const applied = rev === this.rev ? [] : await this.store.since(rev);
+      if (applied && JSON.stringify(applied).length <= MAX_CATCHUP) return { t: 'catchup', you: copy, rev: this.rev, applied };
+    }
+    return this.state(copy);
+  }
+
+  private state(copy: string): FromRoom {
+    return { t: 'state', you: copy, rev: this.rev, files: this.files };
+  }
+}
+
+/** A change's origin as a copy sent it, when it has the shape of one (at most 50 commits). */
+function origin(v: unknown): Origin | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Origin;
+  if (!o.device || typeof o.device.id !== 'string' || typeof o.device.name !== 'string' || !Array.isArray(o.commits)) return undefined;
+  const commits = o.commits
+    .filter((c) => c && typeof c.op === 'string' && typeof c.message === 'string' && c.author && (c.author.kind === 'agent' || c.author.kind === 'person'))
+    .slice(-50);
+  return { device: { id: o.device.id.slice(0, 64), name: o.device.name.slice(0, 80) }, commits };
+}
+
+function valid(c: unknown): c is Change {
+  if (!c || typeof c !== 'object') return false;
+  const x = c as Record<string, unknown>;
+  if (typeof x.file !== 'string' || !PATH.test(x.file)) return false;
+  if (!Array.isArray(x.path) || !x.path.every((s) => typeof s === 'string')) return false;
+  return 'value' in x || x.del === true || (Array.isArray(x.order) && x.order.every((s) => typeof s === 'string'));
+}
+
+/** A revision as a storage key that sorts in order. */
+const logKey = (rev: number) => String(rev).padStart(12, '0');
+
+// What a Durable Object is given, as far as the room uses it (Cloudflare's own types are not a dependency here).
+type Socket = {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  serializeAttachment(v: unknown): void;
+  deserializeAttachment(): unknown;
+};
+type DOState = {
+  acceptWebSocket(ws: Socket): void;
+  getWebSockets(): Socket[];
+  storage: {
+    get<T>(key: string): Promise<T | undefined>;
+    list<T>(o: { prefix: string; start?: string }): Promise<Map<string, T>>;
+    put(entries: Record<string, unknown>): Promise<void>;
+    delete(keys: string[]): Promise<number>;
+  };
+};
+declare const WebSocketPair: { new (): [Socket, Socket] };
+
+/** The room as Cloudflare runs it: WebSockets the runtime may hibernate between messages, the project in the Durable
+ * Object's own storage (`rev`, `owner`, and `f:<path>` per file). */
+export class Room {
+  private core: RoomCore;
+  private state: DOState;
+  private env: Env;
+
+  constructor(state: DOState, env: Env) {
+    this.state = state;
+    this.env = env;
+    const s = state.storage;
+    this.core = new RoomCore({
+      async bytes(added, gone) {
+        // the room is named by its cloud project (live_sync), so the chunks are kept under that project
+        const project = await s.get<string>('name');
+        if (project && env.DB) await keepRoomBytes(env, project, added, gone);
+      },
+      async ownerOf() {
+        const project = await s.get<string>('name');
+        if (!project || !env.DB) return null;
+        return (await env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner ?? null;
+      },
+      async load() {
+        const files: Files = {};
+        for (const [k, v] of await s.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
+        const asks = [...(await s.list<Ask>({ prefix: 'a:' })).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
+        return { rev: (await s.get<number>('rev')) ?? 0, owner: (await s.get<string>('owner')) ?? null, files, asks };
+      },
+      async ask(id, ask) {
+        if (ask) await s.put({ [`a:${id}`]: ask });
+        else await s.delete([`a:${id}`]);
+      },
+      async save(rev, owner, files, applied) {
+        const gone = Object.keys(files)
+          .filter((f) => files[f] === undefined)
+          .map((f) => `f:${f}`);
+        // the change LOG revisions back is let go as this one is kept
+        if (applied && rev > LOG) gone.push(`l:${logKey(rev - LOG)}`);
+        await s.put({
+          rev,
+          ...(applied ? { [`l:${logKey(rev)}`]: applied } : {}),
+          ...(owner ? { owner } : {}),
+          ...Object.fromEntries(
+            Object.entries(files)
+              .filter(([, v]) => v !== undefined)
+              .map(([f, v]) => [`f:${f}`, v]),
+          ),
+        });
+        if (gone.length) await s.delete(gone);
+      },
+      async since(rev) {
+        const out = [...(await s.list<Applied>({ prefix: 'l:', start: `l:${logKey(rev + 1)}` })).values()];
+        return out[0]?.rev === rev + 1 ? out : null;
+      },
+    });
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
+    // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
+    const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(new URL(req.url).pathname)?.[1];
+    if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
+    const [client, server] = new WebSocketPair();
+    this.state.acceptWebSocket(server);
+    server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null });
+    return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+  }
+
+  async webSocketMessage(ws: Socket, data: string | ArrayBuffer) {
+    const a = ws.deserializeAttachment() as { id: string; who: Who | null; device: string | null };
+    let m: ToRoom;
+    try {
+      const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+      if (text.length > MAX_MESSAGE) throw new Error('too long');
+      m = JSON.parse(text) as ToRoom;
+    } catch {
+      return ws.send(JSON.stringify({ t: 'error', error: 'not a message this room reads' } satisfies FromRoom));
+    }
+    if (m.t === 'hello') {
+      a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
+      a.device = typeof m.device?.id === 'string' ? m.device.id : null;
+      // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away
+      const project = a.who && this.env.DB ? await this.state.storage.get<string>('name') : undefined;
+      const owner = project ? (await this.env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner : null;
+      const limit = owner ? await devicesOf(this.env, owner) : null;
+      const others = this.state
+        .getWebSockets()
+        .filter((x) => x !== ws)
+        .map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
+      if (
+        !deviceRoom(
+          others.filter((o) => o.who).map((o) => o.device),
+          a.device,
+          limit,
+        )
+      ) {
+        a.who = null;
+        ws.serializeAttachment(a);
+        const error = `this project is being edited on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows; close it on one, or upgrade (Plus edits on 3)`;
+        return ws.send(JSON.stringify({ t: 'error', error, code: 'devices' } as FromRoom));
+      }
+      ws.serializeAttachment(a);
+    }
+    const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
+    const out = await this.core.receive(a.id, a.who, m, (device) => here().some((x) => x.who && x.device === device));
+    // a copy the room turned away hears nothing more of the project
+    if (m.t === 'hello' && out.some((o) => o.msg.t === 'error')) {
+      a.who = null;
+      ws.serializeAttachment(a);
+    }
+    for (const { to, msg } of out) {
+      const text = JSON.stringify(msg);
+      if (to !== 'all') ws.send(text);
+      else
+        for (const s of this.state.getWebSockets()) {
+          // only copies that joined hear the project's changes
+          if ((s.deserializeAttachment() as { who: Who | null }).who) s.send(text);
+        }
+    }
+  }
+
+  webSocketClose(ws: Socket) {
+    ws.close();
+  }
+}

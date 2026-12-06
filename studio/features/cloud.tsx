@@ -18,6 +18,8 @@ import { op, WEB, type ProjectEntry } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
+import { loadOrgs, myOrgs } from './orgs';
+import { inSpace, loadSpacePackages, SpacePackages, SpaceSwitch, spaceLine } from './cloud-space';
 import { exportProject, packProject } from './projects';
 import { startPublishWhole } from './publish';
 import type { HubCard } from './online';
@@ -42,7 +44,7 @@ export type ProjectCard = {
   official?: boolean;
   cover?: string;
 };
-type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSize: number; updated: string; dir?: string };
+type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSize: number; updated: string; dir?: string; space?: string };
 
 /** 840 KB, 14 MB, 2 GB: as the import module writes sizes. */
 export const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
@@ -211,8 +213,12 @@ function loadExplore(by: Discover) {
 export const loadDiscover = () => loadExplore(discover());
 /** Asks again for the person's cloud projects (none when signed out): each time the start screen shows, and on signing in. */
 export function loadMine() {
-  if (account()) void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects').then(mine.set, () => mine.set(null));
-  else mine.set(null);
+  // one's own and one's organizations' (each marked with its organization's name)
+  if (account()) {
+    void loadOrgs();
+    loadSpacePackages();
+    void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects', { space: 'all' }).then(mine.set, () => mine.set(null));
+  } else mine.set(null);
 }
 
 /** The person's cloud projects, then the Marketplace's projects to explore; enter goes into a project once it is here.
@@ -258,21 +264,35 @@ export function ProjectShelves(props: {
       (e: Error) => tellError(e.message, e),
     );
   };
-  const mineShown = computed(() => mine()?.projects ?? []);
+  // the projects of the space picked above them (one's own, or an organization's)
+  const mineShown = computed(() => (mine()?.projects ?? []).filter((p) => inSpace(p.space)));
+  const line = computed(() => spaceLine(mine()));
   // how many cards of at least basis-56 (224) a row holds, its gap --space-3 (8) between them
   const shelfWidth = signal(0);
   const perRow = computed(() => Math.max(1, Math.floor((shelfWidth() + 8) / (224 + 8))));
   return (
     <>
-      {props.only !== 'explore' && mineShown().length ? (
+      {props.only !== 'explore' && account() && mine() ? (
         <Shelf
           title={tr('cloud.mine')}
-          body={tr('cloud.mine_body', { used: bytes(mine()!.used), quota: mine()!.quota ? bytes(mine()!.quota!) : '∞' })}
+          body={line() ? tr('cloud.mine_body', { used: bytes(line()!.used), quota: line()!.quota ? bytes(line()!.quota!) : '∞' }) : ''}
+          tools={<SpaceSwitch />}
           testID="launch-cloud"
         >
           <View class="gap-(--space-1)">
+            {mineShown().length ? null : (
+              <Text
+                class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+                testID="home-space-no-projects"
+              >
+                {tr('cloud.space_no_projects')}
+              </Text>
+            )}
             {mineShown().map((p) => (
-              <RightMenu items={() => (opening() ? [] : cloudMenu(p, () => openMine(p)))} testID={`cloud-menu-${p.id}`}>
+              <RightMenu
+                items={() => (opening() ? [] : cloudMenu(p, () => openMine(p), loadMine, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined))}
+                testID={`cloud-menu-${p.id}`}
+              >
                 <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`cloud-${p.id}`}>
                   <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
                     <Icon name="cloud" size={16} tone="muted-foreground" />
@@ -301,6 +321,7 @@ export function ProjectShelves(props: {
                 </View>
               </RightMenu>
             ))}
+            <SpacePackages />
           </View>
         </Shelf>
       ) : null}

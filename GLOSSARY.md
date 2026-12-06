@@ -118,6 +118,22 @@ _Avoid_: verified (a word for who someone is, not for what MOGA lets them do), w
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
 _Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)
 
+**Live sync** (实时同步):
+A project's setting that keeps every open copy of it (the desktop app, a browser tab, a local agent) one document: each change goes to the project's room and shows in every copy at once, its media follows, and its chats are the same everywhere. It replaces auto sync once built ([decision](docs/decisions/sync.md)).
+_Avoid_: collaboration (one person's copies for now), real-time merge, CRDT
+
+**Room**:
+The one place on the Hub where a project with live sync on is applied while it is open: it takes every copy's changes in order, raises the revision and sends each to all copies.
+_Avoid_: server, session, channel
+
+**Revision**:
+The number of changes a room has applied to a project; a snapshot is the project at one revision.
+_Avoid_: version (a package's), commit id
+
+**Home device**:
+The device a chat's turns run on: the computer that started a Claude Code or Codex chat, or for an API engine the copy the message was sent from.
+_Avoid_: host, runner, executor
+
 **Sample project**:
 MOGA's own short film with its footage, pictures and music, to try things on and where the onboarding tour runs: the official project package @moga/sample (or @moga/sample-en), opened from the Marketplace as a copy of one's own; MOGA does not ship it.
 _Avoid_: demo project, template, starter
