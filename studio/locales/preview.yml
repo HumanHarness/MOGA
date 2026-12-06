@@ -1449,7 +1449,7 @@ preview.volume_chip_hint:
   ko: '여기서 재생할 때 들리는 음량만 바꿉니다. 좌우로 끌어 최대 150%까지, 누르면 음소거하거나 100%로 돌아갑니다. 내보낸 소리는 그대로입니다'
   es: 'Solo cambia lo fuerte que suena aquí: arrastra de lado hasta el 150 %, pulsa para silenciar o volver al 100 %. La exportación conserva su sonido'
   de: 'Nur wie laut es hier klingt: seitwärts ziehen bis 150 %, drücken schaltet stumm oder zurück auf 100 %. Der Export behält seinen Ton'
-  fr: 'Seulement le volume entendu ici : glisser de côté jusqu''à 150 %, appuyer pour couper le son ou revenir à 100 %. L''export garde son son'
+  fr: "Seulement le volume entendu ici : glisser de côté jusqu'à 150 %, appuyer pour couper le son ou revenir à 100 %. L'export garde son son"
   pt: 'Só muda o volume ouvido aqui: arraste para o lado até 150%, toque para silenciar ou voltar a 100%. A exportação mantém o seu som'
 preview.tools:
   en: 'Selection tools'
@@ -1469,7 +1469,7 @@ preview.tools_click:
   ko: '화면을 클릭할 때'
   es: 'Al hacer clic en el cuadro'
   de: 'Klick ins Bild'
-  fr: 'Clic sur l''image'
+  fr: "Clic sur l'image"
   pt: 'Ao clicar no quadro'
 preview.tools_drag:
   en: 'Dragging on the frame'
@@ -1479,7 +1479,7 @@ preview.tools_drag:
   ko: '화면에서 끌 때'
   es: 'Al arrastrar en el cuadro'
   de: 'Ziehen im Bild'
-  fr: 'Glisser sur l''image'
+  fr: "Glisser sur l'image"
   pt: 'Ao arrastar no quadro'
 preview.pick_one_short:
   en: 'Click selects one'
