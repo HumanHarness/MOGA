@@ -22,9 +22,7 @@ import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { CloudStatus } from './features/cloud-sync';
-import { HistoryPane } from './features/history';
-import { HistoryCounts } from './features/inbox';
-import { queue } from './features/review';
+import './features/inbox';
 import { PreviewPane } from './features/preview';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
@@ -132,18 +130,6 @@ onScope(() => {
         <LibraryViewSwitch />
       </View>
     ),
-  });
-  registerPanel({
-    id: 'history',
-    get title() {
-      return tr('panel.history');
-    },
-    icon: 'rotate-ccw-clock',
-    place: 'side',
-    order: 25,
-    render: () => <HistoryPane />,
-    actions: () => <HistoryCounts />,
-    badge: () => queue().length,
   });
   registerPanel({
     id: EXPORTS,

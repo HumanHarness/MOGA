@@ -15,6 +15,7 @@ import { ListCard, ListRow } from '../ui/list';
 import { BasisRow } from './basis';
 import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
+  active,
   closeTab,
   composition as current,
   launching,
@@ -32,6 +33,7 @@ import {
 import { noteFocused, seek } from './feedback';
 import { moveTab } from './tabs';
 import { isOpen, openSide, PREVIEW } from '../panels';
+import { phone } from './phone-mode';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
@@ -106,6 +108,10 @@ export type CompareTarget = {
   asset?: string;
   /** Opened from a reply's frames in the chat: they are drawn there, and 反馈与历史 does not come up. */
   chat?: boolean;
+  /** In the tab in front, not a compare tab of its own: its composition or element against a version (history-popover's
+   * diff), until the compare bar's ✕. With `element`, that element is looked at once the change has loaded. */
+  inPlace?: boolean;
+  element?: string;
 };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = scoped<string | null>(null);
@@ -185,21 +191,27 @@ export function openCompare(c: CompareTarget) {
   const asset = c.asset ?? u?.asset;
   const on = composition ?? asset ?? '';
   const name = `${c.from}..${c.to}:${on}`;
-  // one compare tab at most, as an editor's preview tab: another change opens in its place (where it is, in front)
-  const was = tabs().findIndex((x) => x.kind === 'compare' && x.name !== name);
-  // opened again from elsewhere (a reply's frames in the chat, or 反馈与历史): drawn where it was opened from
-  tabs.set(tabs().map((x) => (x.kind === 'compare' && x.name === name && x.compare ? { ...x, compare: { ...x.compare, chat: c.chat } } : x)));
-  openTab({ kind: 'compare', name, compare: { from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat } });
-  if (was >= 0) {
-    closeTab(was);
-    moveTab(
-      tabs().findIndex((x) => x.kind === 'compare' && x.name === name),
-      was,
-    );
+  if (c.inPlace) {
+    const i = active();
+    tabs.set(tabs().map((x, k) => (k === i ? { ...x, compare: { from: c.from, to: c.to, title: c.title, composition, asset } } : x)));
+  } else {
+    // one compare tab at most, as an editor's preview tab: another change opens in its place (where it is, in front)
+    const was = tabs().findIndex((x) => x.kind === 'compare' && x.name !== name);
+    // opened again from elsewhere (a reply's frames in the chat, or 反馈与历史): drawn where it was opened from
+    tabs.set(tabs().map((x) => (x.kind === 'compare' && x.name === name && x.compare ? { ...x, compare: { ...x.compare, chat: c.chat } } : x)));
+    openTab({ kind: 'compare', name, compare: { from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat } });
+    if (was >= 0) {
+      closeTab(was);
+      moveTab(
+        tabs().findIndex((x) => x.kind === 'compare' && x.name === name),
+        was,
+      );
+    }
   }
-  // how the two are looked at, and the verdicts, are in the 反馈与历史 panel: it comes up beside the preview, after
-  // this (openCompare can run in an effect, and the panel's first render must not be read untracked or in that effect)
-  if (!c.chat) queueMicrotask(bind(() => openSide('history')));
+  // the compare is the preview's tab: the preview comes up if it is not on screen (a phone's history section draws it
+  // itself), after this (openCompare can run in an effect, and the panel's first render must not be read untracked or
+  // in that effect)
+  if (!c.chat) queueMicrotask(bind(() => openSide(phone() ? 'history' : PREVIEW)));
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
   focused.set(u?.id ?? null);
   if (u?.at !== undefined) land(u);
@@ -211,7 +223,9 @@ export function openCompare(c: CompareTarget) {
   void load.then((all) =>
     w.run(() => {
       if (!whole() || focused()) return;
-      const landed = (all?.units ?? []).filter((x) => !composition || x.composition === composition);
+      const landed = (all?.units ?? []).filter(
+        (x) => (!composition || x.composition === composition) && (!c.element || x.layer === c.element || x.scene === c.element),
+      );
       // a step that changed one element is that element: looked at (and tuned) straight away
       if (landed.length === 1 && landed[0]!.at !== undefined) {
         focused.set(landed[0]!.id);
