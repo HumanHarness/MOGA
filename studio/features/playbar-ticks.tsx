@@ -125,10 +125,14 @@ export function Ticks(props: { from: number; to: number }) {
             class="flex-1 items-center justify-center"
             style={{ cursor: POINTER }}
             accessibilityLabel={it.text}
-            tooltip={<Hint>{it.text}</Hint>}
+            tooltip={<Hint>{it.note?.unread ? `${it.text} · ${tr('timeline.unread', { n: it.note.unread })}` : it.text}</Hint>}
             testID={`tick-${it.key}`}
           >
-            <View class={`${picked(it) ? 'h-3 w-3' : 'h-2 w-2'} rounded-(--radius-full) ${DOT[it.kind]} ${it.open ? '' : 'opacity-40'}`} />
+            {/* news the person has not read: a larger tick in the primary colour */}
+            <View
+              class={`${picked(it) || it.note?.unread ? 'h-3 w-3' : 'h-2 w-2'} rounded-(--radius-full) ${it.note?.unread ? 'bg-primary' : DOT[it.kind]} ${it.open || it.note?.unread ? '' : 'opacity-40'}`}
+              testID={it.note?.unread ? `tick-unread-${it.key}` : undefined}
+            />
           </Press>
         </RightMenu>
       ))}

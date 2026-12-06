@@ -11,11 +11,16 @@ export type Device = { id: string; name: string };
 const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
 let known: Device | null = null;
 
+/** A browser tab, not Node: Node 21 and later have a navigator too, whose userAgent is "Node.js/22". */
+const inBrowser = () => {
+  const ua = (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent;
+  return !!ua && !ua.startsWith('Node.js');
+};
+
 /** The name this device goes by: the computer's own, or the browser and system a tab runs in. */
 function nameHere(): string {
-  const nav = (globalThis as { navigator?: { userAgent?: string } }).navigator;
-  if (nav?.userAgent) {
-    const ua = nav.userAgent;
+  if (inBrowser()) {
+    const ua = (globalThis as { navigator?: { userAgent?: string } }).navigator!.userAgent!;
     const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
     const system = /iPad/.test(ua)
       ? 'iPad'
@@ -43,6 +48,12 @@ export function thisDevice(): Device {
   const file = path.join(home(), 'device.json');
   try {
     const d = JSON.parse(fs.readFileSync(file, 'utf8')) as Device;
+    // a computer named as a browser by Node's own navigator ("Browser · macOS") gets its own name, under the same id
+    if (d.id && d.name && !inBrowser() && d.name.startsWith('Browser · ')) {
+      known = { id: d.id, name: nameHere() };
+      fs.writeFileSync(file, JSON.stringify(known, null, 2) + '\n');
+      return known;
+    }
     if (d.id && d.name) return (known = d);
   } catch {}
   const d = { id: crypto.randomUUID(), name: nameHere() };
