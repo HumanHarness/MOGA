@@ -12,10 +12,10 @@ export const heard = signal({ t: 0, d: NaN });
 let player: AudioPlayer | null = null;
 /** The listening volume (volume.tsx), which the player in hand plays at. */
 let level = 1;
-/** Sets how loud the sound in hand (and the next) plays, 0–1. */
+/** Sets how loud the sound in hand (and the next) plays: the listening volume, which a media player caps at 1. */
 export function setListenVolume(v: number) {
-  level = v;
-  if (player) player.volume = v;
+  level = Math.min(1, v);
+  if (player) player.volume = level;
 }
 /** The sound in hand (playing, or paused at a place): its path, '' for none. */
 export const held = signal('');

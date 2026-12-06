@@ -1,6 +1,6 @@
 // How a press on the preview picks (docs/decisions/studio.md#selection-model): 点击追加 (the default) adds what is
 // pressed to the pick, or takes it out; 点击只选一个 picks it alone, as a click does in Finder or Explorer, and Shift or
-// ⌘/Ctrl held adds or takes out one at a time. The switch sits by the play bar, kept across launches.
+// ⌘/Ctrl held adds or takes out one at a time. The switch sits in the preview's header, kept across launches.
 import { signal, Storage } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { togglesOne, type Held } from '../ui/held';
@@ -19,18 +19,17 @@ export const setPickMode = (v: PickModeName) => {
  * add and take out in either mode. */
 export const picksAlone = (m: Held) => pickMode() === 'one' && !m?.shift && !togglesOne(m);
 
-/** The switch, by the play bar beside the box and lasso tools. */
-export function PickMode() {
+/** The switch, in the preview's header beside the box and lasso tools (or, in a narrow one, in its tools menu, in
+ * words: `words`). */
+export function PickMode(props: { words?: boolean }) {
   return (
     <Segmented
       value={pickMode()}
       items={[
-        { value: 'add', label: tr('preview.pick_add'), icon: 'copy-plus' },
-        { value: 'one', label: tr('preview.pick_one'), icon: 'mouse-pointer-click' },
+        { value: 'add', label: tr('preview.pick_add'), icon: props.words ? undefined : 'copy-plus' },
+        { value: 'one', label: props.words ? tr('preview.pick_one_short') : tr('preview.pick_one'), icon: props.words ? undefined : 'mouse-pointer-click' },
       ]}
       onChange={setPickMode}
-      // as tall as the play button and the clock beside it
-      size="md"
       testID="pick-mode"
     />
   );
