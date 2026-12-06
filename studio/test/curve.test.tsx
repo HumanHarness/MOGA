@@ -1,7 +1,8 @@
 // The curve area under the play bar, in an element's tab (curve-area.tsx), on the web target: shut with 全部, opened on
-// one value's chip; the handles of the curve into the keyframe at the playhead; a handle dragged writes that curve; a
-// box drawn on empty space picks two keyframes; a preset applies to both; their curve saved to the project, and to my
-// own presets, comes back as a preset of its own. Pictures land in out/studio-nsh/curve-*.png.
+// one value's chip; the handles of the curve into the keyframe at the playhead; a handle dragged writes that curve, and
+// taken by its line far from its dot it moves as much as the pointer; a box drawn on empty space picks two keyframes; a
+// preset applies to both; their curve saved to the project, and to my own presets, comes back as a preset of its own.
+// Pictures land in out/studio-nsh/curve-*.png.
 // Against a running `moga serve` (moga.server below names its address): nsh test --target web test/curve.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -67,6 +68,16 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(Math.abs(h1.x - (h0.x + 40)) <= 4).toBe(true);
       expect(Math.abs(h1.y - (h0.y - 30)) <= 4).toBe(true);
       await app.screenshot(out(`curve-dragged-${colorScheme}`));
+
+      // the same handle taken by the middle of its line, far from its dot: it moves by as much as the pointer
+      const l0 = app.layout('id:curve-handle-line-1-2')!;
+      expect(Math.hypot(l0.x - h1.x, l0.y - h1.y) > 12).toBe(true);
+      await app.drag('id:curve-handle-line-1-2', { x: 30, y: 20 });
+      await app.wait(1500);
+      const h2 = app.layout('id:curve-handle-1-2')!;
+      expect(Math.abs(h2.x - (h1.x + 30)) <= 4).toBe(true);
+      expect(Math.abs(h2.y - (h1.y + 20)) <= 4).toBe(true);
+      await app.screenshot(out(`curve-line-dragged-${colorScheme}`));
 
       // 二次: one control point
       await app.press('id:curve-degree-quad');

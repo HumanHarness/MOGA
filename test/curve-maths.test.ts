@@ -16,6 +16,7 @@ import {
   quadOf,
   segFrame,
   toQuad,
+  toSegment,
   valueAt,
   viewsOf,
   yRange,
@@ -169,6 +170,14 @@ test("a handle's place on the plot and back; a box picks the keyframes it covers
   assert.deepEqual(activeStops(STOPS, [], 90, 30), [2]);
   assert.deepEqual(activeStops(STOPS, [], 0, 30), []);
   assert.deepEqual(activeStops(STOPS, [3, 0, 1], 0, 30), [1, 3]);
+});
+
+test('the line from a keyframe to its handle is near a press along it, and only within its ends', () => {
+  near(toSegment(50, 6, 0, 0, 100, 0), 6, 1e-9);
+  near(toSegment(50, 0, 0, 0, 100, 0), 0, 1e-9);
+  near(toSegment(-8, 0, 0, 0, 100, 0), 8, 1e-9);
+  near(toSegment(103, 4, 0, 0, 100, 0), 5, 1e-9);
+  near(toSegment(3, 4, 0, 0, 0, 0), 5, 1e-9);
 });
 
 test("a keyframe's curve saved to the project: the token that names the same curve, under a free id", async () => {

@@ -32,6 +32,7 @@ import {
   progressAt,
   quadOf,
   segFrame,
+  toSegment,
   specInto,
   toQuad,
   tokenMap,
@@ -52,6 +53,8 @@ const BOTTOM = PLOT_H - 18;
 /** How near (points) a press must come to a handle or a keyframe's point to take it. */
 const HANDLE_HIT = 12;
 const POINT_HIT = 11;
+/** How near (points) a press must come to the line from a keyframe to its handle to take that handle: a band 12 wide. */
+const LINE_HIT = 6;
 
 /** The value the curve area shows, with its keyframes: the picked chip's, in an element's tab, when it has a move. */
 export const curveParam = computed(() => {
@@ -92,7 +95,9 @@ const shown = () => row().keys.length > 0 && !!layerFocus();
 const open = () => curvesOpen() && !!curveParam();
 
 /** A drag on the plot: a handle of one keyframe's curve, or a box drawn from empty space. */
-type Drag = { kind: 'handle'; i: number; which: Handle; bez: Bez } | { kind: 'box' };
+/** A handle held by its dot or its line: `off`, where the handle is from the pointer, kept as it moves (a line taken far
+ * from the dot moves the handle by as much as the pointer, never jumps it under the pointer). */
+type Drag = { kind: 'handle'; i: number; which: Handle; bez: Bez; off: [number, number] } | { kind: 'box' };
 
 function CurvePanel() {
   const width = signal(0);
@@ -204,24 +209,38 @@ function CurvePanel() {
     }
     return best;
   };
+  /** The handle whose line (from its keyframe to it) passes nearest (x, y), within LINE_HIT. */
+  const onLine = <T extends { x: number; y: number; ax: number; ay: number }>(list: T[], x: number, y: number) => {
+    let best: T | null = null,
+      d = LINE_HIT;
+    for (const q of list) {
+      const e = toSegment(x, y, q.ax, q.ay, q.x, q.y);
+      if (e <= d) {
+        d = e;
+        best = q;
+      }
+    }
+    return best;
+  };
   const grant = (e: GestureResponderEvent) => {
     const g = geo();
     if (!g) return;
     const p = inContent(e);
     [x0, y0, lx, ly] = [p.pageX, p.pageY, e.locationX, e.locationY];
     playing.set(false);
-    const h = nearest(g.handles, lx, ly, HANDLE_HIT);
-    if (h) {
+    const hold = (h: Geo['handles'][number]) => {
       drag = {
         kind: 'handle',
         i: h.i,
         which: h.which,
         bez: bezOf(g.s[h.i]!.ease)!,
+        off: [h.x - lx, h.y - ly],
       };
       frozen.set(g.range);
       cursor.set(dragCursor(true));
-      return;
-    }
+    };
+    const h = nearest(g.handles, lx, ly, HANDLE_HIT);
+    if (h) return hold(h);
     const pt = nearest(g.points, lx, ly, POINT_HIT);
     if (pt) {
       drag = null;
@@ -229,6 +248,9 @@ function CurvePanel() {
       seek(g.c.p.start + g.s[pt.i]!.t);
       return;
     }
+    // the line from a keyframe to its handle takes the handle too, so one dragged out of sight can be taken back
+    const line = onLine(g.handles, lx, ly);
+    if (line) return hold(line);
     drag = { kind: 'box' };
     box.set({ x0: lx, y0: ly, x1: lx, y1: ly });
   };
@@ -246,7 +268,7 @@ function CurvePanel() {
     }
     const f = segFrame(g.s, drag.i, g.v, g.pl);
     if (!f) return;
-    const ease = dragged(drag.bez, drag.which, ...f.uy(x, y));
+    const ease = dragged(drag.bez, drag.which, ...f.uy(x + drag.off[0], y + drag.off[1]));
     // the same curve into every picked speed curve, the dragged one always among them
     const into = new Set([...beziers(), drag.i]);
     draft.set({ ts: [...into].map((i) => g.s[i]!.t), ease });
@@ -274,7 +296,15 @@ function CurvePanel() {
   const hover = (x: number, y: number) => {
     const g = geo();
     if (!g || drag) return;
-    cursor.set(nearest(g.handles, x, y, HANDLE_HIT) ? dragCursor(false) : nearest(g.points, x, y, POINT_HIT) ? POINTER : PRECISE);
+    cursor.set(
+      nearest(g.handles, x, y, HANDLE_HIT)
+        ? dragCursor(false)
+        : nearest(g.points, x, y, POINT_HIT)
+          ? POINTER
+          : onLine(g.handles, x, y)
+            ? dragCursor(false)
+            : PRECISE,
+    );
   };
 
   /** 二次: each picked speed curve made quadratic (one change per distinct result); 三次: its two handles again. */
@@ -343,6 +373,13 @@ function CurvePanel() {
         ))}
         {(geo()?.handles ?? []).map((h) => (
           <View class="absolute h-px w-px" style={{ left: h.x, top: h.y, pointerEvents: 'none' }} testID={`curve-handle-${h.i}-${h.which}`} />
+        ))}
+        {(geo()?.handles ?? []).map((h) => (
+          <View
+            class="absolute h-px w-px"
+            style={{ left: h.ax + (h.x - h.ax) * 0.5, top: h.ay + (h.y - h.ay) * 0.5, pointerEvents: 'none' }}
+            testID={`curve-handle-line-${h.i}-${h.which}`}
+          />
         ))}
       </View>
     </View>
