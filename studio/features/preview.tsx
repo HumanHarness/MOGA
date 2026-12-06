@@ -52,7 +52,8 @@ import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
-import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
+import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
+import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaNote, fileWaiting } from './preview-media';
@@ -195,11 +196,11 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
   });
   // the pick a click asked the stage for, still on its way back
   let picking: Promise<void> = Promise.resolve();
-  // the component the last click landed on, which a double click opens
+  // what the last click landed on, which a double click opens
   let clicked: { scene: string; layer: string } | null = null;
   const click = async (x: number, y: number) => {
     const r = await pickAt(x / k(), y / k());
-    clicked = r.layers.length ? { scene: r.scene, layer: r.layers[0]!.layer } : null;
+    clicked = opensAt(r);
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
@@ -234,6 +235,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
   let lassoing = false;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
+    pressBegins();
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
@@ -259,8 +261,8 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     trail.set([]);
     if (p.length >= 3) {
       const lb = outlineBox(p);
-      if (lb.w >= 6 && lb.h >= 6) return void marquee(lb, p);
-    } else if (!lassoing && a && z && b && (b.w >= 6 || b.h >= 6))
+      if (lb.w >= DRAG_SLOP && lb.h >= DRAG_SLOP) return void marquee(lb, p);
+    } else if (!lassoing && a && z && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP))
       return void marquee(b, [
         [a.x, a.y],
         [z.x, a.y],
@@ -270,7 +272,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (double(a)) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
+    if (secondPressAt(a)) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
     picking = click(a.x, a.y);
   };
   return (
@@ -304,7 +306,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
         <If when={trail().length >= 2}>
           <Outline points={trail()} fill={0.2} testID="lasso" />
         </If>
-        <If when={!trail().length && box() && (box()!.w >= 6 || box()!.h >= 6)}>
+        <If when={!trail().length && box() && (box()!.w >= DRAG_SLOP || box()!.h >= DRAG_SLOP)}>
           {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
           <View
             class="absolute bg-primary/20"
