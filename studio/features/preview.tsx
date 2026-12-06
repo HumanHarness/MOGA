@@ -3,7 +3,7 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ViewRef } from 'nsh';
+import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
 import { keyLabel } from '../shortcuts';
@@ -12,7 +12,7 @@ import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
-import { base, op, WEB } from '../api';
+import { op, WEB } from '../api';
 import {
   asset,
   composition,
@@ -60,16 +60,15 @@ import { MediaNote, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
+import { StageView } from './stage-view';
 import {
   SLOW_MS,
-  attachStage,
   copyDiagnosis,
   failed,
   followed,
   hit,
   hovered,
   loadProgress,
-  onMessage,
   picksKey,
   post,
   ready,
@@ -77,7 +76,6 @@ import {
   slow,
   st,
   stageHtml,
-  stageSrc,
   trace,
   type Picked,
 } from './preview-stage';
@@ -709,16 +707,7 @@ export function PreviewPane() {
                     <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }} onStartShouldSetResponder={() => true}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
-                          <WebView
-                            ref={bind(attachStage)}
-                            src={stageSrc() || undefined}
-                            html={stageSrc() ? undefined : stageHtml()}
-                            baseUrl={`${base()}/runtime/stage.html`}
-                            scrollable={false}
-                            onMessage={bind((e) => onMessage(e.data))}
-                            class="absolute inset-0"
-                            testID="stage"
-                          />
+                          <StageView />
                         </If>
                         {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
                 tells a stage that never loaded from a picture that misses the WebView */}
