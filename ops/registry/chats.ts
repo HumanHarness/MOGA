@@ -2,7 +2,7 @@
 // answer an agent's question, rename, delete). Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place, so the order every surface shows stays the same.
 import { ENGINE, MODEL, PROVIDER, S, UIStream, background } from './inputs.ts';
-import { liveAsk, liveShow } from '../live-sync.ts';
+import { liveAsk, liveShow, liveStop } from '../live-sync.ts';
 import type { Context } from '../context.ts';
 import { ENGINES } from '../../agent/engines.ts';
 import { readOrchestration, writeOrchestration } from '../../agent/orchestrate.ts';
@@ -201,7 +201,8 @@ export const CHAT_OPERATIONS: Operation[] = [
     description: "Stop the agent's answer in a conversation.",
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
-    run: (ctx, i) => ctx.chats.stop(i.id),
+    // live sync: a turn running on the chat's home device is stopped there
+    run: (ctx, i) => (liveStop(ctx.project.dir, ctx.chats.get(i.id)) ? { stopped: true, on: 'home' } : ctx.chats.stop(i.id)),
   },
   {
     name: 'withdraw_message',

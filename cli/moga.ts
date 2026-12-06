@@ -145,10 +145,15 @@ function serveStart(): string {
     const opened = () => [ctx.project.dir, ...served.ids().map((id) => projectById(id).dir)].filter((d) => fs.existsSync(path.join(d, 'moga.json')));
     // live sync: the app is the one copy of each synced project on this computer; it hears every process's edits, and
     // runs the messages other devices send to the chats started here (their Claude Code or Codex session is here)
-    asks.run = async (dir, chat, input) => {
-      const c = path.resolve(dir) === path.resolve(ctx.project.dir) ? ctx : { ...createContext(dir), surface: 'cli' as const };
-      await registry.run('chat_send', { ...input, chat, queue: true }, c);
+    const askers = new Map<string, Context>();
+    const askerOf = (dir: string): Context => {
+      const d = path.resolve(dir);
+      if (d === path.resolve(ctx.project.dir)) return ctx;
+      if (!askers.has(d)) askers.set(d, { ...createContext(d), surface: 'cli' as const });
+      return askers.get(d)!;
     };
+    asks.run = async (dir, chat, input) => void (await registry.run('chat_send', { ...input, chat, queue: true }, askerOf(dir)));
+    asks.stop = (dir, chat) => void askerOf(dir).chats.stop(chat);
     keepLive(opened);
     // auto sync: this project and every other one opened here, unless it is live
     keepSynced(() => opened().filter((d) => !isLive(d)));

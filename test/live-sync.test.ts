@@ -436,6 +436,25 @@ test('with the home device offline, the person goes on here: what waited is take
   browser.stop();
 });
 
+test("stopping a chat's turn from another device stops it where it runs", async () => {
+  const room = memoryRoom();
+  const stopped: string[] = [];
+  const home = new LiveSync(project({ 'moga.json': { name: 'P' } }), 'room-0007', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    stop: (chat) => stopped.push(chat),
+  }).start();
+  await settle();
+  const browser = new LiveSync(project({}), 'room-0007', { token: () => 'good', connect: () => room.connect('good'), gather: 0 }).start();
+  await settle();
+  browser.stopTurn('c1');
+  await settle();
+  assert.ok(stopped.includes('c1'));
+  home.stop();
+  browser.stop();
+});
+
 test('someone else is turned away', async () => {
   const room = memoryRoom();
   const one = new LiveSync(project({ 'moga.json': { name: 'P' } }), 'room-0002', {

@@ -101,6 +101,8 @@ export type LiveSyncOptions = {
   device?: Device;
   /** Runs an ask here, this device being its chat's home: resolves once the turn ended. */
   run?: (chat: string, input: Record<string, unknown>) => Promise<void>;
+  /** Stops the turn running here in a chat, another copy having asked. */
+  stop?: (chat: string) => void;
 };
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
@@ -242,6 +244,11 @@ export class LiveSync {
     if (this.state === 'live') this.send({ t: 'ask', ask });
     this.emit();
     return ask;
+  }
+
+  /** Asks the copy running a chat's turn (its home device) to stop it. */
+  stopTurn(chat: string) {
+    this.send({ t: 'stop', chat });
   }
 
   /** Takes back this copy's asks to a chat still waiting for its home device: answers their words, oldest first. */
@@ -451,6 +458,10 @@ export class LiveSync {
     }
     if (m.t === 'turn') {
       if (m.by !== this.you) this.streams.set(m.chat, m.message);
+      return;
+    }
+    if (m.t === 'stop') {
+      this.o.stop?.(m.chat);
       return;
     }
     if (m.t === 'progress') {

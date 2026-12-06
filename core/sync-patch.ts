@@ -33,7 +33,8 @@ export type ToRoom =
   | { t: 'progress'; file: string; done: number; total: number }
   | { t: 'ask'; ask: Ask }
   | { t: 'turn'; chat: string; message: unknown }
-  | { t: 'done'; id: string };
+  | { t: 'done'; id: string }
+  | { t: 'stop'; chat: string };
 export type Device = { id: string; name: string };
 /** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
  * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
@@ -51,6 +52,7 @@ export type FromRoom =
   | { t: 'ask'; ask: Ask; online: boolean }
   | { t: 'turn'; by: string; chat: string; message: unknown }
   | { t: 'done'; id: string }
+  | { t: 'stop'; chat: string }
   | { t: 'error'; error: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

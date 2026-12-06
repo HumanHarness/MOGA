@@ -76,7 +76,10 @@ export function turnEnded(dir: string) {
 }
 
 /** How the host runs an ask whose chat's home is this device (the app sets it: chat_send, waiting for the turn). */
-export const asks = { run: async (_dir: string, _chat: string, _input: Record<string, unknown>): Promise<void> => {} };
+export const asks = {
+  run: async (_dir: string, _chat: string, _input: Record<string, unknown>): Promise<void> => {},
+  stop: (_dir: string, _chat: string): void => {},
+};
 /** The engines whose conversation lives on the computer that started it (its CLI's session): a message to one from
  * another device runs there. An API engine's turn runs on the copy it was sent from. */
 const HOME_ENGINES = new Set(['claude', 'codex']);
@@ -96,6 +99,13 @@ export function liveAsk(
   if (!chat.home || chat.home.id === thisDevice().id || !HOME_ENGINES.has(engine)) return { carried: sync.takeBack(chat.id) };
   const { stream: _stream, background: _background, ...rest } = input;
   return { ask: sync.ask(chat.id, chat.home, rest) };
+}
+/** Stops a chat's turn on its home device when that is another one (answers true); false: stop it here. */
+export function liveStop(dir: string, chat: { id: string; engine: string; home?: Device }): boolean {
+  const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
+  if (!sync || !chat.home || chat.home.id === thisDevice().id || !HOME_ENGINES.has(chat.engine)) return false;
+  sync.stopTurn(chat.id);
+  return true;
 }
 /** A chat as this copy shows it, with what waits for its home device and the turn running elsewhere. */
 export function liveShow<C extends { id: string; messages: unknown[] }>(dir: string, chat: C): C {
@@ -136,6 +146,7 @@ function begin(dir: string, room: string): LiveSync {
     holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
     device: thisDevice(),
     run: (chat, input) => asks.run(dir, chat, input),
+    stop: (chat) => asks.stop(dir, chat),
     origin: () => {
       // the commits made here since the last message: whose they are travels with the change
       const commits = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start');

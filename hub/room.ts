@@ -10,6 +10,7 @@
 //                 { t: 'ask', ask }                   a message to a chat, for its home device to run (kept until done)
 //                 { t: 'turn', chat, message }        a turn's reply as it grows, from the device running it (passed on)
 //                 { t: 'done', id }                   the home device ran an ask
+//                 { t: 'stop', chat }                 stop the turn running in a chat (passed on to every copy)
 //   room → copy   { t: 'state', you, rev, files }      the whole project (on hello and resync)
 //                 { t: 'catchup', you, rev, applied }  what changed since the rev a copy said it has (on hello)
 //                 { t: 'applied', rev, by, seq, changes, dropped? }   one change applied (by: the copy it came from;
@@ -112,6 +113,10 @@ export class RoomCore {
       if (!this.asks.delete(m.id)) return [];
       await this.store.ask?.(m.id, null);
       return [{ to: 'all', msg: { t: 'done', id: m.id } }];
+    }
+    if (m.t === 'stop') {
+      if (typeof m.chat !== 'string') return [];
+      return [{ to: 'all', msg: { t: 'stop', chat: m.chat } }];
     }
     if (m.t === 'turn') {
       if (typeof m.chat !== 'string') return [];
