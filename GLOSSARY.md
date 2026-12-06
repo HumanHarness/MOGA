@@ -221,7 +221,7 @@ An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: t
 _Avoid_: bezier handles, easing graph
 
 **Curve area**:
-The plot under the play bar's track in an element's tab: the picked value's keyframes over its time, lined up with the track, in 数值曲线 (the value) or 速度曲线 (each move as progress 0 to 1). The speed curve into the picked keyframes shows its handles; 曲线预设 sets any ease, and keeps one as an ease token of the project.
+The plot under the play bar's track in an element's tab: the picked value's keyframes over its time, lined up with the track, in 数值曲线 (the value) or 速度曲线 (each move as progress 0 to 1). The speed curve into the picked keyframes shows its handles; 曲线预设 sets any ease, and keeps one as an ease token of the project (存到工程) or as one of the person's own presets for every project (我的预设, synced with their account).
 _Avoid_: graph editor, curve editor
 
 **Volume curve**:

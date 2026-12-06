@@ -57,6 +57,7 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
+// A person's own curve presets are curve-presets.ts's: /v1/me/curve-presets.
 import { coverRoute, PLACEHOLDER, placeholdersJson } from './covers.ts';
 import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import {
@@ -78,6 +79,7 @@ import {
 } from './base.ts';
 import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
+import { curvePresetRoute } from './curve-presets.ts';
 import { itemOut, itemPreview, itemPreviewPath, items, mediaFile, mediaFilePath, mediaInfoPath, refreshedItems, setItemInfo, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
@@ -628,6 +630,7 @@ const hub = {
         (await asMogaRefused(req, env)) ??
         (await auditRoute(req, env, u)) ??
         (await feedbackRoute(req, env, u)) ??
+        (await curvePresetRoute(req, env, u)) ??
         (await coverRoute(req, env, u)) ??
         (await orgRoute(req, env, u)) ??
         (await reviewRoute(req, env, u)) ??

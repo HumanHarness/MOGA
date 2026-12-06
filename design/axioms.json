@@ -101,6 +101,8 @@
         "ops/hub-session.ts",
         "ops/hub-review.ts",
         "ops/hub-orgs.ts",
+        "ops/curve-presets.ts",
+        "ops/curve-preset-format.ts",
         "ops/cloud.ts",
         "ops/cloud-sync.ts",
         "ops/live-sync.ts",

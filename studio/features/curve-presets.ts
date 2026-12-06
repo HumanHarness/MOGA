@@ -10,7 +10,9 @@ type Bez = [number, number, number, number];
 export type CurvePreset = {
   key?: string;
   name?: string;
-  ease: Bez | string | { bounce: number; dur: number };
+  ease: Bez | string | { bounce: number; dur: number } | { stiffness: number; damping: number };
+  /** One of the person's own (ops/curve-presets.ts): its id. */
+  id?: string;
 };
 export type CurveGroup = { key: string; items: CurvePreset[] };
 
@@ -128,4 +130,21 @@ export function easeRef(name: string, taken: ReadonlySet<string>): string {
   let ref = words ? `{${base}}` : `{${base}-1}`;
   for (let n = 2; taken.has(ref); n++) ref = `{${base}-${n}}`;
   return ref;
+}
+
+/** An ease as one of the person's own presets keeps it (save_curve_preset): the same curve without a token, which only
+ * means something in its project; null for one that cannot be (a token of a kind a keyframe does not take). */
+export function asOwn(ease: unknown, tokens: Record<string, { type?: string; value: any }>): CurvePreset['ease'] | null {
+  if (typeof ease === 'string' && /^\{[^}]+\}$/.test(ease)) {
+    const t = tokens[ease.slice(1, -1)];
+    const v = t?.value;
+    if (t?.type === 'spring' && v && Number.isFinite(v.stiffness)) return { stiffness: v.stiffness, damping: v.damping };
+    if (t?.type === 'spring' && v && Number.isFinite(v.bounce)) return { bounce: v.bounce, dur: v.dur };
+    if (t?.type === 'cubicBezier' && Array.isArray(v)) return v as Bez;
+    if (t?.type === 'curve' && v && typeof v.curve === 'string') return v.curve;
+    return null;
+  }
+  if (ease && typeof ease === 'object' && 'bezier' in ease) return (ease as { bezier: Bez }).bezier;
+  if (ease && typeof ease === 'object' && 'curve' in ease) return (ease as { curve: string }).curve;
+  return (ease ?? null) as CurvePreset['ease'] | null;
 }

@@ -1,10 +1,11 @@
 // What MOGA keeps for the person outside any project: model usage and prices (FR10), the log (FR11), usage analytics
-// (FR12) and the beta pass (FR13). Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at
+// (FR12), the beta pass (FR13) and the person's own curve presets (FR1). Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at
 // their place, so the order every surface shows stays the same.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Entry } from '../../core/log.ts';
 import type { Operation } from '../operation.ts';
+import { CURVE_PRESET_OPERATIONS } from './curve-presets.ts';
 import * as projects from '../projects.ts';
 import { PERIODS, recordActivity, usageReport } from '../usage.ts';
 import { activityReport } from '../activity.ts';
@@ -331,4 +332,5 @@ export const HOME_OPERATIONS: Operation[] = [
       return { price: setPrice(i.model, { input: i.input, output: i.output, cacheRead: i.cacheRead, cacheWrite: i.cacheWrite }) };
     },
   },
+  ...CURVE_PRESET_OPERATIONS,
 ];
