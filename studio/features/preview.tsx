@@ -3,7 +3,7 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ViewRef } from 'nsh';
+import { cleanup, computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ViewRef, type WebViewRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
 import { keyLabel } from '../shortcuts';
@@ -62,6 +62,7 @@ import { LinearProgress } from '../ui/progress';
 import {
   SLOW_MS,
   attachStage,
+  releaseStage,
   copyDiagnosis,
   failed,
   followed,
@@ -576,6 +577,29 @@ function DocStage(props: { item: string }) {
 
 /** The frame while the stage loads: a pulsing block at the composition's size with its name, format and how far the load
  * is, then why it waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
+/** The preview's stage page. Gone (a text, a picture or a compare shown instead, or started again), it is released:
+ * nothing waits on a page that is no longer there (the covers' hold, the watchdog). */
+function StageView() {
+  const w = here();
+  let mine: WebViewRef | null = null;
+  cleanup(() => w.run(() => releaseStage(mine)));
+  return (
+    <WebView
+      ref={bind((r: WebViewRef | null) => {
+        if (r) mine = r;
+        attachStage(r);
+      })}
+      src={stageSrc() || undefined}
+      html={stageSrc() ? undefined : stageHtml()}
+      baseUrl={`${base()}/runtime/stage.html`}
+      scrollable={false}
+      onMessage={bind((e) => onMessage(e.data))}
+      class="absolute inset-0"
+      testID="stage"
+    />
+  );
+}
+
 function StageSkeleton() {
   const pulse = createMotion({ initial: { opacity: 1 } });
   void pulse.play({ keyframes: { opacity: [1, 0.55, 1] }, duration: 1600, iterations: 'infinite' });
@@ -707,16 +731,7 @@ export function PreviewPane() {
                     <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }} onStartShouldSetResponder={() => true}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
-                          <WebView
-                            ref={bind(attachStage)}
-                            src={stageSrc() || undefined}
-                            html={stageSrc() ? undefined : stageHtml()}
-                            baseUrl={`${base()}/runtime/stage.html`}
-                            scrollable={false}
-                            onMessage={bind((e) => onMessage(e.data))}
-                            class="absolute inset-0"
-                            testID="stage"
-                          />
+                          <StageView />
                         </If>
                         {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
                 tells a stage that never loaded from a picture that misses the WebView */}

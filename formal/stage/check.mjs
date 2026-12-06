@@ -15,18 +15,22 @@ const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 /** What each config gives on the code as it is at the sync commit (see .agents/skills/verify-stage-hello). A temporal
  * violation (EventuallyReady or CoversDrawn) reads "temporal violated". */
 const EXPECT = {
-  // the code: a silent page is started again for as long as it stays silent, from each page's start, with a wait
-  // that grows past any page that does start; covers wait while the preview loads
+  // the code: the watchdog starts again any page that owes an answer and stays silent, every time, with a wait that
+  // grows past any page that does start and a count reset only once the page draws; covers wait while the preview loads
   StageHello: 'pass',
   // the code before #574 (44486bd): two restarts then none, and covers start while the preview loads
   Before: 'CoverWaits violated',
   // #574 as first pushed: the timer armed only by the HTML fetch (spent on the start screen), a 30 s ceiling
   PR574: 'temporal violated',
-  // each rule of the fix taken out alone: the check can fail on each
-  NoArm: 'temporal violated',
+  // #574's second push (c3bdc25): a timer per page and a growing wait, but only for the hello: a page that stops
+  // after its hello is never started again
+  Timers: 'temporal violated',
+  // each rule of the watchdog taken out alone: the check can fail on each
   NoGrow: 'temporal violated',
+  ResetAtHello: 'temporal violated',
   NoHold: 'CoverWaits violated',
-  Cap: 'temporal violated',
+  // a web view that goes left st().web set: the covers wait on a page that is gone, for good
+  NoRelease: 'temporal violated',
 };
 
 function jar() {
@@ -65,7 +69,7 @@ for (const [cfg, want] of Object.entries(EXPECT)) {
   }
   const got = broken ? `${broken} violated` : 'pass';
   const ok = want === 'pass' ? passed : !!broken && want.includes(broken);
-  const states = /(\d+) distinct states found/.exec(out)?.[1];
+  const states = /([\d,]+) distinct states found/.exec(out)?.[1];
   console.log(`${ok ? 'ok  ' : 'DIFF'} ${cfg.padEnd(12)} ${got.padEnd(32)} expected: ${want} (${states} states)`);
   if (!ok) {
     wrong++;

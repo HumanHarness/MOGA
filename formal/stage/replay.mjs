@@ -1,17 +1,20 @@
-// Replays the late-open counterexample of StageHello.tla (configs PR574 and NoArm) on a real web build:
+// Replays counterexamples of StageHello.tla on a real web build. The late-open one (configs PR574 and Before):
 //   Fetch       open the tab: the Studio fetches the stage page's HTML at once
 //   (wait)      WAIT ms on the start screen (default 12 s): long enough for the first hello timer to go by
 //   Mount       open a copy of the official sample: the preview's web view starts its stage page
 //   PageStalls  the first HOLD (default 1) stage scripts the preview's frame asks for are never answered
-// then waits up to 150 s for the preview's stage to run (window.MOGA in its about:srcdoc frame). Prints each step and
-// exits 0 when the stage ran (the Studio started the page again), 1 when it never did (the bug is there).
+// With FONT=n (config Timers: PageDies), the page starts and says hello but its first load never finishes: the first
+// n font files its frame asks for are never answered.
+// Then it waits up to 150 s for the preview to draw (window.MOGA.compiled in its about:srcdoc frame). Prints each step
+// and exits 0 when it drew (the Studio started the page again), 1 when it never did (the bug is there).
 // URL=<origin> replays against a running site (https://app.trymoga.app is the deployed one); otherwise it serves
 // web/dist (`pnpm web:build`). CHROMIUM=<path> picks the browser.
 import path from 'node:path';
 import { chromium } from 'playwright';
 
 const WAIT = Number(process.env.WAIT ?? 12000);
-const HOLD = Number(process.env.HOLD ?? 1);
+const HOLD = Number(process.env.HOLD ?? (process.env.FONT ? 0 : 1));
+const FONT = Number(process.env.FONT ?? 0);
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 let server = null;
 let url = process.env.URL;
@@ -51,16 +54,30 @@ await context.route(/\/assets\/stage-[^/]*\.js$/, (route, req) => {
   if (preview(frame)) say('the preview asks for its stage script again: answered');
   return route.continue();
 });
+let fonts = 0;
+await context.route(/\.woff2$/, (route, req) => {
+  let frame = null;
+  try {
+    frame = req.frame();
+  } catch {
+    // a service worker's request has no frame
+  }
+  if (preview(frame) && fonts < FONT) {
+    fonts++;
+    return say(`PageDies: a font the preview's load waits on is held (${fonts}/${FONT})`);
+  }
+  return route.continue();
+});
 const page = await context.newPage();
 await page.goto(url, { waitUntil: 'load', timeout: 90_000 });
 say(`Fetch: ${url} open, waiting ${WAIT} ms on the start screen`);
 await page.waitForTimeout(WAIT);
-for (const label of [/^No thanks$/, /^不用了$/])
-  await page
-    .getByText(label)
-    .first()
-    .click({ timeout: 1000 })
-    .catch(() => {});
+// the usage-statistics question comes a few seconds after the start screen, over it
+await page
+  .getByText(/^(No thanks|不用了)$/)
+  .first()
+  .click({ timeout: 10_000 })
+  .catch(() => {});
 await page
   .getByText(/Open a copy|打开副本/)
   .first()
@@ -69,9 +86,13 @@ say('Mount: a copy of the sample opened');
 let ran = false;
 for (const end = Date.now() + 150_000; Date.now() < end && !ran;) {
   await page.waitForTimeout(2000);
-  for (const f of page.frames()) if (preview(f)) ran ||= await f.evaluate(() => !!globalThis.MOGA).catch(() => false);
+  for (const f of page.frames())
+    if (preview(f))
+      ran ||= await f
+        .evaluate(() => !!globalThis.MOGA?.compiled && !!document.querySelector('#stage *') && document.fonts.status === 'loaded')
+        .catch(() => false);
 }
-say(ran ? 'the preview stage runs: started again after it stalled' : 'the preview stage never ran: no restart came');
+say(ran ? 'the preview drew: its stage was started again' : 'the preview never drew: no restart came');
 await browser.close();
 await server?.close();
 process.exit(ran ? 0 : 1);

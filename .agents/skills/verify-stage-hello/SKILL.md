@@ -1,24 +1,24 @@
 ---
 name: verify-stage-hello
-description: Model-check that the Studio's preview always gets its stage page running and drawn, and that library covers never start while it loads. Use when a change touches studio/features/preview-stage.ts (stageHtml fetch, attachStage, detachStage, the hello timer, helloWait, retry, onMessage hello/loaded, load), studio/background.ts (later, work, look, holdWhile), or studio/features/library-cover.tsx, or when the preview stays on 预览加载中 with "stage page: fetched, never said hello".
+description: Model-check that the Studio's preview always gets its stage page running and drawn, and that library covers never start while it loads. Use when a change touches studio/features/preview-stage.ts (stageHtml fetch, attachStage, releaseStage, detachStage, the watchdog, helloWait, owed, retry, onMessage hello/loaded, load), StageView in studio/features/preview.tsx, studio/background.ts (later, work, look, holdWhile), or studio/features/library-cover.tsx, or when the preview stays on 预览加载中 with "stage page: fetched, never said hello".
 ---
 
 # Verify the stage's hello
 
-The preview shows a composition through a stage page in a web view (`runtime/stage.html`). That page says hello only once its frame has loaded: NSH's web view hands it the message port on the frame's load event. So one request of the frame that never finishes keeps the page silent, and the Studio has to start the page again (`retry`). Beside it, the background queue (`studio/background.ts`) draws library covers, each on a stage of its own.
+The preview shows a composition through a stage page in a web view (`runtime/stage.html`). That page says hello only once its frame has loaded: NSH's web view hands it the message port on the frame's load event. So one request of the frame that never finishes keeps the page silent, and the Studio has to start the page again (`retry`). A page can also stop after its hello: its process ends, or a load never finishes (a font or a picture that never arrives). Beside it, the background queue (`studio/background.ts`) draws library covers, each on a stage of its own.
 
 **Properties:**
-1. **EventuallyReady.** In the end, the preview shows what it is asked to show. This holds as long as a stage page does not stall for good every time it is started. If it breaks, the preview sits on 预览加载中 forever, as on app.trymoga.app in Edge on Windows (the diagnosis reads `stage page: fetched, never said hello`).
+1. **EventuallyReady.** In the end, the preview, while it is on screen, shows what it is asked to show. This holds as long as a stage page does not stall or stop for good every time it is started. If it breaks, the preview sits on 预览加载中 forever, as on app.trymoga.app in Edge on Windows (the diagnosis reads `stage page: fetched, never said hello`).
 2. **CoverWaits.** No cover starts while the preview is loading. If it breaks, opening a project loads the covers' stages alongside the composition's on a busy PC.
-3. **CoversDrawn.** Every cover asked for is drawn in the end.
+3. **CoversDrawn.** Every cover asked for is drawn in the end, including after the preview's web view went away mid-load.
 
 `formal/stage/StageHello.tla` models the code. TLC checks every order of these steps:
 - the HTML fetched;
 - the web view coming and going (a text, a picture or a compare shown);
-- a page starting or stalling;
+- a page starting, stalling before its hello, or stopping after it;
 - hello and the load's answer;
 - an edit (a new load);
-- the hello timer firing;
+- the watchdog (or, in the older configs, the hello timer) firing;
 - covers starting and ending.
 
 ## Run
@@ -33,16 +33,18 @@ It needs `java`. It uses `TLA2TOOLS=<tla2tools.jar>` when set. Otherwise it down
 | --- | --- | --- |
 | `StageHello.cfg` | the code (see the rules below) | every property holds |
 | `Before.cfg` | the code before #574 (44486bd) | `CoverWaits` broken |
-| `PR574.cfg` | #574's first push: the timer armed only by the fetch, a 30 s ceiling | `EventuallyReady` broken |
-| `Cap.cfg` | the code with the old cap of two restarts | `EventuallyReady` broken |
-| `NoArm.cfg` | the code, without a timer for each new web view | `EventuallyReady` broken |
+| `PR574.cfg` | #574's first push: a hello timer armed only by the fetch, a 30 s ceiling | `EventuallyReady` broken |
+| `Timers.cfg` | #574's second push (c3bdc25): a hello timer per page, a growing wait, nothing after the hello, `st().web` never cleared | `EventuallyReady` or `CoversDrawn` broken |
 | `NoGrow.cfg` | the code, with the wait stopping at 30 s | `EventuallyReady` broken |
+| `ResetAtHello.cfg` | the code, with the restart count reset at each hello | `EventuallyReady` broken |
 | `NoHold.cfg` | the code, without `holdWhile` | `CoverWaits` broken |
+| `NoRelease.cfg` | the code, with a web view that goes leaving `st().web` set | `CoversDrawn` broken |
 
 These are the rules the code keeps, each with the config that shows it is needed:
-- **Restart without a limit** (`Cap`). A silent page is started again for as long as it stays silent.
-- **One timer per page** (`ArmOnMount`, `NoArm`). The hello effect reads `pages`, which `attachStage` raises, so every new web view arms its own timer. A timer armed only by the fetch ran out on the start screen.
-- **A wait that keeps growing** (`Grow`, `NoGrow`). `helloWait` doubles from 8 s up to 2 min. With a 30 s ceiling, a page that needed longer than that was cut every time.
+- **A watchdog, not a timer** (`Watch`; `PR574`, `Timers`). Every second, while the preview has a page (`st().web`), it checks whether the page owes an answer (`owed()`: its hello, or the answer to the newest load handed to it) and has said nothing for `helloWait`. If so, it starts the page again (`helloAt = 0`, `retry`), with no limit. Any message from the page counts as life, and silence is measured from the page's start, its last message or the last load sent, whichever is latest. A timer armed per fetch ran out on the start screen; a timer for the hello alone never caught a page that stopped after it.
+- **A wait that keeps growing** (`Grow`, `NoGrow`). `helloWait` doubles from 8 s up to 2 min, and a load gets one step more (16 s to start). With a 30 s ceiling, a page that needed longer was cut every time.
+- **The count resets only once the page draws** (`ResetAtHello`). `restarts` goes back to 0 at `loaded` (or at a hello when there is nothing to show). Reset at every hello, a load slower than the wait would be cut, start again, say hello, and be cut again forever.
+- **A web view that goes is released** (`Release`, `NoRelease`). `StageView` in `preview.tsx` calls `releaseStage` on unmount, which clears `st().web`, `helloAt` and `ready` unless a newer web view has already attached. Otherwise the covers' hold kept waiting on a page that was gone.
 - **Covers hold while the preview loads** (`Hold`, `NoHold`). `holdWhile` in `preview-stage.ts` counts as busy any preview that has a web view and a target, is not ready, has not failed, and is not comparing.
 
 ## Replay on a real build
@@ -52,7 +54,7 @@ node formal/stage/replay.mjs                          # serves web/dist (pnpm we
 URL=https://app.trymoga.app node formal/stage/replay.mjs
 ```
 
-This replays the late-open path that `PR574` and `NoArm` find. It opens the tab and waits `WAIT` ms on the start screen (12 s by default). Then it opens a copy of the sample, holds back the preview frame's first `HOLD` stage scripts (1 by default), and waits up to 150 s for the stage to run. It exits 0 when the stage ran and 1 when it never did. On 44486bd (deployed on 2026-12-06) it exits 1. It launches Chromium with `--disable-features=IsolateSandboxedIframes`, because otherwise Playwright does not see the sandboxed frame's requests and cannot hold them. `CHROMIUM=<path>` picks the browser. With `HOLD=3 WAIT=0` it replays `Cap` instead.
+By default this replays the late-open path that `PR574` finds. It opens the tab and waits `WAIT` ms on the start screen (12 s by default). Then it opens a copy of the sample, holds back the preview frame's first `HOLD` stage scripts (1 by default), and waits up to 150 s for the preview to draw. It exits 0 when the preview drew and 1 when it never did. With `FONT=1` it replays `Timers` instead: the page says hello, but its first load waits on a font that never arrives. On 44486bd (deployed on 2026-12-06) both exit 1. It launches Chromium with `--disable-features=IsolateSandboxedIframes`, because otherwise Playwright does not see the sandboxed frame's requests and cannot hold them. `CHROMIUM=<path>` picks the browser. With `HOLD=3 WAIT=0` it replays the cap of two restarts in `Before`.
 
 ## Reading a result
 
@@ -65,17 +67,19 @@ This replays the late-open path that `PR574` and `NoArm` find. It opens the tab 
 
 | Model part | Code |
 | --- | --- |
-| `Fetch` | `preview-stage.ts`: the effect that fetches `${base}/runtime/stage.html` and sets `stageHtml` |
-| `Mount`, `Unmount` | `attachStage` (raises `pages`), `detachStage`, and the web view mounted again in `preview.tsx` and `phone-stage.tsx` |
-| `PageStarts`, `PageStalls`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`restarts = 0`, `load()`) |
-| `Answer`, `Edit` | `onMessage` loaded for the newest `seq`, and the effect on `revision()` that calls `load()` |
-| `TimerFires`, `Cap`, `Grow`, `ArmOnMount` | the hello effect (`HELLO_MS`, `helloWait`, `pages`), `retry()` |
+| `Fetch` | `preview-stage.ts`: the effect that fetches `${base}/runtime/stage.html`, sets `startedAt` and `stageHtml` |
+| `Mount`, `Unmount`, `Release` | `StageView` in `preview.tsx` (`attachStage`, `releaseStage` on cleanup), `detachStage` and `phone-stage.tsx`; `view` is the web view in the page, `mounted` is `st().web` |
+| `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`) |
+| `Answer`, `Edit` | `onMessage` loaded for the newest `seq` (`restarts = 0`), and the effect on `revision()` that calls `load()` (`send` sets `sentSeq`, `sentAt`) |
+| `Watchdog`, `Owes`, `TooQuiet`, `Grow`, `ResetAtHello` | the watchdog effect (`WATCH_MS`, `HELLO_MS`, `helloWait`, `owed`, `heardAt`), `retry()` |
+| `TimerFires`, `Cap`, `ArmOnMount` | the hello timer the watchdog replaced (older configs only) |
 | `ChoreStart`, `ChoreEnd`, `Hold` | `background.ts` `work`, `look`, `busy`, `holdWhile`; `library-cover.tsx` `later({ run: ask })` |
 
 Assumed and not modeled:
 - **Time.** `Grow` stands for "the wait ends up longer than any page that does start takes". The model calls a page slow or stalled, never "39 s".
 - **A page that dies after its hello.** The Studio then waits on `slow` and the retry button.
 - **Playing and scrubbing,** which make the queue wait too, and the 2 s of quiet that `look` asks for.
+- **The release of a web view** was found by the model and has not been reproduced in a browser: no step tried so far unmounted the preview's web view mid-load.
 - **A cover already running when a load starts.** It finishes, because `ask` takes no signal. `CoverWaits` covers only the start of a cover.
 - **Failed loads** (`trace.error`), **compare tabs,** and **several windows.** Each window keeps its own stage state.
 

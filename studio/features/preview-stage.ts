@@ -56,8 +56,14 @@ export const st = perScope(() => ({
   /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-  /** How many times the stage page was started again for not saying hello. */
+  /** How many times in a row the stage page was started again for staying silent; back to 0 once it draws. */
   restarts: 0,
+  /** When the current stage page was started, when it last said anything, and the last load handed to it (its seq,
+   * and when): what the watchdog measures silence from. */
+  startedAt: 0,
+  heardAt: 0,
+  sentSeq: 0,
+  sentAt: 0,
   /** Frames reported by the stage during the current playback run, and when the first landed (ms). */
   playFrames: 0,
   playAt: 0,
@@ -76,8 +82,6 @@ export const post = (m: object) => {
 };
 export const ready = scoped(false);
 export const stageHtml = scoped('');
-/** How many stage pages the preview has started (a web view mounted): each one arms its own hello timer. */
-const pages = scoped(0);
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
@@ -90,8 +94,17 @@ export function attachStage(web: WebViewRef | null) {
   if (!web || web === own.web) return;
   own.web = web;
   own.helloAt = 0;
+  own.startedAt = now();
   ready.set(false);
-  pages.set(untracked(pages) + 1);
+}
+/** The preview's web view went (unmounted): the preview no longer waits on its page. A newer one already attached
+ * stays. */
+export function releaseStage(web: WebViewRef | null) {
+  const own = st();
+  if (!web || own.web !== web) return;
+  own.web = null;
+  own.helloAt = 0;
+  ready.set(false);
 }
 /** Releases the stage's WebView when a transient preview (such as the phone's) closes. */
 export function detachStage() {
@@ -179,6 +192,7 @@ export function copyDiagnosis() {
 /** Loads the stage again; a stage page that never started is fetched again first. */
 export function retry() {
   if (!st().helloAt) {
+    st().startedAt = now();
     const w = here();
     const html = untracked(stageHtml);
     stageHtml.set('');
@@ -188,32 +202,48 @@ export function retry() {
   load();
 }
 
-// A stage page that never says hello is started again, for as long as it stays silent, waiting longer each time (8 s,
-// 16 s, 32 s, 64 s, then every 2 min): a browser sometimes takes the page and then sits idle before fetching its
-// scripts (WebView2 and Edge on a busy Windows PC, for seconds or for good), and a page that is not running never
-// answers a load. A page that starts normally says hello within about 2.5 s. The timer runs from each page's start,
-// the HTML fetched or a web view mounted: run from the fetch alone, it was spent on the start screen and a project
-// opened later was never started again. formal/stage/StageHello.tla checks these rules (verify-stage-hello skill).
+// The stage's watchdog. A stage page that owes an answer, its hello or the answer to the load handed to it, and has
+// said nothing for a while is started again, for as long as that goes on, waiting longer each time (8 s, 16 s, 32 s,
+// 64 s, then every 2 min; a load starts at 16 s). A browser sometimes takes the page and then sits idle before fetching
+// its scripts (WebView2 and Edge on a busy Windows PC, for seconds or for good); a page can also stop after its hello
+// (its process ended, a load that never finishes). Any message counts as life: a long film's load reports each step.
+// The watchdog looks every second for as long as the preview has a page, so no page goes unwatched: a timer armed once
+// per fetch was spent on the start screen and a project opened later was never started again, two tries and then none
+// left the preview loading for good, and a 30 s ceiling cut a page slower than that every time. The count goes back to
+// 0 only once the page draws: reset at its hello, a load slower than the wait would be cut over and over.
+// formal/stage/StageHello.tla checks these rules (verify-stage-hello skill).
 export const HELLO_MS = 8000;
-/** The wait grows past any page that does start (a 30 s ceiling cut a page slower than that every time). */
+const WATCH_MS = 1000;
+/** How long a page that owes an answer may stay silent, after `restarts` restarts in a row. */
 export const helloWait = (restarts: number) => Math.min(120000, HELLO_MS * 2 ** restarts);
+/** What the stage page owes the preview now: its hello, the answer to the newest load handed to it, or nothing. */
+export function owed(): 'hello' | 'load' | null {
+  const own = st();
+  if (!own.helloAt) return 'hello';
+  const t = untracked(trace);
+  return t && own.sentSeq === t.seq && !untracked(ready) && !t.error ? 'load' : null;
+}
 scopeEffect(() => {
   if (!stageHtml()) return;
-  pages();
   const w = here();
   const own = st();
-  const after = helloWait(own.restarts);
-  const t = setTimeout(
+  const t = setInterval(
     () =>
       w.run(() => {
-        if (!own.web || own.helloAt) return;
+        if (!own.web || untracked(comparing)) return;
+        const owes = owed();
+        // a load reports its steps, but one step of a long film can take a while: it gets one wait more
+        const wait = helloWait(own.restarts + (owes === 'load' ? 1 : 0));
+        if (!owes || now() - Math.max(own.startedAt, own.heardAt, own.sentAt) < wait) return;
         own.restarts++;
-        note('warn', 'stage.restart', { data: { restarts: own.restarts, after } });
+        note('warn', 'stage.restart', { data: { restarts: own.restarts, after: wait, owes } });
+        // a page that said hello and then went silent is started again too
+        own.helloAt = 0;
         retry();
       }),
-    after,
+    WATCH_MS,
   );
-  return () => clearTimeout(t);
+  return () => clearInterval(t);
 });
 // background work (library covers) waits while the preview loads what it shows: the composition a person opened comes
 // first, and a cover's stage loads the same scripts and fonts at the same time
@@ -247,7 +277,12 @@ export function onBoxes(boxes: FollowedBox[]) {
 scopeEffect(() => {
   const at = base();
   const current = base.of(here());
-  const set = (html: string) => untracked(current) === at && stageHtml.set(html);
+  const set = (html: string) => {
+    if (untracked(current) !== at) return;
+    // a new page starts with this HTML: the watchdog measures its silence from here
+    st().startedAt = now();
+    stageHtml.set(html);
+  };
   const w = here();
   // MOGA in the phone app: the stage opens as a page of the engine's site (stageSrc), not as this HTML
   if (inAppStage(at)) {
@@ -267,9 +302,11 @@ export function onMessage(data: string) {
   } catch {
     return;
   }
+  st().heardAt = now();
   if (m.type === 'hello') {
     st().helloAt = now();
-    st().restarts = 0;
+    // nothing to show: drawn as far as the preview needs
+    if (!untracked(trace)) st().restarts = 0;
     // a new page plays nothing: what the one before handed over stops with it
     stopStageSound();
     // a page that says hello is a new one, with nothing drawn and nothing soloed or followed: the effects that tell it
@@ -280,6 +317,7 @@ export function onMessage(data: string) {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
     if (m.seq !== undefined && m.seq !== st().loadSeq) return;
     note('info', 'stage.loaded', { ok: true, ms: Date.now() - st().loadAt, data: { seq: m.seq ?? null } });
+    st().restarts = 0;
     mark(st().loadSeq, 'drawn');
     clearTimeout(st().slowTimer);
     slow.set(false);
@@ -362,6 +400,8 @@ export function load() {
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
     post(m);
+    own.sentSeq = seq;
+    own.sentAt = now();
     mark(seq, 'sent');
   };
   if (reference()) {
