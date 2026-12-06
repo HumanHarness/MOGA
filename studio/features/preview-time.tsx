@@ -28,19 +28,33 @@ import { VisibilityBadge } from './visibility';
  * chip above its right end (visibility.tsx). It is a line of its own under the frame, as wide as the preview, over the
  * row of controls; rows of moments over the track (keyframes, then what was said) stack above it, growing the bar
  * upward, and never move the track or the controls under it. */
+/** Where the preview's own bar runs, in the column of rows under the frame (its left edge and width, points), and the
+ * composition's length (seconds): what lines up with it under it (the curve area, curve-area.tsx) reads it. */
+export const trackBox = signal({ x: 0, w: 0, d: 1 });
+/** The stretch the bar runs over: a layer's tab its element's, else the whole composition (`d` seconds). */
+export const barFrom = () => layerSpan()?.from ?? 0;
+export const barEnd = (d: number) => Math.max((layerSpan()?.to ?? d) - 1 / 30, barFrom() + 0.01);
+
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
   const width = signal(0);
   // a layer's tab: the bar runs over its element's stretch only
-  const from = () => layerSpan()?.from ?? 0;
-  const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
+  const from = barFrom;
+  const end = () => barEnd(props.d);
   const frame = (t: number) => Math.round(t * 30) / 30;
   return (
     // the bar is a column with the track at its foot: rows that mark moments on the track stack above it, nearest
     // first (the keyframes, then what was said), each only when it has something, as wide as the track so a moment
     // stands over its time: a row goes here, before the track's row, takes `from` and `to` and lays its marks out on
     // its own width, as KeyRow does
-    <View class="min-w-0 flex-1 justify-end gap-(--space-1)" onLayout={(e) => height.set(e.bounds.size.height)}>
+    <View
+      class="min-w-0 flex-1 justify-end gap-(--space-1)"
+      onLayout={(e) => {
+        height.set(e.bounds.size.height);
+        // the preview's own bar says where it is, so the curve area under it lines its time up with the track
+        if (props.badge) trackBox.set({ x: e.bounds.origin.x, w: e.bounds.size.width, d: props.d });
+      }}
+    >
       {/* an element's tab with keyframes: one diamond per moment, over the track (param-keys.tsx) */}
       <KeyRow from={from()} to={end()} />
       {/* how time moves in the preview, on a pause over the bar */}

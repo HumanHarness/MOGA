@@ -220,6 +220,10 @@ _Avoid_: timing function, interpolation
 An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: time across, the value up, two handles. On a keyframe it spans the time from the keyframe before.
 _Avoid_: bezier handles, easing graph
 
+**Curve area**:
+The plot under the play bar's track in an element's tab: the picked value's keyframes over its time, lined up with the track, in 数值曲线 (the value) or 速度曲线 (each move as progress 0 to 1). The speed curve into the picked keyframes shows its handles; 曲线预设 sets any ease, and keeps one as an ease token of the project.
+_Avoid_: graph editor, curve editor
+
 **Volume curve**:
 An audio element's volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
 _Avoid_: envelope, automation
