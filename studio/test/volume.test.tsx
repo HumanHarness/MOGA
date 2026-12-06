@@ -1,5 +1,5 @@
-// The preview's listening volume, beside the loop button: its speaker opens a slider that sets how loud it is heard and
-// a button that mutes and unmutes, and both are remembered; the tool row stays on one line. At a desktop's and an iPad's size, light and dark.
+// The preview's listening volume, beside the loop button: with room, a speaker that mutes and a slider beside it; in a
+// narrow preview, a speaker that opens both, and both are remembered; the tool row stays on one line. At a desktop's and an iPad's size, light and dark.
 // nsh test --target web test/volume.test.tsx, against a seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
@@ -43,22 +43,30 @@ for (const [size, box] of Object.entries(SIZES))
       await app.screenshot(out(`volume-${size}-${colorScheme}`));
       expect(app.shows('id:volume')).toBe(true);
       expect(oneLine(app)).toBe(true);
-      // the level it had last time, on the speaker and in what it opens
-      expect(label(app, 'volume-open')).toBe('音量 60%');
-      await app.press('id:volume-open');
-      await app.waitFor('id:volume-popup', { timeout: 3000 });
+      // a desktop's preview has room: the slider is in the row, and the speaker mutes; an iPad's has not: the speaker
+      // alone, which opens them
+      const wide = size === 'desktop';
+      expect(app.shows('id:volume-slider')).toBe(wide);
+      expect(app.shows('id:volume-open')).toBe(!wide);
+      if (!wide) {
+        // the level it had last time, on the speaker and in what it opens
+        expect(label(app, 'volume-open')).toBe('音量 60%');
+        await app.press('id:volume-open');
+        await app.waitFor('id:volume-popup', { timeout: 3000 });
+        expect(app.texts()).toContain('60%');
+      }
       await app.screenshot(out(`volume-open-${size}-${colorScheme}`));
       expect(label(app, 'volume-mute')).toBe('静音');
-      expect(app.texts()).toContain('60%');
 
-      // muted: the speaker says so, the slider is at nothing; unmuted, the level comes back
+      // muted: the speaker says so; unmuted, the level comes back
       await app.press('id:volume-mute');
       await app.waitUntil(() => label(app, 'volume-mute') === '取消静音', { timeout: 3000 });
-      expect(app.texts()).toContain('0%');
-      expect(label(app, 'volume-open')).toBe('音量 0%');
       expect(app.storage()['moga.muted']).toBe('1');
+      if (!wide) expect(label(app, 'volume-open')).toBe('音量 0%');
+      expect(oneLine(app)).toBe(true);
       await app.screenshot(out(`volume-muted-${size}-${colorScheme}`));
       await app.press('id:volume-mute');
       await app.waitUntil(() => label(app, 'volume-mute') === '静音', { timeout: 3000 });
-      expect(app.texts()).toContain('60%');
+      expect(app.storage()['moga.muted']).toBe('0');
+      if (!wide) expect(app.texts()).toContain('60%');
     }, 90000);
