@@ -19,7 +19,7 @@ import { MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compactEdit } from './compact.ts';
-import { exclusive } from '../ops/history.ts';
+import { commitsAfter, exclusive, head } from '../ops/history.ts';
 import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
@@ -247,6 +247,8 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         project && typeof named === 'string' && project.list('compositions').includes(named)
           ? await exclusive(project, () => structuredClone(project.get('compositions', named) as Doc))
           : undefined;
+      // the history's last version before it, so the answer can name the versions this call made (a reply cites them)
+      const was = project ? (head(project)?.id ?? null) : undefined;
       const raw = await registry.run(name, args || {}, {
         ...(ctx ?? ({} as Context)),
         surface: 'mcp',
@@ -255,7 +257,13 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         ...progressOf(token, extra),
         ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       });
-      const result = edits ? compactEdit(raw, named, before) : raw;
+      const made =
+        project && was !== undefined
+          ? commitsAfter(project, was)
+              .filter((c) => c.author.session === session)
+              .map((c) => c.id)
+          : [];
+      const result = edits ? compactEdit(raw, named, before, made) : raw;
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
       // compact: an agent reads every answer again on each later step of its turn
       const content: Content[] = [{ type: 'text', text: JSON.stringify(result) }];

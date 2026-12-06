@@ -99,7 +99,7 @@ export function lookAt(c: Commit) {
 /** The composition a version is looked at in: the one open when the version changed it (or changed no composition),
  * else the first one it changed, so a version is never shown on a composition it did not touch (or on none, before
  * any is open). */
-function shownIn(c: Commit) {
+export function shownIn(c: Commit) {
   const touched = c.changes.flatMap((x) => /^compositions\/(.+)\.json$/.exec(x.path)?.[1] ?? []);
   const open = composition();
   return open && (!touched.length || touched.includes(open)) ? undefined : touched[0];

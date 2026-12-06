@@ -41,11 +41,14 @@ function slimLint(l: Lint): unknown {
 const isDoc = (r: unknown): r is Doc & Record<string, unknown> =>
   !!r && typeof r === 'object' && Array.isArray((r as Doc).elements) && 'version' in r && 'meta' in r;
 
-/** An edit's answer for an agent: ok, the ids it added or removed (against `before`, when it answered with the
- * document), lint errors, and whatever else it said that is a short plain value (a new element's id, a name). */
-export function compactEdit(result: unknown, composition: string | undefined, before: Doc | undefined): unknown {
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return small(result) ? { ok: true, result } : { ok: true };
-  const out: Record<string, unknown> = { ok: true };
+/** An edit's answer for an agent: ok, the version it made in the history (commit, the id a reply cites as
+ * <mention kind="commit" id="…"/>; commits when it made several), the ids it added or removed (against `before`, when
+ * it answered with the document), lint errors, and whatever else it said that is a short plain value (a new element's
+ * id, a name). */
+export function compactEdit(result: unknown, composition: string | undefined, before: Doc | undefined, made: string[] = []): unknown {
+  const versions: Record<string, unknown> = made.length ? { commit: made.at(-1), ...(made.length > 1 ? { commits: made } : {}) } : {};
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return small(result) ? { ok: true, ...versions, result } : { ok: true, ...versions };
+  const out: Record<string, unknown> = { ok: true, ...versions };
   if (composition) out.composition = composition;
   let rest = result as Record<string, unknown>;
   if (isDoc(result)) {

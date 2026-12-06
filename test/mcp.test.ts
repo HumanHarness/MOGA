@@ -210,6 +210,10 @@ test('an edit answers an outside agent with ok and what it needs next, never the
     bytes: 12,
   });
 
+  // the versions an edit made: the last as commit, all of them when there were several
+  assert.deepEqual(compactEdit({ element: 'cx' }, 'film', before as never, ['v1']), { ok: true, commit: 'v1', composition: 'film', element: 'cx' });
+  assert.deepEqual(compactEdit(undefined, undefined, undefined, ['v1', 'v2']), { ok: true, commit: 'v2', commits: ['v1', 'v2'] });
+
   // through the server: success is short, a failure says why
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
@@ -228,6 +232,9 @@ test('an edit answers an outside agent with ok and what it needs next, never the
     const answer = JSON.parse(text(res));
     assert.equal(answer.ok, true);
     assert.ok(text(res).length < 600, text(res));
+    // it names the version it made, so a reply can cite it (<mention kind="commit" id="…"/>)
+    const made = await client.callTool({ name: 'history', arguments: {} });
+    assert.equal(answer.commit, (JSON.parse(text(made)) as { id: string }[])[0]!.id);
     const bad = await client.callTool({
       name: 'patch_composition',
       arguments: { name: 'teaser', patch: [{ op: 'replace', path: '/nothing/here', value: 1 }] },

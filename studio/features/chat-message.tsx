@@ -3,6 +3,7 @@
 import { refLook } from './labels';
 import { signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
+import { MENTIONS, renderMention } from './reply-mentions';
 import { Button, Hint, IconButton } from '../ui/button';
 import { BrandIcon } from '../ui/brand';
 import { Chip } from '../ui/chip';
@@ -192,6 +193,8 @@ export function StepList(props: { m: Message; steps: Step[]; running: boolean })
             class={`${ANSWER} text-foreground`}
             classes={MD}
             codeBlockActions={CODE_ACTIONS}
+            extensions={MENTIONS}
+            renderCustom={renderMention}
           />
         ),
       )}
@@ -278,6 +281,8 @@ export function Reply(props: { m: Message }) {
           class={`${ANSWER} text-foreground`}
           classes={MD}
           codeBlockActions={CODE_ACTIONS}
+          extensions={MENTIONS}
+          renderCustom={renderMention}
         />
       ))}
     </View>
