@@ -229,3 +229,8 @@ export function setParam(x: Param, v: unknown, how: { remove?: boolean; key?: bo
 export const moveStop = (name: string, t: number, to: number) => change({ name, t, to }, name);
 /** Sets the curve into one value's keyframe. */
 export const easeStop = (name: string, t: number, ease: unknown) => change({ name, t, ease }, name);
+/** Takes one value's keyframe (seconds from the element's start) away. */
+export const removeStop = (name: string, t: number) => change({ name, t, remove: true }, name);
+/** Adds a keyframe to one value at a moment (seconds from the element's start), holding the value already there and
+ * keeping its motion as it was (set_param split). */
+export const splitAt = (name: string, t: number) => change({ name, t, split: true }, name);

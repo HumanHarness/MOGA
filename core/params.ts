@@ -226,3 +226,68 @@ export function movedStop(stops: Stop[], t: number, to: number, fps: number): St
  * token (which lands when it settles, not on the keyframe). */
 export const easedStop = (stops: Stop[], t: number, ease: unknown, fps: number): Stop[] =>
   stops.map((s) => (Math.round(s.t * fps) === Math.round(t * fps) ? { ...s, ease } : s));
+
+type Bezier = [number, number, number, number];
+const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/**
+ * A speed curve [x1, y1, x2, y2] cut where its time reaches u (0–1), exactly (de Casteljau at the point whose x is u):
+ * `p`, how far the value has gone there, and the two halves, each renormalised to a speed curve of its own over its
+ * own time, so the first half from the start to p and the second from p to the end draw the same motion.
+ */
+export function splitBezier([x1, y1, x2, y2]: Bezier, u: number): { p: number; left: Bezier; right: Bezier } {
+  const bx = (s: number) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
+  let lo = 0,
+    hi = 1;
+  for (let i = 0; i < 60; i++) {
+    const m = (lo + hi) / 2;
+    if (bx(m) < u) lo = m;
+    else hi = m;
+  }
+  const s = (lo + hi) / 2;
+  const at = (a: number[], b: number[]) => [a[0]! + (b[0]! - a[0]!) * s, a[1]! + (b[1]! - a[1]!) * s];
+  const p1 = [x1, y1],
+    p2 = [x2, y2];
+  const a = at([0, 0], p1),
+    b = at(p1, p2),
+    c = at(p2, [1, 1]);
+  const ab = at(a, b),
+    bc = at(b, c);
+  const [mx, my] = at(ab, bc) as [number, number];
+  // a half the value does not move along has no curve of its own: any one draws it, so its time's
+  const norm = (x: number, y: number, x0: number, y0: number, w: number, h: number) => [(x - x0) / w, Math.abs(h) > 1e-9 ? (y - y0) / h : (x - x0) / w];
+  const [lx1, ly1] = norm(a[0]!, a[1]!, 0, 0, mx, my);
+  const [lx2, ly2] = norm(ab[0]!, ab[1]!, 0, 0, mx, my);
+  const [rx1, ry1] = norm(bc[0]!, bc[1]!, mx, my, 1 - mx, 1 - my);
+  const [rx2, ry2] = norm(c[0]!, c[1]!, mx, my, 1 - mx, 1 - my);
+  return { p: my, left: [lx1!, ly1!, lx2!, ly2!].map(r6) as Bezier, right: [rx1!, ry1!, rx2!, ry2!].map(r6) as Bezier };
+}
+
+const isBezier = (e: unknown): e is Bezier => Array.isArray(e) && e.length === 4 && e.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+/**
+ * A param's stops with a new one at a moment that keeps the motion as it was: between two stops whose curve is a speed
+ * curve or linear, the stretch is cut exactly there (splitBezier), the new stop taking the value the curve reaches and
+ * the first half's curve, the stop after it the second half's; a spring or a named curve cannot be cut, so the new stop
+ * takes `here` (the value at that moment) and the same curve. Before the first stop or after the last, it holds `here`.
+ * `mix` is the value p of the way from a to b, as a keyframe draws it (mixValue). A stop already there: unchanged.
+ */
+export function splitStop(stops: Stop[], t: number, fps: number, mix: (a: unknown, b: unknown, p: number) => unknown, here: unknown): Stop[] {
+  const f = Math.round(t * fps);
+  if (stops.some((s) => Math.round(s.t * fps) === f)) return stops;
+  const i = stops.findIndex((s) => Math.round(s.t * fps) > f);
+  if (i <= 0) return withStop(stops, t, here, fps);
+  const a = stops[i - 1]!,
+    b = stops[i]!;
+  const at = f / fps;
+  // the stretch as segmentsOf writes it: its time on whole milliseconds
+  const u = (at - a.t) / +(b.t - a.t).toFixed(3);
+  const put = (s: Stop, next: Stop) => [...stops.slice(0, i), s, next, ...stops.slice(i + 1)];
+  const num = (v: unknown) => (typeof v === 'number' ? r6(v) : v);
+  if (isBezier(b.ease)) {
+    const { p, left, right } = splitBezier(b.ease, u);
+    return put({ t: at, v: num(mix(a.v, b.v, p)), ease: left }, { ...b, ease: right });
+  }
+  if (b.ease === 'linear') return put({ t: at, v: num(mix(a.v, b.v, u)), ease: 'linear' }, b);
+  return put({ t: at, v: here, ...(b.ease !== undefined ? { ease: b.ease } : {}) }, b);
+}
