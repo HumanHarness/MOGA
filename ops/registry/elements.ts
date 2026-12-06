@@ -7,7 +7,8 @@ import { MG } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { propsGuide } from '../../core/props.ts';
-import { easedStop, elementParams, movedStop, paramSegments, segmentsOf, withStop, withoutStop, type Stop } from '../../core/params.ts';
+import { easedStop, elementParams, movedStop, paramSegments, segmentsOf, splitStop, withStop, withoutStop, type Stop } from '../../core/params.ts';
+import { mixValue } from '../../core/core.ts';
 import { runScript } from '../script.ts';
 import { operation, type In, type Operation } from '../operation.ts';
 
@@ -339,7 +340,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2], "linear", or a spring token, which lands when it settles). Only the named values\' keyframes change.',
+      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2], "linear", or a spring token, which lands when it settles); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve). Only the named values\' keyframes change.',
     mutates: true,
     input: {
       type: 'object',
@@ -354,15 +355,17 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         remove: { type: 'boolean', description: 'With t: take the keyframe at t away' },
         to: { type: 'number', minimum: 0, description: "With t: move the keyframe at t to this moment (seconds from the element's start)" },
         ease: { description: 'With t: the curve into the keyframe at t: [x1, y1, x2, y2], "linear" or a spring token' },
+        split: { type: 'boolean', description: 'With t and no value: add a keyframe at t holding the value there, the motion unchanged' },
       },
     },
     run: (ctx, i) => {
       const names: string[] = i.names ?? (i.name !== undefined ? [i.name] : []);
       if (!names.length) throw new Error('set_param takes name (or names, to move several keyframes)');
       if (names.length > 1 && i.to === undefined) throw new Error('names is for moving several keyframes: give t and to');
-      const edits = i.remove || i.to !== undefined || i.ease !== undefined;
-      if (i.value === undefined && !edits) throw new Error('set_param takes a value (or t with remove, to or ease)');
-      if (edits && typeof i.t !== 'number') throw new Error('remove, to and ease take t: the moment of the keyframe');
+      const edits = i.remove || i.to !== undefined || i.ease !== undefined || i.split;
+      if (i.value === undefined && !edits) throw new Error('set_param takes a value (or t with remove, to, ease or split)');
+      if (edits && typeof i.t !== 'number') throw new Error('remove, to, ease and split take t: the moment of the keyframe');
+      if (i.split && i.value !== undefined) throw new Error('split takes no value: the keyframe holds the value already at t');
       const raw = ctx.project.get('compositions', i.composition) as Doc;
       const id = MG.elementNames(raw).get(i.element) ?? i.element;
       const c = ctx.project.compiled({ composition: i.composition });
@@ -390,13 +393,17 @@ export const ELEMENT_OPERATIONS: Operation[] = [
             if (i.value !== undefined) el.props = { ...el.props, [p.prop]: i.value };
             continue;
           }
-          const next = i.remove
-            ? withoutStop(stops, i.t, fps)
-            : i.to !== undefined
-              ? movedStop(stops, i.t, i.to, fps)
-              : i.ease !== undefined && i.value === undefined
-                ? easedStop(stops, i.t, i.ease, fps)
-                : ((s) => (i.ease !== undefined ? easedStop(s, i.t, i.ease, fps) : s))(withStop(stops, i.t, i.value, fps));
+          const here = () => MG.layerProps(l, i.t, c)[p.prop] ?? p.value;
+          const mix = (a: unknown, b: unknown, k: number) => mixValue(a as never, b as never, k, c.tokens, c.meta.theme);
+          const next = i.split
+            ? splitStop(stops, i.t, fps, mix, here())
+            : i.remove
+              ? withoutStop(stops, i.t, fps)
+              : i.to !== undefined
+                ? movedStop(stops, i.t, i.to, fps)
+                : i.ease !== undefined && i.value === undefined
+                  ? easedStop(stops, i.t, i.ease, fps)
+                  : ((s) => (i.ease !== undefined ? easedStop(s, i.t, i.ease, fps) : s))(withStop(stops, i.t, i.value, fps));
           el.anim = [...(el.anim ?? []).filter((g) => g.prop !== p.prop), ...paramSegments(p.prop, next)];
         }
         if (!el.anim?.length) delete el.anim;

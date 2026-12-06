@@ -84,11 +84,12 @@ const EASES: { value: string; ease: unknown }[] = [
 const flat = (e: unknown) => JSON.stringify(e && typeof e === 'object' && 'bezier' in e ? (e as { bezier: unknown }).bezier : (e ?? [0.2, 0, 0, 1]));
 const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === flat(e))?.value ?? 'custom';
 
-/** One value's control, as its kind has it. `adds`: a value set adds a keyframe at the playhead. */
-function Control(props: { p: Params; x: Param; composition: string; adds?: boolean }) {
+/** One value's control, as its kind has it. `adds`: a value set adds a keyframe at the playhead. `id`: its test ids'
+ * start (param-<name>). */
+export function Control(props: { p: Params; x: Param; composition: string; adds?: boolean; id?: string }) {
   const x = () => props.x;
   const v = () => shown(props.p, x());
-  const id = () => `param-${x().name}`;
+  const id = () => props.id ?? `param-${x().name}`;
   const label = () => x().label;
   const set = (n: unknown) => setParam(x(), n, { key: props.adds });
   if (x().type === 'number') {

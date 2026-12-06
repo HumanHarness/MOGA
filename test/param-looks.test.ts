@@ -3,7 +3,7 @@
 // the value nearest the playhead or showing the picked one alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fnv1a, keyRow, paramLooks } from '../studio/features/param-looks.ts';
+import { fnv1a, keyDrag, keyRow, paramLooks } from '../studio/features/param-looks.ts';
 
 const LABELS = ['blue', 'purple', 'pink', 'red', 'clay', 'amber', 'green', 'teal'] as const;
 const home = (n: string) => LABELS[fnv1a(n) % LABELS.length];
@@ -100,4 +100,16 @@ test('the keyframe row with a value picked holds its keyframes alone', () => {
   );
   // a picked value with no keyframes: nothing followed
   assert.equal(keyRow(KEYED, 'tint', 0, 30).follows, null);
+});
+
+test('a dragged keyframe lands on a whole frame, between its neighbours and inside the element', () => {
+  const ts = [0, 1.5, 3];
+  // free between its neighbours, on a whole frame
+  assert.equal(keyDrag(ts, 1.5, 1.01, 30, 0, 4), 1);
+  // never onto or past the one before or after: a frame short of it
+  assert.equal(keyDrag(ts, 1.5, -2, 30, 0, 4), 1 / 30);
+  assert.equal(keyDrag(ts, 1.5, 3.4, 30, 0, 4), 89 / 30);
+  // the last one: up to the element's end
+  assert.equal(keyDrag(ts, 3, 9, 30, 0, 4), 4);
+  assert.equal(keyDrag(ts, 0, -1, 30, 0, 4), 0);
 });

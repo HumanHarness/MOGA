@@ -9,7 +9,8 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
-import { keysOf, paramsOf, segmentsOf, stopsOf, withStop, withoutStop } from '../core/params.ts';
+import { keysOf, paramsOf, segmentsOf, splitBezier, splitStop, stopsOf, withStop, withoutStop, type Stop } from '../core/params.ts';
+import { bezier, keyedAt, mixValue } from '../core/core.ts';
 import type { CompiledSegment } from '../core/types.ts';
 import { compositionNow } from '../agent/composition-index.ts';
 
@@ -153,4 +154,102 @@ test('element_params lists the values and their keyframes; set_param sets one wh
   assert.equal((await at()).params[3].value, 'b');
   await assert.rejects(run('set_param', { composition: 'c', element: 'cube', name: 'mode', value: 'z' }), /one of a, b/);
   await assert.rejects(run('set_param', { composition: 'c', element: 'cube', name: 'speed', value: 1 }), /has no value "speed"/);
+});
+
+// a stretch cut in two by a new keyframe draws the same motion: sampled every millisecond before and after
+const TOKENS = {};
+const sample = (stops: Stop[], from: number, to: number) => {
+  const segs = segmentsOf('param:x', stops) as CompiledSegment[];
+  const out: number[] = [];
+  for (let t = from; t <= to + 1e-9; t += 0.001) out.push(Number(keyedAt(segs, 0, t, TOKENS, 'light')));
+  return out;
+};
+const worst = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
+const mix = (a: unknown, b: unknown, p: number) => mixValue(a as never, b as never, p, TOKENS);
+
+test('a speed curve cut at any moment: its two halves, renormalised, draw the same curve', () => {
+  for (const curve of [
+    [0.2, 0, 0, 1],
+    [0.05, 0.7, 0.1, 1],
+    [0.3, 0, 1, 1],
+    [0.34, 1.56, 0.64, 1],
+    [0.5, 0, 0.5, 1],
+  ] as [number, number, number, number][])
+    for (const u of [0.1, 0.33, 0.5, 0.8]) {
+      const { p, left, right } = splitBezier(curve, u);
+      assert.ok(Math.abs(p - bezier(u, curve)) < 1e-9);
+      for (let k = 0; k <= 200; k++) {
+        const w = k / 200;
+        const whole = bezier(w, curve);
+        const half = w <= u ? p * bezier(w / u, left) : p + (1 - p) * bezier((w - u) / (1 - u), right);
+        assert.ok(Math.abs(whole - half) < 1e-4, `${curve} at ${u}: ${w} ${whole} ${half}`);
+      }
+      // each half is a speed curve: its time handles inside 0–1
+      for (const x of [left[0], left[2], right[0], right[2]]) assert.ok(x >= -1e-9 && x <= 1 + 1e-9);
+    }
+});
+
+test('a keyframe added between two keeps the motion: a speed curve or linear cut exactly, a spring passed on', () => {
+  const fps = 30;
+  const stops: Stop[] = [
+    { t: 0, v: -140 },
+    { t: 1.5, v: 60, ease: [0.2, 0, 0, 1] },
+    { t: 3, v: 0, ease: 'linear' },
+    { t: 4, v: 30, ease: '{md.sys.motion.spring.standard.spatial.default}' },
+  ];
+  const before = sample(stops, 0, 3);
+  // in the speed curve, at 0.7 s; then in the linear stretch, at 2.2 s
+  const once = splitStop(stops, 0.7, fps, mix, 0);
+  assert.equal(once.length, 5);
+  assert.deepEqual(once[1]!.t, 0.7);
+  assert.ok(Array.isArray(once[1]!.ease) && Array.isArray(once[2]!.ease));
+  assert.ok(worst(before, sample(once, 0, 3)) < 1e-4);
+  const twice = splitStop(once, 2.2, fps, mix, 0);
+  assert.equal(twice[3]!.ease, 'linear');
+  assert.ok(worst(before, sample(twice, 0, 3)) < 1e-4);
+  // the value there is where the curve was
+  assert.ok(Math.abs(Number(once[1]!.v) - (-140 + 200 * bezier(0.7 / 1.5, [0.2, 0, 0, 1]))) < 1e-4);
+  // a spring cannot be cut: the new keyframe takes the value there and the same curve, the one after keeps its own
+  const sprung = splitStop(stops, 3.5, fps, mix, 12);
+  assert.deepEqual(sprung[3], { t: 3.5, v: 12, ease: '{md.sys.motion.spring.standard.spatial.default}' });
+  assert.deepEqual(sprung[4], stops[3]);
+  // before the first or after the last, it holds the value there; where a keyframe already is, nothing changes
+  assert.deepEqual(splitStop(stops, 4.5, fps, mix, 30).at(-1)!.v, 30);
+  assert.equal(splitStop(stops, 1.5, fps, mix, 0), stops);
+  // colours mix as a keyframe draws them
+  const tint = splitStop(
+    [
+      { t: 0, v: '#000000' },
+      { t: 1, v: '#ffffff', ease: 'linear' },
+    ],
+    0.5,
+    fps,
+    mix,
+    '',
+  );
+  assert.match(String(tint[1]!.v), /^#(7f|80){3}$/i);
+});
+
+test('set_param split adds a keyframe at a moment with the motion unchanged', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('new_composition', { name: 'c' });
+  await run('add_code', { composition: 'c', id: 'cube', html: '<script>window.seek = () => {}</script>', params: PARAMS });
+  for (const [t, v] of [
+    [0, 0],
+    [2, 180],
+  ] as const)
+    await run('set_param', { composition: 'c', element: 'cube', name: 'angle', value: v, t });
+  const now = async (t: number) => (await run('element_params', { composition: 'c', element: 'cube', t })).now.angle as number;
+  const ts = [0.2, 0.5, 0.9, 1.3, 1.8];
+  const before = await Promise.all(ts.map(now));
+  await run('set_param', { composition: 'c', element: 'cube', name: 'angle', t: 0.8, split: true });
+  const after = await run('element_params', { composition: 'c', element: 'cube' });
+  assert.deepEqual(
+    after.params[0].stops.map((s: any) => s.t),
+    [0, 0.8, 2],
+  );
+  const again = await Promise.all(ts.map(now));
+  for (let k = 0; k < ts.length; k++) assert.ok(Math.abs(before[k]! - again[k]!) < 1e-3, `${ts[k]}: ${before[k]} ${again[k]}`);
+  await assert.rejects(run('set_param', { composition: 'c', element: 'cube', name: 'angle', t: 1, split: true, value: 3 }), /split takes no value/);
 });

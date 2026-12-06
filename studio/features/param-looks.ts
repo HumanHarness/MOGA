@@ -67,3 +67,17 @@ export function keyRow(
   }
   return { follows, keys: [...byFrame.values()].sort((a, b) => a.t - b.t) };
 }
+
+/** How far (px) a press on a keyframe travels before it is a drag: less is a press. */
+export const DRAG_PX = 4;
+
+/** Where a keyframe dragged to `raw` (seconds) lands: on a whole frame, at least a frame after the value's keyframe
+ * before it and a frame before the one after it (a keyframe never passes another), and inside `lo`–`hi`. `ts`: the
+ * value's keyframes' moments; `t`: the dragged one's. */
+export function keyDrag(ts: readonly number[], t: number, raw: number, fps: number, lo: number, hi: number): number {
+  const f = Math.round(t * fps);
+  const fs = ts.map((x) => Math.round(x * fps));
+  const before = Math.max(Math.ceil(lo * fps - 1e-6), ...fs.filter((x) => x < f).map((x) => x + 1));
+  const after = Math.min(Math.floor(hi * fps + 1e-6), ...fs.filter((x) => x > f).map((x) => x - 1));
+  return Math.max(before, Math.min(after, Math.round(raw * fps))) / fps + 0;
+}
