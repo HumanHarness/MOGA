@@ -503,8 +503,9 @@ function App() {
                 {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
                 {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
                 <KeptPreview />
-                {/* Settings is a screen of its own over the panels, which stay as they were behind it */}
-                <If when={settingsOpen()}>
+                {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
+                    screen it is the start screen's own: features/home-settings.tsx) */}
+                <If when={settingsOpen() && !launching()}>
                   <SettingsScreen />
                 </If>
               </View>
