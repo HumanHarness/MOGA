@@ -607,8 +607,7 @@ export class Renderer extends JobRunner {
     });
   }
 
-  // ---------------------------------------------------------------- promise API (used by operations)
-  /** Runs a program; `signal` interrupts it (its pages are given back), and the promise rejects. */
+  // ---------------------------------------------------------------- promise API (used by operations; a signal interrupts)
   async run<A>(effect: Effect.Effect<A, RenderError>, signal?: AbortSignal): Promise<A> {
     const exit = await Effect.runPromiseExit(effect, { signal });
     if (Exit.isSuccess(exit)) return exit.value;
