@@ -251,3 +251,13 @@ timeline.unread:
   de: '%{n} neu'
   fr: '%{n} nouveaux'
   pt: '%{n} novos'
+timeline.said_here:
+  en: '%{n} things said here'
+  zh: '这里有 %{n} 条反馈'
+  zh-Hant: '這裡有 %{n} 則回饋'
+  ja: 'ここに %{n} 件のフィードバック'
+  ko: '여기에 피드백 %{n}개'
+  es: '%{n} comentarios aquí'
+  de: '%{n} Rückmeldungen hier'
+  fr: '%{n} retours ici'
+  pt: '%{n} comentários aqui'

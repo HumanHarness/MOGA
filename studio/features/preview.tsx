@@ -665,7 +665,7 @@ export function PreviewPane() {
                     </View>
                   </If>
                 </If>
-                {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
+                {/* what was said, opened from its icon on the play bar (or its row in 历史): its thread, over the frame's foot */}
                 <SaidCard />
               </View>
               <If when={showing()}>

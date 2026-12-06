@@ -3,6 +3,7 @@
 // elements drawn there (comment-previewed.test.tsx: a nested composition's and an element's tab, and a pick kept).
 // nsh test --target web test/comment-frame.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { said } from './said';
 import { quiet } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN', send: 'enter' });
@@ -42,8 +43,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     await app.screenshot(out(`comment-frame-open-${colorScheme}`));
     const text = `整帧太暗 ${colorScheme}`;
-    // noted (Alt+Enter: kept and quoted, not handed to the agent): it lands as a tick on the play bar
+    // noted (Alt+Enter: kept and quoted, not handed to the agent): it lands on the play bar's row (its own icon, or a
+    // row of the chip it shares with what was said at the same moment)
     await app.type('id:toolbar-draft', text);
     await app.keyboard.press('alt+enter');
-    await app.waitFor(`id:playbar-ticks >> label:${text}`, { timeout: 8000 });
+    // (the note's toolbar closed first: it floats over the bar)
+    await app.keyboard.press('Escape');
+    await app.wait(300);
+    await said(app, text, 8000);
   }, 60000);

@@ -1,8 +1,9 @@
-// Where something was said, on the preview's play bar: a tick over the track for each comment and good / bad mark
-// about a moment or a stretch of the composition shown. A press goes there and opens it on the preview, in a card over
-// the frame with its whole thread (NoteDetail): what the agent changed for it, fixed or not yet, a follow-up, handled.
+// Where something was said, on the preview's play bar: a row of icons over the track, one for each comment and good /
+// bad mark about a moment or a stretch of the composition shown (several close together: one chip with their count,
+// opening their list). A press goes there and opens it on the preview, in a card over the frame with its whole thread
+// (NoteDetail): what the agent changed for it, fixed or not yet, a follow-up, handled.
 import { computed, signal, Text, View } from 'nsh';
-import { Button as Press } from 'nsh/base';
+import { Button as Press, Popover } from 'nsh/base';
 import { ARROW, POINTER } from '../ui/cursors';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
 import { Hint, IconButton } from '../ui/button';
@@ -15,13 +16,26 @@ import { RightMenu } from '../ui/menu';
 import { openSaid, saidMenu } from './said-menu';
 import { inTime, items, type Item, type Kind } from './said';
 
-/** A tick's colour: the kind's, as the feedback panel's badges say it. */
-const DOT: Record<Kind, string> = { comment: 'bg-secondary', good: 'bg-good-strong', bad: 'bg-destructive' };
-/** The pressable square a tick sits in, centred on its moment (px). */
-const HIT = 16;
-/** Where the card starts, over the frame's foot (--space-3), and the room it leaves either side (--space-7) (px). */
+/** A stretch's line under its icon: the kind's colour, as the feedback panel's badges say it. */
+const LINE: Record<Kind, string> = { comment: 'bg-secondary', good: 'bg-good-strong', bad: 'bg-destructive' };
+/** An icon's circle, centred on its moment, and the whole of what a press takes (px). */
+const MARK = 24;
+/** A cluster's chip: its kind's icon and how many (px). */
+const CHIP = 40;
+/** The least room between two icons; closer, they are one chip (px). */
+const GAP = 2;
+/** A stretch's line, under the icons (px). */
+const SPAN = 3;
+/** The row: the icons, then a stretch's line under them (px). */
+export const SAID_ROW = MARK + 1 + SPAN;
+/** Where the card starts, over the frame's foot (--space-3) (px). */
 const FOOT = 12;
-const SIDE = 28;
+/** The card's width rule (px): 60% of the preview, at least 280 and at most 480; a preview too narrow for 280 with
+ * 12 px either side gets a card as wide as it is less those 12 px. */
+const CARD_MIN = 280;
+const CARD_MAX = 480;
+const CARD_SHARE = 0.6;
+const CARD_EDGE = 12;
 
 export { openSaid };
 
@@ -31,9 +45,15 @@ const KIND: Record<Kind, { icon: IconName; box: string; ink: Tone }> = {
   bad: { icon: 'thumbs-down', box: 'bg-bad', ink: 'bad-foreground' },
 };
 
+/** How wide the card is over a preview `area` points wide (CARD_* above): 360 → 280, 640 → 384, 960 and wider → 480. */
+export function cardWidth(area: number): number {
+  if (area - 2 * CARD_EDGE < CARD_MIN) return Math.max(0, area - 2 * CARD_EDGE);
+  return Math.round(Math.min(CARD_MAX, Math.max(CARD_MIN, area * CARD_SHARE)));
+}
+
 /**
  * What was said, opened on the preview (from its tick, or its row in 历史): a card over the bottom of the frame with
- * its kind, words, moment and where, then its thread and what the person does with it (NoteDetail). ✕ closes it. A drag on
+ * its kind, words, moment and where (as wide as `cardWidth` says), then its thread and what the person does with it (NoteDetail). ✕ closes it. A drag on
  * its own surface (any part no control takes) moves it off what is being looked at, inside the preview (the frame, or Before and After), kept where it was left.
  */
 export function SaidCard() {
@@ -56,8 +76,9 @@ export function SaidCard() {
         <View
           {...lift.props}
           ref={lift.ref}
-          class={`absolute w-120 gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high p-(--space-5)`}
-          style={{ ...lift.style(), left: float.place().x, bottom: float.place().b, maxWidth: Math.max(0, float.area().w - 2 * SIDE) }}
+          class={`absolute gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high p-(--space-5)`}
+          // as wide as the preview allows (cardWidth), and kept inside it as it is resized (floating's clamp)
+          style={{ ...lift.style(), left: float.place().x, bottom: float.place().b, width: cardWidth(float.area().w) }}
           accessibilityLabel={tr('comments.move')}
           onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
           // a press on the card stays on it: it neither plays nor moves time as the space around the frame does
@@ -91,51 +112,195 @@ export function SaidCard() {
   );
 }
 
+/** A chip's count, in its icon's colour. */
+const INK_TEXT: Partial<Record<Tone, string>> = {
+  'primary-foreground': 'text-primary-foreground',
+  'inverse-on-surface': 'text-inverse-on-surface',
+  'muted-foreground': 'text-muted-foreground',
+  'on-secondary-container': 'text-on-secondary-container',
+  'good-foreground': 'text-good-foreground',
+  'bad-foreground': 'text-bad-foreground',
+};
+
+/** How an icon looks: the one open in the panel inverted, news the person has not read in the primary colour, what still
+ * waits in its kind's colour, what is settled quiet. */
+function look(s: { picked: boolean; unread: boolean; open: boolean }, kind: Kind): { box: string; ink: Tone } {
+  if (s.picked) return { box: 'bg-inverse-surface', ink: 'inverse-on-surface' };
+  if (s.unread) return { box: 'bg-primary', ink: 'primary-foreground' };
+  if (s.open) return { box: KIND[kind].box, ink: KIND[kind].ink };
+  return { box: 'bg-muted', ink: 'muted-foreground' };
+}
+
+/** Icons closer than they fit side by side, as one cluster: left to right, each joins the cluster before it when it
+ * would overlap that cluster's chip, which then sits at their middle. `x` is each one's place on the row. */
+export function clusters<T>(all: readonly T[], x: (it: T) => number): { x: number; items: T[] }[] {
+  const out: { x: number; items: T[]; sum: number }[] = [];
+  for (const it of [...all].sort((a, b) => x(a) - x(b))) {
+    const last = out[out.length - 1];
+    const half = last && (last.items.length > 1 ? CHIP : MARK) / 2;
+    if (last && x(it) - MARK / 2 < last.x + half + GAP) {
+      last.items.push(it);
+      last.sum += x(it);
+      last.x = last.sum / last.items.length;
+    } else out.push({ x: x(it), items: [it], sum: x(it) });
+  }
+  return out.map(({ x: at, items }) => ({ x: at, items }));
+}
+
 /**
- * The ticks, laid over the play bar on the same clock (`from` to `to`, the bar's own range): above the track, so the
- * track stays a scrub surface. What is settled goes quiet; the one open in the panel stands out.
+ * The row of what was said, over the play bar's track on the same clock (`from` to `to`, the bar's own range): an icon
+ * for each comment (message), good mark (thumb up) and bad mark (thumb down) at its moment, a line under it to where a
+ * stretch ends. What waits is in its kind's colour, news not yet read in the primary colour with a dot, what is settled
+ * quiet, the one open in the panel inverted. Icons too close to sit side by side are one chip with their count that
+ * opens their list. It takes no height when nothing was said in the range (a row of PlayBar's column, over the keyframes).
  */
 export function Ticks(props: { from: number; to: number }) {
   const width = signal(0);
-  // where ticks meet, what still waits is drawn over what is settled, and a comment over a mark
-  const shown = computed(() =>
-    items()
-      .filter((it) => inTime(it) && it.t >= props.from - 1e-3 && it.t <= props.to + 1e-3)
-      .sort((a, b) => +a.open - +b.open || +(a.kind === 'comment') - +(b.kind === 'comment')),
-  );
-  const x = (t: number) => ((t - props.from) / (props.to - props.from || 1)) * width();
+  const shown = computed(() => items().filter((it) => inTime(it) && it.t >= props.from - 1e-3 && it.t <= props.to + 1e-3));
+  const x = (t: number) => ((Math.max(props.from, Math.min(props.to, t)) - props.from) / (props.to - props.from || 1)) * width();
   const picked = (it: Item) => !!noteFocused() && noteFocused() === (it.note?.id ?? it.example?.id);
+  const groups = computed(() => clusters(shown(), (it) => x(it.t)));
+  return (
+    <If when={shown().length}>
+      {/* over the track's row (z-10): the playhead's handle, standing at a moment an icon marks, reaches up to it */}
+      <View class="z-10 w-full" style={{ height: SAID_ROW, pointerEvents: 'box-none' }} onLayout={(e) => width.set(e.bounds.size.width)} testID="playbar-ticks">
+        {/* a stretch: a line under its icon to where it ends */}
+        {shown()
+          .filter((it) => it.to !== undefined && it.to > it.t)
+          .map((it) => (
+            <View
+              class={`absolute bottom-0 rounded-(--radius-full) ${it.note?.unread ? 'bg-primary' : LINE[it.kind]} ${it.open || it.note?.unread ? '' : 'opacity-40'}`}
+              style={{ left: x(it.t), width: Math.max(MARK / 2, x(it.to!) - x(it.t)), height: SPAN, pointerEvents: 'none' }}
+              testID="tick-span"
+            />
+          ))}
+        {groups().map((g) =>
+          g.items.length === 1 ? <Mark it={g.items[0]!} x={g.x} picked={picked(g.items[0]!)} /> : <Cluster items={g.items} x={g.x} picked={picked} />,
+        )}
+      </View>
+    </If>
+  );
+}
+
+/** One thing said: its kind's icon in a circle at its moment; pressed, it opens; right-clicked, its menu. */
+function Mark(props: { it: Item; x: number; picked: boolean }) {
+  const it = () => props.it;
+  const l = () => look({ picked: props.picked, unread: !!it().note?.unread, open: it().open }, it().kind);
+  return (
+    <RightMenu
+      items={() => saidMenu(it())}
+      class="absolute"
+      style={{ left: props.x - MARK / 2, top: 0, width: MARK, height: MARK }}
+      testID={`tick-menu-${it().key}`}
+    >
+      <Press
+        onPress={() => openSaid(it())}
+        selected={props.picked}
+        class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${l().box} hover:opacity-80`}
+        style={{ cursor: POINTER }}
+        accessibilityLabel={it().text}
+        tooltip={<Hint>{it().note?.unread ? `${it().text} · ${tr('timeline.unread', { n: it().note?.unread ?? 0 })}` : it().text}</Hint>}
+        testID={`tick-${it().key}`}
+      >
+        <Icon name={KIND[it().kind].icon} size={14} tone={l().ink} />
+        <If when={it().note?.unread}>
+          <Unread testID={`tick-unread-${it().key}`} />
+        </If>
+      </Press>
+    </RightMenu>
+  );
+}
+
+/** News not read yet: a dot at an icon's top right. */
+function Unread(props: { testID?: string }) {
   return (
     <View
-      class="absolute inset-x-0 top-0"
-      style={{ height: HIT, pointerEvents: 'box-none' }}
-      onLayout={(e) => width.set(e.bounds.size.width)}
-      testID="playbar-ticks"
-    >
-      {shown().map((it) => (
-        <RightMenu
-          items={() => saidMenu(it)}
-          class="absolute"
-          style={{ left: x(it.t) - HIT / 2, top: 0, width: HIT, height: HIT }}
-          testID={`tick-menu-${it.key}`}
-        >
-          <Press
-            onPress={() => openSaid(it)}
-            selected={picked(it)}
-            class="flex-1 items-center justify-center"
-            style={{ cursor: POINTER }}
-            accessibilityLabel={it.text}
-            tooltip={<Hint>{it.note?.unread ? `${it.text} · ${tr('timeline.unread', { n: it.note.unread })}` : it.text}</Hint>}
-            testID={`tick-${it.key}`}
+      class="absolute right-(--space-0) top-(--space-0) h-2 w-2 rounded-(--radius-full) bg-tertiary"
+      style={{ pointerEvents: 'none' }}
+      testID={props.testID}
+    />
+  );
+}
+
+/** Which chip's list is open: the key of the first thing said in it. */
+const openCluster = signal<string | null>(null);
+
+/** Several things said at one place: a chip with the first one's icon (news first, then what waits) and how many;
+ * pressed, their list, where each opens as its icon would and has its menu. */
+function Cluster(props: { items: Item[]; x: number; picked: (it: Item) => boolean }) {
+  // kept outside the chip, which is drawn again whenever what was said changes: its list stays open meanwhile
+  const id = () => [...props.items].sort((a, b) => a.t - b.t)[0]!.key;
+  const open = { get: () => openCluster() === id(), set: (o: boolean) => openCluster.set(o ? id() : null) };
+  const sorted = () => [...props.items].sort((a, b) => +!!b.note?.unread - +!!a.note?.unread || +b.open - +a.open || a.t - b.t);
+  const lead = () => sorted()[0]!;
+  const unread = () => props.items.some((it) => it.note?.unread);
+  const l = () => look({ picked: props.items.some(props.picked), unread: unread(), open: props.items.some((it) => it.open) }, lead().kind);
+  const label = () => tr('timeline.said_here', { n: props.items.length });
+  return (
+    <View class="absolute" style={{ left: props.x - CHIP / 2, top: 0, width: CHIP, height: MARK }}>
+      <Popover
+        open={open.get()}
+        onOpenChange={({ open: o }) => open.set(o)}
+        placement="top"
+        align="center"
+        offset={6}
+        margin={8}
+        popupClass="rounded-(--radius-lg) bg-surface-container-high shadow-lg"
+        trigger={
+          // the popover opens and closes it on a press
+          <View
+            class={`h-6 flex-row items-center justify-center gap-(--space-1) rounded-(--radius-full) ${l().box} hover:opacity-80`}
+            style={{ width: CHIP, cursor: POINTER }}
+            accessibilityLabel={label()}
+            tooltip={<Hint off={open.get()}>{[label(), ...sorted().map((it) => it.text)].join('\n')}</Hint>}
+            testID="tick-cluster"
           >
-            {/* news the person has not read: a larger tick in the primary colour */}
-            <View
-              class={`${picked(it) || it.note?.unread ? 'h-3 w-3' : 'h-2 w-2'} rounded-(--radius-full) ${it.note?.unread ? 'bg-primary' : DOT[it.kind]} ${it.open || it.note?.unread ? '' : 'opacity-40'}`}
-              testID={it.note?.unread ? `tick-unread-${it.key}` : undefined}
-            />
-          </Press>
-        </RightMenu>
-      ))}
+            <Icon name={KIND[lead().kind].icon} size={14} tone={l().ink} />
+            <Text class={`text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums ${INK_TEXT[l().ink]}`} style={LABEL}>
+              {String(props.items.length)}
+            </Text>
+            <If when={unread()}>
+              <Unread testID={`tick-unread-${lead().key}`} />
+            </If>
+          </View>
+        }
+      >
+        <View class="gap-(--space-1) p-(--space-2)" style={{ width: 320 }} testID="tick-cluster-list">
+          {sorted().map((it) => (
+            <RightMenu items={() => saidMenu(it)} testID={`tick-row-menu-${it.key}`}>
+              <Press
+                onPress={() => {
+                  open.set(false);
+                  openSaid(it);
+                }}
+                selected={props.picked(it)}
+                class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) p-(--space-2) hover:bg-accent selected:bg-secondary-container"
+                style={{ cursor: POINTER }}
+                accessibilityLabel={it.text}
+                testID={`tick-row-${it.key}`}
+              >
+                <View
+                  class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${look({ picked: false, unread: !!it.note?.unread, open: it.open }, it.kind).box}`}
+                >
+                  <Icon name={KIND[it.kind].icon} size={14} tone={look({ picked: false, unread: !!it.note?.unread, open: it.open }, it.kind).ink} />
+                </View>
+                <View class="min-w-0 flex-1">
+                  <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{it.text}</Text>
+                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {[
+                      `${fmt(it.t, timeline()?.fps ?? 30)}${it.to !== undefined ? ` – ${fmt(it.to, timeline()?.fps ?? 30)}` : ''}`,
+                      it.note?.unread ? tr('timeline.unread', { n: it.note.unread }) : '',
+                      it.where,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                </View>
+              </Press>
+            </RightMenu>
+          ))}
+        </View>
+      </Popover>
     </View>
   );
 }
