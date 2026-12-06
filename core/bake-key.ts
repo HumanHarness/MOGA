@@ -43,13 +43,16 @@ const SEGMENT_VERSION = 1;
 
 /** Baked segments: second s of the film is one video of its frames from s·fps (core/bake-key.ts keys each frame), named
  * by the keys of all of them, so an edit re-bakes only the seconds it touched. */
-export function bakeSegmentKeyer(c: Compiled, theme: string): (s: number) => string {
+/** A second's segment key; `motion` the preview's motion blur (runtime/depth.ts), named only when not full, so the
+ * segments baked before it was a setting keep their names. */
+export function bakeSegmentKeyer(c: Compiled, theme: string, motion = 'full'): (s: number) => string {
   const key = bakeFrameKeyer(c, theme);
+  const how = motion === 'full' ? [] : [motion];
   const fps = Math.round(c.meta.fps);
   return (s) => {
     const keys: string[] = [];
     for (let n = s * fps; n < Math.min(c.frames, (s + 1) * fps); n++) keys.push(key(n));
-    return fingerprint(['segment', SEGMENT_VERSION, keys]);
+    return fingerprint(['segment', SEGMENT_VERSION, keys, ...how]);
   };
 }
 /** How many seconds (segments) the film has. */

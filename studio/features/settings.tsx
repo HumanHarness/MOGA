@@ -37,6 +37,7 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
+import { MOTION_LEVELS, previewMotion, setPreviewMotion, type MotionLevel } from './motion-setting';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -316,6 +317,12 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
     return tr(`settings.launch.${value}`);
   },
 }));
+const MOTIONS: { value: MotionLevel; label: string }[] = MOTION_LEVELS.map((value) => ({
+  value,
+  get label() {
+    return tr(`settings.motion.${value}`);
+  },
+}));
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
   get label() {
@@ -373,6 +380,9 @@ export function Page(props: { id: Section }) {
         <>
           <Row title={tr('settings.ui_lang')} body={tr('settings.ui_lang_body')}>
             <LanguagePick testID="settings-ui-lang" />
+          </Row>
+          <Row title={tr('settings.motion')} body={tr('settings.motion_body')}>
+            <Segmented value={previewMotion()} onChange={setPreviewMotion} items={MOTIONS} testID="settings-motion" />
           </Row>
           {/* the preview's language is one of the open project's; none open (the start screen), there is none to pick */}
           <If when={info()}>

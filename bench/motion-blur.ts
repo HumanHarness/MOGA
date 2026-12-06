@@ -1,7 +1,7 @@
-// Bench: what motion blur costs the stage, by how it is drawn (runtime/depth.ts streakFilter): the most copies of a
-// layer (?motionTaps), with or without the Gaussian that softens them (?motionSoften=0), or none at all
-// (?motionBlur=off). For each variant, paints a stretch of moga-promo frame by frame in a browser (WebKit by default:
-// the Mac preview's engine, which draws SVG filters on the CPU) and times it, then keeps a few frames as PNGs to compare.
+// Bench: what motion blur costs the stage at each of the preview's levels (runtime/depth.ts): full, as an export
+// draws it; fast, no streak on whole-frame layers; off. For each, paints a stretch of moga-promo frame by frame in a
+// browser (WebKit by default: the Mac preview's engine, which draws SVG filters on the CPU) and times it, then keeps a
+// few frames as PNGs to compare.
 //   node bench/motion-blur.ts [--browser webkit|chromium] [--from 45] [--to 48] [--shots 2745,2790] [--out /tmp/motion-blur]
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,15 +27,7 @@ const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 const from = Math.round(Number(arg('from', '45')) * fps),
   to = Math.round(Number(arg('to', '48')) * fps);
 const shots = arg('shots', '2745,2790').split(',').map(Number);
-const variants: Record<string, string> = {
-  now: '',
-  taps8: 'motionTaps=8',
-  taps4: 'motionTaps=4',
-  noSoften: 'motionSoften=0',
-  taps4NoSoften: 'motionTaps=4&motionSoften=0',
-  oneCopy: 'motionTaps=1',
-  off: 'motionBlur=off',
-};
+const variants: Record<string, string> = { now: 'motion=full', fast: 'motion=fast', off: 'motion=off' };
 const b = await (arg('browser', 'webkit') === 'chromium' ? chromium : webkit).launch();
 const rows: Record<string, unknown>[] = [];
 for (const [name, q] of Object.entries(variants)) {

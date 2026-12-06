@@ -1,6 +1,6 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset, lang?, theme?, version?, doc?, tokens?, flat?, seq? }  (doc and tokens inline:
+//   → { type: "load", composition | asset, lang?, theme?, motion?, version?, doc?, tokens?, flat?, seq? }  (doc and tokens inline:
 //                                                            no stage server; flat: an export, layers not composited)   ← { type: "loaded", duration, fps, width, height, seq }
 //                                                            or { type: "error", message, seq }: every load is answered,
 //                                                            and `seq` (echoed) tells the host which load it answers
@@ -48,6 +48,7 @@ import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
+import { setMotionLevel } from './depth.ts';
 
 type Msg = {
   type: string;
@@ -63,6 +64,8 @@ type Msg = {
   unit?: string;
   on?: string;
   theme?: 'light' | 'dark';
+  /** How the preview draws motion blur: full, fast or off (runtime/depth.ts). */
+  motion?: string;
   /**
    * An export, which pictures frames one at a time instead of playing them: each layer is painted into the stage
    * instead of getting a compositing layer of its own. The same picture in a fraction of the memory (a phone's web view
@@ -465,6 +468,7 @@ async function handle(m: Msg) {
         });
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     document.documentElement.classList.toggle('flat', !!m.flat);
+    setMotionLevel(m.motion);
     await window.ready;
     // the answer does not wait for a video clip that is slow to arrive: it paints when it lands
     // its first frame decoded in the page, as when the playhead is dragged (no still is made for it)

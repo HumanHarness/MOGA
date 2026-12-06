@@ -11,6 +11,7 @@
 import { bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
 import { Footage } from './footage.ts';
+import { motionLevel } from './depth.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
@@ -105,7 +106,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
       compiled = live ? { c, theme } : null;
       if (!live) return;
       fps = Math.round(c.meta.fps);
-      const key = bakeSegmentKeyer(c, theme);
+      const key = bakeSegmentKeyer(c, theme, motionLevel());
       keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
       await look();
     },

@@ -157,16 +157,27 @@ const MAX_STREAK = 300;
  * diagonal move every way at once. More samples the longer the streak (one every few px), and the filter covers only
  * the layer's box (w × h, 0 when unknown) and the streak's reach, so a long streak on many layers stays cheap.
  */
-/** bench/motion-blur.ts: ?motionBlur=off draws no streaks. */
-export const MOTION_OFF = new URLSearchParams(globalThis.location?.search).get('motionBlur') === 'off';
-export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): void {
+/**
+ * How the preview draws motion blur, set in the Studio's settings (studio/features/motion-setting.ts): full, as a render
+ * draws it; fast, no streak on a big layer (a whole shot, a panel), whose filter WebKit draws on the CPU (about 5 times
+ * the cost of a frame of the sample's heaviest stretch on an M3); off, none. A render is always full; a baked second
+ * is baked as the preview draws it (ops/registry/bake.ts). Set by the stage's load, or ?motion= on a page that bakes.
+ */
+export type MotionLevel = 'full' | 'fast' | 'off';
+export const MOTION_LEVELS: readonly MotionLevel[] = ['full', 'fast', 'off'];
+let motion: MotionLevel = 'full';
+export const motionLevel = () => motion;
+export function setMotionLevel(m: unknown) {
+  motion = MOTION_LEVELS.includes(m as MotionLevel) ? (m as MotionLevel) : 'full';
+}
+setMotionLevel(new URLSearchParams(globalThis.location?.search).get('motion'));
+
+/** Sets the streak on f; false where the preview draws none (fast, a big layer): the layer is left as it is. */
+export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): boolean {
+  if (motion === 'fast' && w * h > BIG) return false;
   // a big layer (a whole shot, a panel) is too costly to draw many times over: it gets one copy, a Gaussian stretched
   // along x and y, which is close enough on something that fills much of the frame
-  // bench/motion-blur.ts: ?motionTaps=<most copies> and ?motionSoften=0 (no Gaussian after the copies)
-  const q = new URLSearchParams(globalThis.location?.search);
-  const most = Number(q.get('motionTaps')) || 24;
-  const soften = q.get('motionSoften') === '0' ? 0 : 1;
-  const taps = w * h > BIG || most === 1 ? 1 : Math.max(Math.min(5, most), Math.min(most, Math.round(Math.hypot(dx, dy) / 4) + 2));
+  const taps = w * h > BIG ? 1 : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
   if (f.childElementCount !== taps * 2 + 1) {
     f.replaceChildren();
     f.setAttribute('color-interpolation-filters', 'sRGB'); // average the colours as they are drawn, or a streak shifts hue
@@ -194,7 +205,7 @@ export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: num
   // (copies a few px apart, softened by about half a step: a smooth streak with no halo across the motion)
   const sx = taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.5 : Math.abs(dx) * 0.3,
     sy = taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.5 : Math.abs(dy) * 0.3;
-  kids[taps * 2]!.setAttribute('stdDeviation', `${(sx * soften).toFixed(2)} ${(sy * soften).toFixed(2)}`);
+  kids[taps * 2]!.setAttribute('stdDeviation', `${sx.toFixed(2)} ${sy.toFixed(2)}`);
   // the region: the box and the reach of the streak each way (a fraction of the box; generous when the box is unknown)
   const reach = (d: number, s_: number, box: number) => (box > 0 ? Math.min(40, (Math.abs(d) / 2 + 3 * s_ + 4) / box) : 4);
   const rx = reach(dx, sx, w),
@@ -203,6 +214,7 @@ export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: num
   f.setAttribute('y', `${(-ry * 100).toFixed(1)}%`);
   f.setAttribute('width', `${((1 + 2 * rx) * 100).toFixed(1)}%`);
   f.setAttribute('height', `${((1 + 2 * ry) * 100).toFixed(1)}%`);
+  return true;
 }
 
 export function tilt(p: Record<string, any>, eye: number): string {

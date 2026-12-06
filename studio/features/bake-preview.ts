@@ -9,6 +9,7 @@
 import { op, WEB } from '../api';
 import { composition, mode, playhead, revision, timeline } from '../store';
 import { later } from '../background';
+import { previewMotion } from './motion-setting';
 import { here, scopeEffect } from '../scope';
 
 /** Seconds of each composition painted too slowly here when they last played (frames a second under 90 % of the film's). */
@@ -46,6 +47,7 @@ export function bakeAsShown() {
     const name = composition();
     const tl = timeline();
     const theme = mode();
+    const motion = previewMotion();
     revision();
     if (!name || !tl?.duration) return;
     const w = here();
@@ -67,7 +69,7 @@ export function bakeAsShown() {
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (signal) => {
           if (!now() || w.closed) return;
-          await op('bake', { composition: name, theme, seconds: [s] }, w, signal);
+          await op('bake', { composition: name, theme, motion, seconds: [s] }, w, signal);
         },
       });
   });

@@ -66,13 +66,22 @@ const versions = new WeakMap<object, number>();
 let version = 0;
 
 /** Bakes frames [from, to) of the stage with moga-capture (ops/capture-mac.ts) into `out`; false where it cannot run. */
-async function bakeCaptured(ctx: Context, c: Compiled, composition: string, theme: string, from: number, to: number, out: string): Promise<boolean> {
+async function bakeCaptured(
+  ctx: Context,
+  c: Compiled,
+  composition: string,
+  theme: string,
+  motion: string,
+  from: number,
+  to: number,
+  out: string,
+): Promise<boolean> {
   const cap = capture();
   if (!cap) return false;
   const { width: W, height: H } = c.meta;
   const fps = Math.round(c.meta.fps);
   if (!versions.has(c)) versions.set(c, ++version);
-  const q = new URLSearchParams({ composition, theme, v: String(versions.get(c)) });
+  const q = new URLSearchParams({ composition, theme, motion, v: String(versions.get(c)) });
   const url = `${await ctx.renderer.stage()}/runtime/stage.html?${q}`;
   const frames = Array.from({ length: to - from }, (_, k) => from + k);
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
@@ -137,6 +146,12 @@ export const BAKE_OPERATIONS: Operation[] = [
         composition: S.composition,
         theme: S.theme,
         seconds: { type: 'array', items: { type: 'integer', minimum: 0 }, description: 'Which seconds (0 is the first)' },
+        motion: {
+          type: 'string',
+          enum: ['full', 'fast', 'off'],
+          description:
+            "Motion blur as the preview draws it (full by default; fast leaves whole-frame layers unstreaked; off draws none). Only full bakes without the Mac's WebKit capture.",
+        },
       },
     },
     positional: ['composition'],
@@ -145,13 +160,15 @@ export const BAKE_OPERATIONS: Operation[] = [
       const c = ctx.project.compiled({ composition: i.composition });
       const theme = i.theme ?? c.meta.theme ?? 'light';
       const fps = Math.round(c.meta.fps);
-      const segment = bakeSegmentKeyer(c, theme);
+      const motion: string = i.motion ?? 'full';
+      const segment = bakeSegmentKeyer(c, theme, motion);
       const all = bakeSeconds(c);
       const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);
       const dir = path.join(ctx.outDir, 'baked');
       fs.mkdirSync(dir, { recursive: true });
       const touched = new Set<string>();
-      let baked = 0,
+      let skipped = 0,
+        baked = 0,
         kept = 0;
       try {
         for (const s of seconds) {
@@ -169,7 +186,12 @@ export const BAKE_OPERATIONS: Operation[] = [
             to = Math.min(c.frames, from + fps);
           const tmp = `${file}.${process.pid}.part`;
           try {
-            if (!(await bakeCaptured(ctx, c, i.composition, theme, from, to, tmp))) {
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, motion, from, to, tmp))) {
+              // the render's pages draw motion blur in full only: a preview that draws less plays such seconds live
+              if (motion !== 'full') {
+                skipped++;
+                continue;
+              }
               // lossless frames (PNG) from the render's own pipeline and frame cache, then one encode
               const r = await ctx.renderer.run(
                 ctx.renderer.renderToCache(
@@ -203,7 +225,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         prune(dir, touched);
         writeIndex(dir);
       }
-      return { composition: i.composition, theme, seconds: seconds.length, baked, kept, ms: Date.now() - t0 };
+      return { composition: i.composition, theme, motion, seconds: seconds.length, baked, kept, skipped, ms: Date.now() - t0 };
     },
   },
 ];
