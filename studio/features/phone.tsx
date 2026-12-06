@@ -151,7 +151,8 @@ function ChatSheet(props: { height: number }) {
     >
       {/* the strip: held and pulled, or tapped. Down it says which conversation; up, only the grip to pull it down by */}
       <View
-        class="bg-surface-container-high"
+        // up, the grip stands on the conversation's own surface; down, the strip is a step above the section under it
+        class={chatOpen() ? '' : 'bg-surface-container-high'}
         style={{ height: chatOpen() ? 20 : PEEK }}
         onStartShouldSetResponder={() => true}
         onResponderGrant={grant}
