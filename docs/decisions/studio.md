@@ -199,3 +199,16 @@ UI state is derived or set where its cause is, never synced after the fact by an
 Costs: the Studio had 95 NSH `effect()` calls in 50 files and 47 `scopeEffect()` calls (`studio/scope.ts`, an effect per window) when the rule came in, many of them syncing state; they stay counted in `design/effects.json` and go as their files are touched, so for a while the code holds both ways. A real outside sync in a file with none needs its count raised in review, by hand.
 
 Enforced by: `scripts/effects.ts` in the design lint (`effect/nsh`: `effect()` and `scopeEffect()`, no file past its count in `design/effects.json`, lowered by `pnpm design`; `effect/react`: React's effect hooks only in `packages/player/react.ts` and `remotion.ts`); `test/effects-lint.test.ts`.
+
+## 10. What the Studio fetches and shows again is kept in one cache: TanStack Query's core
+
+<a id="query-cache"></a>
+_Accepted 2026-12-06._
+
+The lists the Studio fetches and shows again and again (the start screen's 发现项目, the person's cloud projects and packages, the hot tags, the activity card) go through one cache, `studio/query.ts`, over `@tanstack/query-core`. An answer is kept by its key and shown at once the next time it is asked for; it is asked for again only once it is older than a minute (`FRESH`), when the screen shows again; asks for the same key at the same time share one request; a list read a page at a time keeps its pages together (`paged`). Each list says when its first answer is still on its way (`pending`), and draws its rows or cards in outline meanwhile (`studio/ui/skeleton.tsx`), so the page keeps its shape and nothing jumps when they come.
+
+Why the core and not a cache of our own: dedupe, staleness, retries and pagination are what it is, tested by many, and it holds no UI. Why not `@tanstack/react-query` or NSH's `resource`: the Studio is NSH, not React, and a resource belongs to the component that made it, so a screen drawn again starts empty. The observer writes into a signal (`cached`, `paged`) and lives as long as the app, one per list, so no component subscribes and no effect is needed ([no effects](#no-effects)). Why still outlines and not a shimmer: a shimmer draws every frame on the main thread, on the screen that should open calm.
+
+Measured with a Hub 600 ms away (`node scripts/hub-local.ts`, a delaying proxy): going back to the start screen from a project asked the Hub 6 times before (the sample, the orgs, 30 projects for 4 cards, the cloud projects, the packages, the hot tags) and once after (the orgs).
+
+Enforced by: [recent projects](../../test/recent-groups.test.ts).

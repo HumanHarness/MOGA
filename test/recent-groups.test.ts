@@ -2,7 +2,7 @@
 // and with words typed, only the projects they match, without sections.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byOpened, filterProjects, groupByOpened, whenOf } from '../studio/features/recent-groups.ts';
+import { byOpened, filterProjects, groupByOpened, whenOf, withCloud } from '../studio/features/recent-groups.ts';
 
 const NOW = new Date(2026, 11, 3, 15, 0);
 const at = (days: number, h = 10) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - days, h).toISOString();
@@ -53,4 +53,40 @@ test('words typed keep the projects whose name or folder holds each of them', ()
     ['MOGA launch', '新品发布', 'Tobs 宣传片'],
   );
   assert.deepEqual(filterProjects(list, 'nothing'), []);
+});
+
+test('cloud projects join the list: one here marks its row, one elsewhere gets a row, and search finds both', () => {
+  const local = [
+    { ...p('saved', at(0)), id: 'a' },
+    { ...p('only-here', at(1)), id: 'b' },
+  ];
+  const cloud = [
+    { id: 'pjsaved', name: 'saved', dir: '/work/saved', updated: at(3), latestSize: 10 },
+    { id: 'pjteam', name: 'team film', updated: at(2), latestSize: 20, space: 'org_x' },
+    // bound to a folder this list does not have (taken off it): still reachable from the cloud
+    { id: 'pjgone', name: 'gone', dir: '/elsewhere/gone', updated: at(9), latestSize: 30 },
+  ];
+  const rows = withCloud(local, cloud);
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.cloud ?? null, !!r.remote]),
+    [
+      ['saved', 'pjsaved', false],
+      ['only-here', null, false],
+      ['team film', 'pjteam', true],
+      ['gone', 'pjgone', true],
+    ],
+  );
+  assert.deepEqual(
+    groupByOpened(byOpened(rows), NOW).map((g) => [g.when, g.projects.map((x) => x.name)]),
+    [
+      ['today', ['saved']],
+      ['yesterday', ['only-here']],
+      ['week', ['team film']],
+      ['older', ['gone']],
+    ],
+  );
+  assert.deepEqual(
+    filterProjects(rows, 'team').map((x) => x.name),
+    ['team film'],
+  );
 });

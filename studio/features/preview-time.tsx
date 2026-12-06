@@ -12,6 +12,7 @@ import { onFrame, previewTime, type TimeSource } from './time-source';
 import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
 import { KeyTicks } from './params';
+import { BakeBar } from './bake-bar';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
 import { VisibilityBadge } from './visibility';
@@ -22,7 +23,7 @@ import { VisibilityBadge } from './visibility';
  * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`); in an element's tab, a diamond under
  * it each keyframe of the values it tunes (`KeyTicks`); in a compare tab, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
- * (`TrimBar`). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
+ * (`TrimBar`); under the track, which seconds are baked (`BakeBar`). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
   // a layer's tab: the bar runs over its element's stretch only
@@ -60,6 +61,7 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
       />
       <Ticks from={from()} to={end()} />
       <KeyTicks from={from()} to={end()} />
+      <BakeBar from={from()} to={end()} />
       <TrimBar from={from()} to={end()} />
       {/* the preview's play bar: what this tab hides or shows alone, when the tool row has no room to say it */}
       <If when={props.badge}>

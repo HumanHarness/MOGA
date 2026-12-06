@@ -231,6 +231,12 @@ Why WorkOS and not our own tables: sign-in is already WorkOS, it sends the invit
 
 Enforced by: [organizations](../../test/hub-orgs.test.ts), [spaces](../../test/hub-space.test.ts).
 
+## Project links: a cloud project's address, for its owner's other computers and its organization
+
+<a id="project-links"></a>A cloud project has an address, `https://app.trymoga.app/?project=<its id>` (`studio/features/cloud-link.ts`), copied from its menu on the start screen (复制链接). Opened in a browser, the web version asks the person to sign in if they are not, then opens their copy on that computer when it has one, else the project from the cloud (`cloud_open`). Nothing new decides who may: the Hub answers a cloud project to its owner and to the members of the organization whose space keeps it (`may()` in `hub/who.ts`), and to anyone else says there is no such project, so the address can be sent to a teammate or to one's own phone and is of no use to anybody else. To share with the team, the project moves into the organization's space first (移到…). The desktop app copies the same address, so it opens anywhere.
+
+Why an id and not a secret link: a link that anyone holding it could open would make every forwarded message a leak; the organization is where sharing is decided. Why the web version: it opens on any computer without installing anything.
+
 ## Plans: storage and devices at once, a 14-day Plus trial, organizations by the seat
 
 <a id="plans"></a>What a space may keep and on how many devices its projects are edited at once is its plan (`hub/plans.ts`, decided with the pricing in the subscription pricing doc):
