@@ -115,6 +115,9 @@ export async function serve(env: Env, port = 0) {
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(Buffer.from(await r.arrayBuffer()));
   });
+  // MOGA and this Hub often share one process (tests): work that holds it (rendering a cover, encoding a thumbnail) can
+  // delay Node's 5-second idle close until a request is already on the socket, which then resets; a minute avoids it
+  server.keepAliveTimeout = 60_000;
   await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
   return { server, pending, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
 }

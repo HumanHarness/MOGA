@@ -41,7 +41,7 @@ export function missing(i: BackfillItem): string[] {
 
 if (import.meta.main) {
   const apply = process.argv.includes('--apply');
-  const hub = await import('../ops/hub.ts');
+  const hub = { ...(await import('../ops/hub.ts')), ...(await import('../ops/hub-covers.ts')) };
   if (apply) hub.actAsMoga();
   const base = hub.hubUrl();
   const all: BackfillItem[] = [];

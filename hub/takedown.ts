@@ -3,6 +3,7 @@
 // trail keeps with the person who did them (audit.ts).
 import { fail, json, now, type Env, type Who } from './base.ts';
 import { audit } from './audit.ts';
+import { thumbFile } from '../ops/thumb-file.ts';
 import { itemPreviewKeys } from './items.ts';
 import { syncPackages } from './space.ts';
 import { STAGE_FORMAT } from './stage.ts';
@@ -50,7 +51,9 @@ export async function remove(env: Env, who: Who, name: string): Promise<Response
   const { results } = await env.DB.prepare(`SELECT hash, previews, items FROM versions WHERE name = ?`)
     .bind(name)
     .all<{ hash: string; previews: string | null; items: string | null }>();
-  const c = await env.DB.prepare(`SELECT cover, owner FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null; owner: string | null }>();
+  const c = await env.DB.prepare(`SELECT cover, cover_thumb, owner FROM packages WHERE name = ?`)
+    .bind(name)
+    .first<{ cover: string | null; cover_thumb: string | null; owner: string | null }>();
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
@@ -68,9 +71,12 @@ export async function remove(env: Env, who: Who, name: string): Promise<Response
     // previews kept under every format so far
     ...Array.from({ length: STAGE_FORMAT }, (_, k) => `stage/${k + 1}/${v.hash}.json`),
     ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`),
+    // thumbnails, also those of covers replaced since (no longer listed, still kept)
+    ...['light', 'dark'].map((theme) => `previews/${v.hash}/${thumbFile(theme)}`),
     ...itemPreviewKeys(v.hash, v.items),
   ]);
   if (c?.cover) keys.push(c.cover);
+  if (c?.cover_thumb) keys.push(c.cover_thumb);
   if (keys.length) await env.BLOBS.delete(keys);
   await syncPackages(env, c?.owner);
   if (who.admin) await audit(env, who, 'delete', name, { versions: results.length });

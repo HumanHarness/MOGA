@@ -261,7 +261,7 @@ async function reviews(env: Env, u: URL): Promise<Response> {
   const { limit, offset } = page(u);
   const { results } = await env.DB.prepare(
     `SELECT p.*, r.id AS request_id, r.scope AS request_scope, r.state AS request_state, r.reason AS request_reason, r.version AS request_version, r.created_at AS requested_at,
-       r.decided_at, r.decided_by, r.owner AS requester, v.hash, v.size, v.previews, v.placeholders, v.manifest, v.items, ${OWNER},
+       r.decided_at, r.decided_by, r.owner AS requester, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, v.items, ${OWNER},
        u.email AS owner_email, u.trusted AS owner_trusted
      FROM review_requests r JOIN packages p ON p.name = r.name
      LEFT JOIN versions v ON v.name = r.name AND v.version = coalesce(r.version, p.latest)

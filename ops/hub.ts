@@ -70,6 +70,8 @@ export type HubCard = {
   previews: Record<string, string>;
   /** each cover's blurred stand-in by theme (a ThumbHash in base64, ops/placeholder.ts), shown until it loads */
   placeholders?: Record<string, string>;
+  /** the same covers 640 pixels wide as WebP (ops/thumb.ts), for a card; none for one published before them */
+  thumbs?: { light?: string; dark?: string };
 };
 /** One thing a package holds (hub_items): a bundle's item, or a component package's one component (whole). */
 export type HubItem = {
@@ -106,7 +108,7 @@ export async function call<T>(p: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error((body as { error?: string })?.error ?? `the online library answered ${res.status}`);
   return body as T;
 }
-const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
+export const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 
 /** How the Hub can order a search (hub/worker.ts RANKINGS): updated (the default), new, hot (downloads in the last 7
  * days), rising (the gain over the week before), downloads (all time) or favorites. */
@@ -581,7 +583,7 @@ export async function publish(packed: Uint8Array, o: { request?: boolean; privat
       .map(([file, b]) => [file.replace(/\.png$/, ''), placeholderOf(b)] as const)
       .filter(([, p]) => p),
   );
-  return call('/v1/packages', {
+  return call<Published>('/v1/packages', {
     method: 'POST',
     body: bytes as unknown as BodyInit,
     headers: {
@@ -697,7 +699,8 @@ export function setFavorite(name: string, keep: boolean): Promise<{ name: string
   return call(`/v1/me/favorites/${enc(name)}`, { method: keep ? 'PUT' : 'DELETE', headers: authed() });
 }
 
-const owner = (what: string) => {
+/** The headers of a signed-in request, or an error that says what needs signing in. */
+export const owner = (what: string) => {
   if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in)`);
   return authed();
 };
@@ -724,52 +727,3 @@ export function nextVersion(versions: string[]): string {
 
 /** The manifest of one version (its files' hashes). */
 export const manifestOf = (name: string, version: string) => call<{ files: Record<string, string>; hash: string }>(`/v1/packages/${enc(name)}/${version}`);
-
-const placeholderHeader = (image: Uint8Array): Record<string, string> => {
-  const p = placeholderOf(image);
-  return p ? { 'x-moga-placeholder': p } : {};
-};
-
-/** Sets the cover shown on one of your packages' cards (a PNG, JPEG or WebP, 16:9 looks best, up to 2 MB), or null to
- * go back to the covers packed with each version. */
-export async function setCover(name: string, image: Uint8Array | null): Promise<{ name: string; cover: string | null }> {
-  const headers = owner(image ? 'setting a cover' : 'resetting a cover');
-  return image
-    ? call(`/v1/packages/${enc(name)}/cover`, {
-        method: 'POST',
-        body: image as unknown as BodyInit,
-        headers: { ...headers, 'content-type': 'application/octet-stream', ...placeholderHeader(image) },
-      })
-    : call(`/v1/packages/${enc(name)}/cover`, { method: 'DELETE', headers });
-}
-
-/** Sets the cover of one item a published version holds (a component's frame, a colour look on a chart): a PNG, shown
- * on the item's own card. The package's publisher (or MOGA) only. */
-export function setItemCover(hash: string, kind: string, name: string, theme: 'light' | 'dark', png: Uint8Array) {
-  return call<{ package: string; version: string; previews?: Record<string, string> }>(`/v1/items/${hash}/${kind}/${encodeURIComponent(name)}/${theme}.png`, {
-    method: 'POST',
-    body: png as unknown as BodyInit,
-    headers: { ...owner("setting an item's cover"), 'content-type': 'image/png', ...placeholderHeader(png) },
-  });
-}
-
-/** A media item's previews the Hub keeps beside a published version (outside its hash): the sound to hear before
- * importing (audio, an .m4a) or a video's frames side by side to scrub (sprite, a JPEG). Its publisher (or MOGA) only. */
-export function setItemMedia(hash: string, name: string, which: 'audio' | 'sprite', bytes: Uint8Array) {
-  const file = which === 'audio' ? 'preview.m4a' : 'sprite.jpg';
-  return call<{ package: string; version: string }>(`/v1/items/${hash}/media/${encodeURIComponent(name)}/${file}`, {
-    method: 'POST',
-    body: bytes as unknown as BodyInit,
-    headers: { ...owner("setting a media item's preview"), 'content-type': which === 'audio' ? 'audio/mp4' : 'image/jpeg' },
-  });
-}
-
-/** Says what a media item of a published version is, measured from its file (duration, size, frame rate, waveform),
- * for media published before packing measured them. Its publisher (or MOGA) only. */
-export function setItemInfo(hash: string, name: string, info: MediaInfo) {
-  return call<{ package: string; version: string; media?: MediaInfo }>(`/v1/items/${hash}/media/${encodeURIComponent(name)}/info`, {
-    method: 'POST',
-    body: JSON.stringify(info),
-    headers: { ...owner("setting a media item's info"), 'content-type': 'application/json' },
-  });
-}
