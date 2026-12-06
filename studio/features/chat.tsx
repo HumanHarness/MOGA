@@ -1,6 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ViewRef } from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
 import { viewable } from '../in-app';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -9,7 +9,7 @@ import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { base, fileUrl, op, outUrl, working, type Codebase } from '../api';
+import { fileUrl, op, outUrl, working, type Codebase } from '../api';
 import {
   chat,
   error,
@@ -28,6 +28,7 @@ import {
   examples,
   mention,
   mode,
+  references,
   send,
   skills,
   stop,
@@ -46,7 +47,9 @@ import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncC
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
+import { keyboardLift } from '../ui/keyboard-lift';
 import { Starters } from './starters';
+import { frameOf } from './library-cover';
 import { AssignmentBar } from './assignments';
 import { KeySetup } from './providers';
 import { SendButtons, sendDuring } from './held';
@@ -621,34 +624,38 @@ function stillOf(composition: string, t: number): string | undefined {
   return stills()[k];
 }
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
-/** What a draft looks like, when it is something to see: a mark's frame, an image, a video, a composition's frame. */
-function previewOf(d: Draft): { image?: string; video?: string } | null {
+/** What a draft looks like, when it is something to see (a picture's address, '' when it is not): a mark's frame, an
+ * image, a frame of a reference video or of a composition. */
+function previewOf(d: Draft): string {
   const comp = (name: string) => info()?.compositions.find((c) => c.name === name);
+  const still = (id: string) => {
+    const f = examples().find((x) => x.id === id)?.still;
+    return f ? fileUrl(f) : '';
+  };
   if ('quote' in d) {
     const q = d.quote;
-    if (q.kind === 'example') {
-      const e = examples().find((x) => x.id === q.id);
-      return e?.still ? { image: fileUrl(e.still) } : null;
-    }
+    if (q.kind === 'example') return still(q.id);
     if (q.kind === 'moment' || q.kind === 'note') {
       const t = q.kind === 'moment' ? q.t : timeline()?.notes.find((n) => n.id === q.id)?.t;
       const f = t !== undefined ? stillOf(q.composition, t) : undefined;
-      return f ? { image: outUrl(f) } : null;
+      return f ? outUrl(f) : '';
     }
-    return null;
+    return '';
   }
   const r = d.ref;
-  if (r.kind === 'example') {
-    const e = examples().find((x) => x.id === r.id);
-    return e?.still ? { image: fileUrl(e.still) } : null;
+  if (r.kind === 'example') return still(r.id);
+  if (r.kind === 'media' && IMAGE.test(r.id)) return fileUrl(r.id);
+  // a frame of it, as the library shows it: the phone app's video view cannot load the video from the engine page
+  // (http://moga.app is no address on the network), so the box stayed empty there
+  if (r.kind === 'reference') {
+    const duration = references().find((x) => x.path === r.id)?.duration;
+    return frameOf({ kind: 'reference', name: r.id, title: '', detail: '', folder: '', tags: [], duration });
   }
-  if (r.kind === 'media' && IMAGE.test(r.id)) return { image: fileUrl(r.id) };
-  if (r.kind === 'reference') return { video: `${base()}/reference?path=${encodeURIComponent(r.id)}` };
   if (r.kind === 'composition' && comp(r.id)) {
     const f = stillOf(r.id, Math.min(2, (comp(r.id)?.duration ?? 4) / 2));
-    return f ? { image: outUrl(f) } : null;
+    return f ? outUrl(f) : '';
   }
-  return null;
+  return '';
 }
 /** Over the words, the things one can see that go along (images, videos, frames of compositions), one row that
  * scrolls sideways when there are more than fit; the rest (an element, a skill, a file of code) is its chip alone. */
@@ -664,11 +671,7 @@ function Previews(props: { drafts: Draft[] }) {
             tooltip={lookOf(d, examples(), timeline()?.notes ?? []).label}
             testID="draft-preview"
           >
-            {p!.video ? (
-              <Video src={p!.video} muted paused class="absolute inset-0 h-full w-full" />
-            ) : (
-              <Image src={viewable(p!.image!)} class="absolute inset-0 h-full w-full object-cover" />
-            )}
+            <Image src={viewable(p)} class="absolute inset-0 h-full w-full object-cover" />
           </View>
         ))}
       </Scroll>
@@ -679,6 +682,7 @@ function Previews(props: { drafts: Draft[] }) {
 export function ChatPane() {
   const pane: Pane = { overlay: signal(0), away: signal(false), toEnd: () => {} };
   const emptyHeight = signal(0);
+  const keyboard = keyboardLift();
   return (
     <View
       class="flex-1"
@@ -693,7 +697,7 @@ export function ChatPane() {
       <Header />
       <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
-        <View class="flex-1">
+        <View class="flex-1" ref={keyboard.ref}>
           <If
             when={chat()?.messages.length}
             else={
@@ -705,7 +709,7 @@ export function ChatPane() {
                 onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
                 testID="chat-empty"
               >
-                <Empty icon="message-square" title={tr('chat.empty')} />
+                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
                 {/* only once a model can answer: until then the composer asks for one, and nothing else competes with it */}
                 <If when={modelReady()}>
                   <Starters />
@@ -722,7 +726,9 @@ export function ChatPane() {
               <IconButton icon="chevron-down" label={tr('chat.to_end')} variant="tonal" onPress={() => pane.toEnd()} testID="to-end" />
             </View>
           </If>
-          <View class="absolute inset-x-0 bottom-0" onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
+          {/* over an on-screen keyboard it stands on the keyboard's top edge: the room it leaves under it is counted in
+              the overlay, so the list's last message and 回到底部 rise with it (ui/keyboard-lift.ts) */}
+          <View class="absolute inset-x-0 bottom-0" style={{ paddingBottom: keyboard.lift() }} onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
             <Composer />
           </View>
         </View>

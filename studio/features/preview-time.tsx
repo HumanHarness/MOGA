@@ -53,6 +53,8 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         ranges={changedRanges()}
         testID="playbar"
         handleTestID="playbar-handle"
+        // a layer's tab plays its element's stretch over and over: the bar glides there too
+        playing={playing()}
       />
       <Ticks from={from()} to={end()} />
       <TrimBar from={from()} to={end()} />

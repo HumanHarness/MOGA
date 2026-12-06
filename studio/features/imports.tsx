@@ -17,6 +17,7 @@ import { base64 } from '../file-url';
 import { here, scoped, type Win } from '../scope';
 import { tellError } from '../error-notice';
 import { tell } from '../store';
+import { follows } from './download-key';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
 export type Imported = {
@@ -124,8 +125,9 @@ function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: s
     state: 'waiting' as const,
     ...(x.path ? { path: x.path } : {}),
   }));
-  // what came in before is done with: the batch is this one, and the failures still waiting on a retry
-  w.run(() => jobs.update((all) => [...all.filter(kept), ...add]));
+  // while anything is still coming in, these join its batch (the ring counts them all, what already came in too); once
+  // everything came in, that batch is done with: the batch is this one, and the failures still waiting on a retry
+  w.run(() => jobs.update((all) => [...(all.some((j) => !settled(j)) ? all : all.filter(kept)), ...add]));
   return add.map((j) => j.id);
 }
 /** Stops a job that can be stopped (a download). */
@@ -301,8 +303,8 @@ export type DownloadState = {
   total: number | null;
   attempt: number;
 };
-/** Downloads under way here, by what they fetch (hub:<package>, cloud:<project>): their job, and the server's download
- * once it says which. */
+/** Downloads under way here, by what they fetch (hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
+ * the server's download once it says which. */
 const followed = new Map<string, { w: Win; id: string; download?: string }>();
 const apply = (key: string, d: DownloadState) => {
   const f = followed.get(key);
@@ -319,7 +321,7 @@ const apply = (key: string, d: DownloadState) => {
 };
 /** From the event stream (live.ts): a Hub package's download moves its job's bar. */
 export function downloadHeard(d: DownloadState) {
-  for (const key of followed.keys()) if (key.startsWith('hub:') && d.label.startsWith(`${key.slice(4)}@`)) apply(key, d);
+  for (const key of followed.keys()) if (key.startsWith('hub:') && follows(key, d.url)) apply(key, d);
 }
 /** The job a download is, while it is one: the card that started it shows the same line. */
 export const downloadJob = (key: string) => {
@@ -346,7 +348,9 @@ async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>
   const timer = setInterval(() => {
     void op<DownloadState[]>('downloads', {}, w)
       .then((all) => {
-        const d = all.find((x) => x.url === key);
+        // an earlier download of the same thing that already ended is not this one (its full bar would stay)
+        const ended = (x: DownloadState) => x.status === 'done' || x.status === 'failed' || x.status === 'cancelled';
+        const d = all.find((x) => follows(key, x.url) && (!ended(x) || x.id === followed.get(key)?.download));
         if (d) apply(key, d);
       })
       .catch(() => {});
@@ -629,11 +633,13 @@ export function ImportingRow(props: { j: Job; onPress?: () => void }) {
       <Icon name={failed() ? 'circle-exclamation-point' : iconOf(j())} size={20} tone={failed() ? 'bad-foreground' : 'primary'} />
       <View class="flex-1 gap-(--space-1)">
         <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
-        {failed() ? (
-          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{status(j())}</Text>
-        ) : (
+        {/* If, not a ternary: a ternary would make its line again at each step */}
+        <If
+          when={!failed()}
+          else={<Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{status(j())}</Text>}
+        >
           <LinearProgress value={() => fraction(j())} />
-        )}
+        </If>
       </View>
       <JobActions j={j()} />
     </Press>

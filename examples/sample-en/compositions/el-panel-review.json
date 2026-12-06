@@ -204,7 +204,7 @@
         "x": 720,
         "y": 850,
         "w": 1100,
-        "h": 180,
+        "h": 120,
         "fill": "{md.sys.color.surface-container-low}",
         "radius": 32
       },
@@ -216,41 +216,20 @@
       ]
     },
     {
-      "id": "sp0",
+      "id": "pb",
       "type": "shape",
       "props": {
-        "x": 500,
-        "y": 810,
-        "w": 520,
-        "h": 28,
-        "fill": "{md.sys.color.primary-container}",
-        "radius": 10
-      },
-      "motion": [
-        {
-          "use": "draw",
-          "at": "30f"
-        }
-      ],
-      "allow": {
-        "overlap": "part of one element"
-      }
-    },
-    {
-      "id": "sp1",
-      "type": "shape",
-      "props": {
-        "x": 810,
+        "x": 250,
         "y": 850,
-        "w": 580,
-        "h": 28,
-        "fill": "{md.sys.color.tertiary-container}",
-        "radius": 10
+        "w": 56,
+        "h": 56,
+        "fill": "{md.sys.color.primary-container}",
+        "radius": "{md.sys.shape.corner.full}"
       },
       "motion": [
         {
-          "use": "draw",
-          "at": "35f"
+          "use": "pop",
+          "at": "24f"
         }
       ],
       "allow": {
@@ -258,20 +237,41 @@
       }
     },
     {
-      "id": "sp2",
+      "id": "pb-i",
       "type": "shape",
       "props": {
-        "x": 1015,
-        "y": 890,
-        "w": 430,
+        "x": 252,
+        "y": 850,
+        "w": 28,
         "h": 28,
-        "fill": "{md.sys.color.secondary-container}",
-        "radius": 10
+        "fill": "{md.sys.color.on-primary-container}",
+        "d": "M9 5 L22 14 L9 23 Z"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "27f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "pbar",
+      "type": "shape",
+      "props": {
+        "x": 765,
+        "y": 850,
+        "w": 870,
+        "h": 12,
+        "fill": "{md.sys.color.surface-container-highest}",
+        "radius": 6
       },
       "motion": [
         {
           "use": "draw",
-          "at": "40f"
+          "at": "27f"
         }
       ],
       "allow": {
@@ -282,10 +282,10 @@
       "id": "ph",
       "type": "shape",
       "props": {
-        "x": 240,
+        "x": 330,
         "y": 850,
         "w": 6,
-        "h": 150,
+        "h": 48,
         "fill": "{md.sys.color.primary}",
         "radius": 3,
         "clipX": -99999,
@@ -331,7 +331,7 @@
       "type": "shape",
       "props": {
         "x": 640,
-        "y": 752,
+        "y": 790,
         "w": 52,
         "h": 52,
         "fill": "{md.sys.color.tertiary}",
@@ -352,7 +352,7 @@
       "type": "shape",
       "props": {
         "x": 640,
-        "y": 752,
+        "y": 790,
         "w": 28,
         "h": 28,
         "fill": "{md.sys.color.on-tertiary}",
@@ -377,7 +377,7 @@
       "type": "shape",
       "props": {
         "x": 640,
-        "y": 752,
+        "y": 790,
         "w": 52,
         "h": 52,
         "fill": "{md.sys.color.primary}",
@@ -398,7 +398,7 @@
       "type": "shape",
       "props": {
         "x": 640,
-        "y": 752,
+        "y": 790,
         "w": 52,
         "h": 52,
         "fill": "none",
@@ -710,7 +710,7 @@
       "id": "cm-ct",
       "type": "text",
       "props": {
-        "text": "logo  ›  scene intro",
+        "text": "logo  ›  intro",
         "x": 1480,
         "y": 494,
         "fontSize": 24,

@@ -1,26 +1,30 @@
-// A project's window on a phone: one section at a time, switched by a bar at the foot. 对话 (the conversation; a reply
-// that changed the film carries its own before and after, features/turn-compare.tsx, so no preview panel is needed),
-// 素材 (the library: bring files in, see what the project holds), 历史 (each change, kept or taken back), 导出 and
-// 设置 (keys, the agent, how it looks). On iOS the bar is the system's (nsh/mobile TabBar: UITabBar, Liquid Glass);
-// elsewhere it is drawn as Material 3's navigation bar, with the rail's icons.
-import { cleanup, platform, safeArea, Text, View, type JSX } from 'nsh';
+// A project's window on a phone, laid out as an editor: the stage always at the top (features/phone-stage.tsx: a swipe
+// moves through time, a tap plays), and under it one section at a time, switched by a bar at the foot. 素材 (the
+// library: a tap shows the item on the stage), 批注 (pick elements, a stretch, say what should change and send it to the
+// AI: features/phone-feedback.tsx), 历史, 导出 and 设置. The conversation is a drawer over the sections, pulled up from
+// a strip above the bar and down again from its header, so the person talks with the picture still in sight. On iOS
+// the bar is the system's (nsh/mobile TabBar: UITabBar, Liquid Glass); elsewhere it is drawn as Material 3's
+// navigation bar, with the rail's icons.
+import { cleanup, keyboardFrame, platform, safeArea, Text, View, type JSX } from 'nsh';
 import { Button as Press, NavPage, NavStack } from 'nsh/base';
 import { BackHandler, TabBar } from 'nsh/mobile';
 import { t as tr } from 'nsh/i18n';
 import { AssetsPane } from './assets';
 import { enter } from './assets-folders';
 import { folder, parentOf } from './assets-library';
+import { titleOf } from './assignments';
 import { ChatPane } from './chat';
 import { ExportsPane } from './export';
 import { HistoryPane } from './history';
+import { PhoneFeedback } from './phone-feedback';
 import { PhonePreview } from './phone-preview';
 import { PhoneSettings, PhoneSettingsPage } from './phone-settings';
-import { phoneSection, phoneSectionId, phoneStack, showSection } from './phone-mode';
-import { detachStage } from './preview-stage';
+import { PhoneStage } from './phone-stage';
+import { chatOpen, phoneSection, phoneSectionId, phoneStack, showSection } from './phone-mode';
 import type { Section as SettingsSection } from './settings';
 import { Snackbar } from './snackbar';
 import { queue } from './review';
-import { sessionsOpen } from '../store';
+import { chat, sessionsOpen } from '../store';
 import { bind } from '../scope';
 import { Icon, type IconName } from '../ui/icon';
 
@@ -28,8 +32,8 @@ export { phoneSection, showSection };
 
 type Section = { id: string; title: () => string; icon: IconName; sf: string; render: () => JSX.Element; badge?: () => number };
 const SECTIONS: Section[] = [
-  { id: 'chat', title: () => tr('panel.chat'), icon: 'message-square', sf: 'bubble.left.and.bubble.right', render: () => <ChatPane /> },
   { id: 'library', title: () => tr('panel.library'), icon: 'shapes', sf: 'square.on.circle', render: () => <AssetsPane /> },
+  { id: 'feedback', title: () => tr('phone.feedback'), icon: 'message-square-plus', sf: 'text.bubble', render: () => <PhoneFeedback /> },
   {
     id: 'history',
     title: () => tr('panel.history'),
@@ -76,45 +80,82 @@ function DrawnBar() {
   );
 }
 
-/** The root screen of the phone's NavStack: one section at a time with the bottom bar. */
+/** The conversation's drawer, down: a strip above the bar with the conversation's name; a tap pulls it up. */
+function ChatPeek() {
+  return (
+    <Press
+      onPress={() => chatOpen.set(true)}
+      accessibilityLabel={tr('panel.chat')}
+      class="h-12 flex-row items-center gap-(--space-3) rounded-t-(--radius-xl) bg-surface-container-high px-(--space-4)"
+      testID="phone-chat-peek"
+    >
+      <Icon name="message-square" size={20} tone="foreground" />
+      <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('panel.chat')}</Text>
+      <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+        {titleOf(chat()?.title)}
+      </Text>
+      <Icon name="chevron-up" size={20} tone="muted-foreground" />
+    </Press>
+  );
+}
+
+/** The root screen of the phone's NavStack: the stage, a section under it, the conversation's drawer and the bar. */
 function PhoneTabs() {
   return (
     <View class="flex-1 bg-surface-container-low" testID="phone">
-      <View class="flex-1" style={{ paddingTop: safeArea().top }}>
-        {/* each section drawn once and kept, so the conversation keeps its place while the library is looked at */}
+      <View class="bg-surface-container-lowest" style={{ height: safeArea().top }} />
+      {/* 批注 picks what a tap on the picture lands on; elsewhere a tap plays or pauses */}
+      <PhoneStage picking={!chatOpen() && phoneSectionId() === 'feedback'} />
+      <View class="flex-1">
+        {/* each section drawn once and kept, so each keeps its place while another is looked at */}
         {SECTIONS.map((s, i) => (
-          <View class="absolute inset-0" style={{ display: phoneSection() === i ? 'flex' : 'none', top: safeArea().top }} testID={`phone-section-${s.id}`}>
+          <View class="absolute inset-0" style={{ display: phoneSection() === i ? 'flex' : 'none' }} testID={`phone-section-${s.id}`}>
             {s.render()}
           </View>
         ))}
+        {/* the conversation, kept drawn (its place, a reply on its way, a half-written message) whether up or down */}
+        <View class="absolute inset-0 bg-surface-container-low" style={{ display: chatOpen() ? 'flex' : 'none' }} testID="phone-chat">
+          <ChatPane />
+        </View>
         {/* what just happened: over the section, above the bar */}
         <Snackbar />
       </View>
-      {platform.os === 'ios' ? (
-        <TabBar
-          items={SECTIONS.map((s) => ({ title: s.title(), icon: s.sf, badge: s.badge?.() ? count(s.badge()) : undefined }))}
-          selectedIndex={phoneSection()}
-          onChange={({ index }) => phoneSection.set(index)}
-        />
-      ) : (
-        <DrawnBar />
-      )}
+      {/* with the keyboard up, what is typed into (a note, the composer) stands on it: the strip and the bar step aside */}
+      <If when={!chatOpen() && !keyboardFrame().height}>
+        <ChatPeek />
+        {platform.os === 'ios' ? (
+          <TabBar
+            items={SECTIONS.map((s) => ({ title: s.title(), icon: s.sf, badge: s.badge?.() ? count(s.badge()) : undefined }))}
+            selectedIndex={phoneSection()}
+            onChange={({ index }) => phoneSection.set(index)}
+          />
+        ) : (
+          <DrawnBar />
+        )}
+      </If>
+      <If when={chatOpen() || keyboardFrame().height > 0}>
+        <View class="bg-surface-container-low" style={{ height: Math.max(keyboardFrame().height, safeArea().bottom) }} />
+      </If>
     </View>
   );
 }
 
-/** A project's window on a phone: a native NavStack shell with the bottom-bar tabs at the root and secondary pages
- * (full-screen preview, Settings detail pages) pushed with native iOS/Android transitions and predictive back. */
+/** A project's window on a phone: a native NavStack shell with the stage and bar at the root and secondary pages (a
+ * text read full screen, Settings detail pages) pushed with native iOS/Android transitions and predictive back. */
 export function PhoneApp() {
   const stack = phoneStack();
   // Android back runs after modals (Dialog/Sheet) and before stacks: let the NavStack pop natively when a secondary
-  // page is pushed, and handle in-tab hierarchy (chat sessions, library subfolders, non-home tabs) before exiting.
+  // page is pushed, and handle the drawer and in-section hierarchy (chat sessions, library subfolders) before exiting.
   const off = BackHandler.on(
     'press',
     bind(() => {
       if (stack.routes().length > 1) return false;
-      if (phoneSectionId() === 'chat' && sessionsOpen()) {
+      if (chatOpen() && sessionsOpen()) {
         sessionsOpen.set(false);
+        return true;
+      }
+      if (chatOpen()) {
+        chatOpen.set(false);
         return true;
       }
       if (phoneSectionId() === 'library' && folder()) {
@@ -137,7 +178,7 @@ export function PhoneApp() {
             <PhoneTabs />
           </NavPage>
         ) : route.kind === 'preview' ? (
-          <NavPage headerVisible={false} hidesBottomBarWhenPushed popOnBack popOnSwipe onDismiss={bind(detachStage)} class="flex-1 bg-surface-container-low">
+          <NavPage headerVisible={false} hidesBottomBarWhenPushed popOnBack popOnSwipe class="flex-1 bg-surface-container-low">
             <PhonePreview />
           </NavPage>
         ) : (

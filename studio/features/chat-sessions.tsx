@@ -8,28 +8,12 @@ import { TextField } from '../ui/field';
 import { afterYes } from '../ui/ask';
 import { RightMenu, type MenuEntries } from '../ui/menu';
 import { Dot, Empty } from '../ui/surface';
-import {
-  asset,
-  chat,
-  chats,
-  composition,
-  deleteChat,
-  docItem,
-  mediaFile,
-  reference,
-  renameChat,
-  sessionsOpen,
-  watchSessions,
-  defaultEngine,
-  engines,
-  newChat,
-  openChat,
-} from '../store';
+import { chat, chats, deleteChat, renameChat, sessionsOpen, watchSessions, defaultEngine, engines, newChat, openChat } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { ENGINE_NAME } from './chat-message';
 import { modeLabel, nested, NewOrchestrator, titleOf } from './assignments';
 import { importPicked, importPickedPhotos, type Imported } from './imports';
-import { openPhonePreview, phone } from './phone-mode';
+import { chatOpen, phone } from './phone-mode';
 
 /** Composer's + button: on a phone opens a bottom sheet to choose from Photos or Files; elsewhere picks files directly. */
 export function AddFilesButton(props: { onPick: (got: Promise<Imported[]>) => void }) {
@@ -74,8 +58,9 @@ export function Header() {
           </Text>
         </If>
       </View>
-      <If when={phone() && !sessionsOpen() && !!(composition() || asset() || reference() || mediaFile() || docItem())}>
-        <IconButton icon="play" label={tr('panel.preview')} onPress={openPhonePreview} testID="phone-open-preview" />
+      {/* on a phone the conversation is a drawer under the stage: down again, the section under it shows */}
+      <If when={phone()}>
+        <IconButton icon="chevron-down" label={tr('phone.chat_close')} onPress={() => chatOpen.set(false)} testID="phone-chat-close" />
       </If>
       <NewOrchestrator engine={fallbackEngine} />
       <IconButton icon="square-pen" label={tr('chat.new')} onPress={() => newChat(fallbackEngine())} testID="new-chat" />

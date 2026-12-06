@@ -30,13 +30,18 @@
 //                                                            drawn nearest to those layers on the frame shown (core/near.ts)
 //   → { type: "drawn" }                                     ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
 //                                                            and nested composition drawn on the frame shown, with its box
+//                                                          ← { type: "sound", voices, at } while playing where this frame may
+//                                                            not start sound (an iPad: the tap was in the app): the app
+//                                                            plays the voices on the clock started at `at` (Date.now(),
+//                                                            runtime/sound.ts); { type: "sound", stop: true } ends them
 //                                                          ← { type: "colors", colors: { [element]: [css colour, …] } } after
 //                                                            every load and theme: each element's main colours from its
 //                                                            props in the theme shown (core/element-colors.ts)
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
-import { everyEl } from './window-dom.ts';
+import { handSoundTo } from './sound.ts';
+import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
@@ -87,6 +92,7 @@ type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 /** The name web/src/stage.ts gives the stage frames it makes. */
 const TAB_STAGE = 'moga-tab-stage';
 
+let perfAt = 0;
 const reply = (m: unknown) => {
   const s = JSON.stringify(m);
   const w = window as NshWindow;
@@ -302,11 +308,13 @@ function drawnNow() {
 }
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
-  for (const l of everyEl<HTMLElement>('[data-layer]')) {
-    const name = l.dataset.layer ?? '';
-    l.style.visibility = soloedOut(name) ? 'hidden' : '';
-  }
+  for (const l of everyEl<HTMLElement>('[data-layer]')) soloOne(l);
 }
+function soloOne(l: HTMLElement) {
+  if (l.dataset.layer !== undefined) l.style.visibility = soloedOut(l.dataset.layer) ? 'hidden' : '';
+}
+// a text or a shape built as its time first comes takes the solo set too
+onMounted(soloOne);
 
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
@@ -480,9 +488,16 @@ async function handle(m: Msg) {
         return reply({ type: 'ended' });
       }
       t = at;
+      diag.tally.frames++;
       // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
       if (solo.length || hidden.length) applySolo();
       diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
+      // once a second, what the stage drew (diag.ts tally) and how many elements the page holds, for the Studio's probe
+      const now = performance.now();
+      if (now - perfAt >= 1000) {
+        perfAt = now;
+        reply({ type: 'perf', t: at, ...diag.tally, layers: document.querySelectorAll('.layer').length });
+      }
     });
   } else if (m.type === 'pause') {
     running = false;
@@ -585,6 +600,7 @@ async function handle(m: Msg) {
 // a right click on the preview shows MOGA's menus or none, never the web view's own (Reload, Inspect…)
 quietMenu(window);
 
+handSoundTo((m) => reply({ type: 'sound', ...m }));
 addEventListener('message', (e) => {
   if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
   let m: Msg;

@@ -7,6 +7,7 @@ import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { base, op, fileUrl, outUrl, WEB } from '../api';
 import { mode } from '../store';
+import { later } from '../background';
 import { here, perScope, scoped } from '../scope';
 import { iconOf, inkOf, keyOf, type Row } from './assets-library';
 import { PICTURE_RADIUS } from './library-tile';
@@ -31,12 +32,16 @@ export function frameOf(r: Row): string {
   asked().add(k);
   // rendered frames live under out/, which the server hands out as /files/
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
-  (r.kind === 'reference'
-    ? op<{ file: string }>('reference_frame', { reference: r.name, t })
-    : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t] }).then((x) => x[0])
-  )
-    .then((f) => keep(f?.file))
-    .catch(() => keep());
+  const ask = () =>
+    (r.kind === 'reference'
+      ? op<{ file: string }>('reference_frame', { reference: r.name, t })
+      : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t], cover: true }).then((x) => x[0])
+    )
+      .then((f) => keep(f?.file))
+      .catch(() => keep());
+  // one at a time and only while the Studio is quiet: each frame is a whole stage loaded in the same page, and drawing
+  // them while the film played took its first seconds on an iPad from 24 to 10 frames a second
+  later({ run: ask });
   return '';
 }
 

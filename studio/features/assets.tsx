@@ -360,9 +360,10 @@ function Grid(props: { rows: Row[]; folders: Folder[]; coming?: Job[] }) {
     <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="library-grid">
       {/* folders first, as in the list; then files still coming in, where they will land */}
       {width() ? props.folders.map((f) => <FolderTile f={f} grid width={w()} />) : null}
-      {width()
-        ? (props.coming ?? []).map((j) => <ImportPlaceholder j={j} width={w()} radius={PICTURE_RADIUS} onPress={j.path ? () => openComing(j) : undefined} />)
-        : null}
+      {/* each kept by its job while it comes, so its bar glides on instead of being made again at every step */}
+      <Each of={width() ? (props.coming ?? []) : []} key={(j: Job) => j.id}>
+        {(j: () => Job) => <ImportPlaceholder j={j()} width={w()} radius={PICTURE_RADIUS} onPress={j().path ? () => openComing(j()) : undefined} />}
+      </Each>
       {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
     </View>
   );
@@ -611,9 +612,9 @@ export function AssetsPane() {
                     <Grid rows={rest} folders={folders()} coming={coming()} />
                   ) : (
                     <>
-                      {coming().map((j) => (
-                        <ImportingRow j={j} onPress={j.path ? () => openComing(j) : undefined} />
-                      ))}
+                      <Each of={coming()} key={(j: Job) => j.id}>
+                        {(j: () => Job) => <ImportingRow j={j()} onPress={j().path ? () => openComing(j()) : undefined} />}
+                      </Each>
                       {rest.map((r) => (
                         <ItemRow r={r} />
                       ))}

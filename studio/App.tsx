@@ -12,7 +12,7 @@ import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'n
 import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
-import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
+import { bind, focusScope, here, onScope, perScope, scoped, scopedComputed, scopeEffect, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
 import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
@@ -31,6 +31,7 @@ import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import { loadCamera } from './features/camera';
+import { PerfRecorder } from './features/perf-recorder';
 import {
   dockBack,
   dragAt,
@@ -52,6 +53,7 @@ import {
   type Drop,
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
+import { grow, startPerf, watch } from './perf';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
@@ -114,7 +116,11 @@ onScope(() => {
     order: 20,
     render: () => <AssetsPane />,
     // files coming in: the switch is a ring of how far all of them have got, and marks one that did not come in
-    progress: overall,
+    progress: () => {
+      const v = overall();
+      grow('rail.progress', v);
+      return v;
+    },
     alert: () => failures() > 0,
     note: railNote,
     // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
@@ -538,8 +544,12 @@ function App() {
         <PublishDialog />
       </If>
       <GuideLayer />
-      {/* what is picked, said about right there: over where the snack bar shows */}
-      <SelectionToolbar />
+      {/* what is picked, said about right there: over where the snack bar shows (a phone says it in 批注, under its stage) */}
+      <If when={!phone()}>
+        <SelectionToolbar />
+      </If>
+      {/* 录制: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}
+      <PerfRecorder />
       {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}
       {/* a phone shows it over its section, above the bar (features/phone.tsx) */}
       <If when={!phone()}>
@@ -642,4 +652,8 @@ const first = scopes()[0]!;
 focusScope(first);
 void start(first);
 
+startPerf();
+// while files come in, the probe watches frames and the UI's redraws (the rail's ring among them)
+const coming = scopedComputed(() => overall() !== undefined);
+scopeEffect(() => (coming() ? watch() : undefined));
 mount(() => <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>);

@@ -1,0 +1,30 @@
+// A baked frame counts only for what it was baked from (core/bake-key.ts, runtime/baked.ts): the same document gives
+// the same keys on the stage page as in the bake; an edit gives new keys to the frames it shows on and no others, and
+// the other theme gives every frame another.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../core/core.ts';
+import { bakeFrameKeyer } from '../core/bake-key.ts';
+import type { Doc } from '../core/types.ts';
+
+const doc = (x: number) =>
+  ({
+    version: 2,
+    meta: { width: 320, height: 180, fps: 30, duration: 2 },
+    elements: [
+      { id: 'a', type: 'shape', start: 0, end: 1, props: { x: 100, y: 90, w: 40, h: 40, fill: '#f00' } },
+      { id: 'shot', type: 'composition', start: 1, end: 2, elements: [{ id: 'b', type: 'shape', props: { x, y: 90, w: 40, h: 40, fill: '#00f' } }] },
+    ],
+  }) as unknown as Doc;
+const keys = (d: Doc, theme = 'light') => Array.from({ length: 60 }, (_, n) => bakeFrameKeyer(compile(d, {}), theme)(n));
+
+test('the same document gives the same keys; an edit changes the frames it shows on; the other theme all', () => {
+  const k = keys(doc(100));
+  assert.ok(k.every((x) => /^[0-9a-f]{16}$/.test(x)));
+  assert.deepEqual(keys(JSON.parse(JSON.stringify(doc(100)))), k);
+  const edited = keys(doc(101));
+  const changed = edited.flatMap((x, n) => (x === k[n] ? [] : [n]));
+  assert.equal(changed[0], 30);
+  assert.equal(changed.length, 30);
+  assert.ok(keys(doc(100), 'dark').every((x, n) => x !== k[n]));
+});

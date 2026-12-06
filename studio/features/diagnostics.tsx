@@ -2,7 +2,7 @@
 // shown beside its message, and one button that packs the log (MOGA's steps and the Studio's own) into a file to attach
 // to a report; above them, what MOGA needs on this computer (./doctor). It calls only operations: `logs`, `export_logs` and
 // `doctor`.
-import { signal, Text, View, type JSX } from 'nsh';
+import { signal, Text, View } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { op, WEB } from '../api';
@@ -15,6 +15,8 @@ import { Segmented } from '../ui/tabs';
 import { analytics, loadAnalytics, setAnalytics, setFeedbackText, track } from './consent';
 import { DoctorChecks, loadDoctor } from './doctor';
 import { ShareOptions } from './feedback-share';
+import { PerfCard } from './diagnostics-perf';
+import { Card } from './diagnostics-card';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 type Entry = Pick<ClientEntry, 't' | 'ev' | 'ref' | 'msg'> & { src?: string };
@@ -93,21 +95,6 @@ const time = (t: string) => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
-
-function Card(props: { title: string; body: string; action?: JSX.Element; children?: JSX.Element; testID?: string }) {
-  return (
-    <View class="gap-(--space-3) rounded-(--radius-lg) bg-card p-(--space-5)" testID={props.testID}>
-      <View class="flex-row items-start gap-(--space-3)">
-        <View class="flex-1 gap-(--space-1)">
-          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{props.title}</Text>
-          <Text class={`${SMALL} text-muted-foreground`}>{props.body}</Text>
-        </View>
-        {props.action}
-      </View>
-      {props.children}
-    </View>
-  );
-}
 
 export function DiagnosticsPage() {
   void load();
@@ -213,6 +200,7 @@ export function DiagnosticsPage() {
           </Text>
         </If>
       </Card>
+      <PerfCard />
       <Card
         title={tr('diagnostics.errors')}
         body={tr('diagnostics.errors_body')}

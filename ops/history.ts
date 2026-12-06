@@ -46,14 +46,26 @@ export type Commit = {
 const dirOf = (p: Project) => path.join(p.dir, 'history');
 const logFile = (p: Project) => path.join(dirOf(p), 'commits.jsonl');
 const objFile = (p: Project, h: string) => path.join(dirOf(p), 'objects', h);
-/** Puts a file's body in the store under its hash, whole or not at all: written beside it, then renamed in, so a reader
- * in another process (a diff, which takes no lock) never opens one half written. One already there is the same body. */
+/** Puts a file's body in the store under its hash, whole or not at all: written beside it, flushed to the disk, then
+ * renamed in, so a reader in another process (a diff, which takes no lock) never opens one half written, and a power
+ * cut after the commit names it never leaves it empty. One already there is the same body, unless its size says it was
+ * cut short (an older MOGA did not flush): then it is written again. */
 function putObject(p: Project, h: string, b: Buffer) {
   const f = objFile(p, h);
-  if (fs.existsSync(f)) return;
+  if (fs.statSync(f, { throwIfNoEntry: false })?.size === b.length) return;
   const tmp = `${f}.${process.pid}-${crypto.randomBytes(3).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, b);
+  writeDurable(tmp, b);
   fs.renameSync(tmp, f);
+}
+/** Writes a file and waits for the disk to have it (fsync), before anything that points at it is written. */
+function writeDurable(file: string, b: Buffer) {
+  const fd = fs.openSync(file, 'w');
+  try {
+    fs.writeSync(fd, b);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** The files history keeps, relative to the project. */
@@ -196,7 +208,15 @@ const newId = () => Date.now().toString(36) + crypto.randomBytes(3).toString('he
 function write(p: Project, c: Commit): Commit {
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   dropTornTail(logFile(p));
+  // appended by name (the web version mirrors to browser storage what is written through the named calls, web/src/node/fs.ts)
   fs.appendFileSync(logFile(p), JSON.stringify(c) + '\n');
+  // and on the disk before the change is answered as done
+  const fd = fs.openSync(logFile(p), 'r+');
+  try {
+    fs.fdatasyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
   return c;
 }
 /** A commit is written under the project's lock, so a last line with no newline is not another process still appending
@@ -231,8 +251,8 @@ function dropTornTail(file: string) {
 const holding = new AsyncLocalStorage<string>();
 /** How often a held lock says it is still held, and how long without that before a waiter takes it as left behind (its
  * process ended). A change may take longer than the second (a site opened, a package fetched): only a lock that stopped
- * beating is broken, never one whose change is still going. */
-export const lockTiming = { beatMs: 5_000, staleMs: 30_000 };
+ * beating is broken, never one whose change is still going; and one whose process is still running only after hardMs. */
+export const lockTiming = { beatMs: 5_000, staleMs: 30_000, hardMs: 10 * 60_000 };
 /** Runs fn while no other process (or call) changes this project: a lock directory beside the history, taken by
  * mkdir (atomic), waited for, and broken when left behind (no beat for lockTiming.staleMs). A call inside one already holding it
  * runs. */
@@ -245,22 +265,21 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   const dir = path.join(projectDir, 'history');
   const lock = path.join(dir, 'lock');
   fs.mkdirSync(dir, { recursive: true });
+  const me: Owner = { pid: process.pid, token: crypto.randomBytes(6).toString('hex') };
   for (let k = 0; ; k++) {
     try {
       fs.mkdirSync(lock);
+      fs.writeFileSync(path.join(lock, 'owner'), JSON.stringify(me));
       break;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > lockTiming.staleMs) fs.rmSync(lock, { recursive: true, force: true });
-      } catch {
-        // released meanwhile
-      }
+      breakIfLeft(lock);
       await new Promise((ok) => setTimeout(ok, Math.min(5 + k * 5, 50)));
     }
   }
   const beat = setInterval(() => {
     try {
+      if (ownerOf(lock)?.token !== me.token) return;
       const now = new Date();
       fs.utimesSync(lock, now, now);
     } catch {
@@ -273,7 +292,56 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
     return await holding.run(projectDir, () => guarded(projectDir, fn));
   } finally {
     clearInterval(beat);
-    fs.rmSync(lock, { recursive: true, force: true });
+    // only our own: a lock taken as left behind while this change ran (its process stalled past staleMs) is the next
+    // holder's now, and removing it would let a third change in beside that one
+    if (ownerOf(lock)?.token === me.token) fs.rmSync(lock, { recursive: true, force: true });
+  }
+}
+/** Who holds a lock: its process and a token of that one hold. */
+type Owner = { pid: number; token: string };
+function ownerOf(lock: string): Owner | null {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(lock, 'owner'), 'utf8')) as Owner;
+  } catch {
+    // none yet (made a moment ago, or by an older MOGA), or released
+    return null;
+  }
+}
+/** Whether a process on this computer is still running; unknown (the browser has no processes) counts as running. */
+function running(pid: number): boolean {
+  if (typeof process.kill !== 'function' || !pid) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+/** Breaks a lock left behind: no beat for staleMs and its process gone, or no beat for hardMs whatever (a process that
+ * stopped answering, or one of another computer's syncing the folder). A process that is still running but whose beat
+ * stalled (a long synchronous step, a long GC pause) keeps its lock until hardMs. The lock is renamed aside before it
+ * is removed, so of two waiters that both found it left only one breaks it, and one that lost the race finds a new
+ * holder's lock and puts it back. */
+function breakIfLeft(lock: string) {
+  try {
+    const idle = Date.now() - fs.statSync(lock).mtimeMs;
+    if (idle <= lockTiming.staleMs) return;
+    const owner = ownerOf(lock);
+    if (idle <= lockTiming.hardMs && owner && owner.pid !== process.pid && running(owner.pid)) return;
+    const aside = `${lock}.left-${crypto.randomBytes(4).toString('hex')}`;
+    fs.renameSync(lock, aside);
+    if (ownerOf(aside)?.token !== owner?.token) {
+      // taken anew between the look and the rename: give it back
+      try {
+        fs.renameSync(aside, lock);
+        return;
+      } catch {
+        // a third has taken the place; that one's holder lost nothing it can still use
+      }
+    }
+    fs.rmSync(aside, { recursive: true, force: true });
+  } catch {
+    // released meanwhile, or another waiter broke it first
   }
 }
 

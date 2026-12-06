@@ -45,6 +45,23 @@ const stall = (ms: number) => {
   while (now() < until);
 };
 
+/**
+ * Always kept, whatever `on` says, and nearly free (a few integer adds a frame): how much the stage drew. `frames`
+ * played (counted by host.ts as it plays), `painted` elements painted, and `still` those whose box (transform, opacity, clip, filter) came out
+ * exactly as the frame before: work that changed nothing on screen. The Studio's probe (studio/perf.ts) reads it once a
+ * second; perf scripts read it as `window.MOGA_TALLY`.
+ */
+export const tally = { frames: 0, painted: 0, still: 0 };
+/** Tallies one element painted: its box is its place, turn, scale and opacity from `p` plus `more` (clip, blur, zoom);
+ * the same box as the frame before is still. */
+export function box(e: { _box?: string }, p: Record<string, any>, more: string) {
+  const now = `${p.x},${p.y},${p.tiltX},${p.tiltY},${p.rotate},${p.scale},${p.opacity},${more}`;
+  tally.painted++;
+  if (e._box === now) tally.still++;
+  e._box = now;
+}
+if ('document' in globalThis) (globalThis as { MOGA_TALLY?: typeof tally }).MOGA_TALLY = tally;
+
 /** Runs fn as the span `name` (and its delay, if one is set). */
 export function span<T>(name: string, fn: () => T): T {
   if (!on) return fn();

@@ -14,6 +14,7 @@ import { createContext } from '../ops/context.ts';
 import { publish as hubPublish } from '../ops/hub.ts';
 import { placeholderOf } from '../ops/placeholder.ts';
 import { splitMedia } from '../ops/package-format.ts';
+import { downloadEvents, type Download } from '../ops/download.ts';
 import { unzipSync, zipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { thumbHashToRGBA } from 'thumbhash';
@@ -360,8 +361,16 @@ test("a bundle's video goes to the Hub in pieces apart from the package; importi
   assert.equal((await fetch(`${base}/v1/chunks/${pieces[0]}?package=sha256-${'0'.repeat(64)}`)).status, 404);
 
   const other = createContext(tmpProject());
+  // told as one download (hub:<name>): the package and its pieces together, only forward, to the whole
+  const told: Download[] = [];
+  const hear = (d: Download) => d.url === 'hub:city-footage' && told.push(d);
+  downloadEvents.on('download', hear);
   const got = await run(other, 'hub_import', { name: 'city-footage' });
+  downloadEvents.off('download', hear);
   assert.deepEqual(got.added, ['media:city.mp4']);
+  const size = clip.length + ((await bucket.get(blob))?.size ?? 0);
+  assert.ok(told.every((d, i) => d.id === told[0]!.id && (d.total ?? size) === size && d.received >= (told[i - 1]?.received ?? 0)));
+  assert.deepEqual([told.length > 2, told.at(-1)!.status, told.at(-1)!.received], [true, 'done', size]);
   assert.ok(fs.readFileSync(path.join(other.project.dir, 'media', 'city.mp4')).equals(clip));
 
   // opened as a project from the market's link, it opens with the slim package; the video comes after (fetch_media)

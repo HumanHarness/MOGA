@@ -4,8 +4,9 @@
 // canvas each frame while shown (the wave travels), as ui/logo.tsx draws the loading indicator. The line's end follows
 // `value` on a spring (progress-follow.ts) rather than jumping to each step, and the wave travels on its own clock, the
 // same across value changes; with reduced motion the end goes straight to each step and the wave holds still.
-import { batch, Canvas, cleanup, reduceMotion, signal, token, untracked, type Accessor } from 'nsh';
-import { follow, type Follow } from './progress-follow';
+import { batch, Canvas, cleanup, colorScheme, effect, reduceMotion, signal, token, untracked, type Accessor } from 'nsh';
+import { follow, moving, type Follow } from './progress-follow';
+import { tick as perfTick } from '../perf';
 
 /** M3E's sizes, in px: track thickness, wave amplitude and wavelength, the gap before the track, the stop dot. */
 const THICK = 4;
@@ -21,8 +22,12 @@ const TRAVEL = 30;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 /** An indicator's frame clock while it is shown: `t` (ms, for the indeterminate sweep), `travel` (seconds the wave has
- * travelled, held with reduced motion) and `shown`, `value` as drawn: following it frame by frame, null while it is. */
-export function progressFrames(value?: Accessor<number | null>) {
+ * travelled, held with reduced motion) and `shown`, `value` as drawn: following it frame by frame, null while it is.
+ * Frames run only while something moves (the sweep, a wave that travels when `clock`, the end on its way to the value):
+ * a determinate ring at its value asks for no frame and draws nothing again until the value changes, so a progress shown
+ * for minutes costs nothing between steps (on the web, every frame drawn is main-thread time). `hold`: the shown value
+ * never goes back while it is shown (progress-follow.ts). */
+export function progressFrames(value?: Accessor<number | null>, o: { clock?: boolean; hold?: boolean } = {}) {
   const t = signal(0);
   const travel = signal(0);
   const shown = signal<number | null>(null);
@@ -30,26 +35,40 @@ export function progressFrames(value?: Accessor<number | null>) {
   let last = 0;
   let raf = 0;
   const tick = (now: number) => {
+    raf = 0;
     const ms = last ? Math.min(100, now - last) : 0;
     last = now;
+    perfTick('progress.frame');
     const still = reduceMotion();
     const v = untracked(() => value?.() ?? null);
+    const to = v == null ? null : Math.max(0, Math.min(1, v));
     // the first value is shown as it is; after that the end glides to each new one
-    at = v == null ? null : !at || still ? { x: Math.max(0, Math.min(1, v)), v: 0 } : follow(at, v, ms);
+    at = to == null ? null : !at || still ? { x: o.hold && at ? Math.max(at.x, to) : to, v: 0 } : follow(at, to, ms, o.hold);
+    const x = at ? at.x : null;
+    const sweeping = to == null;
+    const waving = !!o.clock && !still;
     batch(() => {
-      t.set(now);
-      if (!still) travel.set(travel() + ms / 1000);
-      shown.set(at ? at.x : null);
+      if (sweeping || o.clock) t.set(now);
+      if (waving) travel.set(travel() + ms / 1000);
+      if (untracked(shown) !== x) shown.set(x);
     });
-    raf = requestAnimationFrame(tick);
+    if (sweeping || waving || (at && to != null && moving(at, to))) raf = requestAnimationFrame(tick);
+    // asleep: the next frame after a wake moves nothing, as the first one
+    else last = 0;
   };
-  raf = requestAnimationFrame(tick);
+  // a new value (or reduced motion turned on or off) wakes it
+  effect(() => {
+    value?.();
+    reduceMotion();
+    if (!raf) raf = requestAnimationFrame(tick);
+  });
   cleanup(() => raf && cancelAnimationFrame(raf));
   return { t: () => t(), travel: () => travel(), shown: () => shown() };
 }
 
 export function LinearProgress(props: { value?: Accessor<number | null>; testID?: string }) {
-  const f = progressFrames(props.value);
+  // the wave travels on its own clock, so the line draws every frame while it shows
+  const f = progressFrames(props.value, { clock: true });
 
   return (
     <Canvas
@@ -57,6 +76,8 @@ export function LinearProgress(props: { value?: Accessor<number | null>; testID?
       testID={props.testID}
       draw={(cx, size) => {
         const t = f.t();
+        // drawn again when the theme changes, even while it stands still (reduced motion)
+        colorScheme();
         const w = size.width;
         const mid = size.height / 2;
         const v = f.shown();
@@ -123,16 +144,20 @@ export function CircularProgress(props: {
   size?: number;
   value?: Accessor<number | null>;
   track?: Accessor<'secondary-container' | 'surface-container-lowest'>;
+  /** never goes back while it shows (how far a batch of work has got, which more work may join) */
+  hold?: boolean;
   testID?: string;
 }) {
   const size = props.size ?? 16;
-  const f = progressFrames(props.value);
+  const f = progressFrames(props.value, { hold: props.hold });
   return (
     <Canvas
       style={{ width: size, height: size }}
       testID={props.testID}
       draw={(cx, box) => {
         const t = f.t();
+        // drawn again when the theme changes, even while it stands still at its value
+        colorScheme();
         const line = Math.max(2, Math.round(size / 8));
         const r = Math.min(box.width, box.height) / 2 - line / 2;
         const c = { x: box.width / 2, y: box.height / 2 };

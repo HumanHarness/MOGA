@@ -117,10 +117,19 @@ export async function boot(): Promise<{ fresh: boolean }> {
   for (const [k, text] of Object.entries(repoText)) put(`${REPO.replace(/\/$/, '')}/${k.replace(/^(\.\.\/)+/, '')}`, text);
   const root = await opfs();
   let any = false;
+  // the start project's moga.json, read now: a folder with files but without it (its write never finished, or it went
+  // while the project's other files stayed) is still the start project, given a moga.json again, never a start that
+  // fails on every load
+  let meta = false;
   unloaded.clear();
   for await (const [rel, file] of walk(root)) {
     // a project's files wait in OPFS until it is opened (ensureProject); only its moga.json is read now, which is all
     // the start screen's list needs (its name, the package it came from)
+    // a write the tab never finished is dropped now, a project's too: its folder may not be opened for a long time
+    if (rel.endsWith(TMP)) {
+      await removeOpfs(root, rel);
+      continue;
+    }
     const folder = projectFolder(rel);
     if (folder && rel !== `${folder}/moga.json`) {
       if (rel.startsWith('project/')) any = true;
@@ -129,9 +138,13 @@ export async function boot(): Promise<{ fresh: boolean }> {
     }
     if (await take(root, rel, file)) {
       if (rel.startsWith('project/')) any = true;
+      if (rel === 'project/moga.json') meta = true;
     }
   }
-  if (!any) await seed(root);
+  if (!meta) {
+    if (any) log('warn', 'web.project.no-meta', { data: { dir: 'project' } });
+    await seed(root);
+  }
   touched.clear();
   return { fresh: !any };
 }
@@ -240,7 +253,13 @@ export const TRIES = 3;
 /** Each file whose last write failed, with the failures in a row. */
 const failures = new Map<string, number>();
 async function flushOnce(): Promise<void> {
-  const paths = [...touched].filter((p) => p.startsWith(ROOT + '/'));
+  // what is gone first, a folder before what was in it (it goes whole), then what is written: in the order they were
+  // touched, a project's moga.json could go before its folder, and a tab ended between the two left a folder with
+  // files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
+  const gone = (p: string) => !fs.existsSync(p);
+  const paths = [...touched]
+    .filter((p) => p.startsWith(ROOT + '/'))
+    .sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
   for (const p of paths) touched.delete(p);
   if (!paths.length) return;
   let root: FileSystemDirectoryHandle;

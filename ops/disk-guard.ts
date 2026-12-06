@@ -15,6 +15,11 @@ export function guarded<T>(projectDir: string, fn: () => T): T {
   return seen.run({ dir: projectDir, files: new Map() }, fn);
 }
 
+/** Whether a change to this project is running here, under its lock: only then may reading a document also write it. */
+export function inChange(projectDir: string): boolean {
+  return seen.getStore()?.dir === projectDir;
+}
+
 /** A document the change read: its state now is what a write later must still find. */
 export function noteRead(file: string): void {
   const s = seen.getStore();

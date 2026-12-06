@@ -29,6 +29,8 @@
       "modules": [
         "core/core.ts",
         "core/pointer-path.ts",
+        "core/bake-key.ts",
+        "core/frame-keyer.ts",
         "core/formats.ts",
         "core/relative.ts",
         "core/depth.ts",
@@ -174,6 +176,9 @@
         "runtime/runtime.ts",
         "runtime/fonts-load.ts",
         "runtime/window-dom.ts",
+        "runtime/clip-video.ts",
+        "runtime/baked.ts",
+        "runtime/frame-budget.ts",
         "runtime/footage.ts",
         "runtime/transitions.ts",
         "runtime/depth.ts",
@@ -245,7 +250,7 @@
       "fr": "Tell whether a project is ready for a person, and catch unintended visual change.",
       "dp": "DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report.",
       "level": 5,
-      "modules": ["ops/verify.ts", "ops/compare.ts", "ops/code-rules.ts"],
+      "modules": ["ops/verify.ts", "ops/golden.ts", "ops/compare.ts", "ops/code-rules.ts"],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP10"],
       "children": [
         {
