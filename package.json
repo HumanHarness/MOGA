@@ -39,7 +39,6 @@
     "web": "vite --config web/vite.config.ts",
     "web:studio": "cd studio && nsh package --target web -o ../web/.studio",
     "web:build": "pnpm web:studio && vite build --config web/vite.config.ts",
-    "bake:heavy": "node scripts/bake-heavy.ts",
     "web:deploy": "pnpm web:build && wrangler deploy --config web/wrangler.jsonc",
     "prepare": "git config core.hooksPath .githooks || true",
     "lint": "oxlint && node scripts/design-lint.ts && node scripts/studio-theme.ts --check && node scripts/studio-licenses.ts --check",
