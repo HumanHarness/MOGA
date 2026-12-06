@@ -91,13 +91,16 @@ function providerForm() {
           ? tr('providers.env_key', { env: row()!.env ?? '' })
           : tr('providers.key_kept')
         : tr('providers.key_paste');
-  const models = signal<ModelList | null>(null);
+  // the list read for a service; another service's is not this one's
+  const read_ = signal<{ id: string; list: ModelList } | null>(null);
+  const models = () => (read_()?.id === id() ? read_()!.list : null);
   const loading = signal(false);
   // the service's whole list, with the key typed (once it looks whole), else the saved one; the last asked wins
   let asked = 0;
   const read = async () => {
     const n = ++asked;
     const typed = key().trim();
+    const of = id();
     loading.set(true);
     try {
       const r = await op<ModelList>('list_models', {
@@ -105,7 +108,7 @@ function providerForm() {
         ...(typed.length >= 16 ? { key: typed } : {}),
         ...(id() === 'custom' ? { url: url().trim() } : {}),
       });
-      if (n === asked) models.set(r);
+      if (n === asked) read_.set({ id: of, list: r });
     } catch (e) {
       if (n === asked) status.set({ ok: false, text: (e as Error).message });
     } finally {
@@ -120,11 +123,6 @@ function providerForm() {
     providers();
     clearTimeout(wait);
     wait = setTimeout(() => void untracked(read), 400);
-  });
-  // another service's list is not this one's
-  effect(() => {
-    id();
-    untracked(() => models.set(null));
   });
   /** Under the model list: how many the service has, or that they are still being read. */
   const footer = (shown: number) =>

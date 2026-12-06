@@ -138,20 +138,18 @@ type Step = 'idle' | 'busy' | 'done' | 'failed';
 /** The notice's pill in the error's colours, until it is closed: what went wrong and its reference, then 复制报错, 下载诊断 and ✕. */
 function ErrorSnack() {
   const { kept, style } = useSnack(errorNotice);
-  const copy = signal<Step>('idle');
-  const save = signal<Step>('idle');
+  // each button's step, for the error it was taken on: a new error starts its buttons afresh
+  const copyOn = signal<{ n: ErrorNotice | null; s: Step }>({ n: null, s: 'idle' });
+  const saveOn = signal<{ n: ErrorNotice | null; s: Step }>({ n: null, s: 'idle' });
+  const stepOf = (on: typeof copyOn) => () => (on().n === errorNotice() ? on().s : 'idle');
+  const copy = Object.assign(stepOf(copyOn), { set: (s: Step) => copyOn.set({ n: untracked(errorNotice), s }) });
+  const save = Object.assign(stepOf(saveOn), { set: (s: Step) => saveOn.set({ n: untracked(errorNotice), s }) });
   const timers: Record<'copy' | 'save', ReturnType<typeof setTimeout> | undefined> = { copy: undefined, save: undefined };
   const settle = (which: 'copy' | 'save', s: Step) => {
     (which === 'copy' ? copy : save).set(s);
     clearTimeout(timers[which]);
     timers[which] = setTimeout(() => (which === 'copy' ? copy : save).set('idle'), DONE_MS);
   };
-  // a new error starts its buttons afresh
-  effect(() => {
-    errorNotice();
-    copy.set('idle');
-    save.set('idle');
-  });
   const doCopy = (n: ErrorNotice) =>
     void Clipboard.writeText(errorReport(n)).then(
       (r) => settle('copy', r === 'failed' ? 'failed' : 'done'),

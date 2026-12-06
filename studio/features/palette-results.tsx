@@ -4,7 +4,7 @@
 // never waits on pictures. The arrows move in two directions in the grid: across a row, and up and down a column
 // within a kind's group of cards. Each card and row carries the quote button (引用到对话, as Shift+Enter does: shown while
 // hovered or highlighted, always on a touch screen) and a menu on a right click or a held finger.
-import { effect, Scroll, signal, Text, View, type JSX, type ViewRef } from 'nsh';
+import { computed, effect, Scroll, signal, Text, View, type JSX, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { IconButton } from '../ui/button';
@@ -145,6 +145,15 @@ export function Results(props: {
   );
 }
 
+/** Two entries show the same thing (an element found again by a new search is a new object with the same fields). */
+const sameEntry = (a: Entry, b: Entry) =>
+  a.key === b.key &&
+  a.chip === b.chip &&
+  a.title === b.title &&
+  a.detail === b.detail &&
+  a.row === b.row &&
+  (a.el === b.el || (!!a.el && !!b.el && a.el.type === b.el.type && a.el.in === b.el.in && a.el.time === b.el.time && a.el.text === b.el.text));
+
 /** One thing found: a card in the grid, a row in the list. Its picture is drawn once it has come near the screen, and
  * stays. */
 function Found(props: {
@@ -167,7 +176,9 @@ function Found(props: {
     const b = box();
     if (!shown() && b && props.near(b.y, b.h)) shown.set(true);
   });
-  const e = () => props.item().entry;
+  // the same entry while the list is worked out again (each keystroke makes new objects): the card's parts are drawn
+  // again only when what they show changed
+  const e = computed(() => props.item().entry, { equals: sameEntry });
   const tone = (): Tone => (props.selected() ? 'on-secondary-container' : inkOfEntry(e()));
   const label = () => `${e().title} · ${e().detail}`;
   const place = bind((ev: { bounds: { origin: { y: number }; size: { height: number } } }) => box.set({ y: ev.bounds.origin.y, h: ev.bounds.size.height }));
