@@ -1,4 +1,4 @@
-// Gives the covers published before thumbnails theirs (migration 0015, ops/thumb.ts): every packed cover, chosen cover
+// Gives the covers published before thumbnails theirs (migration 0016, ops/thumb.ts): every packed cover, chosen cover
 // and item cover a card shows gets its 640-pixel WebP. Finds what lacks one, fetches each cover from the Hub's public
 // URLs, makes the thumbnail here and sends it as MOGA, through the same routes a publisher's MOGA uses.
 //
