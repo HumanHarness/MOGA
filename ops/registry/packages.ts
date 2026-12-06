@@ -12,6 +12,7 @@ import { MEDIA_FILE_TYPES, MEDIA_USES } from '../media-meta.ts';
 import { previewHint } from '../component-build.ts';
 import { coverOf, itemCovers } from '../item-covers.ts';
 import * as hub from '../hub.ts';
+import { publishWithThumbs, setCover, setItemCovers } from '../hub-covers.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
 import { HOT_TAGS_OPERATION, PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './library-filing.ts';
@@ -423,7 +424,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       if (i.media) {
         if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
         const packed = packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
-        const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
+        const r = await publishWithThumbs(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
         const warnings: string[] = [];
         const previews = i.preview !== false ? await publishMediaPreviews(ctx, r.hash, packed.items, warnings) : 0;
         return { ...r, file: packed.file, items: packed.items.length, previews, ...(warnings.length ? { warnings } : {}) };
@@ -437,15 +438,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         warnings?: string[];
         skipped?: unknown[];
       };
-      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
-      const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
+      const r = await publishWithThumbs(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
+      const cover = i.cover || i.cover_data ? (await setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
       const warnings = [...(packed.warnings ?? [])];
       let covered = 0;
       if (bundle && i.item_covers !== false && i.preview !== false) {
-        for (const c of await itemCovers(ctx, packed.items ?? [], warnings)) {
-          await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
-          covered++;
-        }
+        covered += await setItemCovers(r.hash, await itemCovers(ctx, packed.items ?? [], warnings));
         // a bundle's media are listed with the media of their type, with what each needs to be seen or heard
         covered += await publishMediaPreviews(ctx, r.hash, packed.items ?? [], warnings);
       }
@@ -716,7 +714,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     positional: ['name', 'image'],
     run: (ctx, i) => {
       if ([i.image, i.image_data, i.reset].filter(Boolean).length !== 1) throw new Error('give image, image_data or reset: true, one of them');
-      return hub.setCover(i.name, i.reset ? null : coverBytes(ctx, i));
+      return setCover(i.name, i.reset ? null : coverBytes(ctx, i));
     },
   },
   {

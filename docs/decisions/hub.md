@@ -169,6 +169,19 @@ A package's cover is a still. To show what a component does, the Hub answers `GE
 - **Kept by hash.** The first request builds and keeps the answer in R2 at `stage/<STAGE_FORMAT>/<hash>.json`; the same bytes always build the same way, so it is never built again until `STAGE_FORMAT` changes. Looking is not importing: it counts no download.
 - **Sandboxed.** The frame has no origin of its own (`sandbox="allow-scripts"` without `allow-same-origin`), so a package's code cannot reach the web Studio's storage on app.trymoga.app.
 
+<a id="thumbnails"></a>
+
+## Thumbnails: a 640-pixel WebP beside each cover, made by the publisher's MOGA
+
+A cover is a 1920×1080 PNG (200–700 KB), and a card shows it about 330 pixels wide: decoded, each costs 8 MB, so a Marketplace of 2,000 cards scrolled fast reached 1.2 GB in Chrome. Each cover (a package's packed light and dark, a chosen cover, an item's) now has a thumbnail beside it: the same picture 640 pixels wide as a lossy WebP at quality 80 (`ops/thumb.ts`), about 15 KB and 0.9 MB decoded. A listing entry that has them carries `thumbs: { light?, dark? }` with their URLs next to `previews`, which is unchanged; an entry without them (published by an older MOGA, or its covers changed since) has no `thumbs`, and a card falls back to `previews`.
+
+- **Made where the cover is.** The publisher's MOGA makes the thumbnail when it sends a cover (`hub_publish`, `hub_update`, `hub_cover`, an item's cover) and sends it after: `PUT /v1/previews/<hash>/<theme>.640.webp`, `PUT /v1/covers/<cover key>.640.webp`, `POST /v1/items/<hash>/<kind>/<name>/<theme>.640.webp`. libwebp runs as WebAssembly (`@jsquash/webp`, Squoosh's build), the same in Node, the desktop's engine and the web Studio's tab (`web/src/webp.ts`), with no program to install. The Hub stays a small Worker that checks and stores bytes. Cloudflare Images (an `IMAGES` binding: 5,000 transformations a month free, then $0.50 per 1,000, results not cached unless written back) was ruled out: it costs per cover, needs write-back to R2 anyway, and is one more binding to deploy and watch, while a publisher already has the picture in hand. Changing the package format to carry the thumbnails was ruled out: an older MOGA refuses a package with a preview file it does not know.
+- **Never in the way.** A thumbnail is sent after the cover and its failure fails nothing (a Hub from before them answers 404; a cover MOGA cannot read stays without), so a card shows the cover itself until one comes.
+- **Cached for good.** A packed cover can be replaced without a new version (it is outside the hash), so the Hub keeps which thumbnail it has (`versions.thumbs`, `{ theme: <start of its sha256> }`, migration 0015; an item's in `versions.items`) and the listing's URL ends with `?v=` that hash: served with a year's immutable cache, a new one is never shown stale. New covers drop the old thumbnails until their own come. A chosen cover's thumbnail is named after the cover (`packages.cover_thumb`), so it is only ever kept for the cover it was made from.
+- **The ones before.** `node scripts/hub-thumbs-backfill.ts` lists what lacks a thumbnail and, with `--apply`, makes and sends them as MOGA (`MOGA_HUB_TOKEN`) through the same routes; `--d1` finds them in D1 instead (private packages, older versions, and the packed covers behind a chosen one).
+
+Enforced by: [Hub](../../test/hub.test.ts) (thumbnails, item covers).
+
 <a id="registry"></a>
 
 ## Components outside MOGA: shadcn registry items, a player, a theme preset

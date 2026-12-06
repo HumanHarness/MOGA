@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Context } from '../context.ts';
 import { PACKAGE_TAGS } from './library-filing.ts';
 import type { Operation } from '../operation.ts';
-import * as hub from '../hub.ts';
+import { setItemCover, setItemMedia } from '../hub-covers.ts';
 import { givenOf, idOf, MEDIA_REF, mediaTable, pathOf, setGiven, type MediaGiven } from '../media-ids.ts';
 import { mediaCredits } from '../media-import.ts';
 import { mediaPreviews } from '../media-info.ts';
@@ -31,9 +31,9 @@ export async function publishMediaPreviews(ctx: Context, hash: string, items: { 
     const file = path.join(ctx.project.dir, 'media', ...it.name.split('/'));
     try {
       const p = mediaPreviews(file, it.media ?? { type: mediaTypeOf(it.name)! });
-      if (p.cover) for (const theme of ['light', 'dark'] as const) await hub.setItemCover(hash, 'media', it.name, theme, p.cover);
-      if (p.audio) await hub.setItemMedia(hash, it.name, 'audio', p.audio);
-      if (p.sprite) await hub.setItemMedia(hash, it.name, 'sprite', p.sprite);
+      if (p.cover) for (const theme of ['light', 'dark'] as const) await setItemCover(hash, 'media', it.name, theme, p.cover);
+      if (p.audio) await setItemMedia(hash, it.name, 'audio', p.audio);
+      if (p.sprite) await setItemMedia(hash, it.name, 'sprite', p.sprite);
       if (p.cover || p.audio || p.sprite) sent++;
       else warnings.push(`${it.name} has no preview on the Hub: ffmpeg could not read it`);
     } catch (e) {
