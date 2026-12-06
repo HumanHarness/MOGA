@@ -1,10 +1,12 @@
 // How a drag on the preview circles what to pick: a box (the marquee) or freehand (the lasso), for elements whose
 // shape a box cannot follow. Either way the stage takes what it touches, but not what covers all of it (runtime/region.ts).
-import { Canvas, signal, Storage, token } from 'nsh';
+import { Canvas, signal, Storage, token, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Region } from '../api';
 import { Segmented } from '../ui/tabs';
-import { DOUBLE_MS } from './feedback';
+import { layerFocus } from './layer-focus';
+import type { Picked } from './preview-stage';
+import { timeline } from '../store';
 
 export type PickToolName = 'box' | 'lasso';
 export const pickTool = signal<PickToolName>('box');
@@ -73,12 +75,23 @@ export function PickTool() {
   );
 }
 
-/** A double click on the frame is two presses close in time and in place: a second click elsewhere, or a moment later,
- * is a click of its own (it picks, or lets go of the one element picked). */
-let lastPress = { x: 0, y: 0, at: 0 };
-export function double(p: { x: number; y: number }) {
-  const now = Date.now();
-  const twice = now - lastPress.at < DOUBLE_MS && Math.hypot(p.x - lastPress.x, p.y - lastPress.y) < 6;
-  lastPress = twice ? { x: 0, y: 0, at: 0 } : { ...p, at: now };
-  return twice;
+/**
+ * What a double click at a point opens: as in Figma, one level into the composition this tab shows. An element in a
+ * composition nested in it opens that composition (the next double click, in its tab, goes on into it); one of its own
+ * opens alone in a tab, or as what it shows (an asset, a composition it names). The stage lists everything under the
+ * point topmost first, the compositions holding it after it, so the first one this tab's timeline knows is the element
+ * of this composition there (inside a composition another names, that composition's element).
+ */
+export function opensAt(r: Picked): { scene: string; layer: string } | null {
+  const tl = untracked(timeline);
+  if (!r.layers.length) return null;
+  if (!tl) return { scene: r.scene, layer: r.layers[0]!.layer };
+  for (const { layer } of r.layers) {
+    const part = tl.tracks.flatMap((t) => t.parts).find((p) => p.layer === layer);
+    if (!part) continue;
+    // in a layer's tab there is no going further in: its element opens as it always did
+    if (part.scene && part.scene !== layer && !untracked(layerFocus)) return { scene: '', layer: part.scene };
+    return { scene: part.scene, layer };
+  }
+  return { scene: r.scene, layer: r.layers[0]!.layer };
 }

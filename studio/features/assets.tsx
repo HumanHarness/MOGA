@@ -60,6 +60,7 @@ import {
 export { type Imported, browse, hideDemoRows, libraryRows, libraryView, localDetail, setView, showDemoRows } from './assets-library';
 import { openFormat } from './format';
 import { phone } from './phone-mode';
+import { secondPress } from './double-press';
 import { CARD_IDLE, CARD_MIN, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow, type Tap } from './library-tile';
 import { CoverContent } from './library-cover';
 
@@ -111,6 +112,11 @@ function RowMedia(props: { r: Row }) {
   );
 }
 
+/** Whether a press on a row or card is the second of a double click on it, or on a touch screen of a double tap, which
+ * opens it as the open button does: a tap reports one click however quick the next, so the presses are counted here
+ * too (a press from the keyboard is no click). */
+const twice = (e: Tap, k: string) => e.clickCount > 0 && (secondPress(`library:${k}`) || e.clickCount >= 2);
+
 /** A row or card with its menu: a right click on the desktops and the web, a held finger on a touch screen. */
 function WithMenu(props: { r: Row; children: JSX.Element }) {
   return <RightMenu items={menuOf(props.r)}>{props.children}</RightMenu>;
@@ -130,8 +136,8 @@ function ItemRow(props: { r: Row }) {
         onPress={(e) => {
           const k = keyOf(r);
           if (e.modifiers?.shift || e.modifiers?.platform) return add(k);
-          // Shift or ⌘ adds the row to what is picked, or takes it away; a double click opens it
-          if (e.clickCount >= 2) return open(r);
+          // Shift or ⌘ adds the row to what is picked, or takes it away; a double click (a double tap) opens it
+          if (twice(e, k)) return open(r);
           picked.set([k]);
         }}
         pressRef={spot(`item-${r.kind}-${r.name}`, () => (keys) => (keys?.shift ? add(keyOf(r)) : picked.set([keyOf(r)])))}
@@ -235,7 +241,7 @@ function ItemCard(props: { r: Row; width: number }) {
     const k = keyOf(r);
     // Shift or ⌘ adds it to what is picked
     if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
-    if (e.clickCount >= 2 || (phone() && !sound && opens(r))) {
+    if (twice(e, k) || (phone() && !sound && opens(r))) {
       open(r);
       if (r.kind === 'reference') playing.set(true);
       return;
