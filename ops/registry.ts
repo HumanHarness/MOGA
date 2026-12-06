@@ -4014,7 +4014,7 @@ export const OPERATIONS: Operation[] = [
       properties: elementHistory.RESTORE_INPUT,
     },
     positional: ['commit'],
-    run: (ctx, i) => elementHistory.restoreIn(ctx.project, i),
+    run: (ctx, i) => elementHistory.restoreIn(ctx.project, { ...i, commit: i.commit }),
   },
   {
     name: 'undo',
