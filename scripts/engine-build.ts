@@ -115,6 +115,14 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
     if (os === 'macos' && o.sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', o.sign, dest]);
   }
 
+  // on a Mac, moga-capture: WebKit's frames for baking the preview (ops/capture-mac.ts), built by the Xcode tools
+  if (os === 'macos') {
+    const dest = path.join(out, 'bin', 'moga-capture');
+    const target = `${a === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos12`;
+    run('swiftc', ['-O', '-swift-version', '5', '-target', target, path.join(ROOT, 'native', 'moga-capture', 'main.swift'), '-o', dest]);
+    if (o.sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', o.sign, dest]);
+  }
+
   // one .tar.gz, cut in parts: the app reads an asset in one piece of at most 64 MiB (engine.ts writes each in pieces of
   // at most 8 MiB, joins them and unpacks the whole)
   const whole = path.join(out, 'engine.tar.gz');

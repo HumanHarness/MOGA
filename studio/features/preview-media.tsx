@@ -15,6 +15,7 @@ import { mediaFile, reference } from '../store';
 import { scopedComputed } from '../scope';
 import { bring, mediaState, waiting, type MediaState } from './media-state';
 import { size } from './imports';
+import { openMissing } from './missing';
 
 const pct = (v: number) => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
 
@@ -35,9 +36,21 @@ export function MediaNote() {
             testID="media-note-text"
           >
             {w().failed.length
-              ? tr('preview.media_failed', { n: w().failed.length })
+              ? w().failed.every((s) => s.phase === 'missing')
+                ? tr('missing.composition_note', { n: w().failed.length })
+                : tr('preview.media_failed', { n: w().failed.length })
               : tr('preview.media_coming', { n: w().coming.length, pct: pct(w().progress) })}
           </Text>
+          {/* a file that is not there and not coming: relinked or downloaded again from the list of missing files */}
+          <If when={w().failed.some((s) => s.phase === 'missing')}>
+            <Button
+              label={tr('missing.handle')}
+              variant="text"
+              size="sm"
+              onPress={() => openMissing(w().failed.find((s) => s.phase === 'missing')!.path)}
+              testID="media-relink"
+            />
+          </If>
           <If when={w().failed.some((s) => s.phase === 'failed')}>
             <Button
               label={tr('preview.media_retry')}
@@ -91,6 +104,9 @@ export function MediaWait() {
                       : tr('preview.media_file_coming', { size: size(s().size) })}
             </Text>
           </View>
+          <If when={s().phase === 'missing'}>
+            <Button label={tr('missing.handle')} variant="tonal" size="sm" onPress={() => openMissing(s().path)} testID="media-wait-relink" />
+          </If>
           <If when={s().phase === 'failed'}>
             <Button label={tr('preview.media_retry')} variant="tonal" size="sm" onPress={() => void bring([s()])} testID="media-wait-retry" />
           </If>

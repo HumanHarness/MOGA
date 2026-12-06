@@ -18,7 +18,7 @@ import { Window } from 'nsh/desktop';
 import { projectId, WEB } from './api';
 import { here, onScope, scoped, scopedComputed } from './scope';
 import type { IconName } from './ui/icon';
-import { openPhonePreview, phone, phonePreviewOpen, phoneSectionId, showSection } from './features/phone-mode';
+import { chatOpen, openPhonePreview, phone, phonePreviewOpen, phoneSectionId, showSection } from './features/phone-mode';
 import { settingsOpen } from './features/settings-open';
 import { t as tr } from 'nsh/i18n';
 
@@ -281,9 +281,11 @@ export const isShown = (id: string) => !!placeOf(id);
 /** Showing: in front of its place, or in a window of its own. */
 export const isOpen = (id: string): boolean => {
   if (phone()) {
-    // a phone has no docked preview panel: a reply and a change carry their own before and after (features/phone.tsx)
+    // a phone's stage is always at its top (features/phone.tsx) but is no panel: a reply and a change still carry their
+    // own before and after. The conversation is a drawer over the sections.
     if (id === PREVIEW) return false;
-    return !phonePreviewOpen() && phoneSectionId() === id;
+    if (id === 'chat') return !phonePreviewOpen() && chatOpen();
+    return !phonePreviewOpen() && !chatOpen() && phoneSectionId() === id;
   }
   if (floating().includes(id)) return true;
   const s = placeOf(id);

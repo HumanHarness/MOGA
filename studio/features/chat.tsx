@@ -47,6 +47,7 @@ import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncC
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
+import { keyboardLift } from '../ui/keyboard-lift';
 import { Starters } from './starters';
 import { frameOf } from './library-cover';
 import { AssignmentBar } from './assignments';
@@ -54,6 +55,7 @@ import { KeySetup } from './providers';
 import { SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
+import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, fade, Messages, type Pane } from './chat-list';
 import { codeHits, codebases, documents, mentionOptions, rank, rules, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
@@ -103,6 +105,50 @@ function DropCover() {
   );
 }
 
+/** One row of the @ or / list. Its option is the same key for as long as the row lives; what it shows follows the
+ * option, so a list that narrows or fills in updates the rows it keeps instead of drawing them again. */
+function SuggestionRow(props: { option: () => Option; index: () => number; selected: () => boolean; rows: ViewRef[]; onPick: (o: Option) => void }) {
+  const o = props.option;
+  // the guide's pointer picks an option the way a click does
+  const at = spot(`option-${o().key}`, () => () => props.onPick(o()));
+  return (
+    <Press
+      ref={(r: ViewRef) => {
+        props.rows[props.index()] = r;
+        at?.(r);
+      }}
+      onPress={() => props.onPick(o())}
+      selected={props.selected()}
+      class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
+      accessibilityLabel={`@${o().file ? `${o().file!.name} ${o().file!.time ?? ''} ${o().detail}` : o().label}`}
+      testID={`option-${o().key}`}
+    >
+      {o().file ? (
+        <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
+          {o().thumb ? <Image src={viewable(o().thumb!)} class="h-full w-full object-cover" /> : <Icon name={o().icon} size={16} tone="muted-foreground" />}
+        </View>
+      ) : (
+        <View class="w-8 items-center">
+          <Icon name={o().icon} size={16} tone="muted-foreground" />
+        </View>
+      )}
+      <View class="flex-1 gap-(--space-1)">
+        {o().file ? (
+          <View class="flex-row items-center gap-(--space-2)">
+            <Chip label={o().file!.time ? `${o().file!.name} · ${o().file!.time}` : o().file!.name} icon={o().file!.icon} tone={o().verdict ?? 'neutral'} />
+            {o().label ? (
+              <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o().label}</Text>
+            ) : null}
+          </View>
+        ) : (
+          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o().label}</Text>
+        )}
+        <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o().detail}</Text>
+      </View>
+    </Press>
+  );
+}
+
 function Composer() {
   // Enter sends or starts a new line, by the setting (Settings › Agent; on a touch screen with only the on-screen
   // keyboard, Return starts a line: keyboard.ts); an Enter an input method takes does neither
@@ -121,6 +167,9 @@ function Composer() {
   });
   // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
   const words = signal(false);
+  // a word on its way through an input method shows in the field before it counts as typed
+  const composing = signal(false);
+  const hint = () => (chat()?.messages.length ? tr('chat.placeholder') : tr('chat.placeholder_start'));
   const skill = draftSkill;
   // an orchestrator takes the next message while it works: the server answers them in turn
   const busy = computed(() => !!chat() && working(chat()!) && !chat()?.orchestrator);
@@ -213,7 +262,7 @@ function Composer() {
     const at = ed.suggestion('at');
     const slash = ed.suggestion('slash');
     const s = at?.active ? { sign: '@', st: at } : slash?.active ? { sign: '/', st: slash } : null;
-    active.set(s ? { sign: s.sign, query: s.st.query ?? '', from: s.st.range.from, to: s.st.range.to } : null);
+    setActive(s ? { sign: s.sign, query: s.st.query ?? '', from: s.st.range.from, to: s.st.range.to } : null);
   };
   // the palette's Shift+Enter: at the caret when the composer had the focus as the palette opened, else at the end;
   // the composer keeps the focus either way, to type on
@@ -238,21 +287,23 @@ function Composer() {
   // the list follows the typing a moment later (a small debounce), with the best match highlighted
   const query = signal<{ sign: string; query: string } | null>(null);
   let wait: ReturnType<typeof setTimeout> | undefined;
-  effect(() => {
-    const a = active();
+  cleanup(() => clearTimeout(wait));
+  function setActive(a: { sign: string; query: string; from: number; to: number } | null) {
+    active.set(a);
     clearTimeout(wait);
-    if (!a) return query.set(null);
+    if (!a) return setQuery(null);
     const q = { sign: a.sign, query: a.query };
     const cur = untracked(query);
     // opening the list is at once; narrowing it waits for a pause
-    if (!cur || cur.sign !== q.sign) query.set(q);
-    else if (cur.query !== q.query) wait = setTimeout(() => query.set(q), 120);
-  });
+    if (!cur || cur.sign !== q.sign) setQuery(q);
+    else if (cur.query !== q.query) wait = setTimeout(() => setQuery(q), 120);
+  }
   // the codebases when the @ list opens, and the files matching each query as it narrows (the last answer asked wins)
   let open = false;
   let latest = '';
-  effect(() => {
-    const a = query();
+  function setQuery(a: { sign: string; query: string } | null) {
+    if (!a && !untracked(query)) return;
+    query.set(a);
     const at = !!a && a.sign === '@';
     if (at && !open) {
       const setCodebases = codebases.set;
@@ -279,7 +330,7 @@ function Composer() {
       (r) => latest === q && setHits(r.items.slice(0, 8)),
       () => setHits([]),
     );
-  });
+  }
   const dismissed = signal('');
   const options = computed<Option[]>(() => {
     const a = query();
@@ -300,14 +351,21 @@ function Composer() {
       );
     return mentionOptions(a.query);
   });
-  const hi = signal(0);
+  // the highlighted row, in the list it was moved in: a new list starts at its best match
+  const moved = signal<{ list: Option[]; i: number }>({ list: [], i: 0 });
+  const hi = () => (moved().list === options() ? moved().i : 0);
+  const listOpen = computed(() => options().length > 0);
+  // the list's rows with a head before each group, keyed so a row is kept while the list narrows
+  const cells = computed(() =>
+    options().flatMap((o, i, all): { key: string; head?: string; i?: number }[] => [
+      ...(o.group !== all[i - 1]?.group ? [{ key: `head:${o.group}:${o.key}`, head: o.group }] : []),
+      { key: o.key, i },
+    ]),
+  );
+  // the arrows are the list's while it shows, and bring back what was sent only when it does not (the editor plugin
+  // decides before the key reaches us, so its flag is kept in step)
   effect(() => {
-    options();
-    hi.set(0);
-  });
-  // the arrows are the list's while it shows, and bring back what was sent only when it does not
-  effect(() => {
-    options();
+    listOpen();
     sent();
     untracked(recallable);
   });
@@ -332,25 +390,25 @@ function Composer() {
     }
     if (o.skill) skill.set(o.skill);
     o.run?.();
-    active.set(null);
+    setActive(null);
   };
   // the highlighted row stays in sight: the list scrolls as little as it must to show it
   const rows: ViewRef[] = [];
   const move = (by: number) => {
-    hi.set((hi() + by + options().length) % options().length);
+    moved.set({ list: options(), i: (hi() + by + options().length) % options().length });
     rows[hi()]?.reveal({ vertical: 'nearest' });
   };
   // while the list is open, the arrows move the highlight and Enter or Tab takes it: the editor hands those keys to the
   // list (its suggestion's state counts them) only while there is a list to take them; Escape closes it there
   effect(() => {
-    const open = options().length > 0;
+    const open = listOpen();
     const a = active();
     if (!a) return;
     untracked(() => ed.run(setSuggestionOpen(open, a.sign === '@' ? 'at' : 'slash')));
   });
   // the desktops hand the keys to the app's keymap first; the web's editor keeps them and counts them instead
   effect(() => {
-    if (!options().length) return;
+    if (!listOpen()) return;
     return keymap.bind(
       {
         up: () => move(-1),
@@ -388,7 +446,7 @@ function Composer() {
     if (was && lines() === was.lines + 1 && caret === was.a.to + 2 && ed.textBetween(was.a.from, was.a.to) === `${was.a.sign}${was.a.query}`) {
       listed = null;
       ed.run({ command: 'chain', commands: [{ command: 'setTextSelection', pos: was.a.to, head: caret }, { command: 'deleteSelection' }] });
-      active.set(was.a);
+      setActive(was.a);
       return pick(was.o);
     }
     snap();
@@ -468,59 +526,20 @@ function Composer() {
       <If when={needsModel()}>
         <KeySetup />
       </If>
-      <If when={options().length}>
+      <If when={listOpen()}>
         <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
-          {options().map((o, i) => {
-            // the guide's pointer picks an option the way a click does
-            const at = spot(`option-${o.key}`, () => () => pick(o));
-            return (
-              <>
-                {o.group !== options()[i - 1]?.group ? (
-                  <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                    {o.group}
-                  </Text>
-                ) : null}
-                <Press
-                  ref={(r: ViewRef) => {
-                    rows[i] = r;
-                    at?.(r);
-                  }}
-                  onPress={() => pick(o)}
-                  selected={i === hi()}
-                  class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
-                  accessibilityLabel={`@${o.file ? `${o.file.name} ${o.file.time ?? ''} ${o.detail}` : o.label}`}
-                  testID={`option-${o.key}`}
-                >
-                  {o.file ? (
-                    <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
-                      {o.thumb ? (
-                        <Image src={viewable(o.thumb)} class="h-full w-full object-cover" />
-                      ) : (
-                        <Icon name={o.icon} size={16} tone="muted-foreground" />
-                      )}
-                    </View>
-                  ) : (
-                    <View class="w-8 items-center">
-                      <Icon name={o.icon} size={16} tone="muted-foreground" />
-                    </View>
-                  )}
-                  <View class="flex-1 gap-(--space-1)">
-                    {o.file ? (
-                      <View class="flex-row items-center gap-(--space-2)">
-                        <Chip label={o.file.time ? `${o.file.name} · ${o.file.time}` : o.file.name} icon={o.file.icon} tone={o.verdict ?? 'neutral'} />
-                        {o.label ? (
-                          <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.label}</Text>
-                        ) : null}
-                      </View>
-                    ) : (
-                      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
-                    )}
-                    <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.detail}</Text>
-                  </View>
-                </Press>
-              </>
-            );
-          })}
+          {/* keyed by option: a row is drawn once and kept while the list narrows, its highlight and contents updated in place */}
+          <Each of={cells()} key={(c) => c.key}>
+            {(c) =>
+              c().head !== undefined ? (
+                <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {c().head}
+                </Text>
+              ) : (
+                <SuggestionRow option={() => options()[c().i!]!} index={() => c().i!} selected={() => c().i === hi()} rows={rows} onPick={pick} />
+              )
+            }
+          </Each>
         </Scroll>
       </If>
       {/* one rounded box is the field: the open tab and the skill, the words with their chips, then @, /, the model and send */}
@@ -567,12 +586,16 @@ function Composer() {
         >
           <RichEditor
             editor={ed}
-            // a conversation not started yet says files can come in too (a drop anywhere, a paste, or +)
-            placeholder={chat()?.messages.length ? tr('chat.placeholder') : tr('chat.placeholder_start')}
+            // a conversation not started yet says files can come in too (a drop anywhere, a paste, or +). On a phone it
+            // is one line, cut short, drawn over the editor below: height is what a phone has least of
+            placeholder={phone() ? null : hint()}
             accessibilityLabel={tr('chat.message_agent')}
             onChange={changed}
             onSelectionChange={follow}
-            onCompositionChange={(e) => ime.change(e.composing)}
+            onCompositionChange={(e) => {
+              ime.change(e.composing);
+              composing.set(e.composing);
+            }}
             onPasteFiles={(e) =>
               void bring(
                 (async () => [
@@ -585,6 +608,15 @@ function Composer() {
             classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
             testID="composer"
           />
+          <If when={phone() && !words() && !drafts().length && !composing()}>
+            <Text
+              class="absolute inset-x-0 top-0 truncate px-(--space-2) pt-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
+              style={{ pointerEvents: 'none' }}
+              testID="composer-hint"
+            >
+              {hint()}
+            </Text>
+          </If>
         </View>
         <View class="flex-row items-center gap-(--space-1)">
           {/* files come in here as they do dropped anywhere on the conversation or pasted: into the project's library,
@@ -681,6 +713,7 @@ function Previews(props: { drafts: Draft[] }) {
 export function ChatPane() {
   const pane: Pane = { overlay: signal(0), away: signal(false), toEnd: () => {} };
   const emptyHeight = signal(0);
+  const keyboard = keyboardLift();
   return (
     <View
       class="flex-1"
@@ -695,7 +728,7 @@ export function ChatPane() {
       <Header />
       <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
-        <View class="flex-1">
+        <View class="flex-1 overflow-hidden" ref={keyboard.ref} onLayout={bind(keyboard.onLayout)}>
           <If
             when={chat()?.messages.length}
             else={
@@ -707,7 +740,7 @@ export function ChatPane() {
                 onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
                 testID="chat-empty"
               >
-                <Empty icon="message-square" title={tr('chat.empty')} />
+                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
                 {/* only once a model can answer: until then the composer asks for one, and nothing else competes with it */}
                 <If when={modelReady()}>
                   <Starters />
@@ -724,7 +757,9 @@ export function ChatPane() {
               <IconButton icon="chevron-down" label={tr('chat.to_end')} variant="tonal" onPress={() => pane.toEnd()} testID="to-end" />
             </View>
           </If>
-          <View class="absolute inset-x-0 bottom-0" onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
+          {/* over an on-screen keyboard it stands on the keyboard's top edge: the room it leaves under it is counted in
+              the overlay, so the list's last message and 回到底部 rise with it (ui/keyboard-lift.ts) */}
+          <View class="absolute inset-x-0 bottom-0" style={{ paddingBottom: keyboard.lift() }} onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
             <Composer />
           </View>
         </View>

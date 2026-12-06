@@ -141,7 +141,7 @@ const MEASURE = 4000;
 /** How far the short chip floats above the play bar's track: clear of the ticks over it. */
 const ABOVE = 4;
 /** The free space in the tool row, and how wide the whole chip is: it is inline only when it fits. */
-const room = scoped(0);
+export const room = scoped(0);
 const whole = scoped(0);
 const inline = () => whole() > 0 && whole() <= room();
 const shown = () => !!composition() && !layerFocus() && (inEffect().hidden.length > 0 || inEffect().focused.length > 0);

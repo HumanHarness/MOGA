@@ -163,11 +163,11 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## Studio
 
-Studio 是人看片和评判的地方。播放视频，在画面上点选或圈出你说的东西（附近的元素一按就能加进来），定好它的时间段，说「好」或「不好」并写一句为什么。和 Agent 聊你正在看的东西：`@` 场景、轨道、图层，`/mark`、`/fix-notes`。桌面版用 [NSH](https://nsh.dev) 原生实现，只有预览是 WebView，而它就是渲染用的舞台页，所以看到的就是渲染出来的。
+Studio 是人看片和评判的地方。播放视频，在画面上点选或圈出你说的东西（附近的元素一按就能加进来），定好它的时间段，说「好」或「不好」并写一句为什么。和 Agent 聊你正在看的东西：`@` 合成、元素、素材，`/mark`、`/fix-notes`。桌面版用 [NSH](https://nsh.dev) 原生实现，只有预览是 WebView，而它就是渲染用的舞台页，所以看到的就是渲染出来的。
 
 ### 工作区
 
-左边和 Agent 对话，中间是预览，右边是「历史」（反馈和改动）。Agent 一次回复改了什么，都在对话里等你点头。
+左边和 Agent 对话，中间是预览，预览旁边一列是打开的标签和当前合成的元素。没有时间线面板：选元素、选时间都在预览上完成。「历史」（反馈和改动）需要时再打开。Agent 一次回复改了什么，都在对话里等你点头。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-zh-dark.webp">
@@ -199,6 +199,15 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/mention-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/mention-zh-light.webp" alt="@ 任何东西" width="100%">
+</picture>
+
+### 合成里的元素，竖着排
+
+预览旁边的标签列下面，按出场顺序列出当前合成自己的元素，每个带着它的类型图标和颜色。停在一行上，预览里就框出它；按一下就选中它，和在画面上点一样；嵌套合成可以单独开一个标签。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/elements-zh-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/elements-zh-light.webp" alt="合成里的元素" width="100%">
 </picture>
 
 ### 在画面上选中组件
@@ -298,6 +307,20 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-zh-light.webp" alt="对比一整步" width="100%">
+</picture>
+
+### 素材市场
+
+和 [trymoga.app/market](https://trymoga.app/market) 一样的素材市场：工程、素材包、组件、技能、调色风格、设计令牌、规则、图片、视频、音乐和音效。先预览，再一键导入；工程直接在新窗口打开，自己的工程或素材也能从这里发布。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/market-zh-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/market-zh-light.webp" alt="素材市场" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/market-projects-zh-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/market-projects-zh-light.webp" alt="素材市场里的工程" width="100%">
 </picture>
 
 ### 素材库

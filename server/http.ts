@@ -161,7 +161,10 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         for await (const chunk of req) body += chunk;
         const name = u.pathname.slice('/api/ops/'.length);
         try {
-          const result = await registry.run(name, body ? JSON.parse(body) : {}, { ...ctx!, surface: 'http' });
+          // a caller that goes away (the Studio's background work giving way to playing) stops the operation's slow step
+          const gone = new AbortController();
+          res.on('close', () => res.writableFinished || gone.abort());
+          const result = await registry.run(name, body ? JSON.parse(body) : {}, { ...ctx!, surface: 'http', signal: gone.signal });
           // chat_send with stream: the reply as it is made, in the AI SDK's UI message stream protocol
           if (result instanceof UIStream) return pipeUIMessageStreamToResponse({ response: res, stream: result.stream });
           return json(res, 200, { ok: true, result });

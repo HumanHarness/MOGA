@@ -104,6 +104,7 @@
         "ops/media-later.ts",
         "ops/media-state.ts",
         "ops/media-used.ts",
+        "ops/media-missing.ts",
         "ops/open-link.ts",
         "ops/review.ts",
         "ops/plays.ts",
@@ -234,6 +235,7 @@
         "ops/sound-mix.ts",
         "ops/sound-tracks.ts",
         "ops/frame-grab.ts",
+        "ops/capture-mac.ts",
         "ops/chromium.ts"
       ],
       "dependsOn": ["DP1", "DP2"],
@@ -255,7 +257,7 @@
       "fr": "Tell whether a project is ready for a person, and catch unintended visual change.",
       "dp": "DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report.",
       "level": 5,
-      "modules": ["ops/verify.ts", "ops/compare.ts", "ops/code-rules.ts"],
+      "modules": ["ops/verify.ts", "ops/golden.ts", "ops/compare.ts", "ops/code-rules.ts"],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP10"],
       "children": [
         {

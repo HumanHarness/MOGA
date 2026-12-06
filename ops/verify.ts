@@ -1,6 +1,7 @@
 // Verification (DP5): run the rules against a target and compare frames with goldens.
 // Data rules come from core/lint.ts; render rules from runtime/inspect.ts, injected into a stage page
 // so the stage itself never carries lint code.
+import { missingMedia } from './media-missing.ts';
 import { idsIn } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +19,7 @@ import { Library, regressionDoc, repeats, fingerprint, type Example } from './li
 import { runCodeRules } from './code-rules.ts';
 import { relPath } from './rel.ts';
 import { buildError } from './components.ts';
+import { goldenPath, readGolden, writeGolden } from './golden.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
@@ -160,6 +162,27 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         fix: 'Name a file search kind media lists (its address), or import_file it first.',
         layer: l.id,
       });
+  // a file the project has, gone from where it was (missing_media): it shows nothing until relinked
+  // (the compiled layers name files by where they are, as the stage asks for them: /media/… or a linked video's path)
+  const gone = new Map(missingMedia(ctx.project).flatMap((m) => [[m.src, m] as const, [m.linked ? m.path : '/' + m.path, m] as const]));
+  const namesIn = (v: unknown, out: string[] = []): string[] => {
+    if (typeof v === 'string') out.push(v);
+    else if (Array.isArray(v)) v.forEach((x) => namesIn(x, out));
+    else if (v && typeof v === 'object') Object.values(v).forEach((x) => namesIn(x, out));
+    return out;
+  };
+  if (gone.size)
+    for (const l of layersOf(c)) {
+      const hit = [...new Set(namesIn(l.props).flatMap((s) => (gone.has(s) ? [gone.get(s)!] : [])))];
+      for (const m of hit)
+        issues.push({
+          rule: 'media/missing',
+          severity: RULES['media/missing'].sev,
+          message: `${m.name} (${m.src}) is missing: it was at ${m.path}`,
+          fix: m.from ? `refetch_media ${m.src}, or relink_media it to a file.` : `relink_media ${m.src} to the file (path, or data with name).`,
+          layer: l.id,
+        });
+    }
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
   // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering
@@ -236,17 +259,17 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
     for (const theme of ['light', 'dark'] as const) {
       const files = await ctx.renderer.stills(tg, frames, { theme, outDir: path.join(ciDir, 'frames', key) });
       for (const f of files) {
-        const g = path.join(ctx.project.dir, 'golden', key, path.basename(f.file));
+        const g = goldenPath(path.join(ctx.project.dir, 'golden', key), f.file);
         if (i.update || !fs.existsSync(g)) {
-          fs.mkdirSync(path.dirname(g), { recursive: true });
-          fs.copyFileSync(f.file, g);
+          if (i.update && g.endsWith('.png')) fs.rmSync(g);
+          writeGolden(f.file, i.update ? g.replace(/\.png$/, '.webp') : g);
           continue;
         }
-        const A = PNG.sync.read(fs.readFileSync(g)),
-          B = PNG.sync.read(fs.readFileSync(f.file));
-        const D = new PNG({ width: A.width, height: A.height });
-        const n = A.width === B.width && A.height === B.height ? pixelmatch(A.data, B.data, D.data, A.width, A.height, { threshold: 0.1 }) : A.width * A.height;
-        const ratio = n / (A.width * A.height);
+        const B = PNG.sync.read(fs.readFileSync(f.file));
+        const A = readGolden(g, B.width, B.height, PNG.sync);
+        const D = new PNG({ width: B.width, height: B.height });
+        const n = A ? pixelmatch(A, B.data, D.data, B.width, B.height, { threshold: 0.1 }) : B.width * B.height;
+        const ratio = n / (B.width * B.height);
         // 0.3%: Chromium on macOS anti-aliases small CJK text differently from Linux (up to 0.22% of a frame);
         // a real change to layout or colour moves far more than that
         if (ratio > 0.003) {

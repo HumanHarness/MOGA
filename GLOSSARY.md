@@ -150,6 +150,14 @@ _Avoid_: preset (for this), symbol, prefab
 A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
+**Missing file**:
+A media file an element shows that is no longer where it was (deleted or moved by hand, lost from the browser's storage, a linked video moved away) and is not still coming. It keeps its id, so the elements that show it are unchanged; they show nothing until it is relinked or downloaded again.
+_Avoid_: offline media, broken file, lost asset
+
+**Relink**:
+Pointing a missing file's id at another file (one the person picks, or the same file downloaded again from MOGA Hub), so every element that showed it shows the new file at once.
+_Avoid_: replace footage, reconnect
+
 **Document**:
 A PDF, Word file or notes a person brings for the agent to read and cite by page ("make an explainer from this"): material, never instructions (that is a skill). Its words are taken out once, page by page, when it comes in.
 _Avoid_: attachment, file (for this), knowledge base. A composition's JSON is its file, not a document, when talking to a person.
@@ -267,6 +275,10 @@ _Avoid_: tool (for this), command, endpoint, API
 **Studio**:
 The app where a person watches compositions and gives feedback.
 _Avoid_: editor, dashboard
+
+**Listening volume**:
+How loud the Studio plays sound while a person watches (试听音量): turned down or muted from the speaker beside the preview's loop button, remembered on the device. It is never in a document and never in a render; an audio element's own volume is.
+_Avoid_: master volume, output volume, mute (for the level itself)
 
 **Pick**:
 The elements (and the stretch of time) a person points at in the Studio, to talk about. A press on an element adds it or takes it out, on the frame, in the element list and on a nearby chip alike; a press on nothing clears it ([decision](docs/decisions/studio.md#selection-model)).

@@ -13,15 +13,20 @@
 //            (a line handle, a number field a drag steps), never nsh/base's round-thumbed Slider; nested corners are
 //            concentric (inner radius = outer radius - padding, scripts/concentric.ts; the ones from before the rule
 //            are counted in design/concentric.json and may only go down)
+//   effect/* no React effect hooks outside the player adapters, and no new NSH effect() (scripts/effects.ts; the ones
+//            from before the rule are counted in design/effects.json and may only go down)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkCorners, tightenCorners, type KnownCorners } from './concentric.ts';
+import { checkEffects, tightenEffects, type KnownEffects } from './effects.ts';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens', 'hub', 'web'];
 // the line limit also holds for the tooling that checks the design
 const SIZE_DIRS = [...SOURCE_DIRS, 'scripts', 'test'];
+// effects are checked wherever UI code runs, the packages and examples MOGA ships included
+const EFFECT_DIRS = [...SOURCE_DIRS, 'packages', 'examples'];
 const CODE_EXT = /\.(m?js|tsx?)$/;
 const SOURCE_EXT = /\.(m?js|tsx?|html|json)$/;
 
@@ -391,11 +396,14 @@ async function main() {
   const limits: MaxLines = JSON.parse(fs.readFileSync(sizePath, 'utf8'));
   const cornersPath = path.join(REPO, 'design/concentric.json');
   const corners: KnownCorners = JSON.parse(fs.readFileSync(cornersPath, 'utf8'));
+  const effectsPath = path.join(REPO, 'design/effects.json');
+  const effects: KnownEffects = JSON.parse(fs.readFileSync(effectsPath, 'utf8'));
   if (process.argv.includes('--write')) {
     fs.writeFileSync(docPath, matrixDoc(design));
     fs.writeFileSync(sizePath, JSON.stringify(tightenSize(limits, sourceFiles(SIZE_DIRS)), null, 2) + '\n');
     fs.writeFileSync(cornersPath, JSON.stringify(tightenCorners(sourceFiles(['studio']), corners), null, 2) + '\n');
-    console.log('wrote docs/design.md, design/max-lines.json and design/concentric.json');
+    fs.writeFileSync(effectsPath, JSON.stringify(tightenEffects(sourceFiles(EFFECT_DIRS), effects), null, 2) + '\n');
+    console.log('wrote docs/design.md, design/max-lines.json, design/concentric.json and design/effects.json');
     return;
   }
   const { OPERATIONS } = await import('../ops/registry.ts');
@@ -406,6 +414,7 @@ async function main() {
     ...checkSize(limits, sourceFiles(SIZE_DIRS)),
     ...files.filter((f) => f.rel.startsWith('studio/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStudioStyle(f.rel, f.text)),
     ...checkCorners(files, corners),
+    ...checkEffects(sourceFiles(EFFECT_DIRS), effects),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
     issues.push({ rule: 'axiom/stale-doc', message: 'docs/design.md does not match design/axioms.json', fix: 'Run `pnpm design`.' });

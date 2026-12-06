@@ -1,180 +1,147 @@
-// Baked stretches of a film (docs/decisions/studio.md, heavy windows): where drawing the page live is too heavy to keep
-// up (a camera flying through depth of field), the stretch's frames are rendered ahead of time, frame-exact, and
-// playing draws those pictures over the stage instead of painting the page. Paused or scrubbed, the page paints as
-// ever: picking, selecting and editing never see them.
+// Baked seconds of a film (docs/decisions/studio.md#baked-frames): seconds rendered ahead on this computer, frame-exact,
+// kept as one video each (HEVC on a Mac, H.264 elsewhere) (ops/registry/bake.ts), which playing shows over the stage instead of painting the page.
+// Paused or scrubbed, the page paints as ever: picking, selecting and editing never see them.
 //
-// baked/index.json (scripts/bake-heavy.ts): { version: 2, stretches: [{ from, to }] (frames), frames: [key] }, each
-// frame a JPEG at baked/frames/<key>.jpg, keyed by what it shows (core/bake-key.ts). A frame counts only while its key
-// is the frame's key now, so after an edit the frames it touched play live until baked again. A stretch plays baked
-// only along runs of half a second or more of baked frames, entered once its first picture is in and left at its end,
-// never baked and live frame by frame (a held picture stands in for one that is late).
-//
-// Read ahead as WeftCut's preview reads its proxies: the playhead's frame first, then the frames after it, in a ring
-// sized for the device (runtime/frame-budget.ts); a frame behind the playhead is let go at once. Pictures are decoded
-// off the page's thread (createImageBitmap) to the size the stage shows, never larger than the film.
-import { bakeFrameKeyer } from '../core/bake-key.ts';
+// out/baked/index.json: { version: 3, segments: [key] }, each out/baked/<key>.mp4, keyed by the keys of the frames it
+// holds (core/bake-key.ts). A second counts only while its key is the second's key now, so after an edit the seconds
+// it touched play live until baked again. Seconds are decoded by the platform's video decoder in the page
+// (runtime/footage.ts, WebCodecs, the clip layers' own player): the second playing and the next, opened ahead, so the
+// next one's first frame is out when the playhead gets there. A frame not decoded in time keeps the one before it on
+// screen (never a live frame between two baked ones); a second whose video is not open yet plays live.
+import { bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
-import { frameBudget, bakedPlayed, bakedPlaying } from './frame-budget.ts';
+import { Footage } from './footage.ts';
+import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
-type Index = { version: 2; stretches: { from: number; to: number }[]; frames: string[] };
-type Run = { from: number; to: number; keys: string[] };
-
-// a run shorter than this plays live: switching for a few frames costs more than it saves
-const MIN_RUN_S = 0.5;
-// read ahead of a run this long before it starts, so its first frames are in when the playhead gets there
-const LEAD_S = 2;
-const FETCHES = 3;
+type Index = { version: 3; segments: string[] };
+// how often the stage looks again for seconds baked since (the Studio bakes while the preview is open)
+const LOOK_MS = 1000;
 
 export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) {
-  let index: Promise<Index | null> | null = null;
-  let runs: Run[] = [];
   let fps = 30;
-  let size = { w: 0, h: 0 };
+  /** each second's segment key when it is baked as the film is now, else null */
+  let seconds: (string | null)[] = [];
+  let compiled: { c: Compiled; theme: string } | null = null;
+  /** each second's segment key as the film is now, worked out once per use() */
+  let keys: string[] = [];
+  let looked = 0;
   let gen = 0;
-  const ring = new Map<number, ImageBitmap | null>(); // null: on its way
-  let inRun: Run | null = null;
+  const open = new Map<number, { key: string; f: Footage | null; ready: boolean }>();
   let canvas: HTMLCanvasElement | null = null;
-  let drawn = -1;
+  let inRun = false;
   let on = false;
 
-  const runAt = (n: number) => runs.find((r) => n >= r.from && n < r.to);
-  const keyOf = (n: number) => {
-    const r = runAt(n);
-    return r?.keys[n - r.from];
-  };
-  function drop(n: number) {
-    const b = ring.get(n);
-    if (b) b.close();
-    ring.delete(n);
+  function close(s: number) {
+    open.get(s)?.f?.close();
+    open.delete(s);
   }
-  function clear() {
-    gen++;
-    for (const n of ring.keys()) drop(n);
+  function closeAll() {
+    for (const s of open.keys()) close(s);
   }
-  // the frames to hold from n on: the run n is in (or the next one within LEAD_S), from n, as many as the budget holds
-  function wanted(n: number): number[] {
-    const r = runs.find((x) => n < x.to && n >= x.from - LEAD_S * fps);
-    if (!r) return [];
-    const from = Math.max(n, r.from);
-    const { frames } = frameBudget(size.w, size.h, fps);
-    return Array.from({ length: Math.min(frames, r.to - from) }, (_, k) => from + k);
-  }
-  function pump(n: number) {
-    const want = wanted(n);
-    const keep = new Set(want);
-    for (const k of ring.keys()) if (!keep.has(k) && k !== drawn) drop(k);
-    let busy = [...ring.values()].filter((b) => b === null).length;
-    const g = gen;
-    for (const k of want) {
-      if (busy >= FETCHES) break;
-      if (ring.has(k)) continue;
-      const key = keyOf(k);
-      if (!key) continue;
-      ring.set(k, null);
-      busy++;
-      void fetch(local(`/baked/frames/${key}.jpg`))
-        .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
-        .then((blob) => createImageBitmap(blob, { resizeWidth: size.w, resizeHeight: size.h, resizeQuality: 'high' }))
-        .then(
-          (b) => {
-            if (g !== gen || !ring.has(k)) return b.close();
-            ring.set(k, b);
-            pump(n);
-          },
-          () => {
-            if (g === gen) ring.delete(k);
-          },
-        );
+  /** Opens second s's video (once), and asks for its frame k so it is decoded by the time it shows. */
+  function want(s: number, k = 0) {
+    const key = seconds[s];
+    if (!key) return null;
+    let o = open.get(s);
+    if (o && o.key !== key) {
+      close(s);
+      o = undefined;
     }
+    if (!o) {
+      const g = gen;
+      const entry = { key, f: null as Footage | null, ready: false };
+      open.set(s, entry);
+      void Footage.open(`out/baked/${key}.mp4`, fps).then((f) => {
+        if (g !== gen || open.get(s) !== entry) return f?.close();
+        entry.f = f;
+        entry.ready = true;
+        f?.frame(k);
+      });
+      return null;
+    }
+    return o.ready ? o.f : null;
   }
   function hide() {
     if (inRun) bakedPlayed();
-    inRun = null;
-    drawn = -1;
+    inRun = false;
     if (canvas) canvas.style.display = 'none';
   }
-  function draw(n: number, b: ImageBitmap) {
+  function draw(frame: VideoFrame) {
     if (!canvas) {
       canvas = document.createElement('canvas');
       canvas.className = 'baked';
       canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;z-index:2147483646;pointer-events:none';
       stage.appendChild(canvas);
     }
-    if (canvas.width !== b.width || canvas.height !== b.height) [canvas.width, canvas.height] = [b.width, b.height];
-    canvas.getContext('2d')!.drawImage(b, 0, 0);
+    const w = frame.displayWidth,
+      h = frame.displayHeight;
+    if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
+    canvas.getContext('2d')!.drawImage(frame, 0, 0);
     canvas.style.display = '';
-    if (drawn >= 0 && drawn !== n) drop(drawn);
-    drawn = n;
   }
-  // the size pictures are decoded to: the stage's on the screen, in device pixels, up to the film's, within the budget
-  function measure(c: Compiled) {
-    const r = stage.getBoundingClientRect();
-    const w = Math.min(c.meta.width, Math.round((r.width || c.meta.width) * (window.devicePixelRatio || 1)));
-    const scale = frameBudget(w, Math.round((w * c.meta.height) / c.meta.width), fps).scale;
-    size = { w: Math.max(2, Math.round(w * scale)), h: Math.max(2, Math.round((w * scale * c.meta.height) / c.meta.width)) };
+  async function look() {
+    looked = Date.now();
+    const mine = gen;
+    const ix = (await fetch(local('/baked/index.json'), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)) as Index | null;
+    if (mine !== gen || !compiled) return;
+    const have = new Set(ix?.version === 3 ? ix.segments : []);
+    seconds = keys.map((k) => (have.has(k) ? k : null));
+  }
+  /** Looks at the index again at most once a LOOK_MS: the Studio bakes seconds while this stage is open. */
+  function lookAgain() {
+    if (on && compiled && Date.now() - looked > LOOK_MS) void look();
   }
 
   return {
-    /** Picks the runs of frames baked from this document and theme as it is now; for the preview (live) only. */
+    /** Picks the seconds baked from this document and theme as it is now; for the preview (live) only. */
     async use(c: Compiled, theme: string, live = on) {
       hide();
-      clear();
-      runs = [];
+      gen++;
+      closeAll();
+      seconds = [];
       on = live;
-      const mine = gen;
-      if (!on) return;
-      index ??= fetch(local('/baked/index.json'))
-        .then((r) => (r.ok ? r.json() : null))
-        .then((x: Index | null) => (x?.version === 2 ? x : null))
-        .catch(() => null);
-      const ix = await index;
-      if (!ix || mine !== gen) return;
-      fps = c.meta.fps;
-      const have = new Set(ix.frames);
-      const key = bakeFrameKeyer(c, theme);
-      for (const s of ix.stretches) {
-        let run = null as Run | null;
-        for (let n = Math.max(0, s.from); n < Math.min(s.to, c.frames); n++) {
-          const k = key(n);
-          if (have.has(k)) {
-            if (run?.to === n) {
-              run.to++;
-              run.keys.push(k);
-            } else {
-              run = { from: n, to: n + 1, keys: [k] };
-              runs.push(run);
-            }
-          } else run = null;
-        }
-      }
-      runs = runs.filter((r) => r.to - r.from >= MIN_RUN_S * fps);
-      measure(c);
+      compiled = live ? { c, theme } : null;
+      if (!live) return;
+      fps = Math.round(c.meta.fps);
+      const key = bakeSegmentKeyer(c, theme);
+      keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
+      await look();
     },
     /** Playing at t: draws the baked frame over the page and says so, or says the page must paint. */
     frame(t: number): boolean {
-      if (!runs.length) return false;
+      lookAgain();
+      if (!seconds.length) return false;
       const n = Math.round(t * fps);
-      pump(n);
-      const r = runAt(n);
-      if (!r) {
+      const s = Math.floor(n / fps);
+      // the next second opens now, so its decoder is going before the playhead reaches it
+      want(s + 1);
+      for (const k of open.keys()) if (k < s || k > s + 1) close(k);
+      const f = want(s, n - s * fps);
+      const got = f?.frame(n - s * fps);
+      if (!got) {
+        // between two baked frames a late one keeps the last on screen; anywhere else the page paints
+        if (inRun && seconds[s]) return true;
         hide();
         return false;
       }
-      const b = ring.get(n);
-      if (inRun !== r) {
-        // a run is entered on a frame whose picture is in; until then the page paints
-        if (!b) return false;
-        hide();
-        inRun = r;
+      if (!inRun) {
+        inRun = true;
         bakedPlaying();
       }
-      if (b) draw(n, b);
+      draw(got.frame);
       return true;
     },
-    /** Not playing: the page paints; near a run, its first frames are read so playing on enters it at once. */
+    /** Not playing: the page paints; the second at t is opened so playing on starts baked, and the index looked at again. */
     stop(t?: number) {
       hide();
-      if (t !== undefined && runs.length) pump(Math.round(t * fps));
+      lookAgain();
+      if (t === undefined || !seconds.length) return;
+      const n = Math.round(t * fps),
+        s = Math.floor(n / fps);
+      for (const k of open.keys()) if (k !== s && k !== s + 1) close(k);
+      want(s, n - s * fps);
     },
   };
 }

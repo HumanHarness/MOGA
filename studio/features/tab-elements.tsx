@@ -24,11 +24,13 @@ import { composition, playhead, playing, selection, timeline } from '../store';
 import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
-import { elementsOf, openLayer, pickLayer, pickScene, secondPress, toggleLayer } from './feedback';
+import { secondPress } from './double-press';
+import { elementsOf, openLayer, pickLayer, pickScene, toggleLayer } from './feedback';
 import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
 import { layerFocus } from './layer-focus';
 import { LookButton } from './visibility';
+import { missingOf, openMissing } from './missing';
 import { iconOfTrack, trackLabel } from './labels';
 import { colorsOf, drawn, hovered, type Near } from './preview-stage';
 import { peek } from './peek';
@@ -228,7 +230,12 @@ export function ElementList() {
                       tooltip={<Hint>{r.removed ? tr('preview.element_removed', { name: r.name }) : r.name}</Hint>}
                       testID={`element-row-${r.id}`}
                     >
-                      <Icon name={r.icon} size={16} tone={LOOK[r.look].ink} />
+                      {/* folded to icons, an element whose file is missing shows the broken link instead of its kind */}
+                      {iconsOnly() && !r.removed && composition() && missingOf(composition()!, r.id) ? (
+                        <Icon name="unlink" size={16} tone="bad-foreground" />
+                      ) : (
+                        <Icon name={r.icon} size={16} tone={LOOK[r.look].ink} />
+                      )}
                       <If when={!iconsOnly()}>
                         <Text
                           class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${status(r) ? LOOK[DIFF_LOOK[status(r)!]].on : 'text-foreground'}`}
@@ -241,6 +248,17 @@ export function ElementList() {
                     {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
                     <If when={!r.inline && !r.removed && !iconsOnly()}>
                       <LookButton layer={r.id} name={r.name} />
+                    </If>
+                    {/* its file is not there: a broken link that opens the list of missing files at it (missing.tsx) */}
+                    <If when={!r.removed && !iconsOnly() && composition() && missingOf(composition()!, r.id)}>
+                      <IconButton
+                        icon="unlink"
+                        tone="bad-foreground"
+                        size="sm"
+                        label={tr('missing.element', { name: r.name })}
+                        onPress={() => openMissing(missingOf(composition()!, r.id)!.src)}
+                        testID={`element-missing-${r.id}`}
+                      />
                     </If>
                     {/* a nested composition opens in a tab of its own */}
                     <If when={r.nested && !iconsOnly()}>

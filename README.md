@@ -163,11 +163,11 @@ This promo opener was made end to end by an agent with MOGA: real footage, music
 
 ## The Studio
 
-The Studio is where a person watches and judges. Play the video, click or circle what you mean on the frame (the elements drawn nearby are one press away) and set the stretch it is about, then say good or bad with one line of why. Talk to the agent about what you're looking at: `@` a scene, track or layer, `/mark`, `/fix-notes`. The desktop app is native ([NSH](https://nsh.dev)); only the preview is a web view, and it is the render stage itself, so what you see is what renders.
+The Studio is where a person watches and judges. Play the video, click or circle what you mean on the frame (the elements drawn nearby are one press away) and set the stretch it is about, then say good or bad with one line of why. Talk to the agent about what you're looking at: `@` a composition, element or asset, `/mark`, `/fix-notes`. The desktop app is native ([NSH](https://nsh.dev)); only the preview is a web view, and it is the render stage itself, so what you see is what renders.
 
 ### The workspace
 
-Chat with the agent on the left, the preview in the middle, and History (feedback and changes) on the right. What the agent changed in a reply waits for your OK.
+Chat with the agent on the left and the preview in the middle, with a column beside it for the open tabs and the composition's elements. There is no timeline panel: you pick elements and moments on the preview itself. History (feedback and changes) opens when you need it. What the agent changed in a reply waits for your OK.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
@@ -199,6 +199,15 @@ Type @ to bring in what is on screen, open tabs, feedback, assets, code or skill
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/mention-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/mention-en-light.webp" alt="@ anything" width="100%">
+</picture>
+
+### The composition's elements, top to bottom
+
+Under the tabs beside the preview, the composition's own elements are listed in the order they come on, each with its kind's icon and colour. Rest on a row and the preview outlines it; press it to pick it, as a click on the frame does; a nested composition opens in its own tab.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/elements-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/elements-en-light.webp" alt="The composition's elements" width="100%">
 </picture>
 
 ### Pick an element on the frame
@@ -298,6 +307,20 @@ From the history, a whole step of agent changes before and after: both versions 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-en-light.webp" alt="Compare a whole step" width="100%">
+</picture>
+
+### Marketplace
+
+The same Marketplace as [trymoga.app/market](https://trymoga.app/en/market): projects, bundles, components, skills, colour looks, design tokens, rules, pictures, video, music and sound effects. Preview first, import with one press; a project opens in its own window, and your own project or items publish from here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/market-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/market-en-light.webp" alt="Marketplace" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/market-projects-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/market-projects-en-light.webp" alt="Projects in the Marketplace" width="100%">
 </picture>
 
 ### Library

@@ -146,6 +146,8 @@ export function IconButton(props: {
   disabled?: boolean;
   /** sm 32 px, md 40 px, lg 44 px (a finger's: ui/touch.ts). */
   size?: 'sm' | 'md' | 'lg';
+  /** The icon's own colour on a standard button, when it warns (a file that is missing). */
+  tone?: Tone;
   onPress?: () => void;
   testID?: string;
 }) {
@@ -158,7 +160,8 @@ export function IconButton(props: {
         : v() === 'tonal'
           ? 'bg-secondary hover:bg-secondary/80 active:bg-secondary/70'
           : 'hover:bg-accent active:bg-muted';
-  const tone = (): Tone => (props.selected || v() === 'filled' ? 'primary-foreground' : v() === 'tonal' ? 'secondary-foreground' : 'muted-foreground');
+  const tone = (): Tone =>
+    props.selected || v() === 'filled' ? 'primary-foreground' : v() === 'tonal' ? 'secondary-foreground' : (props.tone ?? 'muted-foreground');
   const box = props.size === 'sm' ? 'h-8 w-8' : props.size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
   return (
     <BaseButton

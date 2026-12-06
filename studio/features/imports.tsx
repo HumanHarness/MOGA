@@ -180,30 +180,35 @@ async function tellImported(w: Win, got: Imported[]) {
 }
 
 /** A file to send: a browser File reads a part at a time; anything else is read once. */
-type Source = { size?: number; slice?: (a: number, b: number) => Blob; arrayBuffer: () => Promise<ArrayBuffer> };
-/** Sends a file part by part, then has import_file take it. */
-async function sendFile(name: string, file: Source, p: Progress): Promise<Imported> {
-  p.state('sending');
+export type Source = { size?: number; slice?: (a: number, b: number) => Blob; arrayBuffer: () => Promise<ArrayBuffer> };
+/** Sends a file's bytes for an operation that takes them (import_file, relink_media): a small one as data, a large one a
+ * part at a time first (upload_part), so what has gone through moves the bar and nothing holds the whole file as
+ * text. What to add to the operation's input. */
+export async function sendBytes(file: Source, p?: Progress): Promise<{ data: string } | { upload: string }> {
+  p?.state('sending');
   // only a browser File can be read a part at a time; anything else is read whole, once
   const whole = typeof file.slice === 'function' && typeof file.size === 'number' ? null : new Uint8Array(await file.arrayBuffer());
   const size = whole ? whole.length : file.size!;
-  p.at(0, size);
+  p?.at(0, size);
   const part = async (a: number, b: number) => (whole ? whole.subarray(a, b) : new Uint8Array(await file.slice!(a, b).arrayBuffer()));
   if (size <= PART) {
     const data = base64(await part(0, size));
-    p.at(size);
-    p.state('saving');
-    return op<Imported>('import_file', { name, data });
+    p?.at(size);
+    return { data };
   }
-  // a part a time: what has gone through moves the bar, and nothing holds the whole file as text
   const upload = newId();
   for (let at = 0; at < size; at += PART) {
     const end = Math.min(size, at + PART);
     await op('upload_part', { upload, offset: at, data: base64(await part(at, end)) });
-    p.at(end);
+    p?.at(end);
   }
+  return { upload };
+}
+/** Sends a file part by part, then has import_file take it. */
+async function sendFile(name: string, file: Source, p: Progress): Promise<Imported> {
+  const sent = await sendBytes(file, p);
   p.state('saving');
-  return op<Imported>('import_file', { name, upload });
+  return op<Imported>('import_file', { name, ...sent });
 }
 
 /** Brings files into the project, each by what it is (the server decides): media, an asset, a package, a skill. All

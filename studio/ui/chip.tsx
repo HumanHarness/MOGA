@@ -73,7 +73,8 @@ export function Chip(props: {
    * beside it (40 px, ui/control.ts), in a row of controls such as the play bar. lg: at least 44 px tall, its ✕ 44 px
    * wide, for a finger (ui/touch.ts). */
   size?: 'sm' | 'md' | 'lg';
-  /** What a chip that shows only an icon and a figure says in words: read out, and shown on hover. */
+  /** What a chip that shows only an icon and a figure (or only an icon: an empty label) says in words: read out, and
+   * shown on hover. */
   hint?: string;
   /** A value the chip holds too (how far a wipe goes): pressed and dragged sideways, the chip sets it, and a tap is a
    * press. The value is the chip's figure (`count`) while it is shown. */
@@ -99,11 +100,13 @@ export function Chip(props: {
       ) : props.mark ? (
         <View class="shrink-0">{props.mark}</View>
       ) : null}
-      <Text
-        class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
-      >
-        {props.label}
-      </Text>
+      {props.label ? (
+        <Text
+          class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
+        >
+          {props.label}
+        </Text>
+      ) : null}
       {props.colors?.length ? (
         // by the label's first line, as the icon is
         <View class="h-(--type-body-small-line) shrink-0 justify-center">
@@ -196,7 +199,13 @@ export function Chip(props: {
       {body}
     </Button>
   ) : (
-    <View ref={spot(props.testID)} testID={props.testID} accessibilityLabel={props.hint} class="max-w-full min-w-0">
+    <View
+      ref={spot(props.testID)}
+      testID={props.testID}
+      accessibilityLabel={props.hint}
+      tooltip={props.hint ? <Hint>{props.hint}</Hint> : undefined}
+      class="max-w-full min-w-0"
+    >
       {body}
     </View>
   );

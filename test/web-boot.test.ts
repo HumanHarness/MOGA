@@ -103,6 +103,94 @@ test('a hard reload (Shift+F5) starts too: the page loaded past the service work
   }
 });
 
+test(
+  "the start project's folder without its moga.json (gone while its other files stayed) starts with one again, not a start that fails on every load",
+  { timeout: 120_000 },
+  async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const started = () =>
+      page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, {
+        timeout: 60_000,
+      });
+    await page.goto(base);
+    await started();
+    // what a stored start project looked like: a file of its own left, its moga.json gone
+    await page.evaluate(async () => {
+      const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
+      const w = await (await d.getFileHandle('left.txt', { create: true })).createWritable();
+      await w.write('left');
+      await w.close();
+      await d.removeEntry('moga.json');
+    });
+    await page.reload();
+    try {
+      await started();
+    } catch {
+      const step = await page.evaluate(() => document.getElementById('moga-boot-log')?.textContent?.trim());
+      assert.fail(`the page never started (the loading tile says "${step}")`);
+    }
+    const meta = await page.evaluate(async () => {
+      const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
+      return (await (await d.getFileHandle('moga.json')).getFile()).text();
+    });
+    assert.ok(JSON.parse(meta).name, meta);
+    await context.close();
+  },
+);
+
+test('the start project deleted from another project stays deleted: nothing writes its folder again, and the tab starts', { timeout: 120_000 }, async () => {
+  // formal/opfs/OpfsMirror.tla's path: the start project's context stays after it is deleted, and a write through it
+  // (a new chat) brought its folder back with no moga.json
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const started = () => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 60_000 });
+  const op = (name: string, input: object, at = '') =>
+    page.evaluate(
+      async ([n, i, a]) =>
+        (await fetch(`${a}/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
+      [name, input, at] as const,
+    ) as Promise<{ ok: boolean; result: any; error?: string }>;
+  const stored = () =>
+    page.evaluate(async () => {
+      const out: string[] = [];
+      const walk = async (d: FileSystemDirectoryHandle, at: string): Promise<void> => {
+        for await (const [n, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>)
+          if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, `${at}${n}/`);
+          else out.push(`${at}${n}`);
+      };
+      await walk(await navigator.storage.getDirectory(), '');
+      return out.filter((f) => f.startsWith('moga/project/'));
+    });
+  await page.goto(base);
+  await started();
+  const starter = (await op('list_projects', {})).result.find((p: { dir: string }) => p.dir === '/moga/project');
+  const other = (await op('new_project', { name: 'Other' })).result;
+  assert.ok((await op('delete_project', { id: starter.id, trash: false, close: true }, `/p/${other.id}`)).ok);
+  const chat = await op('new_chat', {});
+  assert.equal(chat.ok, false);
+  assert.match(chat.error!, /was deleted/);
+  // the mirror runs every second
+  await page.waitForTimeout(2500);
+  assert.deepEqual(await stored(), []);
+  await page.reload();
+  await started();
+  await context.close();
+});
+
+test('a start that fails from a link offers the start screen as well as Reload', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  // an error while the page starts, as a link that cannot open threw one on every load
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => void Promise.reject(new Error('broken'))));
+  await page.goto(`${base}?open=${encodeURIComponent('https://hub.trymoga.app/v1/blobs/x')}`);
+  const home = page.locator('#moga-boot-home');
+  await home.waitFor({ state: 'visible', timeout: 30_000 });
+  await home.click();
+  await page.waitForURL((u) => u.pathname === '/' && !u.search);
+  await context.close();
+});
+
 test("the phone app's engine page starts MOGA and answers what the app asks, in the app's messages", { timeout: 120_000 }, async () => {
   const page = await browser.newPage();
   const errors: string[] = [];

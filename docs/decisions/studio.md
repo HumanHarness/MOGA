@@ -76,7 +76,7 @@ _Accepted 2026-12-05._
 There is one pick (what is selected), and every place that shows elements shows it and changes it the same way:
 
 - **A press toggles.** A press on an element adds it to the pick; a press on one already picked takes it out. The same on the frame (a click on what is drawn there), on its row in the tab column's element list, and on its chip under 附近 in the selection toolbar. A box or a lasso adds what it circles too. _Changed 2026-12-05, replacing "a click picks anew, Shift or ⌘ adds" and the 点击只选一个 / 点击追加选中 switch by the play bar (`moga.pickMode`), which is gone: with one rule there is nothing to switch, and on an iPad there is no Shift._
-- **A press on nothing clears.** A press on empty space in the frame lets everything go, as Esc and the toolbar's ✕ do. A tap on the empty space around the frame is play/pause and leaves the pick alone ([moving time](#no-timeline), #462). Option (Alt) on the frame still picks the one element alone, and again the one beneath it; a double click still opens the element.
+- **A press on nothing clears.** A press on empty space in the frame lets everything go, as Esc and the toolbar's ✕ do. A tap on the empty space around the frame is play/pause and leaves the pick alone ([moving time](#no-timeline), #462). Option (Alt) on the frame still picks the one element alone, and again the one beneath it; a double click still opens the element, or, when the element lies in a composition nested in the one shown, that composition, one level in as a group is entered in Figma. A double click is two presses within 500 ms of each other, counted from press to press as the systems count one, and near each other (8 pt with a mouse, 32 pt with a finger, whose tap may also drift 12 pt before it is a marquee); a touch screen reports every tap as one click, so the library and the element list count their presses the same way, and a double tap on a library item opens it in its tab as the open button does (`studio/features/double-press.ts`).
 - **In sync both ways.** The element list lights every picked element, however it was picked (a click, a box, a chip), and the frame outlines every element picked from the list or a chip.
 - **已选 over 附近: a chip moves between them.** Under the path the toolbar shows two rows of chips: 已选, every picked element (a check on the selected tone), and under it 附近, the elements drawn nearest the pick and not in it (in their kind's colour and icon). A press on a 附近 chip adds its element and the chip goes up to 已选; a press on an 已选 chip takes it out and it comes back down to 附近, where it stood (one never offered there goes after the rest). The last picked element's chip does not take it out, since that would close the toolbar with its words. A press keeps every other 附近 chip where it was and adds what is near the grown pick after them; a pick changed anywhere else, or another frame, asks for the row again. The path no longer names the picked elements (N 个组件 …, the element): the 已选 row does, so it shows only where they are (the group, the composition) or a frame or a stretch. The chips are the chip component's small density (`size="sm"`) on every platform, as asked on an iPad, where they had been 44 pt. _Changed 2026-12-05, replacing "Nearby chips stay put" (a pressed chip lit in place and the path naming the pick): the pick was said twice, once in the path and once as lit chips, and what was picked was mixed in with what could be._
 - **The path stays on one line.** The toolbar's path (a frame or a stretch, the group, the composition) keeps to one line, each level cut short with …, so a pick that grows never resizes the toolbar or pushes the chips down.
@@ -119,3 +119,83 @@ It is its own thing beside the pick (`subject` in `studio/features/feedback.ts`)
 Costs: a comment meant for two elements on the frame is made by picking them first (a click each); 批注 no longer gathers them.
 
 Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, and no element at the root).
+
+## 8. Baked frames: the whole film, made ahead on the device, heaviest and nearest first
+
+<a id="baked-frames"></a>
+_Proposed 2026-12-06; supersedes #490's draft (lossless zstd frames). Measured on a MacBook Air M3 and in the cloud
+(no GPU), on `moga-promo` 42–46 s (240 frames, 1080p60) and five stress stretches (`scripts/stress-project.ts`)._
+
+**Need.** The preview plays a film at its own frame rate (60 for a 1080p60 film), on the device, after the first time
+everywhere, without the Studio's own UI ever waiting. Baking is never shipped in a project: each device makes its own,
+in its own cache, when it is quiet (`studio/background.ts`), and drops it when an edit changes a frame's key.
+
+**Order.** Every frame of the film is baked in the end. What goes first:
+
+1. frames just ahead of the playhead that this device cannot paint live at the film's rate (a frame that took longer
+   than 1000 / fps ms when it was last painted here);
+2. the other stretches it cannot paint live, nearest the playhead first;
+3. everything else, outward from the playhead, until the film is done.
+
+**Store: hardware video segments.** One HEVC (H.264 where HEVC is missing) segment per second of film, 4:2:0, one GOP,
+about 10–20 Mbit/s, encoded and decoded by the platform (VideoToolbox, Media Foundation, WebCodecs). Measured:
+
+| per 1080p frame, worst frame against the captured one | size     | worst PSNR | encode  | decode   |
+| ----------------------------------------------------- | -------- | ---------- | ------- | -------- |
+| zstd-1 bands, lossless (WeftCut's L2)                 | 37–1956K | lossless   | 4–25 ms | 11–17 ms |
+| JPEG q97 4:2:0 (#531's)                               | 58–581K  | 31.6 dB    |         | 10–47 ms |
+| HEVC 4:2:0 20 Mbit/s, VideoToolbox (M3)               | 26K      | 47.3 dB    | 170 fps | 240 fps  |
+| HEVC 4:2:0 10 Mbit/s, VideoToolbox (M3)               | 15K      | 45.3 dB    | 162 fps | 240 fps  |
+
+- A frame's picture is "visually lossless" (decided 2026-12-06 on side-by-side crops): 4:2:0 is accepted, though
+  saturated edges measure 41–42 dB and a 4K test pattern 31 dB. VideoToolbox on the M3 cannot encode 4:4:4 (its rext
+  profile gives 4:2:2 10-bit, no better here).
+- The whole 94 s film is about 85–150 MB, against 550–600 MB as JPEG or zstd.
+- Jumping to any frame in the app's process (AVFoundation, a fresh decode from the keyframe): 20 ms p50, 27 ms p95.
+  A player that keeps its decoder steps on without decoding again; to be measured in the real component.
+- JPEG 4:2:0 at q97 misses 45 dB on colourful detail (41.4 dB on a depth-of-field wall); #531's frames move to the
+  segments.
+
+**Capture (desktop): WKWebView, one per helper process, no waiting for the screen.** Each frame is painted with
+`renderFrameIndex(n)`, proved by a marker row and read back with `takeSnapshot` at full size (no screenshot):
+
+| capture on a MacBook Air M3 | waiting 2 animation frames | not waiting |
+| --------------------------- | -------------------------- | ----------- |
+| 1 view                      | 28 fps                     | 62 fps      |
+| 4 views in one process      | 59 fps                     | 98 fps      |
+| 4 processes, one view each  | 104 fps                    | **119 fps** |
+| 8 processes                 | 109 fps                    | 105 fps     |
+
+Not waiting gives the same pixels (240 of 240 frames identical, largest channel difference 0). Views in one process
+share its main thread (held up to 210 ms with four), so each view gets a process of its own; four is the M3's best.
+The pipeline is about 2× real time end to end (the capture is the bottleneck): the sample's 94 s in under a minute.
+The views must stay on screen (WebKit stops painting a covered view): small windows now, an occlusion switch to come.
+Windows (WebView2 with Windows.Graphics.Capture) is not measured yet.
+
+**The iPad (web).** No capture runs in the page (it would hold the UI), and WebKit has no HTML-in-Canvas yet, so the
+iPad paints live (decision of 2026-12-05: drop frames, never crash) and plays baked segments only where a desktop made
+them. Its WebKit plays 1080p60 HEVC and H.264 segments at 60 fps in Playwright's iPad profile (0 dropped frames).
+
+**Key.** A frame's key is `bakeFrameKeyer` (`core/bake-key.ts`, the render cache's `frameKeyer`); a segment is valid
+while every frame in it keeps its key, so an edit re-bakes only the seconds it touched.
+
+**Cache.** Files in the project's cache directory, beside the render cache; least recently used out, down to 90 % of a
+budget (10 % of the disk, 4–64 GiB); the open composition's current segments go last.
+
+**The module.** One owner per platform runs the queue (current > ahead > background): `want(range, priority)`,
+`show(n)`, `pause()`. On the desktop it is a helper process the app starts (the capture processes, the encoder, the
+files), and a native component laid over the stage shows the decoded frame (nsh native components, no JavaScript on the
+way). The stage only asks `show(n)` before it paints and hides the picture on any live draw.
+
+Benches: `bench/bake-mac/run.ts` (capture modes, encode, PSNR, decode, seek; macOS), `scripts/stress-project.ts`.
+
+## 9. No effects to sync state
+
+<a id="no-effects"></a>
+_Accepted 2026-12-06._
+
+UI state is derived or set where its cause is, never synced after the fact by an effect. A value that follows others is a `computed` (React: computed during render, `useMemo` when it is costly); what a press, a key or an answer causes happens in that handler or the op's `.then`; state that starts over when something changes is keyed by it; an event is a function call, never a signal written for an effect to read and clear. An effect runs after the change, so the UI draws once with the old value and again with the new one, a chain of them redraws once per link, and a reader cannot see from a handler what it sets off. Effects stay for what lives outside the UI: a timer, a subscription, a native, editor or player handle, each returning its cleanup.
+
+Costs: the Studio had 95 NSH `effect()` calls in 50 files and 47 `scopeEffect()` calls (`studio/scope.ts`, an effect per window) when the rule came in, many of them syncing state; they stay counted in `design/effects.json` and go as their files are touched, so for a while the code holds both ways. A real outside sync in a file with none needs its count raised in review, by hand.
+
+Enforced by: `scripts/effects.ts` in the design lint (`effect/nsh`: `effect()` and `scopeEffect()`, no file past its count in `design/effects.json`, lowered by `pnpm design`; `effect/react`: React's effect hooks only in `packages/player/react.ts` and `remotion.ts`); `test/effects-lint.test.ts`.
