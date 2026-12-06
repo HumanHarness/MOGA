@@ -229,6 +229,7 @@
         "ops/sound-mix.ts",
         "ops/sound-tracks.ts",
         "ops/frame-grab.ts",
+        "ops/capture-mac.ts",
         "ops/chromium.ts"
       ],
       "dependsOn": ["DP1", "DP2"],

@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import type { Operation } from '../operation.ts';
+import type { Context } from '../context.ts';
+import type { Compiled } from '../../core/types.ts';
+import { capture, stopCapture } from '../capture-mac.ts';
 import { bakeSeconds, bakeSegmentKeyer } from '../../core/bake-key.ts';
 import { S } from './inputs.ts';
 
@@ -26,10 +29,16 @@ function encodeArgs(): string[] {
   return encoder;
 }
 
-/** Encodes a second's frames (PNG files, in order) into one video at `out`, without holding up the server meanwhile;
- * `signal` ends ffmpeg. */
-function encode(files: string[], fps: number, out: string, signal?: AbortSignal): Promise<void> {
-  const args = ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-', ...encodeArgs()];
+/** Encodes a second's frames into one video at `out`, without holding up the server meanwhile: `input` says how they
+ * come (ffmpeg's input arguments), `feed` writes them, waiting while ffmpeg is behind; `signal` ends ffmpeg. */
+function encode(
+  input: string[],
+  fps: number,
+  out: string,
+  signal: AbortSignal | undefined,
+  feed: (write: (b: Buffer) => Promise<void>) => Promise<void>,
+): Promise<void> {
+  const args = ['-v', 'error', '-y', ...input, ...encodeArgs()];
   args.push('-pix_fmt', 'yuv420p', '-g', String(fps), '-an', '-movflags', '+faststart', '-f', 'mp4', out);
   return new Promise((resolve, reject) => {
     const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'], signal });
@@ -39,13 +48,48 @@ function encode(files: string[], fps: number, out: string, signal?: AbortSignal)
     ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`))));
     // EPIPE when ffmpeg ends early: its exit says why
     ff.stdin.on('error', () => {});
-    void (async () => {
-      for (const f of files) {
-        if (!ff.stdin.write(await fs.promises.readFile(f))) await new Promise((r) => ff.stdin.once('drain', r));
-      }
-      ff.stdin.end();
-    })().catch(reject);
+    const write = async (b: Buffer) => {
+      if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r));
+    };
+    feed(write).then(
+      () => ff.stdin.end(),
+      (e) => {
+        ff.kill();
+        reject(e);
+      },
+    );
   });
+}
+
+/** The stage's pages, one version of a composition each: moga-capture loads its views again for a new one. */
+const versions = new WeakMap<object, number>();
+let version = 0;
+
+/** Bakes frames [from, to) of the stage with moga-capture (ops/capture-mac.ts) into `out`; false where it cannot run. */
+async function bakeCaptured(ctx: Context, c: Compiled, composition: string, theme: string, from: number, to: number, out: string): Promise<boolean> {
+  const cap = capture();
+  if (!cap) return false;
+  const { width: W, height: H } = c.meta;
+  const fps = Math.round(c.meta.fps);
+  if (!versions.has(c)) versions.set(c, ++version);
+  const q = new URLSearchParams({ composition, theme, v: String(versions.get(c)) });
+  const url = `${await ctx.renderer.stage()}/runtime/stage.html?${q}`;
+  const frames = Array.from({ length: to - from }, (_, k) => from + k);
+  const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
+  try {
+    await encode(input, fps, out, ctx.signal, (write) =>
+      cap.frames(url, W, H, frames, (n, w, h, px) => {
+        if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
+        return write(px);
+      }),
+    );
+    return true;
+  } catch (e) {
+    if (ctx.signal?.aborted) throw e;
+    // the render's pages bake from here on
+    stopCapture();
+    return false;
+  }
 }
 
 /** How much out/baked/ may hold: about half an hour of 1080p60 film at the encoder's rate. Past it the segments
@@ -123,28 +167,32 @@ export const BAKE_OPERATIONS: Operation[] = [
           }
           const from = s * fps,
             to = Math.min(c.frames, from + fps);
-          // lossless frames (PNG) from the render's own pipeline and frame cache, then one encode
-          const r = await ctx.renderer.run(
-            ctx.renderer.renderToCache(
-              { composition: i.composition },
-              {
-                range: { fromFrame: from, toFrame: to, from: from / fps, to: to / fps, frames: to - from },
-                theme: i.theme,
-                scale: 1,
-                quality: 97,
-                workers: os.cpus().length >= 8 ? 4 : 2,
-                alpha: true,
-              },
-            ),
-            ctx.signal,
-          );
           const tmp = `${file}.${process.pid}.part`;
           try {
-            await encode(r.files, fps, tmp, ctx.signal);
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, from, to, tmp))) {
+              // lossless frames (PNG) from the render's own pipeline and frame cache, then one encode
+              const r = await ctx.renderer.run(
+                ctx.renderer.renderToCache(
+                  { composition: i.composition },
+                  {
+                    range: { fromFrame: from, toFrame: to, from: from / fps, to: to / fps, frames: to - from },
+                    theme: i.theme,
+                    scale: 1,
+                    quality: 97,
+                    workers: os.cpus().length >= 8 ? 4 : 2,
+                    alpha: true,
+                  },
+                ),
+                ctx.signal,
+              );
+              await encode(['-f', 'image2pipe', '-framerate', String(fps), '-i', '-'], fps, tmp, ctx.signal, async (write) => {
+                for (const f of r.files) await write(await fs.promises.readFile(f));
+              });
+            }
           } catch (e) {
             fs.rmSync(tmp, { force: true });
             if (ctx.signal?.aborted) throw e;
-            throw new Error(`bake: ffmpeg could not encode second ${s}: ${(e as Error).message}`);
+            throw new Error(`bake: could not bake second ${s}: ${(e as Error).message}`);
           }
           fs.renameSync(tmp, file);
           touched.add(path.basename(file));
