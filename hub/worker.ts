@@ -536,7 +536,7 @@ async function token(env: Env, req: Request): Promise<Response> {
   const token = `mh_${w.id}.${secret}`;
   if (!SESSION.test(token)) return fail(502, `the sign-in brought a user id the Hub does not read: ${w.id}`);
   await session(env, w.id, 'login', await hex(token));
-  return json({ token, user: await me(env, new URL(req.url), w.id, await signedInAdmin(env, w.id, w.metadata)) }, 200, 'no-store');
+  return json({ token, user: await me(env, new URL(req.url), w.id, await signedInAdmin(env, w.id)) }, 200, 'no-store');
 }
 
 async function me(env: Env, u: URL, id: string, staff = false) {

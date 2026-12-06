@@ -89,7 +89,7 @@ export type Answer = {
   orgs?: Record<string, Role>;
   /** when orgs was last read from WorkOS */
   orgsAt?: string | null;
-  /** the person runs MOGA Hub (moga_admin in their WorkOS metadata), as last read with orgs */
+  /** the person runs MOGA Hub (the moga-admin role in MOGA's WorkOS organization), as last read with orgs */
   staff?: boolean;
   scopes?: Record<string, Item[]>;
   plan?: PlanRecord | null;

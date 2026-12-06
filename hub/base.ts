@@ -31,6 +31,10 @@ export type Env = {
   HUB_ADMIN_TOKEN?: string;
   /** WorkOS's API key: organizations, their members and invitations (orgs.ts); without it there are none */
   WORKOS_API_KEY?: string;
+  /** the WorkOS organization whose moga-admin role runs the Hub (workos.ts) */
+  HUB_ADMIN_ORG?: string;
+  /** the signing secret of the Hub's WorkOS webhook (POST /v1/workos/events) */
+  WORKOS_WEBHOOK_SECRET?: string;
   /** the WorkOS client (AuthKit) people sign in with */
   WORKOS_CLIENT_ID?: string;
   /** WorkOS's API (tests point it at a stand-in) */
@@ -65,9 +69,9 @@ export const hex = (s: string) => hexBytes(new TextEncoder().encode(s));
 
 export type Role = 'owner' | 'admin' | 'member';
 /** Who is asking: their id, whether they are MOGA itself, the organizations they belong to with their role in each,
- * and whether they are a person who runs the Hub (staff: moga_admin in WorkOS) (who.ts says who). */
+ * and whether they are a person who runs the Hub (staff: moga-admin in WorkOS) (who.ts says who). */
 export type Who = { id: string; admin: boolean; orgs?: Record<string, Role>; staff?: boolean };
-/** Whether `who` may run the Hub: MOGA itself, or a person with moga_admin in their WorkOS metadata (workos.ts). */
+/** Whether `who` may run the Hub: MOGA itself, or a person with the moga-admin role in MOGA's WorkOS organization (workos.ts). */
 export const governs = (who: Who | null | undefined) => !!who && (who.admin || !!who.staff);
 
 export const MAX_COVER = 2 * 1024 * 1024;

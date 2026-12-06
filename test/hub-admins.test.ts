@@ -1,29 +1,26 @@
-// People who run MOGA Hub signed in as themselves (moga_admin in their WorkOS metadata, hub/workos.ts): they read and
-// set plans as MOGA's token may, and stay themselves everywhere else. Against the Worker in this process, with a
-// stand-in for WorkOS.
+// People who run MOGA Hub signed in as themselves (the moga-admin role in MOGA's WorkOS organization, hub/workos.ts):
+// they read and set plans as MOGA's token may, and stay themselves everywhere else; WorkOS's webhook changes that at
+// once. Against the Worker in this process, with a stand-in for WorkOS.
 import { test, after } from 'node:test';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { session } from '../hub/space.ts';
-import { refreshOrgs } from '../hub/workos.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
-/** WorkOS's users' metadata, as its dashboard sets it. */
-const metadata: Record<string, Record<string, string>> = { user_ana: { moga_admin: 'true' }, user_bo: {} };
+/** WorkOS's memberships, as its dashboard sets them: Ana has moga-admin in MOGA's organization. */
+const memberships = [{ id: 'om_1', user_id: 'user_ana', organization_id: 'org_moga', status: 'active', role: { slug: 'moga-admin' } }];
 const workos = http.createServer((req, res) => {
   const u = new URL(req.url!, 'http://x');
   const send = (v: unknown, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
-  const user = /^\/user_management\/users\/(\w+)$/.exec(u.pathname)?.[1];
-  if (user && metadata[user]) return send({ id: user, metadata: metadata[user] });
-  if (u.pathname === '/user_management/organization_memberships') return send({ data: [] });
+  if (u.pathname === '/user_management/organization_memberships') return send({ data: memberships.filter((m) => m.user_id === u.searchParams.get('user_id')) });
   send({ message: 'not found' }, 404);
 });
 await new Promise<void>((r) => workos.listen(0, '127.0.0.1', r));
@@ -34,6 +31,8 @@ const env: Env = {
   BLOBS: r2(),
   HUB_ADMIN_TOKEN: 'secret',
   WORKOS_API_KEY: 'sk_test',
+  WORKOS_WEBHOOK_SECRET: 'whsec',
+  HUB_ADMIN_ORG: 'org_moga',
   WORKOS_API: `http://127.0.0.1:${(workos.address() as { port: number }).port}`,
 };
 const { server, url } = await serve(env);
@@ -65,13 +64,27 @@ test('a person who runs the Hub reads and sets anyone’s plan; anyone else is t
   assert.equal((await ana('/v1/admin/users')).status, 200, 'and sees the people');
 });
 
-test('taking moga_admin away in WorkOS takes the Hub away from them at the next read', async () => {
-  metadata.user_bo = { moga_admin: 'true' };
-  await refreshOrgs(env, 'user_bo');
+/** Sends WorkOS's event, signed as WorkOS signs it (or with another secret, or at another time). */
+function event(e: { event: string; data: unknown }, o: { secret?: string; at?: number } = {}) {
+  const body = JSON.stringify({ id: 'event_1', ...e });
+  const t = String(o.at ?? Date.now());
+  const v1 = createHmac('sha256', o.secret ?? 'whsec')
+    .update(`${t}.${body}`)
+    .digest('hex');
+  return fetch(`${url}/v1/workos/events`, { method: 'POST', headers: { 'workos-signature': `t=${t}, v1=${v1}` }, body }).then((r) => r.status);
+}
+
+test("WorkOS's webhook gives and takes the Hub at once; an unsigned or old event is refused", async () => {
+  const m = { id: 'om_2', user_id: 'user_bo', organization_id: 'org_moga', status: 'active', role: { slug: 'moga-admin' } };
+  memberships.push(m);
+  assert.equal(await event({ event: 'organization_membership.created', data: m }, { secret: 'other' }), 401);
+  assert.equal(await event({ event: 'organization_membership.created', data: m }, { at: Date.now() - 10 * 60_000 }), 401);
+  assert.equal((await bo('/v1/admin/plans/user_ana')).status, 403, 'nothing read yet');
+  assert.equal(await event({ event: 'organization_membership.created', data: m }), 200);
   assert.equal((await bo('/v1/admin/plans/user_ana')).status, 200);
-  metadata.user_bo = {};
-  await refreshOrgs(env, 'user_bo');
-  assert.equal((await bo('/v1/admin/plans/user_ana')).status, 403);
+  m.role = { slug: 'member' };
+  assert.equal(await event({ event: 'organization_membership.updated', data: m }), 200);
+  assert.equal((await bo('/v1/admin/plans/user_ana')).status, 403, 'another role');
   assert.equal((await bo('/v1/me')).body.staff, undefined);
 });
 

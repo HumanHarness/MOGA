@@ -24,7 +24,7 @@ import { fail, governs, json, now, type Env, type Role, type Who } from './base.
 import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
-import { refreshOrgs, workos } from './workos.ts';
+import { refreshOrgs, workos, workosEvents } from './workos.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
 export { orgQuota, planOf };
@@ -167,6 +167,7 @@ async function remove(env: Env, id: string): Promise<Response> {
 
 export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
   const p = u.pathname;
+  if (p === '/v1/workos/events') return workosEvents(req, env);
   // a person's or an organization's plan, as MOGA (later billing) sets it
   if (p.startsWith('/v1/admin/plans/')) return planRoute(req, env, u);
   const admin = /^\/v1\/admin\/orgs\/([^/]+)$/.exec(p);
