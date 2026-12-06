@@ -12,7 +12,7 @@ import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Empty, Picture } from '../ui/surface';
-import { Icon } from '../ui/icon';
+import { Icon, type IconName } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
@@ -279,20 +279,21 @@ export function Cover(props: { c: HubCard; radius: number }) {
 }
 
 /** The kinds of what a package holds, as chips, the way trymoga.app/market draws them: what it is (a bundle, a project,
- * a component), then each kind it holds with how many (5 个组件, 1 个技能) in that kind's colour; what has no colour of
- * its own (a project's media) follows as words. */
+ * a component) as its icon alone, then each kind it holds as its icon and how many, in that kind's colour; what has no
+ * colour of its own (a project's media, a media package's sounds) on a plain chip. The words (素材包, 5 个组件) are each
+ * chip's hint, read out and shown on hover, so a card's chips stay one short row in any language. */
 export function KindChips(props: { c: Pick<HubCard, 'kind' | 'contents'>; testID?: string }) {
   const c = props.c;
   const own = c.kind === 'media' ? null : ((c.kind ?? 'component') as PackageFilter);
   const held = Object.entries(c.contents ?? {}).filter((e): e is [Counted, number] => e[1] > 0 && (COUNTED as readonly string[]).includes(e[0]));
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-1)" testID={props.testID}>
-      {own ? <Chip label={filterLabel(own)} icon={kindIcon(own)} look={kindLabel(own)} size="sm" /> : null}
+      {own ? <Chip label="" hint={filterLabel(own)} icon={kindIcon(own)} look={kindLabel(own)} size="sm" /> : null}
       {held.map(([k, n]) =>
         hasLook(k) ? (
-          <Chip label={tr(`market.contents.${k}`, { n })} icon={kindIcon(k)} look={kindLabel(k)} size="sm" />
+          <Chip label={String(n)} hint={tr(`market.contents.${k}`, { n })} icon={kindIcon(k)} look={kindLabel(k)} size="sm" />
         ) : (
-          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr(`market.contents.${k}`, { n })}</Text>
+          <Chip label={String(n)} hint={tr(`market.contents.${k}`, { n })} icon={PLAIN_ICON[k]} tone="raised" size="sm" />
         ),
       )}
     </View>
@@ -301,6 +302,8 @@ export function KindChips(props: { c: Pick<HubCard, 'kind' | 'contents'>; testID
 /** What a package's contents are counted by (the Hub's `contents`), in the words the market has for each. */
 const COUNTED = ['composition', 'component', 'skill', 'rule', 'lut', 'token', 'image', 'video', 'audio', 'media'] as const;
 type Counted = (typeof COUNTED)[number];
+/** The icon of what is counted but has no colour of its own: a media package's sounds, a project's media. */
+const PLAIN_ICON: Partial<Record<Counted, IconName>> = { audio: 'audio-lines', media: 'image' };
 
 /** Who published it: MOGA's own say 官方, as on trymoga.app. */
 export const publisherName = (c: Pick<HubCard, 'publisher' | 'name'>) => (c.publisher?.name === 'MOGA' ? tr('market.official') : (c.publisher?.name ?? c.name));
