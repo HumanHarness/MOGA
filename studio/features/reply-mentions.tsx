@@ -86,6 +86,7 @@ function MentionChip(props: { m: Mention }): JSX.Element {
   return (
     <View class="min-w-0 max-w-56">
       <Chip
+        size="inline"
         label={x().name}
         icon={x().icon}
         look={x().look}

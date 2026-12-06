@@ -71,8 +71,9 @@ export function Chip(props: {
   onRemove?: () => void;
   /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. md: as tall as a field or button
    * beside it (40 px, ui/control.ts), in a row of controls such as the play bar. lg: at least 44 px tall, its ✕ 44 px
-   * wide, for a finger (ui/touch.ts). */
-  size?: 'sm' | 'md' | 'lg';
+   * wide, for a finger (ui/touch.ts). inline: in a line of text (a reply's mentions), no taller than the line, its
+   * label in the label role and a smaller icon, so the line keeps its height. */
+  size?: 'inline' | 'sm' | 'md' | 'lg';
   /** What a chip that shows only an icon and a figure (or only an icon: an empty label) says in words: read out, and
    * shown on hover. */
   hint?: string;
@@ -82,27 +83,31 @@ export function Chip(props: {
   testID?: string;
 }) {
   const tone = (): ChipTone => (props.selected ? (props.selectedTone ?? 'primary') : (props.tone ?? 'neutral'));
-  const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
+  const gap = props.size === 'sm' || props.size === 'inline' ? 'gap-(--space-1)' : 'gap-(--space-2)';
   const look = () => (props.look && !props.selected ? LOOK[props.look] : undefined);
   // an element's chip keeps its icon by the label's first line: the two sit in a block of their own, centred in the chip
   // as one, so a one-line chip is as centred as any other and a long name wraps under the icon's line
   const byFirstLine = () => !!look() && props.size !== 'lg';
   const box = () =>
-    `min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : props.size === 'md' ? `${CONTROL_HEIGHT.md} px-(--space-4)` : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
+    `min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'inline' ? 'px-(--space-2)' : props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : props.size === 'md' ? `${CONTROL_HEIGHT.md} px-(--space-4)` : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
   // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
   const hasIcon = computed(() => !!props.icon);
   const content = (
     <>
       {hasIcon() ? (
         <View class="shrink-0">
-          <Icon name={props.icon!} size={16} tone={look()?.onTone ?? (tone() === 'neutral' && props.ink ? props.ink : ICON[tone()])} />
+          <Icon
+            name={props.icon!}
+            size={props.size === 'inline' ? 14 : 16}
+            tone={look()?.onTone ?? (tone() === 'neutral' && props.ink ? props.ink : ICON[tone()])}
+          />
         </View>
       ) : props.mark ? (
         <View class="shrink-0">{props.mark}</View>
       ) : null}
       {props.label ? (
         <Text
-          class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
+          class={`min-w-0 shrink tabular-nums ${props.size === 'sm' || props.size === 'inline' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
         >
           {props.label}
         </Text>
