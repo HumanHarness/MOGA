@@ -10,10 +10,10 @@ import { folderMenu } from './assets-actions';
 import { dropFill, dropProps, enter, renameFolder } from './assets-folders';
 import { newName, renaming } from './assets-library';
 
-/** What a press on a row or card says: a double click, and Shift or ⌘ held. */
+/** What a press on a row or card says: a double click, and Shift, ⌘ or Ctrl held. */
 export type Tap = {
   clickCount: number;
-  modifiers?: { shift?: boolean; platform?: boolean };
+  modifiers?: { shift?: boolean; platform?: boolean; control?: boolean };
 };
 
 /** A row's or card's fill when it is neither picked nor carried. */
