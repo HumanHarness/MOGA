@@ -697,7 +697,7 @@ export function ChatPane() {
       <Header />
       <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
-        <View class="flex-1" ref={keyboard.ref}>
+        <View class="flex-1" ref={keyboard.ref} onLayout={bind(keyboard.onLayout)}>
           <If
             when={chat()?.messages.length}
             else={

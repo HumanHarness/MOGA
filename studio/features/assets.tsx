@@ -481,22 +481,11 @@ export function AssetsPane() {
   // the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts
   const folders = () =>
     scope() === 'online' ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming()));
-  return (
-    <View
-      class="flex-1 rounded-(--radius-lg)"
-      // files dropped on the library come in as + brings them: by their bytes (the web) or where they are (the desktops)
-      onFileDragEnter={() => over.set(true)}
-      onFileDragLeave={() => over.set(false)}
-      onFileDrop={(e) => {
-        over.set(false);
-        if (e.files.length) return void importFiles(e.files);
-        void importPaths(e.uris);
-      }}
-      testID="library-drop"
-      ref={spot('library-drop', undefined, {
-        drop: (name, bytes) => void importBytes(name, bytes),
-      })}
-    >
+  // the search, what comes in and where the list is. On a phone they scroll away with the list, so the little height
+  // under the stage goes to what is in the library; at the top of the project there is no name to show (it is the
+  // only project open), only a folder's way back
+  const top = () => (
+    <>
       <View class="gap-(--space-2) px-(--space-4) pb-(--space-2)">
         {/* the search, and beside it what narrows it: kinds, what kind of 素材 and which projects, in one menu */}
         <View class="flex-row items-end gap-(--space-2)">
@@ -553,7 +542,7 @@ export function AssetsPane() {
         </View>
         <ActiveFilters toggle={toggle} />
       </View>
-      <If when={scope() !== 'online'}>
+      <If when={scope() !== 'online' && (!phone() || !!folder())}>
         <Crumbs />
       </If>
       <If when={linking()}>
@@ -573,8 +562,30 @@ export function AssetsPane() {
         </View>
       </If>
       <Picked />
+    </>
+  );
+  return (
+    <View
+      class="flex-1 rounded-(--radius-lg)"
+      // files dropped on the library come in as + brings them: by their bytes (the web) or where they are (the desktops)
+      onFileDragEnter={() => over.set(true)}
+      onFileDragLeave={() => over.set(false)}
+      onFileDrop={(e) => {
+        over.set(false);
+        if (e.files.length) return void importFiles(e.files);
+        void importPaths(e.uris);
+      }}
+      testID="library-drop"
+      ref={spot('library-drop', undefined, {
+        drop: (name, bytes) => void importBytes(name, bytes),
+      })}
+    >
+      <If when={!phone()}>{top()}</If>
       <ClashDialog />
       <Scroll ref={(r) => (box = r)} class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
+        <If when={phone()}>
+          <View class="-mx-(--space-2) pt-(--space-3)">{top()}</View>
+        </If>
         <If when={folder() && !query() && !kinds().length}>
           <Press
             onPress={() => enter(parentOf(folder()))}
