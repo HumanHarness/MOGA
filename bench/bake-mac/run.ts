@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createContext } from '../../ops/context.ts';
 import { createStageHandler, listen } from '../../ops/stage-server.ts';
 
@@ -43,14 +43,16 @@ const capture: unknown[] = [];
 let framesDir = '';
 for (const views of viewsList) {
   const out = path.join(tmp, `v${views}`);
-  const r = spawnSync(
+  // spawned, not spawnSync: the stage server the views load from runs in this process
+  const child = spawn(
     'swift',
     [path.join(import.meta.dirname, 'snap-many.swift'), url, String(W), String(H), String(views), String(first), String(last), out],
-    {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'inherit'],
-    },
+    { stdio: ['ignore', 'pipe', 'inherit'] },
   );
+  let stdout = '';
+  child.stdout.on('data', (d: Buffer) => (stdout += d));
+  await new Promise((ok) => child.on('exit', ok));
+  const r = { stdout };
   const s = JSON.parse(r.stdout.trim().split('\n').at(-1)!);
   capture.push(s);
   console.log(`capture, ${views} views: ${s.fps.toFixed(1)} fps (${(s.fps / fps).toFixed(2)}× real time), markers ${s.markerOk}/${s.frames}`);

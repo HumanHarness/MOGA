@@ -11,12 +11,17 @@ import Cocoa
 import WebKit
 
 let a = CommandLine.arguments
-guard a.count >= 8, let url = URL(string: a[1]), let W = Double(a[2]), let H = Double(a[3]), let views = Int(a[4]),
-  let first = Int(a[5]), let last = Int(a[6])
-else {
+if a.count < 8 || URL(string: a[1]) == nil || [2, 3, 4, 5, 6].contains(where: { Double(a[$0]) == nil }) {
   FileHandle.standardError.write("usage: snap-many.swift url width height views first last outDir\n".data(using: .utf8)!)
   exit(2)
 }
+// plain top-level lets: a class cannot capture values bound by a top-level guard
+let url = URL(string: a[1])!
+let W = Double(a[2])!
+let H = Double(a[3])!
+let views = Int(a[4])!
+let first = Int(a[5])!
+let last = Int(a[6])!
 let outDir = URL(fileURLWithPath: a[7])
 try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
