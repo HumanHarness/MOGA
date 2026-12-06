@@ -212,3 +212,17 @@ export function segmentsOf(prop: string, stops: Stop[]): Segment[] {
   }
   return out;
 }
+
+/** A param's stops with the one at a moment moved to another (on a whole frame; a stop already there gives way). */
+export function movedStop(stops: Stop[], t: number, to: number, fps: number): Stop[] {
+  const f = Math.round(t * fps),
+    g = Math.round(to * fps);
+  const s = stops.find((x) => Math.round(x.t * fps) === f);
+  if (!s || f === g) return stops;
+  return [...stops.filter((x) => x !== s && Math.round(x.t * fps) !== g), { ...s, t: g / fps }].sort((a, b) => a.t - b.t);
+}
+
+/** A param's stops with the curve into the one at a moment set: a speed curve [x1, y1, x2, y2], "linear", or a spring
+ * token (which lands when it settles, not on the keyframe). */
+export const easedStop = (stops: Stop[], t: number, ease: unknown, fps: number): Stop[] =>
+  stops.map((s) => (Math.round(s.t * fps) === Math.round(t * fps) ? { ...s, ease } : s));

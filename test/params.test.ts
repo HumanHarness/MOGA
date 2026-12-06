@@ -121,11 +121,32 @@ test('element_params lists the values and their keyframes; set_param sets one wh
   assert.deepEqual(both.keys[1].values, { angle: 100, tint: '#ff0000' });
   // the agent's index of the composition says the values and their keyframes, so what a person set shows as changed
   assert.match(compositionNow(ctx.project, 'c'), /values:\{[^}]*angle 0s=50,1s=100,2s=180; tint 1s="#ff0000"/);
+  // a keyframe moved, and the curve into one changed; several values' keyframes at one moment move together
+  await run('set_param', { composition: 'c', element: 'cube', name: 'angle', t: 2, to: 2.5 });
+  await run('set_param', { composition: 'c', element: 'cube', name: 'angle', t: 2.5, ease: 'linear' });
+  assert.deepEqual(
+    (await at()).params[0].stops.map((s: any) => [s.t, s.v, s.ease]),
+    [
+      [0, 50, undefined],
+      [1, 100, [0.2, 0, 0, 1]],
+      [2.5, 180, 'linear'],
+    ],
+  );
+  await run('set_param', { composition: 'c', element: 'cube', names: ['angle', 'tint'], t: 1, to: 1.5 });
+  assert.deepEqual(
+    (await at()).keys.map((k: any) => [k.t, Object.keys(k.values).sort().join()]),
+    [
+      [0, 'angle'],
+      [1.5, 'angle,tint'],
+      [2.5, 'angle'],
+    ],
+  );
+  await run('set_param', { composition: 'c', element: 'cube', names: ['angle', 'tint'], t: 1.5, to: 1 });
   // a keyframe taken away
   await run('set_param', { composition: 'c', element: 'cube', name: 'angle', t: 1, remove: true });
   assert.deepEqual(
     (await at()).params[0].stops.map((s: any) => s.t),
-    [0, 2],
+    [0, 2.5],
   );
   // a value that cannot move is set where it rests, at any moment; a choice takes only its options
   await run('set_param', { composition: 'c', element: 'cube', name: 'mode', value: 'b', t: 1 });

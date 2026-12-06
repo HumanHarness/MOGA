@@ -18,6 +18,7 @@ const PAGE = `<canvas id="c"></canvas>
     g.save();
     g.translate(width / 2, height / 2);
     g.rotate((p.angle * Math.PI) / 180);
+    g.globalAlpha = p.fade ?? 1;
     if (p.glow) {
       g.shadowColor = p.tint;
       g.shadowBlur = 60;
@@ -51,19 +52,21 @@ const DEMO = {
           angle: { type: 'number', label: '旋转角度', min: 0, max: 360, step: 1, unit: '°', default: 0 },
           size: { type: 'number', label: '大小', min: 80, max: 800, step: 10, unit: 'px', default: 420 },
           tint: { type: 'color', label: '颜色', default: '{md.sys.color.primary}' },
+          fade: { type: 'number', label: '不透明度', min: 0, max: 1, step: 0.01, default: 1 },
           glow: { type: 'boolean', label: '发光', default: true },
           shape: { type: 'choice', label: '形状', options: ['soft', 'square', 'circle'], default: 'soft' },
         },
         'param:size': 420,
         'param:tint': '{md.sys.color.primary}',
+        'param:fade': 1,
         'param:glow': true,
         'param:shape': 'soft',
       },
       anim: [
         { prop: 'param:angle', from: 0, to: 90, at: 0, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
         { prop: 'param:angle', from: 90, to: 225, at: 1.5, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
-        { prop: 'param:size', from: 420, to: 420, at: 0, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
-        { prop: 'param:size', from: 420, to: 600, at: 1.5, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
+        { prop: 'param:size', from: 420, to: 600, at: 0, dur: 3, ease: { bezier: [0.2, 0, 0, 1] } },
+        { prop: 'param:fade', from: 0.4, to: 1, at: 0, dur: 1.5, ease: 'linear' },
       ],
     },
   ],

@@ -182,6 +182,10 @@ import volume1 from '../icons/volume-1.svg';
 import volumeX from '../icons/volume-x.svg';
 import diamond from '../icons/diamond.svg';
 import diamondPlus from '../icons/diamond-plus.svg';
+import magnet from '../icons/magnet.svg';
+import stepBack from '../icons/step-back.svg';
+import stepForward from '../icons/step-forward.svg';
+import spline from '../icons/spline.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
 
@@ -369,6 +373,10 @@ export const ICONS = {
   'volume-x': volumeX,
   diamond: diamond,
   'diamond-plus': diamondPlus,
+  magnet: magnet,
+  'step-back': stepBack,
+  'step-forward': stepForward,
+  spline: spline,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
 };

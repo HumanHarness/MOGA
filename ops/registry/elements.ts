@@ -7,7 +7,7 @@ import { MG } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { propsGuide } from '../../core/props.ts';
-import { elementParams, paramSegments, segmentsOf, withStop, withoutStop, type Stop } from '../../core/params.ts';
+import { easedStop, elementParams, movedStop, paramSegments, segmentsOf, withStop, withoutStop, type Stop } from '../../core/params.ts';
 import { runScript } from '../script.ts';
 import { operation, type In, type Operation } from '../operation.ts';
 
@@ -339,23 +339,30 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are; with remove, the keyframe at t goes. Only this value\'s keyframes change.',
+      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2], "linear", or a spring token, which lands when it settles). Only the named values\' keyframes change.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'element', 'name'],
+      required: ['composition', 'element'],
       properties: {
         composition: S.composition,
         element: { type: 'string', description: 'The element id or name' },
         name: { type: 'string', description: 'The value by the name its page or component reads it (element_params name)' },
+        names: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With t and to: several values, their keyframes at t moved together' },
         value: { description: 'Its value: a number, a colour (a token like "{md.sys.color.primary}" or #hex), true or false, a text or one of its options' },
         t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: set the keyframe there" },
         remove: { type: 'boolean', description: 'With t: take the keyframe at t away' },
+        to: { type: 'number', minimum: 0, description: "With t: move the keyframe at t to this moment (seconds from the element's start)" },
+        ease: { description: 'With t: the curve into the keyframe at t: [x1, y1, x2, y2], "linear" or a spring token' },
       },
     },
     run: (ctx, i) => {
-      if (i.value === undefined && !i.remove) throw new Error('set_param takes a value (or t and remove)');
-      if (i.remove && typeof i.t !== 'number') throw new Error('remove takes t: the moment of the keyframe to take away');
+      const names: string[] = i.names ?? (i.name !== undefined ? [i.name] : []);
+      if (!names.length) throw new Error('set_param takes name (or names, to move several keyframes)');
+      if (names.length > 1 && i.to === undefined) throw new Error('names is for moving several keyframes: give t and to');
+      const edits = i.remove || i.to !== undefined || i.ease !== undefined;
+      if (i.value === undefined && !edits) throw new Error('set_param takes a value (or t with remove, to or ease)');
+      if (edits && typeof i.t !== 'number') throw new Error('remove, to and ease take t: the moment of the keyframe');
       const raw = ctx.project.get('compositions', i.composition) as Doc;
       const id = MG.elementNames(raw).get(i.element) ?? i.element;
       const c = ctx.project.compiled({ composition: i.composition });
@@ -363,26 +370,36 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       if (!l) throw new Error(`element "${i.element}" not found (elements: ${MG.elementIds(raw).slice(0, 30).join(', ')})`);
       const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
       const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, c.meta.fps, c.tokens);
-      const p = params.find((x) => x.name === i.name);
-      if (!p)
-        throw new Error(
-          params.length
-            ? `"${id}" has no value "${i.name}" (it has ${params.map((x) => x.name).join(', ')})`
-            : `"${id}" has no values to tune: only a code element's params and a component's props have them`,
-        );
-      if (p.type === 'choice' && i.value !== undefined && !p.options?.includes(String(i.value)))
-        throw new Error(`"${i.name}" is one of ${p.options?.join(', ')}`);
-      const stops = 'stops' in p ? (p.stops as Stop[]) : [];
-      const keyed = typeof i.t === 'number' && p.keyable;
+      const fps = c.meta.fps;
+      const ps = names.map((n) => {
+        const p = params.find((x) => x.name === n);
+        if (!p)
+          throw new Error(
+            params.length
+              ? `"${id}" has no value "${n}" (it has ${params.map((x) => x.name).join(', ')})`
+              : `"${id}" has no values to tune: only a code element's params and a component's props have them`,
+          );
+        if (p.type === 'choice' && i.value !== undefined && !p.options?.includes(String(i.value))) throw new Error(`"${n}" is one of ${p.options?.join(', ')}`);
+        return p;
+      });
       return mutateComposition(ctx, i.composition, (d) => {
         const el = elementOf(d, id);
-        if (!keyed) {
-          el.props = { ...el.props, [p.prop]: i.value };
-          return;
+        for (const p of ps) {
+          const stops = 'stops' in p ? (p.stops as Stop[]) : [];
+          if (typeof i.t !== 'number' || !p.keyable) {
+            if (i.value !== undefined) el.props = { ...el.props, [p.prop]: i.value };
+            continue;
+          }
+          const next = i.remove
+            ? withoutStop(stops, i.t, fps)
+            : i.to !== undefined
+              ? movedStop(stops, i.t, i.to, fps)
+              : i.ease !== undefined && i.value === undefined
+                ? easedStop(stops, i.t, i.ease, fps)
+                : ((s) => (i.ease !== undefined ? easedStop(s, i.t, i.ease, fps) : s))(withStop(stops, i.t, i.value, fps));
+          el.anim = [...(el.anim ?? []).filter((g) => g.prop !== p.prop), ...paramSegments(p.prop, next)];
         }
-        const next = i.remove ? withoutStop(stops, i.t, c.meta.fps) : withStop(stops, i.t, i.value, c.meta.fps);
-        el.anim = [...(el.anim ?? []).filter((g) => g.prop !== p.prop), ...paramSegments(p.prop, next)];
-        if (!el.anim.length) delete el.anim;
+        if (!el.anim?.length) delete el.anim;
       });
     },
   },

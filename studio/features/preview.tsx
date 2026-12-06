@@ -54,6 +54,7 @@ import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
+import { KeyTools } from './param-keys';
 import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
 import { PickMode, picksAlone } from './pick-mode';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
@@ -772,6 +773,8 @@ export function PreviewPane() {
                       testID="play"
                     />
                     <Clock jump={jump()} onJump={jump.set} />
+                    {/* an element's tab with keyframes: to the one before and after, and snapping on and off */}
+                    <KeyTools />
                     {/* looping, and how loud it is heard here (never what is exported) */}
                     <PlayOptions />
                     {/* the compositions that use this one: up a level, to the element that shows it (in an element's own tab, the composition holding it) */}

@@ -14,7 +14,7 @@ import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
 import { ElementList } from './tab-elements';
-import { ParamList } from './params';
+import { ParamList } from './param-rows';
 import { drawnOf, peek, tabElements } from './peek';
 import { iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, TAB_WIDTH, tabsPlace, tabWidth } from './tab-layout';
 import { moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';

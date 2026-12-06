@@ -11,7 +11,8 @@ import { playhead, playing, stamp } from '../store';
 import { onFrame, previewTime, type TimeSource } from './time-source';
 import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
-import { KeyTicks } from './params';
+import { KeyTicks, SNAP_PX } from './param-keys';
+import { snapTo } from './params';
 import { BakeBar } from './bake-bar';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
@@ -20,12 +21,14 @@ import { VisibilityBadge } from './visibility';
 /** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
- * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`); in an element's tab, a diamond under
- * it each keyframe of the values it tunes (`KeyTicks`); in a compare tab, the stretches
+ * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`); in an element's tab, a diamond on
+ * it each keyframe of the values it tunes, in the value's colour, pressed to go there and dragged to move it, and dragging
+ * time stops at one near the pointer (`KeyTicks`, `snapTo`); in a compare tab, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
  * (`TrimBar`); under the track, which seconds are baked (`BakeBar`). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
+  const width = signal(0);
   // a layer's tab: the bar runs over its element's stretch only
   const from = () => layerSpan()?.from ?? 0;
   const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
@@ -36,7 +39,10 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
       ref={spot('playbar-row')}
       class="min-w-0 flex-1 flex-row items-center"
       tooltip={<Hint>{tr('preview.time_hint')}</Hint>}
-      onLayout={(e) => height.set(e.bounds.size.height)}
+      onLayout={(e) => {
+        height.set(e.bounds.size.height);
+        width.set(e.bounds.size.width);
+      }}
     >
       <Slider
         value={Math.max(from(), Math.min(playhead(), end()))}
@@ -47,7 +53,8 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           props.onDown?.();
           playing.set(false);
         }}
-        onChange={(t) => playhead.set(frame(t))}
+        // near a keyframe of an element's tab, time stops on it (while snapping is on)
+        onChange={(t) => playhead.set(frame(snapTo(t, (SNAP_PX * (end() - from())) / Math.max(1, width()))))}
         label={tr('preview.time')}
         text={stamp(playhead())}
         time

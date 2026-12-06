@@ -198,6 +198,10 @@ export const ICONS = [
   // a code element's or component's params, and their keyframes (features/params.tsx)
   'diamond',
   'diamond-plus',
+  'magnet',
+  'step-back',
+  'step-forward',
+  'spline',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite
  * (studio/features/model-picker.tsx), and the keyframe the playhead is on (studio/features/params.tsx). */
