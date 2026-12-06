@@ -124,16 +124,29 @@ function toR2(version: string, bucket: string, archives: string[], written: stri
   r2Put(bucket, 'latest.json', path.join(OUT, 'latest.json'), 'application/json', fresh);
 }
 
-type ChangelogEntry = { version: string; date: string; summary: Record<'zh' | 'en', string>; changes: Record<'zh' | 'en', string>[] };
+type Words = { zh: string; en: string } & Partial<Record<string, string>>;
+type ChangelogEntry = { version: string; date: string; summary: Words; changes: Words[] };
+/** The other languages a release note may be in, after English and Chinese, with their own names. */
+const MORE_LANGS: [string, string][] = [
+  ['zh-Hant', '繁體中文'],
+  ['ja', '日本語'],
+  ['ko', '한국어'],
+  ['es', 'Español'],
+  ['de', 'Deutsch'],
+  ['fr', 'Français'],
+  ['pt', 'Português'],
+];
 function changelogEntry(version: string) {
   const log = JSON.parse(fs.readFileSync(path.join(STUDIO, 'changelog.json'), 'utf8')) as { versions: ChangelogEntry[] };
   return log.versions.find((x) => x.version === version) ?? fail(`studio/changelog.json has no ${version}: add what it brings first, or give --notes`);
 }
 
-/** The GitHub release's body: this version's changelog entry in English first, then Chinese. */
+/** The GitHub release's body: this version's changelog entry in English first, then Chinese, then each other language
+ * it is written in, folded. */
 function releaseBody(v: ChangelogEntry) {
-  const part = (lang: 'en' | 'zh', heading: string) => `## ${heading}\n\n${v.summary[lang]}\n\n${v.changes.map((c) => `- ${c[lang]}`).join('\n')}\n`;
-  return `${part('en', 'English')}\n${part('zh', '中文')}`;
+  const list = (lang: string) => `${v.summary[lang]}\n\n${v.changes.map((c) => `- ${c[lang] ?? c.en}`).join('\n')}\n`;
+  const more = MORE_LANGS.filter(([lang]) => v.summary[lang]).map(([lang, name]) => `<details><summary>${name}</summary>\n\n${list(lang)}\n</details>\n`);
+  return [`## English\n\n${list('en')}`, `## 中文\n\n${list('zh')}`, ...more].join('\n');
 }
 
 /** This version's entry in studio/changelog.json as notes files, Chinese first (the release's own notes), then English. */

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { compareVersions, releasesSince, whatsNew, type Release } from '../studio/changelog.ts';
+import { compareVersions, NOTE_LANGS, releasesSince, whatsNew, type Release } from '../studio/changelog.ts';
 
 const read = (p: string) => JSON.parse(fs.readFileSync(new URL(p, import.meta.url), 'utf8'));
 const log = read('../studio/changelog.json') as { versions: Release[] };
@@ -38,4 +38,10 @@ test('the running version has its changelog entry, newest first', () => {
     assert.match(v.date, /^\d{4}-\d{2}-\d{2}$/);
     assert.ok(v.changes.length && v.changes.every((c) => c.zh && c.en), `${v.version}: every change in zh and en`);
   }
+});
+
+test('from 0.2.0 on, a release is written in every Studio language', () => {
+  for (const v of log.versions.filter((x) => compareVersions(x.version, '0.2.0') >= 0))
+    for (const [i, t] of [v.summary, ...v.changes].entries())
+      for (const lang of NOTE_LANGS) assert.ok(t[lang]?.trim(), `${v.version}: ${i ? `change ${i}` : 'summary'} has no ${lang}`);
 });
