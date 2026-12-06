@@ -172,9 +172,11 @@ const now = scopedComputed<Record<string, unknown> | null>((prev) => {
   return ask(`${keyOf(f)}@${fr}`, { composition: f.composition, element: f.layer, t: fr / p.fps })?.now ?? prev ?? null;
 });
 
-/** What is being set and not yet answered: shown at once, by the value's name. */
+/** What is being set and not yet answered (or tuned in a keyframe's open value, key-edit.ts): shown at once, by the
+ * value's name. */
 export const draft = signal<Record<string, unknown>>({});
-const undraft = (name: string) => {
+/** Forgets what was being set on one value: it shows as the document has it again. */
+export const undraft = (name: string) => {
   const { [name]: _, ...rest } = draft();
   draft.set(rest);
 };
@@ -189,11 +191,13 @@ export function shown(p: Params, x: Param): unknown {
   return stopHere(p, x)?.v ?? now()?.[x.name] ?? x.stops[0]!.v;
 }
 
-/** One change through set_param, then the answer asked for again at once (in under the next count, so nothing shows the
- * old value in between). `name` is the value drawn as being set meanwhile. */
-function change(input: Record<string, unknown>, name: string, v?: unknown): Promise<unknown> | undefined {
-  const f = layerFocus();
-  if (!f) return;
+/** The element a change is made on: its composition and id. */
+export type Target = { composition: string; layer: string };
+/** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (in
+ * under the next count, so nothing shows the old value in between). `name` is the value drawn as being set meanwhile.
+ * Resolves true once written and read again, false when it failed (said). */
+function change(input: Record<string, unknown>, name: string, v?: unknown, f: Target | null = layerFocus()): Promise<boolean> {
+  if (!f) return Promise.resolve(false);
   const w = here();
   if (v !== undefined) draft.set({ ...draft(), [name]: v });
   const at = { composition: f.composition, element: f.layer };
@@ -205,12 +209,14 @@ function change(input: Record<string, unknown>, name: string, v?: unknown): Prom
         asked.set(keyOf(f, n), signal<Params | null>(a));
         mine.set(n);
         undraft(name);
+        return true;
       }),
     )
     .catch((e: Error) =>
       w.run(() => {
         undraft(name);
         tell(e.message);
+        return false;
       }),
     );
 }
@@ -221,8 +227,10 @@ export function setParam(x: Param, v: unknown, how: { remove?: boolean; key?: bo
   const p = params();
   if (!p) return;
   const at = x.keyable && (x.stops?.length || how.key || how.remove) ? { t: momentOf(p) } : {};
-  change({ name: x.name, ...(how.remove ? { remove: true } : { value: v }), ...at }, x.name, how.remove ? undefined : v);
+  void change({ name: x.name, ...(how.remove ? { remove: true } : { value: v }), ...at }, x.name, how.remove ? undefined : v);
 }
+/** Sets one value's keyframe (seconds from the element's start) on element `f` to v. */
+export const setStop = (f: Target, name: string, t: number, v: unknown) => change({ name, t, value: v }, name, v, f);
 /** Moves one value's keyframe (seconds from the element's start) to another moment. */
 export const moveStop = (name: string, t: number, to: number) => change({ name, t, to }, name);
 /** Sets the curve into one value's keyframe. */

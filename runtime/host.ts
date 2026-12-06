@@ -26,6 +26,11 @@
 //                                                            after every frame drawn; while playing, each "time" carries
 //                                                            the boxes too: where each followed layer is drawn (composition
 //                                                            pixels), a layer not on screen left out; [] stops following
+//   → { type: "tune", tune: { <element>: { <prop>: value } } | null }
+//                                                            values tuned and not yet written, drawn in place of the
+//                                                            document's own on the frame shown; kept over later loads
+//                                                            until another tune (a load may carry `tune` too); null: the
+//                                                            document's own again
 //   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
 //                                                            again); hidden layers stay hidden either way
 //   → { type: "near", layers, max? }                        ← { type: "near", near: [{ element, scene, box, gap }] }: what is
@@ -97,6 +102,8 @@ type Msg = {
   tokens?: any;
   /** volume: how loud the sounds are heard, 0–1.5. */
   volume?: number;
+  /** tune (and a load): values tuned and not yet written, by element and prop; null: none. */
+  tune?: Record<string, Record<string, unknown>> | null;
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 /** The name web/src/stage.ts gives the stage frames it makes. */
@@ -147,6 +154,10 @@ const CLIP_WAIT = 3000;
 let t = 0;
 let solo: string[] = [];
 let hidden: string[] = [];
+/** Values tuned in the Studio, not yet written (runtime tune): kept over loads until the Studio takes them back. */
+let tuned: Record<string, Record<string, unknown>> | null = null;
+/** Loads under way: a tune then waits for the load's own first paint (the document it replaces is not drawn again). */
+let loading = 0;
 const scale = () => viewWidth() / window.MOGA.compiled.meta.width;
 /** Whether a nested composition shows nothing at the time shown: past its end (no loop or hold) its box stays laid out
  * but its picture is gone (runtime.ts hides its `.precomp`), so picking, nearby and outlines never find it there. */
@@ -474,14 +485,21 @@ async function handle(m: Msg) {
     setMotionLevel(m.motion);
     setBakeScale(m.bakeScale);
     await window.ready;
+    if (m.tune !== undefined) tuned = m.tune;
+    window.MOGA.tune(tuned);
     // the answer does not wait for a video clip that is slow to arrive: it paints when it lands
     // its first frame decoded in the page, as when the playhead is dragged (no still is made for it)
-    await window.MOGA.load(doc, tokens, {
-      wait: CLIP_WAIT,
-      live: true,
-      at: t,
-      progress: (done, total) => reply({ type: 'progress', done, total, seq: m.seq }),
-    });
+    loading++;
+    try {
+      await window.MOGA.load(doc, tokens, {
+        wait: CLIP_WAIT,
+        live: true,
+        at: t,
+        progress: (done, total) => reply({ type: 'progress', done, total, seq: m.seq }),
+      });
+    } finally {
+      loading--;
+    }
     t = Math.min(t, window.TOTAL);
     fit();
     const meta = window.MOGA.compiled.meta;
@@ -522,6 +540,10 @@ async function handle(m: Msg) {
   } else if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
     sendBoxes();
+  } else if (m.type === 'tune') {
+    tuned = m.tune ?? null;
+    window.MOGA.tune(tuned);
+    if (!loading && !running) drawSoon();
   } else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];

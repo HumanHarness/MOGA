@@ -80,27 +80,30 @@ const EASES: { value: string; ease: unknown }[] = [
 const flat = (e: unknown) => JSON.stringify(e && typeof e === 'object' && 'bezier' in e ? (e as { bezier: unknown }).bezier : (e ?? [0.2, 0, 0, 1]));
 const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === flat(e))?.value ?? 'custom';
 
-/** One value's control, as its kind has it. `id`: its test ids' start (param-<name>). */
-export function Control(props: { p: Params; x: Param; composition: string; id?: string }) {
+/** One value's control, as its kind has it. `id`: its test ids' start (param-<name>). `onValue`: hears every change as
+ * it is made (a slider dragged, a key typed, a colour picked) and nothing is set here (a keyframe's open value,
+ * key-edit.ts, writes it as it closes). */
+export function Control(props: { p: Params; x: Param; composition: string; id?: string; onValue?: (v: unknown) => void }) {
   const x = () => props.x;
   const v = () => shown(props.p, x());
   const id = () => props.id ?? `param-${x().name}`;
   const label = () => x().label;
-  const set = (n: unknown) => setParam(x(), n);
+  const set = (n: unknown) => (props.onValue ? props.onValue(n) : setParam(x(), n));
+  /** A value on its way (a slider held, a field typed in): shown at once; set when it ends. */
+  const moving = (n: unknown) => (props.onValue ? props.onValue(n) : draft.set({ ...draft(), [x().name]: n }));
   if (x().type === 'number') {
     const ranged = () => x().min !== undefined && x().max !== undefined;
     const num = () => Number(v()) || 0;
     const min = () => x().min ?? -1e6;
     const max = () => x().max ?? 1e6;
     const step = () => stepOf(x());
-    const onChange = (n: number) => draft.set({ ...draft(), [x().name]: n });
     // each prop read where it is used, so the value follows the playhead (a spread is read once)
     return (
       <View class="flex-row items-center gap-(--space-2)">
         <If when={ranged()}>
-          <Slider value={num()} min={min()} max={max()} step={step()} onChange={onChange} onEnd={set} size="sm" label={label()} testID={`${id()}-range`} />
+          <Slider value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} size="sm" label={label()} testID={`${id()}-range`} />
         </If>
-        <NumberField value={num()} min={min()} max={max()} step={step()} onChange={onChange} onEnd={set} label={label()} testID={`${id()}-field`} />
+        <NumberField value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} label={label()} testID={`${id()}-field`} />
       </View>
     );
   }
@@ -134,9 +137,9 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
   return (
     <TextField
       value={String(v() ?? '')}
-      onChange={(t) => draft.set({ ...draft(), [x().name]: t })}
-      onSubmit={() => x().name in draft() && set(draft()[x().name])}
-      onBlur={() => x().name in draft() && set(draft()[x().name])}
+      onChange={moving}
+      onSubmit={() => !props.onValue && x().name in draft() && set(draft()[x().name])}
+      onBlur={() => !props.onValue && x().name in draft() && set(draft()[x().name])}
       label={label()}
       testID={`${id()}-text`}
     />
@@ -171,7 +174,7 @@ function StopLine(props: { p: Params; x: Param; s: Stop; first: boolean }) {
           value={easeName(props.s.ease)}
           onChange={(v) => {
             const e = EASES.find((x) => x.value === v);
-            if (e) easeStop(props.x.name, props.s.t, e.ease);
+            if (e) void easeStop(props.x.name, props.s.t, e.ease);
           }}
           label={tr('preview.params_ease')}
           size="sm"

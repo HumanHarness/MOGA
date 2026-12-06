@@ -6,7 +6,7 @@ import { elementIcon, elementLabel } from './labels';
 import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
 import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
-import { keyLabel } from '../shortcuts';
+import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
@@ -593,6 +593,9 @@ const FRAME_INSET = 8;
 /** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
 const ROW_WORDS = 480;
 
+/** An action's name with its keys as this platform writes them, for a tooltip; the name alone when it has none. */
+const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
+
 export function PreviewPane() {
   const jump = signal('');
   const rowWidth = signal(0);
@@ -713,6 +716,23 @@ export function PreviewPane() {
                           </If>
                         </View>
                       </If>
+                      {/* undo and redo the project's last change, as their keys do; each names its keys on hover */}
+                      <View class="flex-row items-center gap-(--space-1)">
+                        <IconButton
+                          icon="undo-2"
+                          label={tr('shortcut.undo')}
+                          hint={withKeys(tr('shortcut.undo'), 'undo')}
+                          onPress={() => void step('undo')}
+                          testID="playbar-undo"
+                        />
+                        <IconButton
+                          icon="redo-2"
+                          label={tr('shortcut.redo')}
+                          hint={withKeys(tr('shortcut.redo'), 'redo')}
+                          onPress={() => void step('redo')}
+                          testID="playbar-redo"
+                        />
+                      </View>
                     </View>
                     <View class="min-w-0 shrink grow flex-row flex-wrap items-center justify-end gap-(--space-3)" testID="tool-row-rest">
                       {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}

@@ -128,7 +128,8 @@ function ProgressFill(props: { value: Accessor<number | null>; testID?: string }
   return <View class="absolute inset-y-0 left-0 bg-primary/25" style={{ width: `${(f.shown() ?? 0) * 100}%` }} testID={props.testID} />;
 }
 
-type IconVariant = 'standard' | 'tonal' | 'filled';
+/** `danger`: a press that destroys, asked once more (filled in the bad colour). */
+type IconVariant = 'standard' | 'tonal' | 'filled' | 'danger';
 /** The bubble an icon button names itself in; `off` keeps it away (a menu is open over it). */
 export function Hint(props: { children: string; off?: boolean }) {
   return (
@@ -148,6 +149,8 @@ export function IconButton(props: {
   size?: 'sm' | 'md' | 'lg';
   /** The icon's own colour on a standard button, when it warns (a file that is missing). */
   tone?: Tone;
+  /** What its tooltip says, when more than its label (its keys); the label stays its accessible name. */
+  hint?: string;
   onPress?: () => void;
   testID?: string;
 }) {
@@ -159,9 +162,17 @@ export function IconButton(props: {
         ? 'bg-primary hover:bg-primary/90 active:bg-primary/80'
         : v() === 'tonal'
           ? 'bg-secondary hover:bg-secondary/80 active:bg-secondary/70'
-          : 'hover:bg-accent active:bg-muted';
+          : v() === 'danger'
+            ? 'bg-bad hover:bg-bad/90 active:bg-bad/80'
+            : 'hover:bg-accent active:bg-muted';
   const tone = (): Tone =>
-    props.selected || v() === 'filled' ? 'primary-foreground' : v() === 'tonal' ? 'secondary-foreground' : (props.tone ?? 'muted-foreground');
+    props.selected || v() === 'filled'
+      ? 'primary-foreground'
+      : v() === 'tonal'
+        ? 'secondary-foreground'
+        : v() === 'danger'
+          ? 'bad-foreground'
+          : (props.tone ?? 'muted-foreground');
   const box = props.size === 'sm' ? 'h-8 w-8' : props.size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
   return (
     <BaseButton
@@ -175,7 +186,7 @@ export function IconButton(props: {
       testID={props.testID}
       class={`items-center justify-center rounded-(--radius-full) ${box} ${surface()} disabled:opacity-40`}
       // an icon alone says what it does on hover (and on keyboard focus)
-      tooltip={<Hint>{props.label}</Hint>}
+      tooltip={<Hint>{props.hint ?? props.label}</Hint>}
     >
       <View>
         <Icon name={props.icon} size={props.size === 'sm' ? 16 : 20} tone={tone()} />
