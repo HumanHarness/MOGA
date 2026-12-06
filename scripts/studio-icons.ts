@@ -195,10 +195,13 @@ export const ICONS = [
   'volume-2',
   'volume-1',
   'volume-x',
+  // a code element's or component's params, and their keyframes (features/params.tsx)
+  'diamond',
+  'diamond-plus',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite
- * (studio/features/model-picker.tsx). */
-const FILLED = ['star'];
+ * (studio/features/model-picker.tsx), and the keyframe the playhead is on (studio/features/params.tsx). */
+const FILLED = ['star', 'diamond'];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
 for (const name of ICONS) {

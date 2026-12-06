@@ -7,6 +7,7 @@ import { MG } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { propsGuide } from '../../core/props.ts';
+import { elementParams, paramSegments, segmentsOf, withStop, withoutStop, type Stop } from '../../core/params.ts';
 import { runScript } from '../script.ts';
 import { operation, type In, type Operation } from '../operation.ts';
 
@@ -245,15 +246,12 @@ export const ELEMENT_OPERATIONS: Operation[] = [
               if (!stops?.length) continue;
               const at = (s: { t: number | string }) =>
                 typeof s.t === 'number' ? s.t : Number(toFrame(ctx, i, s.t)) / ctx.project.compiled({ composition: i.composition }).meta.fps;
-              if (stops.length === 1) l.anim.push({ prop, to: stops[0]!.v as never, at: at(stops[0]!) });
-              for (let k = 1; k < stops.length; k++) {
-                const a = stops[k - 1]!,
-                  b = stops[k]!;
-                const e = b.ease ?? '{md.sys.motion.spring.standard.spatial.default}';
-                // a bezier [x1, y1, x2, y2], as an editor's speed curve, spans the time to its stop (the segment's dur)
-                const ease = Array.isArray(e) ? { bezier: e } : e;
-                l.anim.push({ prop, from: a.v as never, to: b.v as never, at: at(a), dur: +(at(b) - at(a)).toFixed(3), ease: ease as never });
-              }
+              l.anim.push(
+                ...segmentsOf(
+                  prop,
+                  stops.map((s) => ({ t: at(s), v: s.v, ...(s.ease !== undefined ? { ease: s.ease } : {}) })),
+                ),
+              );
             }
           if (!l.anim?.length) delete l.anim;
         }
@@ -292,6 +290,100 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         }),
         ...(ran ? { script: ran } : {}),
       };
+    },
+  },
+  {
+    name: 'element_params',
+    fr: 'FR1',
+    description:
+      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment. Any other kind of element has none.',
+    input: {
+      type: 'object',
+      required: ['composition', 'element'],
+      properties: {
+        composition: S.composition,
+        element: { type: 'string', description: 'The element id or name' },
+        t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: answer each value there too (now)" },
+      },
+    },
+    run: (ctx, i) => {
+      const doc = ctx.project.get('compositions', i.composition) as Doc;
+      const id = MG.elementNames(doc).get(i.element) ?? i.element;
+      const c = ctx.project.compiled({ composition: i.composition });
+      const l = MG.layerOf(c, id);
+      if (!l) throw new Error(`element "${i.element}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+      const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
+      const schema = tag ? ctx.project.components()[tag] : undefined;
+      const fps = c.meta.fps;
+      const { params, keys } = elementParams(l, schema, fps, c.tokens);
+      const now =
+        typeof i.t === 'number' && params.length
+          ? ((p) => Object.fromEntries(params.map((x) => [x.name, p[x.prop] ?? x.value])))(MG.layerProps(l, i.t, c))
+          : undefined;
+      return {
+        element: id,
+        ...(l.name !== undefined ? { name: l.name } : {}),
+        type: l.type,
+        ...(tag ? { tag } : {}),
+        start: +l.start.toFixed(3),
+        end: +l.end.toFixed(3),
+        fps,
+        params,
+        keys,
+        ...(now ? { now } : {}),
+      };
+    },
+  },
+  {
+    name: 'set_param',
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are; with remove, the keyframe at t goes. Only this value\'s keyframes change.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'element', 'name'],
+      properties: {
+        composition: S.composition,
+        element: { type: 'string', description: 'The element id or name' },
+        name: { type: 'string', description: 'The value by the name its page or component reads it (element_params name)' },
+        value: { description: 'Its value: a number, a colour (a token like "{md.sys.color.primary}" or #hex), true or false, a text or one of its options' },
+        t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: set the keyframe there" },
+        remove: { type: 'boolean', description: 'With t: take the keyframe at t away' },
+      },
+    },
+    run: (ctx, i) => {
+      if (i.value === undefined && !i.remove) throw new Error('set_param takes a value (or t and remove)');
+      if (i.remove && typeof i.t !== 'number') throw new Error('remove takes t: the moment of the keyframe to take away');
+      const raw = ctx.project.get('compositions', i.composition) as Doc;
+      const id = MG.elementNames(raw).get(i.element) ?? i.element;
+      const c = ctx.project.compiled({ composition: i.composition });
+      const l = MG.layerOf(c, id);
+      if (!l) throw new Error(`element "${i.element}" not found (elements: ${MG.elementIds(raw).slice(0, 30).join(', ')})`);
+      const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
+      const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, c.meta.fps, c.tokens);
+      const p = params.find((x) => x.name === i.name);
+      if (!p)
+        throw new Error(
+          params.length
+            ? `"${id}" has no value "${i.name}" (it has ${params.map((x) => x.name).join(', ')})`
+            : `"${id}" has no values to tune: only a code element's params and a component's props have them`,
+        );
+      if (p.type === 'choice' && i.value !== undefined && !p.options?.includes(String(i.value)))
+        throw new Error(`"${i.name}" is one of ${p.options?.join(', ')}`);
+      const stops = 'stops' in p ? (p.stops as Stop[]) : [];
+      const keyed = typeof i.t === 'number' && p.keyable;
+      return mutateComposition(ctx, i.composition, (d) => {
+        const el = elementOf(d, id);
+        if (!keyed) {
+          el.props = { ...el.props, [p.prop]: i.value };
+          return;
+        }
+        const next = i.remove ? withoutStop(stops, i.t, c.meta.fps) : withStop(stops, i.t, i.value, c.meta.fps);
+        el.anim = [...(el.anim ?? []).filter((g) => g.prop !== p.prop), ...paramSegments(p.prop, next)];
+        if (!el.anim.length) delete el.anim;
+      });
     },
   },
   {

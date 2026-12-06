@@ -1,0 +1,82 @@
+// A test-only entry: the app, plus F6, which writes a small composition with a code element that declares the values a
+// person tunes (an angle with a range, a colour, a size, a switch, a choice) and keyframes its angle at three moments,
+// then opens that element in its own tab, where the tab column lists its values (params.test.tsx). F7 deletes it again.
+import { keymap } from 'nsh';
+import { op } from '../api';
+import { loadProject, openTab } from '../store';
+import '../App';
+
+const PAGE = `<canvas id="c"></canvas>
+<script>
+  const { width, height } = window.MOGA_CODE;
+  const c = document.getElementById('c');
+  c.width = width;
+  c.height = height;
+  const g = c.getContext('2d');
+  window.seek = (t, p) => {
+    g.clearRect(0, 0, width, height);
+    g.save();
+    g.translate(width / 2, height / 2);
+    g.rotate((p.angle * Math.PI) / 180);
+    if (p.glow) {
+      g.shadowColor = p.tint;
+      g.shadowBlur = 60;
+    }
+    g.fillStyle = p.tint;
+    const s = p.size;
+    g.beginPath();
+    if (p.shape === 'circle') g.arc(0, 0, s / 2, 0, Math.PI * 2);
+    else g.roundRect(-s / 2, -s / 2, s, s, p.shape === 'soft' ? s / 5 : 0);
+    g.fill();
+    g.restore();
+  };
+</script>`;
+
+const DEMO = {
+  version: 2,
+  meta: { title: '参数演示', width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' },
+  elements: [
+    {
+      id: 'spinner',
+      type: 'code',
+      start: 0,
+      end: 4,
+      props: {
+        html: PAGE,
+        x: 960,
+        y: 540,
+        w: 1920,
+        h: 1080,
+        params: {
+          angle: { type: 'number', label: '旋转角度', min: 0, max: 360, step: 1, unit: '°', default: 0 },
+          size: { type: 'number', label: '大小', min: 80, max: 800, step: 10, unit: 'px', default: 420 },
+          tint: { type: 'color', label: '颜色', default: '{md.sys.color.primary}' },
+          glow: { type: 'boolean', label: '发光', default: true },
+          shape: { type: 'choice', label: '形状', options: ['soft', 'square', 'circle'], default: 'soft' },
+        },
+        'param:size': 420,
+        'param:tint': '{md.sys.color.primary}',
+        'param:glow': true,
+        'param:shape': 'soft',
+      },
+      anim: [
+        { prop: 'param:angle', from: 0, to: 90, at: 0, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
+        { prop: 'param:angle', from: 90, to: 225, at: 1.5, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
+        { prop: 'param:size', from: 420, to: 420, at: 0, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
+        { prop: 'param:size', from: 420, to: 600, at: 1.5, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
+      ],
+    },
+  ],
+};
+
+keymap.bind(
+  {
+    f6: () =>
+      void op('put_composition', { name: 'params-demo', composition: DEMO })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' })),
+    // the project is shared with the other tests: the composition goes when the test is done
+    f7: () => void op('delete_composition', { name: 'params-demo' }).then(() => loadProject()),
+  },
+  { when: 'always' },
+);

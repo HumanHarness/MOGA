@@ -212,3 +212,20 @@ export const listOf = (doc: Doc, into?: string): Layer[] => {
   if (!MG.isGroup(g)) throw new Error(`"${into}" is not a composition nested in this one`);
   return g.elements!;
 };
+
+// the operations that edit an asset or a composition, after which the target is linted (data rules only)
+export const LINT_AFTER = new Set([
+  'put_asset',
+  'put_composition',
+  'new_composition',
+  'set_format',
+  'nest_composition',
+  'patch_composition',
+  'move_track',
+  'set_props',
+  'set_keyframe',
+  'set_param',
+  'set_motion',
+  'stagger_layers',
+  'edit_elements',
+]);

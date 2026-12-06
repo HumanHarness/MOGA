@@ -17,7 +17,7 @@ import { HOME_OPERATIONS } from './registry/home.ts';
 import { PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
-import { mediaRef, mutateComposition } from './registry/editing.ts';
+import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
@@ -4247,22 +4247,6 @@ function byName(ctx: Context, op: string, i: In): In {
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
 export const validator = (o: Operation) => (o.validate ??= ajv.compile(o.input)); // on first use: all at load took ~180 ms
-
-// the operations that edit an asset or a composition, after which the target is linted (data rules only)
-const LINT_AFTER = new Set([
-  'put_asset',
-  'put_composition',
-  'new_composition',
-  'set_format',
-  'nest_composition',
-  'patch_composition',
-  'move_track',
-  'set_props',
-  'set_keyframe',
-  'set_motion',
-  'stagger_layers',
-  'edit_elements',
-]);
 
 export const registry = {
   operations: OPERATIONS,

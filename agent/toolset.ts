@@ -72,6 +72,8 @@ export const REPLACED: Record<string, string> = {
   set_props: 'edit_elements',
   set_motion: 'edit_elements',
   set_keyframe: 'edit_elements',
+  set_param: 'edit_elements',
+  element_params: 'lookup',
   move_element: 'edit_elements',
   stagger_layers: 'edit_elements',
   still: 'look',
