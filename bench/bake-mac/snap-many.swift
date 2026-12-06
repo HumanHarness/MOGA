@@ -27,6 +27,10 @@ let offset = a.count > 8 ? Int(a[8]) ?? 0 : 0
 let stride0 = a.count > 9 ? Int(a[9]) ?? 1 : 1
 // SETTLE_RAF: animation frames waited after painting before the snapshot (2: as the first probe; 0: none)
 let settleRaf = Int(ProcessInfo.processInfo.environment["SETTLE_RAF"] ?? "2") ?? 2
+// PLACE: where the views' windows are, as a bake must not show them: visible (side by side on screen), offscreen (moved
+// past every screen's edge), transparent (on screen, fully transparent, clicks passing through), behind (below every
+// other window, at the desktop's level)
+let place = ProcessInfo.processInfo.environment["PLACE"] ?? "visible"
 let outDir = URL(fileURLWithPath: a[7])
 try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
@@ -99,7 +103,21 @@ final class Painter: NSObject, WKNavigationDelegate {
     window.contentView = web
     super.init()
     web.navigationDelegate = self
-    window.orderFrontRegardless()
+    switch place {
+    case "offscreen":
+      window.setFrameOrigin(NSPoint(x: -20000 - Double(slot) * (W * k + 10), y: -20000))
+      window.orderFrontRegardless()
+    case "transparent":
+      window.alphaValue = 0
+      window.ignoresMouseEvents = true
+      window.orderFrontRegardless()
+    case "behind":
+      window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+      window.ignoresMouseEvents = true
+      window.orderBack(nil)
+    default:
+      window.orderFrontRegardless()
+    }
     Painter.waiting += 1
     web.load(URLRequest(url: url))
   }

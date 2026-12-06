@@ -1,5 +1,5 @@
 // Baked seconds of a film (docs/decisions/studio.md#baked-frames): seconds rendered ahead on this computer, frame-exact,
-// kept as one H.264 video each (ops/registry/bake.ts), which playing shows over the stage instead of painting the page.
+// kept as one video each (HEVC on a Mac, H.264 elsewhere) (ops/registry/bake.ts), which playing shows over the stage instead of painting the page.
 // Paused or scrubbed, the page paints as ever: picking, selecting and editing never see them.
 //
 // out/baked/index.json: { version: 3, segments: [key] }, each out/baked/<key>.mp4, keyed by the keys of the frames it

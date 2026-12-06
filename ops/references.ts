@@ -390,7 +390,7 @@ export function footageIndex(dir: string, src: string, fps: number): FootageInde
     return JSON.parse(p.stdout.toString());
   };
   const s = probe(STREAM).streams?.[0];
-  const out = s && isAvc(s) ? indexOf(s, probe(PACKETS).packets, fps) : null;
+  const out = s && decodable(s) ? indexOf(s, probe(PACKETS).packets, fps) : null;
   indexes.set(key, out);
   return out;
 }
@@ -401,7 +401,7 @@ export async function footageIndexAsync(dir: string, src: string, fps: number): 
   const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
   if (indexes.has(key)) return indexes.get(key)!;
   const { s, packets } = await probedAsync(f, probeFile(stillsDir(dir, src, fps).out));
-  const out = s && isAvc(s) ? indexOf(s, packets, fps) : null;
+  const out = s && decodable(s) ? indexOf(s, packets, fps) : null;
   indexes.set(key, out);
   return out;
 }
@@ -417,10 +417,26 @@ const extradata = (s: Stream | undefined) =>
       .join(''),
     'hex',
   );
-const isAvc = (s: Stream | undefined) => {
+/** H.264 or HEVC with its parameter sets in the file's header (avc1, hvc1): what WebCodecs decodes from a description. */
+const decodable = (s: Stream | undefined) => {
   const extra = extradata(s);
-  return s?.codec_name === 'h264' && s.codec_tag_string === 'avc1' && extra[0] === 1 && extra.length > 4;
+  if (s?.codec_name === 'h264') return s.codec_tag_string === 'avc1' && extra[0] === 1 && extra.length > 4;
+  return s?.codec_name === 'hevc' && s.codec_tag_string === 'hvc1' && extra[0] === 1 && extra.length > 22;
 };
+const hex = (b: number) => b.toString(16).padStart(2, '0');
+/** The codec string WebCodecs asks for (RFC 6381), from the avcC or hvcC record. */
+export function codecOf(name: string, extra: Buffer): string {
+  if (name === 'h264') return `avc1.${hex(extra[1])}${hex(extra[2])}${hex(extra[3])}`;
+  // hvcC: profile space, tier and profile; 32 compatibility flags (written bit-reversed); 6 constraint bytes; level
+  const space = ['', 'A', 'B', 'C'][extra[1] >> 6];
+  const tier = extra[1] & 0x20 ? 'H' : 'L';
+  let flags = extra.readUInt32BE(2),
+    reversed = 0;
+  for (let i = 0; i < 32; i++, flags >>>= 1) reversed = (reversed << 1) | (flags & 1);
+  const constraints = [...extra.subarray(6, 12)];
+  while (constraints.length && constraints.at(-1) === 0) constraints.pop();
+  return [`hvc1.${space}${extra[1] & 0x1f}`, (reversed >>> 0).toString(16), `${tier}${extra[12]}`, ...constraints.map((b) => b.toString(16))].join('.');
+}
 function indexOf(s: Stream, packets: Packet[], fps: number): FootageIndex {
   const extra = extradata(s);
   const [num, den] = String(s.time_base).split('/').map(Number);
@@ -440,9 +456,8 @@ function indexOf(s: Stream, packets: Packet[], fps: number): FootageIndex {
     while (i + 1 < r.length && r[i + 1] <= k) i++;
     frames.push(i);
   }
-  const hex = (b: number) => b.toString(16).padStart(2, '0');
   return {
-    codec: `avc1.${hex(extra[1])}${hex(extra[2])}${hex(extra[3])}`,
+    codec: codecOf(s.codec_name!, extra),
     description: extra.toString('base64'),
     width: s.width,
     height: s.height,
