@@ -60,6 +60,7 @@ import {
 export { type Imported, browse, hideDemoRows, libraryRows, libraryView, localDetail, setView, showDemoRows } from './assets-library';
 import { openFormat } from './format';
 import { phone } from './phone-mode';
+import { secondPress } from './double-press';
 import { CARD_IDLE, CARD_MIN, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow, type Tap } from './library-tile';
 import { CoverContent } from './library-cover';
 
@@ -111,6 +112,11 @@ function RowMedia(props: { r: Row }) {
   );
 }
 
+/** Whether a press on a row or card is the second of a double click on it, or on a touch screen of a double tap, which
+ * opens it as the open button does: a tap reports one click however quick the next, so the presses are counted here
+ * too (a press from the keyboard is no click). */
+const twice = (e: Tap, k: string) => e.clickCount > 0 && (secondPress(`library:${k}`) || e.clickCount >= 2);
+
 /** A row or card with its menu: a right click on the desktops and the web, a held finger on a touch screen. */
 function WithMenu(props: { r: Row; children: JSX.Element }) {
   return <RightMenu items={menuOf(props.r)}>{props.children}</RightMenu>;
@@ -130,8 +136,8 @@ function ItemRow(props: { r: Row }) {
         onPress={(e) => {
           const k = keyOf(r);
           if (e.modifiers?.shift || e.modifiers?.platform) return add(k);
-          // Shift or ⌘ adds the row to what is picked, or takes it away; a double click opens it
-          if (e.clickCount >= 2) return open(r);
+          // Shift or ⌘ adds the row to what is picked, or takes it away; a double click (a double tap) opens it
+          if (twice(e, k)) return open(r);
           picked.set([k]);
         }}
         pressRef={spot(`item-${r.kind}-${r.name}`, () => (keys) => (keys?.shift ? add(keyOf(r)) : picked.set([keyOf(r)])))}
@@ -235,7 +241,7 @@ function ItemCard(props: { r: Row; width: number }) {
     const k = keyOf(r);
     // Shift or ⌘ adds it to what is picked
     if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
-    if (e.clickCount >= 2 || (phone() && !sound && opens(r))) {
+    if (twice(e, k) || (phone() && !sound && opens(r))) {
       open(r);
       if (r.kind === 'reference') playing.set(true);
       return;
@@ -481,22 +487,11 @@ export function AssetsPane() {
   // the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts
   const folders = () =>
     scope() === 'online' ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming()));
-  return (
-    <View
-      class="flex-1 rounded-(--radius-lg)"
-      // files dropped on the library come in as + brings them: by their bytes (the web) or where they are (the desktops)
-      onFileDragEnter={() => over.set(true)}
-      onFileDragLeave={() => over.set(false)}
-      onFileDrop={(e) => {
-        over.set(false);
-        if (e.files.length) return void importFiles(e.files);
-        void importPaths(e.uris);
-      }}
-      testID="library-drop"
-      ref={spot('library-drop', undefined, {
-        drop: (name, bytes) => void importBytes(name, bytes),
-      })}
-    >
+  // the search, what comes in and where the list is. On a phone they scroll away with the list, so the little height
+  // under the stage goes to what is in the library; at the top of the project there is no name to show (it is the
+  // only project open), only a folder's way back
+  const top = () => (
+    <>
       <View class="gap-(--space-2) px-(--space-4) pb-(--space-2)">
         {/* the search, and beside it what narrows it: kinds, what kind of 素材 and which projects, in one menu */}
         <View class="flex-row items-end gap-(--space-2)">
@@ -553,7 +548,7 @@ export function AssetsPane() {
         </View>
         <ActiveFilters toggle={toggle} />
       </View>
-      <If when={scope() !== 'online'}>
+      <If when={scope() !== 'online' && (!phone() || !!folder())}>
         <Crumbs />
       </If>
       <If when={linking()}>
@@ -573,8 +568,30 @@ export function AssetsPane() {
         </View>
       </If>
       <Picked />
+    </>
+  );
+  return (
+    <View
+      class="flex-1 rounded-(--radius-lg)"
+      // files dropped on the library come in as + brings them: by their bytes (the web) or where they are (the desktops)
+      onFileDragEnter={() => over.set(true)}
+      onFileDragLeave={() => over.set(false)}
+      onFileDrop={(e) => {
+        over.set(false);
+        if (e.files.length) return void importFiles(e.files);
+        void importPaths(e.uris);
+      }}
+      testID="library-drop"
+      ref={spot('library-drop', undefined, {
+        drop: (name, bytes) => void importBytes(name, bytes),
+      })}
+    >
+      <If when={!phone()}>{top()}</If>
       <ClashDialog />
       <Scroll ref={(r) => (box = r)} class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
+        <If when={phone()}>
+          <View class="-mx-(--space-2) pt-(--space-3)">{top()}</View>
+        </If>
         <If when={folder() && !query() && !kinds().length}>
           <Press
             onPress={() => enter(parentOf(folder()))}

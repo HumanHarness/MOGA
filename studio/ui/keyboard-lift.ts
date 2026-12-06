@@ -3,27 +3,31 @@
 // as its height over the root view (`keyboardFrame`; on the web from the visual viewport, less what the browser has
 // already scrolled away); this is that height less the room between the view's foot and the root's. A keyboard of
 // keys, and every desktop, has none: nothing moves.
-import { effect, keyboardFrame, signal, windowSize, type ViewRef } from 'nsh';
+import { effect, keyboardFrame, signal, untracked, windowSize, type ViewRef } from 'nsh';
 
 /** Give the view to `ref`; `lift()` is how far its foot is under the keyboard (px, 0 with none). */
 export function keyboardLift() {
   const lift = signal(0);
   let view: ViewRef | undefined;
   let asked = 0;
-  effect(() => {
-    const kb = keyboardFrame().height;
-    const root = windowSize().height;
+  const measure = (kb: number, root: number) => {
     const turn = ++asked;
     if (!kb || !view) {
       lift.set(0);
       return;
     }
     void view.measure().then((m) => {
-      // a later keyboard or window answers instead
+      // a later keyboard, window or layout answers instead
       if (turn !== asked || !m) return;
       const below = root - (m.pagePosition.y + m.bounds.size.height);
       lift.set(Math.max(0, Math.round(kb - below)));
     });
-  });
-  return { lift, ref: (r: ViewRef) => (view = r) };
+  };
+  effect(() => measure(keyboardFrame().height, windowSize().height));
+  return {
+    lift,
+    ref: (r: ViewRef) => (view = r),
+    /** The view moved or changed size (a layout around it made room for the keyboard itself): measured again. */
+    onLayout: () => measure(untracked(keyboardFrame).height, untracked(windowSize).height),
+  };
 }

@@ -55,6 +55,7 @@ import { KeySetup } from './providers';
 import { SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
+import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, fade, Messages, type Pane } from './chat-list';
 import { codeHits, codebases, documents, mentionOptions, rank, rules, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
@@ -122,6 +123,9 @@ function Composer() {
   });
   // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
   const words = signal(false);
+  // a word on its way through an input method shows in the field before it counts as typed
+  const composing = signal(false);
+  const hint = () => (chat()?.messages.length ? tr('chat.placeholder') : tr('chat.placeholder_start'));
   const skill = draftSkill;
   // an orchestrator takes the next message while it works: the server answers them in turn
   const busy = computed(() => !!chat() && working(chat()!) && !chat()?.orchestrator);
@@ -568,12 +572,16 @@ function Composer() {
         >
           <RichEditor
             editor={ed}
-            // a conversation not started yet says files can come in too (a drop anywhere, a paste, or +)
-            placeholder={chat()?.messages.length ? tr('chat.placeholder') : tr('chat.placeholder_start')}
+            // a conversation not started yet says files can come in too (a drop anywhere, a paste, or +). On a phone it
+            // is one line, cut short, drawn over the editor below: height is what a phone has least of
+            placeholder={phone() ? null : hint()}
             accessibilityLabel={tr('chat.message_agent')}
             onChange={changed}
             onSelectionChange={follow}
-            onCompositionChange={(e) => ime.change(e.composing)}
+            onCompositionChange={(e) => {
+              ime.change(e.composing);
+              composing.set(e.composing);
+            }}
             onPasteFiles={(e) =>
               void bring(
                 (async () => [
@@ -586,6 +594,15 @@ function Composer() {
             classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
             testID="composer"
           />
+          <If when={phone() && !words() && !drafts().length && !composing()}>
+            <Text
+              class="absolute inset-x-0 top-0 truncate px-(--space-2) pt-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
+              style={{ pointerEvents: 'none' }}
+              testID="composer-hint"
+            >
+              {hint()}
+            </Text>
+          </If>
         </View>
         <View class="flex-row items-center gap-(--space-1)">
           {/* files come in here as they do dropped anywhere on the conversation or pasted: into the project's library,
@@ -697,7 +714,7 @@ export function ChatPane() {
       <Header />
       <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
-        <View class="flex-1" ref={keyboard.ref}>
+        <View class="flex-1 overflow-hidden" ref={keyboard.ref} onLayout={bind(keyboard.onLayout)}>
           <If
             when={chat()?.messages.length}
             else={
