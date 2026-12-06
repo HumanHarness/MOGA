@@ -138,7 +138,12 @@ export function MarketPane() {
         )}
         {/* tags are a package's: not for favorites, one kind of item or media files one by one */}
         {favs() || itemChip() ? null : (
-          <HotTags kind={() => (filter() === 'bundle' || filter() === 'project' ? filter() : undefined)} picked={tag} onPick={tag.set} testID="market-tags" />
+          <HotTags
+            kind={() => (filter() === 'all' || filter() === 'bundle' || filter() === 'project' ? filter() : undefined)}
+            picked={tag}
+            onPick={tag.set}
+            testID="market-tags"
+          />
         )}
       </View>
       <Scroll

@@ -102,8 +102,8 @@ export const RANKINGS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favori
 export type Ranking = (typeof RANKINGS)[number];
 export const RISING_FLOOR = 3;
 export const ORDER: Record<Ranking, string> = {
-  updated: 'p.updated_at DESC',
-  new: 'p.created_at DESC',
+  updated: 'p.updated_at DESC, p.name',
+  new: 'p.created_at DESC, p.name',
   hot: 'recent DESC, p.favorites DESC, p.imports DESC, p.name',
   rising: 'recent - earlier DESC, recent DESC, p.name',
   downloads: 'p.imports DESC, p.favorites DESC, p.name',

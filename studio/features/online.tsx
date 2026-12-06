@@ -103,9 +103,10 @@ export type Online = {
 
 /** Whether a package is of the kind a filter shows (我的 lists every kind one published). */
 const shows = (f: PackageFilter | undefined, c: HubCard) =>
-  f === 'all' || f === undefined ? c.kind !== 'project' && c.kind !== 'media' : (c.kind ?? 'component') === f;
-/** What hub_search is asked for under a filter: 全部 is components and bundles (no kind), as on trymoga.app. */
-const searchKind = (f: PackageFilter | undefined) => (f === 'bundle' || f === 'project' ? f : undefined);
+  f === 'all' ? true : f === undefined ? c.kind !== 'project' && c.kind !== 'media' : (c.kind ?? 'component') === f;
+/** What hub_search is asked for under a filter: 全部 is every kind of package (components, bundles, projects, media);
+ * none (the library's 在线) is components and bundles only. */
+const searchKind = (f: PackageFilter | undefined) => (f === 'all' || f === 'bundle' || f === 'project' ? f : undefined);
 
 /** Asks the Hub for what matches the search words: the first page, or with `next` the page after the cards shown. */
 async function searchOnline(o: Online, q: string, next = false) {
