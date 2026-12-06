@@ -17,7 +17,7 @@ The devices are modelled here from rounded shapes; no maker's model, logo or art
 
 ```
 node scripts/official-package.ts product-ui [project…]     # pack out/packages/moga-product-ui-<v>.mogapkg, import it into each project
-node scripts/official-package.ts product-ui --publish      # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/official-package.ts product-ui --publish      # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render showcase --project examples/product-ui
 node cli/moga.ts ci --project examples/product-ui
 ```

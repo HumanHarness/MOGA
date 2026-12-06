@@ -225,7 +225,7 @@ function cover(texts: string[]): Buffer {
 }
 
 export async function looksPackage(id: string, o: { version: string; publish: boolean }) {
-  if (o.publish && process.env.MOGA_HUB_TOKEN) actAsMoga();
+  if (o.publish) actAsMoga();
   const pack = PACKS[id];
   if (!pack) throw new Error(`unknown pack ${id}: ${Object.keys(PACKS).join(', ')}`);
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `moga-${id}-`));

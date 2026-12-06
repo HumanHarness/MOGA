@@ -2,7 +2,8 @@
 // examples/sample) and @moga/sample-en (any other language, from examples/sample-en) on MOGA Hub's Marketplace. The start
 // screen's 发现项目 pins the one in the Studio's language first, and the onboarding tour opens it (studio/features/guide.tsx
 // OFFICIAL_SAMPLE). This packs each from a copy (packing renders its covers into out/), and with --publish sends it to
-// the Hub as MOGA (MOGA_HUB_TOKEN, MOGA's admin token; MOGA_HUB_URL for another Hub, `pnpm hub:local` while testing).
+// the Hub as MOGA (a person who runs the Hub signed in with hub_sign_in, or MOGA_HUB_TOKEN for a local Hub; MOGA_HUB_URL
+// for another Hub, `pnpm hub:local` while testing).
 //   node scripts/sample-package.ts [--version 1.0.0] [--publish]
 // The package keeps the sample's name as its title, so the copy a person opens is named as the tour looks for it.
 import fs from 'node:fs';
@@ -74,7 +75,6 @@ async function main() {
   };
   const version = arg('--version') ?? '1.0.0';
   const publish = process.argv.includes('--publish');
-  if (publish && !process.env.MOGA_HUB_TOKEN) throw new Error("publishing as @moga/ needs MOGA's admin token in MOGA_HUB_TOKEN");
   if (publish) actAsMoga();
 
   for (const s of SAMPLES) {

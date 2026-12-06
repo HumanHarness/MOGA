@@ -26,7 +26,7 @@ Studio: the 素材市场 rail switch → 工程 (beside 素材): project cards w
 
 ## Gotchas
 
-- A `MOGA_HUB_TOKEN` in the environment wins over the signed-in session: unset it for `moga serve` against a local Hub, or publishing from the Studio fails with "sign in first".
+- A person signed in acts as themselves even with `MOGA_HUB_TOKEN` in the environment; an action goes as MOGA only when it asks (`as: "moga"`, or a name under `@moga/`), and the Hub refuses that (403) from anyone who does not run it.
 - Two packages with byte-identical files share one content hash, and the Hub keeps covers by hash: publishing the same project under a second name replaces the first one's covers. Use different projects as fixtures.
 
 - A MOGA from before project packages refuses one when it reads it; the Hub keeps them out of searches with no kind for that reason. Do not make projects appear in a default search.

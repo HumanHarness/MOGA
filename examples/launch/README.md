@@ -14,7 +14,7 @@ Colours are the scheme's roles, so light, dark and the project's seed all work; 
 
 ```
 node scripts/official-package.ts launch [project…]     # pack out/packages/moga-launch-<v>.mogapkg, import it into each project
-node scripts/official-package.ts launch --publish      # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/official-package.ts launch --publish      # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render showcase --project examples/launch
 node cli/moga.ts ci --project examples/launch
 ```

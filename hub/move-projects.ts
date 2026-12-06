@@ -29,6 +29,7 @@ import {
 } from '../ops/package-format.ts';
 import { fail, json, now, type Env, type Row } from './base.ts';
 import { whoIs } from './who.ts';
+import { audit } from './audit.ts';
 import { normaliseTags } from '../ops/tags.ts';
 import { refreshTags } from './tags.ts';
 
@@ -194,5 +195,8 @@ export async function moveRoute(req: Request, env: Env, u: URL): Promise<Respons
   if (req.method !== 'POST') return fail(405, 'method not allowed');
   const who = await whoIs(req, env);
   if (!who?.admin) return fail(403, 'only MOGA moves public projects');
-  return json(await moveProjects(env, u.searchParams.get('dry') === '1'), 200, 'no-store');
+  const dry = u.searchParams.get('dry') === '1';
+  const r = await moveProjects(env, dry);
+  if (!dry) await audit(env, who, 'move', 'projects', { moved: r.moved.length });
+  return json(r, 200, 'no-store');
 }

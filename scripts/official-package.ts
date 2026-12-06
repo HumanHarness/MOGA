@@ -1,6 +1,6 @@
 // MOGA's official packs (MOGA Hub, `@moga/`): each is an example project whose library folder packs as one bundle.
 // This packs it into out/packages/, imports it into each project named, and with --publish sends it to MOGA Hub
-// (MOGA_HUB_TOKEN, or a hub_sign_in session).
+// as MOGA (a person who runs the Hub signed in with hub_sign_in, or MOGA_HUB_TOKEN for a local Hub).
 //   node scripts/official-package.ts <pack> [--version 1.0.0] [--publish] [project…]
 // Each component builds alone with its own copy of the pack's shared file (motion.ts, kinetic.ts, cover.ts, ui.ts), so the copies must
 // stay the same: this refuses to pack when they differ.
@@ -179,8 +179,8 @@ export async function officialPackage(id: string, argv: string[]) {
   }
   let file: string;
   if (publish) {
-    // as MOGA when its admin token is here, even with someone signed in on this computer
-    if (process.env.MOGA_HUB_TOKEN) actAsMoga();
+    // as MOGA: the person who runs the Hub signed in here acts for it (or the token, on a local Hub)
+    actAsMoga();
     const cover = pack.cover ? { cover: path.join(SRC, pack.cover) } : {};
     const r = (await registry.run('hub_publish', { ...meta, ...cover }, packer)) as { name: string; version: string; file: string };
     file = path.resolve(scratch, r.file);
