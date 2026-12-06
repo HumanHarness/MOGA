@@ -253,7 +253,13 @@ export const TRIES = 3;
 /** Each file whose last write failed, with the failures in a row. */
 const failures = new Map<string, number>();
 async function flushOnce(): Promise<void> {
-  const paths = [...touched].filter((p) => p.startsWith(ROOT + '/'));
+  // what is gone first, a folder before what was in it (it goes whole), then what is written: in the order they were
+  // touched, a project's moga.json could go before its folder, and a tab ended between the two left a folder with
+  // files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
+  const gone = (p: string) => !fs.existsSync(p);
+  const paths = [...touched]
+    .filter((p) => p.startsWith(ROOT + '/'))
+    .sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
   for (const p of paths) touched.delete(p);
   if (!paths.length) return;
   let root: FileSystemDirectoryHandle;

@@ -139,6 +139,45 @@ test(
   },
 );
 
+test('the start project deleted from another project stays deleted: nothing writes its folder again, and the tab starts', { timeout: 120_000 }, async () => {
+  // formal/opfs/OpfsMirror.tla's path: the start project's context stays after it is deleted, and a write through it
+  // (a new chat) brought its folder back with no moga.json
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const started = () => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 60_000 });
+  const op = (name: string, input: object, at = '') =>
+    page.evaluate(
+      async ([n, i, a]) =>
+        (await fetch(`${a}/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
+      [name, input, at] as const,
+    ) as Promise<{ ok: boolean; result: any; error?: string }>;
+  const stored = () =>
+    page.evaluate(async () => {
+      const out: string[] = [];
+      const walk = async (d: FileSystemDirectoryHandle, at: string): Promise<void> => {
+        for await (const [n, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>)
+          if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, `${at}${n}/`);
+          else out.push(`${at}${n}`);
+      };
+      await walk(await navigator.storage.getDirectory(), '');
+      return out.filter((f) => f.startsWith('moga/project/'));
+    });
+  await page.goto(base);
+  await started();
+  const starter = (await op('list_projects', {})).result.find((p: { dir: string }) => p.dir === '/moga/project');
+  const other = (await op('new_project', { name: 'Other' })).result;
+  assert.ok((await op('delete_project', { id: starter.id, trash: false, close: true }, `/p/${other.id}`)).ok);
+  const chat = await op('new_chat', {});
+  assert.equal(chat.ok, false);
+  assert.match(chat.error!, /was deleted/);
+  // the mirror runs every second
+  await page.waitForTimeout(2500);
+  assert.deepEqual(await stored(), []);
+  await page.reload();
+  await started();
+  await context.close();
+});
+
 test('a start that fails from a link offers the start screen as well as Reload', { timeout: 120_000 }, async () => {
   const context = await browser.newContext();
   const page = await context.newPage();

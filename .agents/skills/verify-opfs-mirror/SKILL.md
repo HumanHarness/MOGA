@@ -1,0 +1,63 @@
+---
+name: verify-opfs-mirror
+description: Model-check that the web tab always starts again after its project is mirrored to browser storage (OPFS), deleted, or cut off mid-mirror. Use when a change touches web/src/store.ts (boot, seed, flush, writeOpfs, removeOpfs), web/src/opfs-writer.ts, web/src/node/fs.ts (touched), web/src/moga.ts (start, contexts, onClosed), or deleteProject in ops/projects.ts, or when the web tab fails to start with "ENOENT … moga.json".
+---
+
+# Verify the OPFS mirror
+
+The web tab keeps its starter project (`/moga/project`) in memory and mirrors it to the browser's storage (OPFS). On the next start, `store.ts boot()` seeds a project only when OPFS holds none of its files. Otherwise `moga.ts start()` opens the project and reads its `moga.json`. **Property: the tab always starts again.** A project folder in OPFS that has files but no `moga.json` breaks it, and every later start then fails with `ENOENT: no such file or directory, open '/moga/project/moga.json'`. A person on an iPad has no way out of that.
+
+`formal/opfs/OpfsMirror.tla` models the code. TLC checks every order of these steps, with the tab ending between any two of them:
+- writing in memory;
+- deleting the project;
+- mirroring one touched path;
+- the tab ending, then starting again.
+
+## Run
+
+```
+node formal/opfs/check.mjs        # or: pnpm verify:opfs
+```
+
+It needs `java`. It uses `TLA2TOOLS=<tla2tools.jar>` when set. Otherwise it downloads TLC 1.7.4 once to `~/.cache/moga-tla` and checks the file's sha256. It runs in under 10 seconds.
+
+Each config should give the result listed for it in `EXPECT` in `check.mjs`. Each line prints `ok` or `DIFF`. The script exits 0 when every config gives its expected result, 1 when one differs, and 2 when TLC did not run.
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `OpfsMirror.cfg` | the code: an operation refuses a deleted project (`web/src/moga.ts` `registry.runOp`), the mirror removes what is gone first, a folder before what was in it (`store.ts` `flushOnce`), and boot gives the start project its `moga.json` again (`store.ts` `boot`) | both rules hold |
+| `Before.cfg` | the code before those three (894f7cd) | broken: the check can fail |
+| `NoRepair.cfg` | the two fixes at the source, without the boot repair | both rules hold |
+| `GuardOnly.cfg` | refusing a deleted project alone | `NoFolderWithoutJson` broken (bug 2) |
+| `RepairOnly.cfg` | the boot repair alone | `AlwaysStarts` holds |
+
+## What it found (both fixed)
+
+1. **A deleted start project came back without `moga.json`.** The start project was deleted from another project, and its folder left OPFS. `moga.ts` keeps the start project's context (`onClosed` skips `dir === PROJECT`), so an operation through the tab's default `/api/ops` still wrote into it. `new_chat` wrote `chats/<id>.json`, and the history wrote `commits.jsonl`. The mirror stored those files, and every later start failed. It was replayed on the real build. Now `registry.runOp` in `web/src/moga.ts` refuses every operation that runs in a project whose `moga.json` is gone, except the home operations. `test/web-boot.test.ts` (*the start project deleted from another project stays deleted*) covers it, and `node formal/opfs/replay.mjs` replays it step by step: it exits 0 with the fix and 1 with the bug (needs `pnpm web:build`; `CHROMIUM=<path>` picks the browser).
+2. **The mirror could remove `moga.json` before its folder.** This comes from the model and the code; it was not reproduced live. `flushOnce` used to mirror the touched paths in the order they were touched, with one `await` each. If `moga.json` was rewritten and the project was then deleted, `moga.json` went first, and a tab that ended in between left the other files without it. Now `flushOnce` handles what is gone before what is written, and a shorter path first.
+
+## Reading a result
+
+- `DIFF` on `OpfsMirror`, `NoRepair` or `RepairOnly`: either the change broke the promise, or the model no longer matches the code.
+- `DIFF` on `Before` or `GuardOnly` that reads `pass`: the model changed so that it can no longer find the bugs. Undo that change: these configs are what show the check can fail. TLC prints the shortest path. Read it with the pstack `/statechart` skill, and tell each step in the code's words. Before you call it a bug, replay the path on the real build the way `replay.mjs` does. If it does not reproduce, assume the model is wrong until you show otherwise: fix the model, never the rule.
+- When a change to the covered code is intended, update the action it changes in `OpfsMirror.tla`. Keep each action one indivisible step in the code, and keep the code reference in its comment.
+
+## Coverage
+
+| Model part | Code |
+| --- | --- |
+| `Boot` | `web/src/store.ts` `boot()`, `seed()`; `web/src/moga.ts` `start()` |
+| `WriteOther`, `WriteJson` | operations writing through memfs, `web/src/node/fs.ts` (`touched`) |
+| `Delete` | `ops/projects.ts` `deleteProject` (`fs.rmSync` recursive) |
+| `MirrorFile`, `MirrorDir` | `web/src/store.ts` `flushOnce()` (its order: `DirFirst`), `writeOpfs()`, `removeOpfs()`, `listFiles()` |
+| `GuardGone` | `web/src/moga.ts` `registry.runOp` |
+| `End` | the tab closed, reloaded or killed: memory and `touched` lost |
+
+Assumed and not modeled:
+- One file written to OPFS is whole, old or new. `createWritable` puts its swap file in place on close, and `opfs-writer.ts` moves a whole temporary file in.
+- `removeEntry(…, { recursive: true })` removes a folder whole or not at all.
+- The model only requires a gone folder to be removed before the paths in it. The code also removes every gone path before it writes, which is a stricter order.
+- Projects other than the starter, and the lazy read of a project's files (`ensureProject`), which reads the same files that boot would.
+- A storage-full write failure (`failed`, `TRIES`).
+
+Sync commit: the commit that last changed this line (`git log -1 --format=%H -S"Sync commit" -- .agents/skills/verify-opfs-mirror/SKILL.md`). The model describes the code above at that commit. Move this commit forward only after you have confirmed that the model still describes the code at the new commit.

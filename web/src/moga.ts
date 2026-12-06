@@ -1,6 +1,7 @@
 // MOGA in the tab (DP9): the project, the operation context and the registry, the same objects `moga serve` builds,
 // over the in-memory file system. Every operation goes through op(), which mirrors what it wrote to OPFS.
 import path from 'node:path';
+import fs from './node/fs.ts';
 import { Project, REPO } from '../../ops/project.ts';
 import { Renderer } from '../../ops/render.ts';
 import { Chats } from '../../agent/chat.ts';
@@ -100,5 +101,9 @@ export async function projectsFor(name: string, input: unknown, c?: Context): Pr
 const runOp = registry.runOp.bind(registry);
 registry.runOp = async (name: string, input: unknown, c: Context) => {
   await projectsFor(name, input, c);
+  // a project deleted while the tab still serves it (the start project's context stays): an operation in it would
+  // write its folder again without moga.json, and the tab would fail to start (formal/opfs/OpfsMirror.tla, GuardGone)
+  if (!HOME_OPS.has(name) && !fs.existsSync(path.join(c.project.dir, 'moga.json')))
+    throw new Error(`the project at ${c.project.dir} was deleted: open another project (list_projects) to work in`);
   return runOp(name, input, c);
 };
