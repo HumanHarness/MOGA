@@ -346,8 +346,8 @@ export function openTab(t: Tab) {
   tabs.set([...tabs(), t]);
   show(tabs().length - 1);
 }
-export function switchTab(i: number) {
-  if (i === active()) return;
+export function switchTab(i: number, again = false /* the tab in front shown again: what it shows was renamed */) {
+  if (i === active() && !again) return;
   keep();
   show(i);
 }

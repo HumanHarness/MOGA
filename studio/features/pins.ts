@@ -54,6 +54,13 @@ export function pin(t: Tab, at?: number) {
 export function unpin(t: Pin) {
   save(pins().filter((p) => pinKey(p) !== pinKey(t)));
 }
+/** Points every pin at what `to` now calls what it opens (it was renamed), in its place; one that would duplicate a pin
+ * goes. */
+export function renamePins(to: (p: Pin) => Pin) {
+  const list = pins().map(to);
+  if (list.every((p, j) => p === pins()[j])) return;
+  save(list.filter((p, j) => list.findIndex((x) => pinKey(x) === pinKey(p)) === j));
+}
 /** The tab a pin opens, when it is open now. */
 export const openIndex = (p: Pin) => tabs().findIndex((t) => pinKey(t) === pinKey(p));
 
