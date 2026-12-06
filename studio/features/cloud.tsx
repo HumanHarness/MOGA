@@ -4,6 +4,8 @@
 // explore (hub_search kind project, MOGA's own first), each opened as a new project of one's own (hub_import). Offline,
 // or with nothing to show, those sections are not there.
 import { computed, signal, Text, View, type JSX } from 'nsh';
+import { cached, paged } from '../query';
+import { CardSkeleton, RowSkeleton } from '../ui/skeleton';
 import { t as tr } from 'nsh/i18n';
 import { Button, morphNext, ProgressButton } from '../ui/button';
 import { Chip, ChipGroup } from '../ui/chip';
@@ -176,49 +178,67 @@ type Discover = (typeof DISCOVER)[number]['id'];
 const discover = signal<Discover>('picks');
 /** The hot tag 发现项目 is narrowed to ('' none). */
 const exploreTag = signal('');
-const explore = signal<HubCard[]>([]);
-const SORT: Record<Exclude<Discover, 'picks'>, string> = { hot: 'hot', rising: 'rising', updated: 'updated', opens: 'downloads' };
+const SORT: Record<Discover, string> = { picks: 'downloads', hot: 'hot', rising: 'rising', updated: 'updated', opens: 'downloads' };
+/** A page of 发现项目: as many as a row or two of cards. */
+const PAGE = 8;
+/** The person's cloud projects shown before 更多. */
+const MINE_PAGE = 5;
 /** The Hub answered with something to show: the shelf, its filters with it, is there (offline, it is not). */
 const hubHas = signal(false);
-const mine = signal<{ projects: OwnCard[]; used: number; quota: number | null } | null>(null);
-let asked = 0;
+export type Mine = { projects: OwnCard[]; used: number; quota: number | null };
 
-function loadExplore(by: Discover) {
-  const ask = ++asked;
-  // the official samples are not in the list: the one in the Studio's language is pinned first, whatever the filter
-  const list = (sort: string, limit: number) =>
-    op<{ packages: HubCard[] }>('hub_search', { kind: 'project', sort, limit, ...(exploreTag() ? { tag: exploreTag() } : {}) }).then((r) =>
-      r.packages.filter((c) => exploreTag() || !OFFICIAL_SAMPLES.includes(c.name)),
-    );
-  // a tag picked narrows it to what carries the tag: the sample is pinned only to the whole list
-  const pinned = exploreTag()
-    ? Promise.resolve([] as HubCard[])
-    : op<HubCard>('hub_info', { name: officialSample() }).then(
-        (c) => [c],
-        () => [] as HubCard[],
-      );
-  const ranked = by === 'picks' ? list('downloads', 30).then((all) => [...all.filter(official), ...all.filter((c) => !official(c))]) : list(SORT[by], 8);
-  const got = Promise.all([pinned, ranked]).then(([a, b]) => [...a, ...b].slice(0, 8));
-  void got.then(
-    (projects) => {
-      if (ask !== asked) return;
-      explore.set(projects);
-      if (projects.length) hubHas.set(true);
-    },
-    () => ask === asked && explore.set([]),
+const exploreKey = () => ['hub_search', 'project', discover(), exploreTag()] as const;
+/** One page of the Marketplace's projects in the order picked; the official samples are pinned apart (below). */
+const explorePage = (by: Discover, tag: string) => (offset: number) =>
+  op<{ packages: HubCard[] }>('hub_search', { kind: 'project', sort: SORT[by], limit: PAGE, ...(offset ? { offset } : {}), ...(tag ? { tag } : {}) }).then(
+    (r) => (r.packages.length && (hubHas.set(true), 0), r.packages),
   );
+/** The Marketplace's projects, page by page, kept per filter: a filter picked again shows its pages at once. */
+const explore = paged<HubCard>(exploreKey(), explorePage('picks', ''), PAGE);
+/** The official sample in the Studio's language, pinned first to the whole list (not to a tag's). */
+const pinnedSample = cached<HubCard | null>(['hub_info', ''], () => Promise.resolve(null));
+/** What 发现项目 lists: the sample first, then the page's projects (picks: MOGA's own first), without the samples. */
+const exploreList = computed(() => {
+  const listed = (explore.data() ?? []).filter((c) => exploreTag() || !OFFICIAL_SAMPLES.includes(c.name));
+  const ranked = discover() === 'picks' ? [...listed.filter(official), ...listed.filter((c) => !official(c))] : listed;
+  const sample = !exploreTag() && pinnedSample.data();
+  return sample ? [sample, ...ranked] : ranked;
+});
+
+function loadExplore() {
+  explore.to(exploreKey(), explorePage(discover(), exploreTag()));
+  explore.fresh();
 }
 
-/** Asks the Hub again for the projects to explore (the start screen does, each time it shows). */
-export const loadDiscover = () => loadExplore(discover());
-/** Asks again for the person's cloud projects (none when signed out): each time the start screen shows, and on signing in. */
-export function loadMine() {
-  // one's own and one's organizations' (each marked with its organization's name)
-  if (account()) {
-    void loadOrgs();
-    loadSpacePackages();
-    void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects', { space: 'all' }).then(mine.set, () => mine.set(null));
-  } else mine.set(null);
+/** Asks the Hub again for the projects to explore when what is shown is older than a minute (the start screen does,
+ * each time it shows): shown again sooner, it asks nothing and shows what it had at once. */
+export const loadDiscover = () => {
+  const name = officialSample();
+  pinnedSample.to(['hub_info', name], () =>
+    op<HubCard>('hub_info', { name }).then(
+      (c) => (hubHas.set(true), c),
+      () => null,
+    ),
+  );
+  pinnedSample.fresh();
+  loadExplore();
+};
+
+/** The person's cloud projects, one's own and one's organizations' (each with its space), with what the space keeps. */
+const mineQuery = cached<Mine | null>(['cloud_projects', 'all', ''], () => Promise.resolve(null));
+/** The person's cloud projects, null while signed out or not known yet. */
+export const mine = () => (account() ? (mineQuery.data() ?? null) : null);
+/** Their first answer is on its way. */
+export const minePending = () => !!account() && mineQuery.pending();
+/** Asks again for the person's cloud projects (none when signed out): each time the start screen shows (when older
+ * than a minute) and on signing in; `force` after a change one made (a move, a save). */
+export function loadMine(force?: boolean) {
+  const who = account();
+  if (!who) return;
+  void loadOrgs();
+  loadSpacePackages(force);
+  mineQuery.to(['cloud_projects', 'all', who.id], () => op<Mine>('cloud_projects', { space: 'all' }));
+  mineQuery.fresh(force);
 }
 
 /** The person's cloud projects, then the Marketplace's projects to explore; enter goes into a project once it is here.
@@ -265,14 +285,33 @@ export function ProjectShelves(props: {
     );
   };
   // the projects of the space picked above them (one's own, or an organization's)
-  const mineShown = computed(() => (mine()?.projects ?? []).filter((p) => inSpace(p.space)));
+  const mineAll = computed(() => (mine()?.projects ?? []).filter((p) => inSpace(p.space)));
+  // a page at a time: the first MINE_PAGE, and as many again with each press of 更多
+  const mineCount = signal(MINE_PAGE);
+  const mineShown = computed(() => mineAll().slice(0, mineCount()));
+  // 发现项目: max cards, and a page more with each press of 更多 (the Hub asked for the next page when they run out)
+  const max = props.max ?? PAGE;
+  const exploreCount = signal(max);
+  const exploreShown = computed(() => exploreList().slice(0, exploreCount()));
+  const exploreMore = () => exploreList().length > exploreCount() || explore.more();
+  const showMore = () => {
+    exploreCount.set(exploreCount() + PAGE);
+    if (exploreList().length < exploreCount()) explore.next();
+  };
+  const pick = (by: Discover, tag: string) => {
+    discover.set(by);
+    exploreTag.set(tag);
+    exploreCount.set(max);
+    loadExplore();
+  };
   const line = computed(() => spaceLine(mine()));
   // how many cards of at least basis-56 (224) a row holds, its gap --space-3 (8) between them
   const shelfWidth = signal(0);
   const perRow = computed(() => Math.max(1, Math.floor((shelfWidth() + 8) / (224 + 8))));
+  const shownCards = () => (explore.loadingMore() ? Math.max(exploreCount(), exploreShown().length) : exploreShown().length);
   return (
     <>
-      {props.only !== 'explore' && account() && mine() ? (
+      {props.only !== 'explore' && account() && (mine() || minePending()) ? (
         <Shelf
           title={tr('cloud.mine')}
           body={line() ? tr('cloud.mine_body', { used: bytes(line()!.used), quota: line()!.quota ? bytes(line()!.quota!) : '∞' }) : ''}
@@ -280,7 +319,12 @@ export function ProjectShelves(props: {
           testID="launch-cloud"
         >
           <View class="gap-(--space-1)">
-            {mineShown().length ? null : (
+            {minePending() ? (
+              <>
+                <RowSkeleton testID="home-space-projects-loading" />
+                <RowSkeleton />
+              </>
+            ) : mineAll().length ? null : (
               <Text
                 class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
                 testID="home-space-no-projects"
@@ -321,11 +365,24 @@ export function ProjectShelves(props: {
                 </View>
               </RightMenu>
             ))}
+            <If when={mineAll().length > mineCount()}>
+              <View class="flex-row px-(--space-1)">
+                <Button
+                  variant="text"
+                  size="sm"
+                  icon="chevron-down"
+                  label={tr('cloud.more', { n: mineAll().length - mineCount() })}
+                  onPress={() => mineCount.set(mineCount() + MINE_PAGE * 2)}
+                  testID="home-space-projects-more"
+                />
+              </View>
+            </If>
             <SpacePackages />
           </View>
         </Shelf>
       ) : null}
-      {props.only !== 'mine' && hubHas() ? (
+      {/* shown while the first answer is on its way (as cards in outline), gone when the Hub cannot be reached */}
+      {props.only !== 'mine' && (hubHas() || (explore.pending() && !explore.error())) ? (
         <Shelf
           title={tr('cloud.discover')}
           body={tr('cloud.discover_body')}
@@ -337,10 +394,7 @@ export function ProjectShelves(props: {
                   label={tr(`cloud.sort.${d.id}`)}
                   icon={d.icon}
                   selected={discover() === d.id}
-                  onPress={() => {
-                    discover.set(d.id);
-                    loadExplore(d.id);
-                  }}
+                  onPress={() => pick(d.id, exploreTag())}
                   testID={`explore-by-${d.id}`}
                 />
               ))}
@@ -348,27 +402,42 @@ export function ProjectShelves(props: {
           }
         >
           <>
-            <HotTags
-              kind={() => 'project'}
-              picked={exploreTag}
-              onPick={(t) => {
-                exploreTag.set(t);
-                loadExplore(discover());
-              }}
-              testID="explore-tags"
-            />
-            {explore().length ? (
-              <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
-                {explore()
-                  .slice(0, props.max ?? 8)
-                  .map((c) => (
-                    <PublicCard c={c} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
-                  ))}
-                {/* a short last row keeps the cards' width: empty cards fill it, as many as its row has room for */}
-                {Array.from({ length: (perRow() - (Math.min(explore().length, props.max ?? 8) % perRow())) % perRow() }, () => (
-                  <View class="min-w-0 grow basis-56" />
+            <HotTags kind={() => 'project'} picked={exploreTag} onPick={(t) => pick(discover(), t)} testID="explore-tags" />
+            {explore.pending() ? (
+              <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)} testID="explore-loading">
+                {Array.from({ length: Math.min(max, 4) }, () => (
+                  <CardSkeleton class="min-w-0 grow basis-56" />
                 ))}
               </View>
+            ) : exploreList().length ? (
+              <>
+                <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
+                  {exploreShown().map((c) => (
+                    <PublicCard c={c} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
+                  ))}
+                  {/* the next page on its way: cards in outline where it will be */}
+                  {explore.loadingMore()
+                    ? Array.from({ length: Math.max(0, exploreCount() - exploreShown().length) }, () => <CardSkeleton class="min-w-0 grow basis-56" />)
+                    : null}
+                  {/* a short last row keeps the cards' width: empty cards fill it, as many as its row has room for */}
+                  {Array.from({ length: (perRow() - (shownCards() % perRow())) % perRow() }, () => (
+                    <View class="min-w-0 grow basis-56" />
+                  ))}
+                </View>
+                <If when={exploreMore()}>
+                  <View class="flex-row px-(--space-1)">
+                    <Button
+                      variant="text"
+                      size="sm"
+                      icon="chevron-down"
+                      label={tr('cloud.more_projects')}
+                      disabled={explore.loadingMore()}
+                      onPress={showMore}
+                      testID="explore-more"
+                    />
+                  </View>
+                </If>
+              </>
             ) : (
               <Text class="px-(--space-1) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" testID="explore-none">
                 {tr(discover() === 'rising' ? 'cloud.none_rising' : 'cloud.none_here')}

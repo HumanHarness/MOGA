@@ -4,6 +4,7 @@
 import { effect, signal, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
+import { queries } from '../query';
 import { Chip } from '../ui/chip';
 
 export function HotTags(props: {
@@ -14,14 +15,19 @@ export function HotTags(props: {
   limit?: number;
   testID: string;
 }) {
-  const hot = signal<string[]>([]);
+  // kept in the Studio's cache (query.ts): a list showing them again within a minute asks nothing and shows them at once
+  const key = (kind: string | undefined) => ['hub_hot_tags', kind ?? '', props.limit ?? 12];
+  const hot = signal<string[]>(untracked(() => queries.getQueryData<string[]>(key(props.kind()))) ?? []);
   effect(() => {
     const kind = props.kind();
     void untracked(() =>
-      op<{ tags: { tag: string }[] }>('hub_hot_tags', { limit: props.limit ?? 12, ...(kind ? { kind } : {}) }).then(
-        (r) => hot.set(r.tags.map((t) => t.tag)),
-        () => hot.set([]),
-      ),
+      queries
+        .fetchQuery({
+          queryKey: key(kind),
+          queryFn: () =>
+            op<{ tags: { tag: string }[] }>('hub_hot_tags', { limit: props.limit ?? 12, ...(kind ? { kind } : {}) }).then((r) => r.tags.map((t) => t.tag)),
+        })
+        .then(hot.set, () => hot.set([])),
     );
   });
   const shown = () => (props.picked() && !hot().includes(props.picked()) ? [props.picked(), ...hot()] : hot());

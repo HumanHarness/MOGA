@@ -6,6 +6,9 @@ import { t as tr } from 'nsh/i18n';
 import { Chip, ChipGroup } from '../ui/chip';
 import { ListCard, ListRow } from '../ui/list';
 import { op } from '../api';
+import { cached } from '../query';
+import { Button } from '../ui/button';
+import { RowSkeleton } from '../ui/skeleton';
 import { account } from './account';
 import { size } from './imports';
 import { kindIcon } from './package-kinds';
@@ -19,18 +22,23 @@ export const homeSpace = () => (picked() && myOrgs()?.some((g) => g.id === picke
 export const inSpace = (owner: string | undefined) => (owner ?? account()?.id) === (homeSpace() || account()?.id);
 
 type SpacePackage = HubCard & { visibility?: 'public' | 'private'; review?: 'pending' | 'approved' | 'rejected' };
-const packages = signal<SpacePackage[] | null>(null);
-let asked = 0;
+/** The picked space's packages, kept per space (query.ts): a space picked again shows its packages at once. */
+const packages = cached<SpacePackage[]>(['hub_mine', '', ''], () => Promise.resolve([]));
+/** Packages shown before 更多. */
+const PAGE = 5;
 
-/** Asks again for the packages of the space picked (none when signed out). */
-export function loadSpacePackages() {
-  const n = ++asked;
-  if (!account()) return packages.set(null);
+/** Asks again for the packages of the space picked (none when signed out) when older than a minute; `force`: now. */
+export function loadSpacePackages(force?: boolean) {
+  const who = account();
+  if (!who) return;
   const space = homeSpace();
-  void op<{ packages: SpacePackage[] }>('hub_mine', space ? { space } : {}).then(
-    (r) => n === asked && packages.set(r.packages),
-    () => n === asked && packages.set([]),
+  packages.to(['hub_mine', who.id, space], () =>
+    op<{ packages: SpacePackage[] }>('hub_mine', space ? { space } : {}).then(
+      (r) => r.packages,
+      () => [],
+    ),
   );
+  packages.fresh(force);
 }
 
 /** The bytes the picked space keeps and may keep: one's own as cloud_projects said, an organization's as hub_orgs. */
@@ -63,8 +71,9 @@ export function SpaceSwitch() {
 
 /** The picked space's packages: what it published, private ones marked. */
 export function SpacePackages() {
-  if (packages() === null && account()) loadSpacePackages();
-  const list = () => packages() ?? [];
+  const count = signal(PAGE);
+  const all = () => packages.data() ?? [];
+  const list = () => all().slice(0, count());
   const state = (c: SpacePackage) =>
     c.review === 'pending' ? tr('cloud.pkg_pending') : c.visibility === 'private' ? tr('cloud.pkg_private') : tr('cloud.pkg_public');
   return (
@@ -72,7 +81,11 @@ export function SpacePackages() {
       <Text class="px-(--space-1) pt-(--space-2) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
         {tr('cloud.space_packages')}
       </Text>
-      {list().length ? (
+      {packages.pending() ? (
+        <View testID="home-space-packages-loading">
+          <RowSkeleton />
+        </View>
+      ) : list().length ? (
         <ListCard>
           {list().map((c, k, all) => (
             <ListRow
@@ -88,9 +101,21 @@ export function SpacePackages() {
         </ListCard>
       ) : (
         <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="home-space-no-packages">
-          {packages() === null ? '…' : tr('cloud.space_no_packages')}
+          {tr('cloud.space_no_packages')}
         </Text>
       )}
+      <If when={all().length > count()}>
+        <View class="flex-row px-(--space-1)">
+          <Button
+            variant="text"
+            size="sm"
+            icon="chevron-down"
+            label={tr('cloud.more', { n: all().length - count() })}
+            onPress={() => count.set(count() + PAGE * 2)}
+            testID="home-space-packages-more"
+          />
+        </View>
+      </If>
     </View>
   );
 }
