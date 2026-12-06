@@ -26,7 +26,7 @@
 import { applyAll, chunksOf, isBytes, type Applied, type Ask, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
-import { whoIs, type Env, type Who } from './base.ts';
+import { may, whoIs, type Env, type Who } from './base.ts';
 import { keepRoomBytes } from './space.ts';
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
@@ -42,6 +42,9 @@ export interface RoomStore {
   /** The chunks the project's bytes now point at that they did not (added), and those no file points at any more
    * (gone): the Hub keeps the first in the owner's space and the second 30 days (sync.md#media). */
   bytes?(added: string[], gone: string[]): Promise<void>;
+  /** Whose space the project is in now (its cloud project's owner: a person, or an organization whose members all
+   * join), asked on each hello so a project moved to another space is joined by that space's people. */
+  ownerOf?(): Promise<string | null>;
 }
 
 /** How many of its last changes a room keeps for copies catching up; one further behind gets the whole project. */
@@ -81,9 +84,10 @@ export class RoomCore {
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     if (m.t === 'hello') {
       if (!who) return back({ t: 'error', error: 'sign in to MOGA Hub to sync this project' });
-      if (this.owner && this.owner !== who.id && !who.admin) return back({ t: 'error', error: 'this project is not yours' });
-      if (!this.owner) {
-        this.owner = who.id;
+      const owner = (await this.store.ownerOf?.()) ?? this.owner;
+      if (owner && !may(who, owner)) return back({ t: 'error', error: 'this project is not yours' });
+      if (this.owner !== (owner ?? who.id)) {
+        this.owner = owner ?? who.id;
         await this.store.save(this.rev, this.owner, {});
       }
       // the asks waiting, said to the copy that joins: run by it when it is their home device
@@ -93,7 +97,7 @@ export class RoomCore {
         ...[...this.asks.values()].map((ask) => ({ to: copy, msg: { t: 'ask', ask, online: online(ask.home.id) || ask.home.id === mine } as FromRoom })),
       ];
     }
-    if (!who || (who.id !== this.owner && !who.admin)) return back({ t: 'error', error: 'say hello first' });
+    if (!who || !may(who, this.owner)) return back({ t: 'error', error: 'say hello first' });
     if (m.t === 'resync') return back(this.state(copy));
     if (m.t === 'ask') {
       const a = m.ask;
@@ -225,6 +229,11 @@ export class Room {
         // the room is named by its cloud project (live_sync), so the chunks are kept under that project
         const project = await s.get<string>('name');
         if (project && env.DB) await keepRoomBytes(env, project, added, gone);
+      },
+      async ownerOf() {
+        const project = await s.get<string>('name');
+        if (!project || !env.DB) return null;
+        return (await env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner ?? null;
       },
       async load() {
         const files: Files = {};

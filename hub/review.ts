@@ -18,7 +18,7 @@
 //                                             package names; trust also marks their owners trusted           (MOGA)
 //   GET  /v1/admin/users?q=&limit=&offset=    people with what they keep, their quota and whether trusted   (MOGA)
 //   POST /v1/admin/users/<id> { trusted?, quota? }  mark someone trusted, or set what they may keep        (MOGA)
-import { avatarUrl, fail, json, now, OWNER, whoIs, type Env, type Row, type Who } from './base.ts';
+import { avatarUrl, fail, json, may, now, OWNER, spaceOf, whoIs, type Env, type Row, type Who } from './base.ts';
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
 import { mb, quotaOf } from './projects.ts';
@@ -90,7 +90,7 @@ export async function planPublish(
 ): Promise<PublishPlan | Response> {
   const wantsPrivate = req.headers.get('x-moga-visibility') === 'private';
   const asks = req.headers.get('x-moga-request') === 'public';
-  const owner = had?.owner ?? who.id;
+  const owner = had?.owner ?? spaceOf(req, who);
   // MOGA publishing on someone's package changes nothing about who may see it
   const free = who.admin || (await trusted(env, who));
   const plan: PublishPlan = wantsPrivate
@@ -152,7 +152,7 @@ async function publishState(env: Env, name: string, version: string | null, owne
 async function request(env: Env, who: Who, name: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT owner, visibility, review, latest FROM packages WHERE name = ?`).bind(name).first<Row>();
   if (!p) return fail(404, `no package ${name}`);
-  if (p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  if (!may(who, String(p.owner))) return fail(403, `${name} belongs to someone else`);
   if (!p.latest) return fail(409, `${name} has no version on the Hub to review`);
   if (p.visibility === 'public') return json({ name, visibility: 'public', review: p.review ?? undefined }, 200, 'no-store');
   // the lighter path: a trusted publisher needs no review
@@ -390,7 +390,7 @@ async function setUser(env: Env, req: Request, id: string): Promise<Response> {
  * its admin controls, which call the admin routes. Anyone else sees neither. */
 export async function reviewFor(env: Env, req: Request, p: Row): Promise<Record<string, unknown>> {
   const who = await whoIs(req, env);
-  if (!who || (!who.admin && who.id !== p.owner)) return {};
+  if (!who || !may(who, String(p.owner))) return {};
   const reason = p.review_reason ? { review_reason: String(p.review_reason) } : {};
   if (!who.admin) return reason;
   const open = await env.DB.prepare(`SELECT id, scope, version, created_at FROM review_requests WHERE name = ? AND state = 'pending'`)

@@ -66,6 +66,8 @@ import {
   OWNER,
   serveImmutable,
   SESSION,
+  may,
+  spaceOf,
   whoIs,
   type Ctx,
   type Env,
@@ -90,6 +92,7 @@ import {
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { session, syncPackages } from './space.ts';
+import { orgRoute } from './orgs.ts';
 import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
@@ -295,7 +298,10 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const owner = await env.DB.prepare(`SELECT owner, kind, visibility FROM packages WHERE name = ?`)
     .bind(m.name)
     .first<{ owner: string | null; kind: string; visibility: string }>();
-  if (owner && owner.owner !== who.id && !who.admin) return fail(403, `${m.name} belongs to someone else; publish under another name`);
+  if (owner && !may(who, owner.owner)) return fail(403, `${m.name} belongs to someone else; publish under another name`);
+  // a new package goes to the space named (x-moga-space: an organization of theirs), else to the publisher's own
+  const space = owner?.owner ?? spaceOf(req, who);
+  if (!may(who, space)) return fail(403, 'you are not in that organization');
   if (owner && owner.kind !== m.kind) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
   if (!owner && !who.admin && m.name.startsWith('@moga/')) return fail(403, "@moga/ is MOGA's own; publish under another name");
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
@@ -340,7 +346,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
         )
       : env.DB.prepare(
           `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, who.id, plan!.visibility, t, t),
+        ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, space, plan!.visibility, t, t),
     env.DB.prepare(
       `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, items, publisher, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
@@ -360,7 +366,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     ...keepPieces,
   ]);
   const latest = await refreshLatest(env, m.name);
-  const seen = await applyPublish(env, m.name, owner?.owner ?? who.id, m.version, plan!);
+  const seen = await applyPublish(env, m.name, space, m.version, plan!);
   return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews), ...seen }, 201, 'no-store');
 }
 
@@ -383,7 +389,7 @@ const latestOf = async (env: Env, name: string) =>
 
 async function yank(env: Env, req: Request, who: Who, name: string, version: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
-  if (p && p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  if (p && !may(who, p.owner)) return fail(403, `${name} belongs to someone else`);
   const body = (await req.json().catch(() => ({}))) as { reason?: string };
   const reason = String(body.reason ?? '').slice(0, 500);
   const v = await env.DB.prepare(`SELECT version FROM versions WHERE name = ? AND version = ?`).bind(name, version).first();
@@ -400,7 +406,7 @@ async function yank(env: Env, req: Request, who: Who, name: string, version: str
 async function owned(env: Env, who: Who, name: string): Promise<Response | null> {
   const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
   if (!p) return fail(404, `no package ${name}`);
-  if (p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  if (!may(who, p.owner)) return fail(403, `${name} belongs to someone else`);
   return null;
 }
 
@@ -579,11 +585,14 @@ async function avatar(env: Env, id: string): Promise<Response> {
 }
 
 async function myPackages(env: Env, u: URL, who: Who): Promise<Response> {
+  // ?space=<org id>: an organization's of theirs
+  const space = u.searchParams.get('space') ?? who.id;
+  if (!may(who, space)) return fail(404, 'no such organization');
   const { results } = await env.DB.prepare(
     `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner WHERE p.owner = ? ORDER BY p.updated_at DESC`,
   )
-    .bind(who.id)
+    .bind(space)
     .all();
   return json({ packages: results.map((r) => ({ ...card(r, u.origin), ...(r.review_reason ? { review_reason: r.review_reason } : {}) })) }, 200, 'no-store');
 }
@@ -715,6 +724,7 @@ const hub = {
     try {
       const pr =
         (await feedbackRoute(req, env, u)) ??
+        (await orgRoute(req, env, u)) ??
         (await reviewRoute(req, env, u)) ??
         (await projectRoute(req, env, ctx, u)) ??
         (await moveRoute(req, env, u)) ??
