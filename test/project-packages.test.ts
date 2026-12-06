@@ -195,3 +195,20 @@ test('hub_outdated lists the project package a project was opened from once the 
   assert.notEqual(next.dir, got.dir);
   assert.equal(JSON.parse(fs.readFileSync(path.join(got.dir, 'moga.json'), 'utf8')).from.version, '1.0.0');
 });
+
+test('a file of a project opened from the Hub, lost from where it was, is downloaded again (refetch_media)', async () => {
+  const ctx = sample();
+  const r = await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.0', name: 'refetch-sample', preview: false });
+  const opened = await run(createContext(tmpProject()), 'open_pack', { url: `${base}/v1/blobs/${r.hash}` });
+  const copy = createContext(opened.dir);
+  await run(copy, 'fetch_media', {});
+  // lost from the browser's storage: a video kept as pieces on the Hub, and a picture kept in the package
+  for (const f of ['studio-take.webm', 'coffee.webp']) fs.rmSync(path.join(opened.dir, 'media', f));
+  const gone = (await run(copy, 'missing_media')) as { name: string; src: string; from?: { package: string } }[];
+  assert.deepEqual(gone.map((m) => m.name).sort(), ['coffee.webp', 'studio-take.webm']);
+  assert.ok(gone.every((m) => m.from?.package === 'refetch-sample'));
+  for (const m of gone) await run(copy, 'refetch_media', { media: m.src });
+  for (const f of ['studio-take.webm', 'coffee.webp'])
+    assert.ok(fs.readFileSync(path.join(opened.dir, 'media', f)).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', f))), f);
+  assert.deepEqual(await run(copy, 'missing_media'), []);
+});

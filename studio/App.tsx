@@ -64,6 +64,7 @@ import { unzoom, Zoomed } from './ui/zoom';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
+import { MissingDialog } from './features/missing';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { AskFirst } from './ui/ask';
 import { FeedbackShareDialog } from './features/feedback-share';
@@ -535,6 +536,7 @@ function App() {
       {/* what is new, and the launch, show in the first window */}
       <If when={first()}>
         <ChangelogDialog />
+        <MissingDialog />
         <AnalyticsDialog />
         <FeedbackShareDialog />
         <LayoutDialog />
@@ -542,8 +544,10 @@ function App() {
         <PublishDialog />
       </If>
       <GuideLayer />
-      {/* what is picked, said about right there: over where the snack bar shows */}
-      <SelectionToolbar />
+      {/* what is picked, said about right there: over where the snack bar shows (a phone says it in 批注, under its stage) */}
+      <If when={!phone()}>
+        <SelectionToolbar />
+      </If>
       {/* 录制: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}
       <PerfRecorder />
       {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}

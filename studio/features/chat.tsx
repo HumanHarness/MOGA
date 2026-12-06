@@ -47,6 +47,7 @@ import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncC
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
+import { keyboardLift } from '../ui/keyboard-lift';
 import { Starters } from './starters';
 import { frameOf } from './library-cover';
 import { AssignmentBar } from './assignments';
@@ -681,6 +682,7 @@ function Previews(props: { drafts: Draft[] }) {
 export function ChatPane() {
   const pane: Pane = { overlay: signal(0), away: signal(false), toEnd: () => {} };
   const emptyHeight = signal(0);
+  const keyboard = keyboardLift();
   return (
     <View
       class="flex-1"
@@ -695,7 +697,7 @@ export function ChatPane() {
       <Header />
       <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
-        <View class="flex-1">
+        <View class="flex-1" ref={keyboard.ref}>
           <If
             when={chat()?.messages.length}
             else={
@@ -707,7 +709,7 @@ export function ChatPane() {
                 onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
                 testID="chat-empty"
               >
-                <Empty icon="message-square" title={tr('chat.empty')} />
+                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
                 {/* only once a model can answer: until then the composer asks for one, and nothing else competes with it */}
                 <If when={modelReady()}>
                   <Starters />
@@ -724,7 +726,9 @@ export function ChatPane() {
               <IconButton icon="chevron-down" label={tr('chat.to_end')} variant="tonal" onPress={() => pane.toEnd()} testID="to-end" />
             </View>
           </If>
-          <View class="absolute inset-x-0 bottom-0" onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
+          {/* over an on-screen keyboard it stands on the keyboard's top edge: the room it leaves under it is counted in
+              the overlay, so the list's last message and 回到底部 rise with it (ui/keyboard-lift.ts) */}
+          <View class="absolute inset-x-0 bottom-0" style={{ paddingBottom: keyboard.lift() }} onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
             <Composer />
           </View>
         </View>

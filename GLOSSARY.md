@@ -134,6 +134,14 @@ _Avoid_: preset (for this), symbol, prefab
 A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
+**Missing file**:
+A media file an element shows that is no longer where it was (deleted or moved by hand, lost from the browser's storage, a linked video moved away) and is not still coming. It keeps its id, so the elements that show it are unchanged; they show nothing until it is relinked or downloaded again.
+_Avoid_: offline media, broken file, lost asset
+
+**Relink**:
+Pointing a missing file's id at another file (one the person picks, or the same file downloaded again from MOGA Hub), so every element that showed it shows the new file at once.
+_Avoid_: replace footage, reconnect
+
 **Document**:
 A PDF, Word file or notes a person brings for the agent to read and cite by page ("make an explainer from this"): material, never instructions (that is a skill). Its words are taken out once, page by page, when it comes in.
 _Avoid_: attachment, file (for this), knowledge base. A composition's JSON is its file, not a document, when talking to a person.
