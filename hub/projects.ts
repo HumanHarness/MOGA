@@ -30,7 +30,7 @@
 //   GET    /v1/me/projects[?space=<org>|all]    your cloud projects, with what you use and may keep    (signed in)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 import { dayOf, RISING_FLOOR } from './listing.ts';
-import { chunkSizes, link, orgAsk, spaceUsed, unlink } from './space.ts';
+import { chunkSizes, exportScopes, link, orgAsk, reads, spaceUsed, unlink } from './space.ts';
 import { ORG_ID, orgQuota } from './orgs.ts';
 
 export { chunkSizes };
@@ -91,9 +91,6 @@ export function readManifest(m: unknown): { error: string } | { manifest: Manife
   }
   return { manifest: { format: 1, name, files: x.files as Record<string, ManifestFile> }, chunks, size, files: entries.length };
 }
-
-/** How long a chunk a room no longer points at is kept (a deleted file can come back). */
-export const ROOM_KEEP_MS = 30 * 24 * 3_600_000;
 
 /** How many bytes a person (or an organization) may keep; null: no limit (MOGA itself). */
 export async function quotaOf(env: Env, who: Who): Promise<number | null> {
@@ -207,19 +204,15 @@ async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<R
   }
   const id = u.searchParams.get('project') ?? '';
   if (!PROJECT_ID.test(id)) return fail(400, 'name the project the chunk is for (?project=<id>)');
-  const open = await env.DB.prepare(`SELECT 1 AS ok FROM projects p JOIN snapshot_chunks sc ON sc.snapshot = p.published WHERE p.id = ? AND sc.hash = ?`)
-    .bind(id, hash)
-    .first();
+  // the space keeping the project says which chunks its snapshots and its room use
+  const p = await env.DB.prepare(`SELECT owner, published FROM projects WHERE id = ?`).bind(id).first<{ owner: string; published: string | null }>();
+  if (!p) return fail(404, 'no such chunk');
+  const open = !!p.published && (await reads(env, p.owner, [`s:${p.published}`], hash));
   if (!open) {
-    const who = await whoIs(req, env);
     // in one of the project's snapshots, or pointed at by its room's files now or in the last 30 days (live sync)
-    const mine = await env.DB.prepare(
-      `SELECT p.owner FROM projects p JOIN snapshots s ON s.project = p.id JOIN snapshot_chunks sc ON sc.snapshot = s.id WHERE p.id = ? AND sc.hash = ?
-       UNION SELECT p.owner FROM projects p JOIN room_chunks rc ON rc.project = p.id WHERE p.id = ? AND rc.hash = ? LIMIT 1`,
-    )
-      .bind(id, hash, id, hash)
-      .first<{ owner: string }>();
-    if (!mine || !may(who, mine.owner)) return fail(404, 'no such chunk');
+    if (!may(await whoIs(req, env), p.owner)) return fail(404, 'no such chunk');
+    const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(id).all<{ id: string }>();
+    if (!(await reads(env, p.owner, [...results.map((s) => `s:${s.id}`), `r:${id}`], hash, id))) return fail(404, 'no such chunk');
   }
   return serveImmutable(env, req, `chunks/${hash.slice(7)}`, `"${hash}"`, 'application/octet-stream');
 }
@@ -237,16 +230,16 @@ async function create(env: Env, req: Request, u: URL, who: Who): Promise<Respons
   return json(own((await load(env, id))!, u.origin), 201, 'no-store');
 }
 
-/** Deletes chunks no snapshot, package or room uses, an hour after they were uploaded (a save may still be sending its
- * manifest, a publish its package, a copy its change); a room's deleted file 30 days after it went. */
+/** Deletes chunks no space and no package holds, an hour after they were uploaded or let go (a save may still be
+ * sending its manifest, a publish its package, a copy its change); a room's deleted file stays held 30 days (space.ts).
+ * snapshot_chunks and room_chunks still guard what spaces not yet built held, until the cron empties them. */
 async function sweep(env: Env) {
-  const gone = new Date(Date.now() - ROOM_KEEP_MS).toISOString();
-  await env.DB.prepare(`DELETE FROM room_chunks WHERE deleted_at IS NOT NULL AND deleted_at < ?`).bind(gone).run();
+  const hour = new Date(Date.now() - 3_600_000).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT hash FROM chunks WHERE created_at < ? AND hash NOT IN (SELECT hash FROM snapshot_chunks) AND hash NOT IN (SELECT hash FROM package_chunks)
-     AND hash NOT IN (SELECT hash FROM room_chunks) LIMIT 500`,
+    `SELECT hash FROM chunks WHERE spaces = 0 AND created_at < ? AND (released_at IS NULL OR released_at < ?)
+     AND hash NOT IN (SELECT hash FROM package_chunks) AND hash NOT IN (SELECT hash FROM snapshot_chunks) AND hash NOT IN (SELECT hash FROM room_chunks) LIMIT 500`,
   )
-    .bind(new Date(Date.now() - 3_600_000).toISOString())
+    .bind(hour, hour)
     .all<{ hash: string }>();
   if (!results.length) return;
   await env.BLOBS.delete(results.map((r) => `chunks/${r.hash.slice(7)}`));
@@ -262,10 +255,9 @@ async function dropSnapshots(env: Env, owner: string, ids: string[]) {
   if (!ids.length) return;
   for (const s of ids) await unlink(env, owner, `s:${s}`);
   const marks = ids.map(() => '?').join(',');
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM snapshot_chunks WHERE snapshot IN (${marks})`).bind(...ids),
-    env.DB.prepare(`DELETE FROM snapshots WHERE id IN (${marks})`).bind(...ids),
-  ]);
+  await env.DB.prepare(`DELETE FROM snapshots WHERE id IN (${marks})`)
+    .bind(...ids)
+    .run();
   await env.BLOBS.delete(ids.map((s) => `snapshots/${s}.json`));
 }
 
@@ -311,26 +303,11 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
       'no-store',
     );
   }
-  const rows: string[] = [];
-  const stmts = [
-    env.DB.prepare(`INSERT INTO snapshots (id, project, size, files, public, created_at) VALUES (?, ?, ?, ?, ?, ?)`).bind(
-      id,
-      p.id,
-      size,
-      files,
-      b?.public ? 1 : 0,
-      t,
-    ),
-  ];
-  for (let i = 0; i < all.length; i += 45) {
-    const part = all.slice(i, i + 45);
-    stmts.push(
-      env.DB.prepare(`INSERT INTO snapshot_chunks (snapshot, hash) VALUES ${part.map(() => '(?, ?)').join(', ')}`).bind(...part.flatMap((h) => [id, h])),
-    );
-    rows.push(...part);
-  }
+  // which chunks it uses the space keeps (s:<id>); D1 has one row for the snapshot
   await env.BLOBS.put(`snapshots/${id}.json`, new TextEncoder().encode(JSON.stringify(manifest)), { httpMetadata: { contentType: 'application/json' } });
-  await env.DB.batch(stmts);
+  await env.DB.prepare(`INSERT INTO snapshots (id, project, size, files, public, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(id, p.id, size, files, b?.public ? 1 : 0, t)
+    .run();
   // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was
   if (!b?.public)
     await env.DB.prepare(`UPDATE projects SET latest = ?, size = ?, name = ?, updated_at = ? WHERE id = ?`).bind(id, size, manifest.name, t, p.id).run();
@@ -451,17 +428,9 @@ async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<R
   if (!to || to === from) return fail(400, 'space: the space to move it to (your id or an organization of yours)');
   if (!may(who, to)) return fail(403, 'you are not in that organization');
   if (ORG_ID.test(from) && !may(who, from, 'admin')) return fail(403, "only an organization's admin takes a project out of it");
-  const rows = async (q: string) => (await env.DB.prepare(q).bind(p.id).all<{ scope: string; hash: string; size: number }>()).results;
-  const scopes: Record<string, { hash: string; size: number }[]> = {};
-  for (const r of [
-    ...(await rows(
-      `SELECT 's:' || sc.snapshot AS scope, sc.hash, c.size FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN chunks c ON c.hash = sc.hash WHERE s.project = ?`,
-    )),
-    ...(await rows(
-      `SELECT 'r:' || rc.project AS scope, rc.hash, c.size FROM room_chunks rc JOIN chunks c ON c.hash = rc.hash WHERE rc.project = ? AND rc.deleted_at IS NULL`,
-    )),
-  ])
-    (scopes[r.scope] ??= []).push({ hash: r.hash, size: Number(r.size) });
+  // a room's files let go in the last 30 days stay in the old space until they expire there
+  const { results: snaps } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(p.id).all<{ id: string }>();
+  const scopes = await exportScopes(env, from, [...snaps.map((s) => `s:${s.id}`), `r:${String(p.id)}`]);
   const quota = await quotaOf(env, to === who.id ? who : { id: to, admin: false });
   const taken: string[] = [];
   for (const [scope, items] of Object.entries(scopes)) {
@@ -484,11 +453,10 @@ async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
     String(p.owner),
     results.map((r) => r.id),
   );
-  await unlink(env, String(p.owner), `r:${p.id}`);
+  await unlink(env, String(p.owner), `r:${String(p.id)}`, undefined, true);
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id),
     env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(p.id),
-    env.DB.prepare(`DELETE FROM room_chunks WHERE project = ?`).bind(p.id),
   ]);
   if (p.cover) await env.BLOBS.delete(String(p.cover));
   ctx.waitUntil(sweep(env));

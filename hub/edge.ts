@@ -25,6 +25,6 @@ const BUILD = {
 
 export default {
   fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...env, BUILD }, ctx),
-  // once a day (wrangler.jsonc triggers): every space rebuilt from D1
+  // once a day (wrangler.jsonc triggers): every space put in line (space.ts reconcile)
   scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => ctx.waitUntil(reconcile(env)),
 };

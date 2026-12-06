@@ -6,7 +6,7 @@ import * as esbuild from 'esbuild';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import worker, { type D1, type Env, type R2 } from './worker.ts';
-import { SpaceCore, type Ask, type Sql } from './space.ts';
+import { SpaceCore, SpaceHost, type Ask, type Sql } from './space.ts';
 import { TallyCore, type TallyAsk } from './tally.ts';
 
 const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
@@ -74,10 +74,11 @@ function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown>
   };
 }
 
-/** The spaces as Durable Objects would keep them: one SQLite database in memory per space. */
-export const spaces = () =>
+/** The spaces as Durable Objects would keep them: one SQLite database in memory per space, moving env's counts of
+ * who holds each chunk (none without env.DB). */
+export const spaces = (env: Partial<Env> = {}) =>
   objects(
-    () => new SpaceCore(memorySql()),
+    () => new SpaceHost(new SpaceCore(memorySql()), env as Env),
     (s, a: Ask) => s.answer(a),
   );
 
@@ -94,7 +95,7 @@ export const tallies = (env: Env) =>
 
 /** Serves the Worker on 127.0.0.1 (port 0 picks a free one); `pending` holds its waitUntil work. */
 export async function serve(env: Env, port = 0) {
-  env.SPACES ??= spaces();
+  env.SPACES ??= spaces(env);
   env.TALLIES ??= tallies(env);
   const pending: Promise<unknown>[] = [];
   const server = http.createServer(async (req, res) => {

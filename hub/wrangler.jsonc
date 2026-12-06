@@ -24,7 +24,7 @@
     { "tag": "spaces", "new_sqlite_classes": ["Space"] },
     { "tag": "tallies", "new_sqlite_classes": ["Tally"] },
   ],
-  // every space rebuilt from D1 once a day (space.ts reconcile)
+  // once a day: rooms' 30-day-old deletions let go, packages put in line (space.ts reconcile)
   "triggers": { "crons": ["17 3 * * *"] },
   // READS: chunks and blobs, read or sent by hash (opening, pulling or saving a project: one per file); RATE: everything else
   "ratelimits": [

@@ -2,11 +2,12 @@
 // refuses in the same step that takes room. Against SpaceCore over node:sqlite, as hub/local.ts runs it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { spaces } from '../hub/local.ts';
+import { d1, spaces } from '../hub/local.ts';
+import type { Env } from '../hub/worker.ts';
 import type { Answer, Ask } from '../hub/space.ts';
 
-const space = (name = 'user_ana') => {
-  const s = spaces();
+const space = (name = 'user_ana', env: Partial<Env> = {}) => {
+  const s = spaces(env);
   return async (a: Ask): Promise<Answer> =>
     (await (await s.get(s.idFromName(name)).fetch(new Request('https://space/', { method: 'POST', body: JSON.stringify(a) }))).json()) as Answer;
 };
@@ -65,4 +66,66 @@ test("a person's sessions are kept in their own space: kept, checked, ended", as
   assert.equal((await ask({ op: 'session', hash: 'h' })).ok, true);
   await ask({ op: 'logout', hash: 'h' });
   assert.equal((await ask({ op: 'session', hash: 'h' })).ok, false);
+});
+
+// D1's count of the spaces holding each chunk, which the sweep reads instead of a row per chunk a save or a room uses
+const H = (n: number) => `sha256-${String(n).repeat(64).slice(0, 64)}`;
+async function counted() {
+  const DB = d1();
+  const t = new Date(0).toISOString();
+  for (const n of [1, 2, 3]) await DB.prepare(`INSERT INTO chunks (hash, size, created_at) VALUES (?, 10, ?)`).bind(H(n), t).run();
+  const spaces = async (n: number) =>
+    (await DB.prepare(`SELECT spaces, released_at FROM chunks WHERE hash = ?`).bind(H(n)).first<{ spaces: number; released_at: string | null }>())!;
+  return { DB, spaces };
+}
+
+test('D1 counts each space holding a chunk once, however many of its scopes use it, and marks when none does', async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  const bo = space('user_bo', { DB });
+  await ana({ op: 'reset', scopes: {} });
+  await bo({ op: 'reset', scopes: {} });
+  await ana({ op: 'link', scope: 's:a', items: [item(H(1), 10), item('pkg:x', 3)] });
+  await ana({ op: 'link', scope: 's:b', items: [item(H(1), 10)] });
+  await bo({ op: 'link', scope: 's:c', items: [item(H(1), 10)] });
+  assert.equal((await spaces(1)).spaces, 2);
+  await ana({ op: 'unlink', scope: 's:a' });
+  assert.equal((await spaces(1)).spaces, 2, 'still used by s:b');
+  await ana({ op: 'unlink', scope: 's:b' });
+  await bo({ op: 'unlink', scope: 's:c' });
+  assert.deepEqual([(await spaces(1)).spaces, !!(await spaces(1)).released_at], [0, true]);
+});
+
+test('a link refused over the quota leaves the count where it was', async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  await ana({ op: 'reset', scopes: {} });
+  assert.equal((await ana({ op: 'link', scope: 's:a', items: [item(H(2), 10)], limit: 5 })).ok, false);
+  assert.equal((await spaces(2)).spaces, 0);
+});
+
+test("a room's file let go is kept, readable, until it expires; one that comes back is in use again", async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  await ana({ op: 'reset', scopes: {} });
+  await ana({ op: 'link', scope: 'r:p', items: [item(H(3), 10)] });
+  assert.equal((await ana({ op: 'unlink', scope: 'r:p', hashes: [H(3)], keep: true })).used, 0, 'outside the quota');
+  assert.equal((await spaces(3)).spaces, 1, 'still held');
+  assert.equal((await ana({ op: 'reads', scopes: ['r:p'], project: 'p', hash: H(3) })).ok, true);
+  await ana({ op: 'link', scope: 'r:p', items: [item(H(3), 10)] });
+  await ana({ op: 'unlink', scope: 'r:p', hashes: [H(3)], keep: true });
+  await ana({ op: 'expire', before: new Date(Date.now() + 1000).toISOString() });
+  assert.equal((await spaces(3)).spaces, 0);
+  assert.equal((await ana({ op: 'reads', scopes: ['r:p'], project: 'p', hash: H(3) })).ok, false);
+});
+
+test('a space built from what D1 kept before counts what it holds, once', async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  const gone = [{ project: 'p', hash: H(2), at: new Date().toISOString() }];
+  await ana({ op: 'reset', scopes: { 's:a': [item(H(1), 10)] }, gone });
+  await ana({ op: 'reset', scopes: { 's:a': [item(H(1), 10)] }, gone });
+  assert.deepEqual([(await spaces(1)).spaces, (await spaces(2)).spaces], [1, 1]);
+  await ana({ op: 'reset', scopes: {} });
+  assert.deepEqual([(await spaces(1)).spaces, (await spaces(2)).spaces], [0, 0]);
 });

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
 import type { Env } from '../hub/worker.ts';
 import { RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
-import { keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
+import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
 import { LiveSync, type MediaMover, type Socket } from '../ops/live-sync.ts';
 import { fetchBytes, uploadFile } from '../ops/cloud.ts';
@@ -108,8 +108,9 @@ const write = (s: LiveSync, f: string, b: Buffer) => {
   s.noteWrite(path.join(s.dir, f));
 };
 const has = (s: LiveSync, f: string) => fs.existsSync(path.join(s.dir, f));
-const chunkRows = () =>
-  env.DB.prepare(`SELECT hash, deleted_at FROM room_chunks WHERE project = ?`).bind(ROOM).all<{ hash: string; deleted_at: string | null }>();
+/** The chunks the owner's space keeps for the room's files now, and how many spaces D1 says hold one. */
+const roomChunks = async () => (await exportScopes(env, 'user_ana', [`r:${ROOM}`]))[`r:${ROOM}`] ?? [];
+const holders = async (hash: string) => (await env.DB.prepare(`SELECT spaces FROM chunks WHERE hash = ?`).bind(hash).first<{ spaces: number }>())?.spaces;
 
 test('a file added in one copy is uploaded, then fetched by the other and put in place whole', async () => {
   write(one, 'media/clip.mp4', clip);
@@ -118,9 +119,9 @@ test('a file added in one copy is uploaded, then fetched by the other and put in
   assert.ok(fs.readFileSync(path.join(two.dir, 'media/clip.mp4')).equals(clip));
   assert.equal(two.status().fetching, undefined);
   assert.ok(!fs.readdirSync(path.join(two.dir, 'media')).some((f) => f.endsWith('.partial')));
-  const rows = (await chunkRows()).results;
+  const rows = await roomChunks();
   assert.equal(rows.length, 1);
-  assert.equal(rows[0]!.deleted_at, null);
+  assert.equal(await holders(rows[0]!.hash), 1, 'D1 counts the one space holding it');
   assert.ok((await usage(env, 'user_ana')) >= clip.length, "the room's media counts in the owner's space");
 });
 
@@ -133,13 +134,14 @@ test('the same file sent again sends no chunk: an upload cut off resumes at the 
 
 test('a deleted file goes in every copy; its chunks are kept 30 days outside the quota, still readable', async () => {
   const before = await usage(env, 'user_ana');
+  const [kept] = await roomChunks();
   fs.rmSync(path.join(one.dir, 'media/clip.mp4'));
   one.noteWrite(path.join(one.dir, 'media/clip.mp4'));
   await until(() => !has(two, 'media/clip.mp4'), 'gone in the other copy');
-  const rows = (await chunkRows()).results;
-  assert.ok(rows[0]!.deleted_at, 'marked deleted, not removed');
+  assert.equal((await roomChunks()).length, 0, 'no file of the room points at it');
+  assert.equal(await holders(kept!.hash), 1, 'still held: the sweep leaves it');
   assert.equal(await usage(env, 'user_ana'), before - clip.length, 'outside the quota');
-  const r = await fetch(`${url}/v1/chunks/${rows[0]!.hash}?project=${ROOM}`, { headers: { authorization: 'Bearer mh_ana' } });
+  const r = await fetch(`${url}/v1/chunks/${kept!.hash}?project=${ROOM}`, { headers: { authorization: 'Bearer mh_ana' } });
   assert.equal(r.status, 200, 'the owner can still bring it back');
 });
 
