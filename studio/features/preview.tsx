@@ -587,9 +587,14 @@ function StageSkeleton() {
   );
 }
 
-/** The frame's inset from the preview's left side (--space-3), as far as the tab column stands from the panel's
- * right side and from the frame; at the top the frame starts level with the column's pin block. */
-const FRAME_INSET = 8;
+/** The frame's margin under the header (--space-5), level with the tab column's pin block and as far as the play
+ * controls stand from the panel's foot. */
+const FRAME_TOP = 16;
+/** Its margin at its sides (--space-7), from the panel's edge and from the column: a comment's tick on the play bar is
+ * centred on its moment, so one at 0 s hangs half its width past the track's start and needs this room. On the right
+ * it is --space-5 here and the body's --space-3, or the column's own --space-3 (tab-column.tsx). */
+const FRAME_LEFT = 24;
+const FRAME_RIGHT = 16;
 /** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
 const ROW_WORDS = 480;
 
@@ -631,9 +636,9 @@ export function PreviewPane() {
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel), and a tap plays or pauses, around a compare tab's frames too; a frame keeps its presses */}
               <View
-                class={`flex-1 items-center pl-(--space-3) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
+                class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_INSET, height: e.bounds.size.height }))}
+                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }))}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
@@ -667,7 +672,7 @@ export function PreviewPane() {
                 <SaidCard />
               </View>
               <If when={showing()}>
-                <View class="gap-(--space-1) pl-(--space-3) pt-(--space-3)">
+                <View class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)">
                   {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
                   <CompareBar end={<RevertButton />} />
                   {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}
