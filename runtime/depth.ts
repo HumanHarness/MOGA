@@ -157,6 +157,8 @@ const MAX_STREAK = 300;
  * diagonal move every way at once. More samples the longer the streak (one every few px), and the filter covers only
  * the layer's box (w × h, 0 when unknown) and the streak's reach, so a long streak on many layers stays cheap.
  */
+/** bench/motion-blur.ts: ?motionBlur=off draws no streaks. */
+export const MOTION_OFF = new URLSearchParams(globalThis.location?.search).get('motionBlur') === 'off';
 export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): void {
   // a big layer (a whole shot, a panel) is too costly to draw many times over: it gets one copy, a Gaussian stretched
   // along x and y, which is close enough on something that fills much of the frame
