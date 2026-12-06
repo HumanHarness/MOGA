@@ -2193,7 +2193,7 @@
         "display-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "57px",
             "lineHeight": "64px",
             "fontWeight": 400,
@@ -2206,7 +2206,7 @@
         "emphasized-display-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "57px",
             "lineHeight": "64px",
             "fontWeight": 500,
@@ -2219,7 +2219,7 @@
         "display-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "45px",
             "lineHeight": "52px",
             "fontWeight": 400,
@@ -2232,7 +2232,7 @@
         "emphasized-display-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "45px",
             "lineHeight": "52px",
             "fontWeight": 500,
@@ -2245,7 +2245,7 @@
         "display-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "36px",
             "lineHeight": "44px",
             "fontWeight": 400,
@@ -2258,7 +2258,7 @@
         "emphasized-display-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "36px",
             "lineHeight": "44px",
             "fontWeight": 500,
@@ -2271,7 +2271,7 @@
         "headline-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "32px",
             "lineHeight": "40px",
             "fontWeight": 400,
@@ -2284,7 +2284,7 @@
         "emphasized-headline-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "32px",
             "lineHeight": "40px",
             "fontWeight": 500,
@@ -2297,7 +2297,7 @@
         "headline-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "28px",
             "lineHeight": "36px",
             "fontWeight": 400,
@@ -2310,7 +2310,7 @@
         "emphasized-headline-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "28px",
             "lineHeight": "36px",
             "fontWeight": 500,
@@ -2323,7 +2323,7 @@
         "headline-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "24px",
             "lineHeight": "32px",
             "fontWeight": 400,
@@ -2336,7 +2336,7 @@
         "emphasized-headline-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "24px",
             "lineHeight": "32px",
             "fontWeight": 500,
@@ -2349,7 +2349,7 @@
         "title-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "22px",
             "lineHeight": "28px",
             "fontWeight": 400,
@@ -2362,7 +2362,7 @@
         "emphasized-title-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "22px",
             "lineHeight": "28px",
             "fontWeight": 500,
@@ -2375,7 +2375,7 @@
         "title-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "16px",
             "lineHeight": "24px",
             "fontWeight": 500,
@@ -2388,7 +2388,7 @@
         "emphasized-title-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "16px",
             "lineHeight": "24px",
             "fontWeight": 700,
@@ -2401,7 +2401,7 @@
         "title-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "14px",
             "lineHeight": "20px",
             "fontWeight": 500,
@@ -2414,7 +2414,7 @@
         "emphasized-title-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "14px",
             "lineHeight": "20px",
             "fontWeight": 700,
@@ -2427,7 +2427,7 @@
         "body-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "16px",
             "lineHeight": "24px",
             "fontWeight": 400,
@@ -2440,7 +2440,7 @@
         "emphasized-body-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "16px",
             "lineHeight": "24px",
             "fontWeight": 500,
@@ -2453,7 +2453,7 @@
         "body-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "14px",
             "lineHeight": "20px",
             "fontWeight": 400,
@@ -2466,7 +2466,7 @@
         "emphasized-body-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "14px",
             "lineHeight": "20px",
             "fontWeight": 500,
@@ -2479,7 +2479,7 @@
         "body-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "12px",
             "lineHeight": "16px",
             "fontWeight": 400,
@@ -2492,7 +2492,7 @@
         "emphasized-body-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "12px",
             "lineHeight": "16px",
             "fontWeight": 500,
@@ -2505,7 +2505,7 @@
         "label-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "14px",
             "lineHeight": "20px",
             "fontWeight": 500,
@@ -2518,7 +2518,7 @@
         "emphasized-label-large": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "14px",
             "lineHeight": "20px",
             "fontWeight": 700,
@@ -2531,7 +2531,7 @@
         "label-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "12px",
             "lineHeight": "16px",
             "fontWeight": 500,
@@ -2544,7 +2544,7 @@
         "emphasized-label-medium": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "12px",
             "lineHeight": "16px",
             "fontWeight": 700,
@@ -2557,7 +2557,7 @@
         "label-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "11px",
             "lineHeight": "16px",
             "fontWeight": 500,
@@ -2570,7 +2570,7 @@
         "emphasized-label-small": {
           "$type": "typography",
           "$value": {
-            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif",
+            "fontFamily": "'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif",
             "fontSize": "11px",
             "lineHeight": "16px",
             "fontWeight": 700,
