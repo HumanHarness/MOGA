@@ -1,0 +1,94 @@
+// Two tabs of one browser on the same project (web/src/tabs.ts, docs/decisions/sync.md#atomic): each keeps the project
+// in memory and mirrors it to browser storage. A tab hears the other's writes and takes them, and two edits to
+// different properties of one composition made at once in the two tabs both survive a reload. Before, the second
+// tab's mirror wrote its older copy over the first's edit. Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one).
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { build, preview } from 'vite';
+import { chromium, type Page } from 'playwright';
+
+const repo = path.resolve(import.meta.dirname, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-tabs-'));
+const real = process.env.MOGA_WEB_DIST;
+const dist = real ? path.resolve(real) : path.join(tmp, 'dist');
+if (!real) {
+  const app = path.join(tmp, 'studio', 'stand-in');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(
+    path.join(app, 'index.html'),
+    '<!doctype html><html lang="en"><head><title>stand-in</title></head><body><script type="module" src="nsh-start.0123456789abcdef.js"></script></body></html>',
+  );
+  fs.writeFileSync(path.join(app, 'nsh-start.0123456789abcdef.js'), '');
+  process.env.MOGA_WEB_STUDIO = path.join(tmp, 'studio');
+  await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+}
+const server = await preview({
+  configFile: path.join(repo, 'web/vite.config.ts'),
+  logLevel: 'error',
+  build: { outDir: dist },
+  preview: { port: 0, host: '127.0.0.1' },
+});
+const base = server.resolvedUrls!.local[0]!;
+// CHROMIUM=<path> picks the browser (one Playwright did not install)
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+after(async () => {
+  await browser.close();
+  await server.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+const started = (page: Page) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 60_000 });
+const op = (page: Page, name: string, input: object) =>
+  page.evaluate(
+    async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
+    [name, input] as const,
+  ) as Promise<{ ok: boolean; result: any; error?: string }>;
+
+test('two tabs: each hears the other, and edits made at once in both survive a reload', { timeout: 180_000 }, async () => {
+  const context = await browser.newContext();
+  const a = await context.newPage();
+  await a.goto(base);
+  await started(a);
+  assert.ok((await op(a, 'new_composition', { name: 'tabs' })).ok);
+  const b = await context.newPage();
+  await b.goto(base);
+  await started(b);
+  // b read the project from storage after a's mirror (every second)
+  await a.waitForTimeout(1500);
+  // b has the project in memory
+  assert.ok((await op(b, 'get_composition', { name: 'tabs' })).ok);
+  // a's edit reaches b without a reload
+  assert.ok((await op(a, 'patch_composition', { name: 'tabs', patch: [{ op: 'add', path: '/meta/heard', value: 'from a' }] })).ok, 'a patches');
+  await b.waitForFunction(
+    async () =>
+      JSON.stringify(
+        (
+          await (
+            await fetch('/api/ops/get_composition', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'tabs' }) })
+          ).json()
+        ).result,
+      ).includes('from a'),
+    null,
+    { timeout: 10_000, polling: 300 },
+  );
+  // both at once, before either mirror runs: different properties of one composition
+  const [ra, rb] = await Promise.all([
+    op(a, 'patch_composition', { name: 'tabs', patch: [{ op: 'add', path: '/meta/one', value: 'a' }] }),
+    op(b, 'patch_composition', { name: 'tabs', patch: [{ op: 'add', path: '/meta/two', value: 'b' }] }),
+  ]);
+  assert.ok(ra.ok && rb.ok, JSON.stringify([ra, rb]));
+  await a.waitForTimeout(4000);
+  for (const p of [a, b]) {
+    const c = JSON.stringify((await op(p, 'get_composition', { name: 'tabs' })).result);
+    assert.ok(c.includes('"one":"a"') && c.includes('"two":"b"'), `a tab has both edits: ${c.slice(0, 400)}`);
+  }
+  await b.close();
+  await a.reload();
+  await started(a);
+  const c = JSON.stringify((await op(a, 'get_composition', { name: 'tabs' })).result);
+  assert.ok(c.includes('"one":"a"') && c.includes('"two":"b"') && c.includes('from a'), `storage has both edits: ${c.slice(0, 400)}`);
+  await context.close();
+});
