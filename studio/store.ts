@@ -779,7 +779,7 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   await w.run(refresh);
 }
 // a turn started elsewhere (another window, the CLI) fills in on the server: read it until it is done
-function follow(id: string) {
+export function follow(id: string) {
   const w = here();
   const again = lookAgain();
   const tick = async () => {

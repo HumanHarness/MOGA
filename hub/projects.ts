@@ -1,8 +1,8 @@
 // Whole projects on MOGA Hub: cloud saves, and the ones made public before projects were packages (DP14). Two acts on one upload:
 //   - saving to the cloud keeps a snapshot of the project's files that only its owner sees and opens, on any computer
-//     they sign in on. Each person may keep up to their quota (users.quota, else HUB_QUOTA, else 1 GB), counted over
-//     the distinct chunks of all their snapshots and their private packages (review.ts), so a video kept in ten
-//     snapshots counts once.
+//     they sign in on. Each person may keep up to their quota (users.quota, else HUB_QUOTA, else 5 GB), counted by
+//     their space (space.ts) over the distinct chunks of all their snapshots, rooms and private packages (review.ts),
+//     so a video kept in ten snapshots counts once.
 //   - publishing makes one snapshot public: listed for anyone to find and open a copy of. Later saves stay private
 //     until the owner publishes again; unpublishing makes the project private again.
 // A snapshot is a manifest (snapshots/<id>.json in R2: { format: 1, name, files: { "<path>": { size, sha256, chunks } } })
@@ -27,16 +27,22 @@
 //   POST   /v1/projects/<id>/unpublish          private again                                          (owner)
 //   POST   /v1/projects/<id>/cover              its cover: a PNG, JPEG or WebP as the body, up to 2 MB  (owner)
 //   DELETE /v1/projects/<id>/cover
-//   GET    /v1/me/projects                      your cloud projects, with what you use and may keep    (signed in)
+//   GET    /v1/me/projects[?space=<org>|all]    your cloud projects, with what you use and may keep    (signed in)
+//   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 import { dayOf, RISING_FLOOR } from './listing.ts';
-import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { chunkSizes, exportScopes, link, orgAsk, reads, spaceUsed, unlink } from './space.ts';
+import { ORG_ID, orgQuota } from './orgs.ts';
+import { planOf } from './plans.ts';
+
+export { chunkSizes };
+import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { may, whoIs } from './who.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const MAX_FILE = 2 * 1024 ** 3;
 export const MAX_FILES = 20_000;
 /** How many snapshots a project keeps besides the published one. */
 export const KEEP = 10;
-export const DEFAULT_QUOTA = 1024 ** 3;
 export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
 type ProjectSort = (typeof PROJECT_SORTS)[number];
 /** Hot and rising read the opens per day, as the packages' rankings read their downloads (docs/decisions/hub.md#popularity). */
@@ -86,63 +92,16 @@ export function readManifest(m: unknown): { error: string } | { manifest: Manife
   return { manifest: { format: 1, name, files: x.files as Record<string, ManifestFile> }, chunks, size, files: entries.length };
 }
 
-/** Sizes of the chunks the Hub has, among these. */
-export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  for (let i = 0; i < hashes.length; i += 90) {
-    const part = hashes.slice(i, i + 90);
-    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE hash IN (${part.map(() => '?').join(',')})`)
-      .bind(...part)
-      .all<{ hash: string; size: number }>();
-    for (const r of results) out.set(r.hash, r.size);
-  }
-  return out;
-}
-
-/** The chunks a person's private space holds (binds: owner, owner): their snapshots' and their private packages' media. */
-const OWNED_CHUNKS = `SELECT sc.hash FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN projects p ON p.id = s.project WHERE p.owner = ?
-  UNION SELECT pc.hash FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages k ON k.name = v.name WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending')`;
-
-/** The bytes a person keeps in their private space: the distinct chunks of all their snapshots and of their private
- * packages' media, and their private packages' files (and versions waiting for review), each content counted once (a
- * public package's listed versions count nothing). */
-export async function usage(env: Env, owner: string): Promise<number> {
-  const r = await env.DB.prepare(
-    `SELECT (SELECT coalesce(sum(c.size), 0) FROM chunks c WHERE c.hash IN (${OWNED_CHUNKS}))
-       + (SELECT coalesce(sum(size), 0) FROM (SELECT max(v.size) AS size FROM versions v JOIN packages k ON k.name = v.name
-          WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending') GROUP BY v.hash)) AS used`,
-  )
-    .bind(owner, owner, owner)
-    .first<{ used: number }>();
-  return Number(r?.used ?? 0);
-}
-
-/** The bytes a package file (hash, size) and its media's chunks would add to a person's private space: what it holds
- * that the space does not already count. */
-export async function added(env: Env, owner: string, hash: string, size: number, pieces: string[]): Promise<number> {
-  const had = await env.DB.prepare(
-    `SELECT 1 AS ok FROM versions v JOIN packages k ON k.name = v.name WHERE v.hash = ? AND k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending') LIMIT 1`,
-  )
-    .bind(hash, owner)
-    .first();
-  let n = had ? 0 : size;
-  for (let i = 0; i < pieces.length; i += 80) {
-    const part = pieces.slice(i, i + 80);
-    const r = await env.DB.prepare(
-      `SELECT coalesce(sum(size), 0) AS n FROM chunks WHERE hash IN (${part.map(() => '?').join(',')}) AND hash NOT IN (${OWNED_CHUNKS})`,
-    )
-      .bind(...part, owner, owner)
-      .first<{ n: number }>();
-    n += Number(r?.n ?? 0);
-  }
-  return n;
-}
-
-/** How many bytes a person may keep; null: no limit (MOGA itself). */
+/** How many bytes a person (or an organization) may keep; null: no limit (MOGA itself). */
 export async function quotaOf(env: Env, who: Who): Promise<number | null> {
   if (who.admin) return null;
+  if (ORG_ID.test(who.id)) {
+    const o = (await orgAsk(env, who.id, { op: 'org' })).org;
+    return o ? orgQuota(o) : 0;
+  }
   const r = await env.DB.prepare(`SELECT quota FROM users WHERE id = ?`).bind(who.id).first<{ quota: number | null }>();
-  return r?.quota ?? (Number(env.HUB_QUOTA) || DEFAULT_QUOTA);
+  // MOGA's own setting for this person, else this Hub's (tests), else their plan's (plans.ts)
+  return r?.quota ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
 }
 
 export const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
@@ -178,6 +137,8 @@ const own = (r: Row, base: string) => ({
   public: !!r.published && !r.package,
   ...(r.package ? { package: r.package } : {}),
   latest: r.latest,
+  // whose space keeps it: the person's id, or an organization's
+  space: r.owner,
   latestSize: r.size,
   updated: r.updated_at,
   created: r.created_at,
@@ -192,7 +153,7 @@ async function owned(env: Env, who: Who | null, id: string): Promise<Row | Respo
   if (!who) return fail(401, 'sign in first');
   const p = await load(env, id);
   if (!p) return fail(404, 'no such project');
-  if (p.owner !== who.id && !who.admin) return fail(403, 'this project belongs to someone else');
+  if (!may(who, String(p.owner))) return fail(403, 'this project belongs to someone else');
   return p;
 }
 
@@ -205,9 +166,18 @@ async function missing(env: Env, req: Request): Promise<Response> {
 }
 
 async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise<Response> {
-  const quota = await quotaOf(env, who);
-  if (quota !== null && (await usage(env, who.id)) >= quota)
-    return fail(413, `your cloud space (${mb(quota)}) is full; delete a cloud project or a private package first`);
+  // a chunk is not anyone's until a save, a room or a package uses it: refused only when every space this person
+  // may fill is full (their own first, then their organizations')
+  let room = false;
+  let quota: number | null = null;
+  for (const space of [who.id, ...Object.keys(who.orgs ?? {})]) {
+    quota = await quotaOf(env, space === who.id ? who : { id: space, admin: false });
+    if (quota === null || (await spaceUsed(env, space)) < quota) {
+      room = true;
+      break;
+    }
+  }
+  if (!room) return fail(413, `your cloud space (${mb(quota ?? 0)}) is full; delete a cloud project or a private package first`);
   const declared = Number(req.headers.get('content-length') ?? 0);
   if (declared > CHUNK) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
   const bytes = new Uint8Array(await req.arrayBuffer());
@@ -235,38 +205,42 @@ async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<R
   }
   const id = u.searchParams.get('project') ?? '';
   if (!PROJECT_ID.test(id)) return fail(400, 'name the project the chunk is for (?project=<id>)');
-  const open = await env.DB.prepare(`SELECT 1 AS ok FROM projects p JOIN snapshot_chunks sc ON sc.snapshot = p.published WHERE p.id = ? AND sc.hash = ?`)
-    .bind(id, hash)
-    .first();
+  // the space keeping the project says which chunks its snapshots and its room use
+  const p = await env.DB.prepare(`SELECT owner, published FROM projects WHERE id = ?`).bind(id).first<{ owner: string; published: string | null }>();
+  if (!p) return fail(404, 'no such chunk');
+  const open = !!p.published && (await reads(env, p.owner, [`s:${p.published}`], hash));
   if (!open) {
-    const who = await whoIs(req, env);
-    const mine = await env.DB.prepare(
-      `SELECT p.owner FROM projects p JOIN snapshots s ON s.project = p.id JOIN snapshot_chunks sc ON sc.snapshot = s.id WHERE p.id = ? AND sc.hash = ? LIMIT 1`,
-    )
-      .bind(id, hash)
-      .first<{ owner: string }>();
-    if (!mine || !who || (who.id !== mine.owner && !who.admin)) return fail(404, 'no such chunk');
+    // in one of the project's snapshots, or pointed at by its room's files now or in the last 30 days (live sync)
+    if (!may(await whoIs(req, env), p.owner)) return fail(404, 'no such chunk');
+    const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(id).all<{ id: string }>();
+    if (!(await reads(env, p.owner, [...results.map((s) => `s:${s.id}`), `r:${id}`], hash, id))) return fail(404, 'no such chunk');
   }
   return serveImmutable(env, req, `chunks/${hash.slice(7)}`, `"${hash}"`, 'application/octet-stream');
 }
 
 async function create(env: Env, req: Request, u: URL, who: Who): Promise<Response> {
-  const b = (await req.json().catch(() => ({}))) as { name?: string };
+  const b = (await req.json().catch(() => ({}))) as { name?: string; space?: string };
   const name = String(b.name ?? '').trim();
   if (!name || name.length > 120) return fail(400, 'a project is named in 1 to 120 characters');
+  // whose space keeps it: the person's own, or an organization's they belong to
+  const space = b.space ?? who.id;
+  if (!may(who, space)) return fail(403, 'you are not in that organization');
   const id = newId('pj');
   const t = now();
-  await env.DB.prepare(`INSERT INTO projects (id, owner, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`).bind(id, who.id, name, t, t).run();
+  await env.DB.prepare(`INSERT INTO projects (id, owner, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`).bind(id, space, name, t, t).run();
   return json(own((await load(env, id))!, u.origin), 201, 'no-store');
 }
 
-/** Deletes chunks no snapshot or package uses, an hour after they were uploaded (a save may still be sending its
- * manifest, a publish its package). */
+/** Deletes chunks no space and no package holds, an hour after they were uploaded or let go (a save may still be
+ * sending its manifest, a publish its package, a copy its change); a room's deleted file stays held 30 days (space.ts).
+ * snapshot_chunks and room_chunks still guard what spaces not yet built held, until the cron empties them. */
 async function sweep(env: Env) {
+  const hour = new Date(Date.now() - 3_600_000).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT hash FROM chunks WHERE created_at < ? AND hash NOT IN (SELECT hash FROM snapshot_chunks) AND hash NOT IN (SELECT hash FROM package_chunks) LIMIT 500`,
+    `SELECT hash FROM chunks WHERE spaces = 0 AND created_at < ? AND (released_at IS NULL OR released_at < ?)
+     AND hash NOT IN (SELECT hash FROM package_chunks) AND hash NOT IN (SELECT hash FROM snapshot_chunks) AND hash NOT IN (SELECT hash FROM room_chunks) LIMIT 500`,
   )
-    .bind(new Date(Date.now() - 3_600_000).toISOString())
+    .bind(hour, hour)
     .all<{ hash: string }>();
   if (!results.length) return;
   await env.BLOBS.delete(results.map((r) => `chunks/${r.hash.slice(7)}`));
@@ -278,13 +252,13 @@ async function sweep(env: Env) {
   }
 }
 
-async function dropSnapshots(env: Env, ids: string[]) {
+async function dropSnapshots(env: Env, owner: string, ids: string[]) {
   if (!ids.length) return;
+  for (const s of ids) await unlink(env, owner, `s:${s}`);
   const marks = ids.map(() => '?').join(',');
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM snapshot_chunks WHERE snapshot IN (${marks})`).bind(...ids),
-    env.DB.prepare(`DELETE FROM snapshots WHERE id IN (${marks})`).bind(...ids),
-  ]);
+  await env.DB.prepare(`DELETE FROM snapshots WHERE id IN (${marks})`)
+    .bind(...ids)
+    .run();
   await env.BLOBS.delete(ids.map((s) => `snapshots/${s}.json`));
 }
 
@@ -311,37 +285,30 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   }
   const id = newId('sn');
   const t = now();
-  const rows: string[] = [];
-  const stmts = [
-    env.DB.prepare(`INSERT INTO snapshots (id, project, size, files, public, created_at) VALUES (?, ?, ?, ?, ?, ?)`).bind(
-      id,
-      p.id,
-      size,
-      files,
-      b?.public ? 1 : 0,
-      t,
-    ),
-  ];
-  for (let i = 0; i < all.length; i += 45) {
-    const part = all.slice(i, i + 45);
-    stmts.push(
-      env.DB.prepare(`INSERT INTO snapshot_chunks (snapshot, hash) VALUES ${part.map(() => '(?, ?)').join(', ')}`).bind(...part.flatMap((h) => [id, h])),
-    );
-    rows.push(...part);
-  }
-  await env.BLOBS.put(`snapshots/${id}.json`, new TextEncoder().encode(JSON.stringify(manifest)), { httpMetadata: { contentType: 'application/json' } });
-  await env.DB.batch(stmts);
   const owner = String(p.owner);
-  const used = await usage(env, owner);
-  const quota = await quotaOf(env, who.admin && owner !== 'moga' ? { id: owner, admin: false } : who);
-  if (quota !== null && used > quota) {
-    await dropSnapshots(env, [id]);
+  // the space takes room for the snapshot first, in one step that refuses it when the space would go over its quota
+  // the space it is saved into: the owner's (an organization's for its members), unlimited for MOGA's own
+  const quota = await quotaOf(env, owner === 'moga' ? { id: owner, admin: true } : { id: owner, admin: false });
+  const took = await link(
+    env,
+    owner,
+    `s:${id}`,
+    all.map((h) => ({ hash: h, size: have.get(h)! })),
+    quota,
+  );
+  if (!took.ok) {
+    const used = took.used + took.adds;
     return json(
-      { error: `this save needs ${mb(used)} of cloud space and you have ${mb(quota)}; delete a cloud project or leave large media out`, used, quota },
+      { error: `this save needs ${mb(used)} of cloud space and you have ${mb(quota!)}; delete a cloud project or leave large media out`, used, quota },
       413,
       'no-store',
     );
   }
+  // which chunks it uses the space keeps (s:<id>); D1 has one row for the snapshot
+  await env.BLOBS.put(`snapshots/${id}.json`, new TextEncoder().encode(JSON.stringify(manifest)), { httpMetadata: { contentType: 'application/json' } });
+  await env.DB.prepare(`INSERT INTO snapshots (id, project, size, files, public, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(id, p.id, size, files, b?.public ? 1 : 0, t)
+    .run();
   // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was
   if (!b?.public)
     await env.DB.prepare(`UPDATE projects SET latest = ?, size = ?, name = ?, updated_at = ? WHERE id = ?`).bind(id, size, manifest.name, t, p.id).run();
@@ -351,16 +318,16 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
     .slice(KEEP)
     .map((r) => r.id)
     .filter((s) => s !== p.published);
-  await dropSnapshots(env, old);
+  await dropSnapshots(env, owner, old);
   ctx.waitUntil(sweep(env));
-  return json({ project: p.id, snapshot: id, size, files, used: await usage(env, owner), quota, dropped: old.length }, 201, 'no-store');
+  return json({ project: p.id, snapshot: id, size, files, used: await spaceUsed(env, owner), quota, dropped: old.length }, 201, 'no-store');
 }
 
 async function manifestOf(env: Env, ctx: Ctx, req: Request, u: URL, p: Row, sid: string): Promise<Response> {
   if (!SNAPSHOT_ID.test(sid)) return fail(404, 'no such snapshot');
   const isPublic = p.published === sid;
   const who = isPublic ? null : await whoIs(req, env);
-  if (!isPublic && (!who || (who.id !== p.owner && !who.admin))) return fail(404, 'no such snapshot');
+  if (!isPublic && !may(who, String(p.owner))) return fail(404, 'no such snapshot');
   const s = await env.DB.prepare(`SELECT id FROM snapshots WHERE id = ? AND project = ?`).bind(sid, p.id).first();
   if (!s) return fail(404, 'no such snapshot');
   const o = await env.BLOBS.get(`snapshots/${sid}.json`);
@@ -389,7 +356,7 @@ async function manifestOf(env: Env, ctx: Ctx, req: Request, u: URL, p: Row, sid:
 
 async function info(env: Env, req: Request, u: URL, p: Row): Promise<Response> {
   const who = await whoIs(req, env);
-  if (who && (who.id === p.owner || who.admin)) {
+  if (may(who, String(p.owner))) {
     const { results } = await env.DB.prepare(`SELECT id, size, files, public, created_at FROM snapshots WHERE project = ? ORDER BY created_at DESC, rowid DESC`)
       .bind(p.id)
       .all();
@@ -432,17 +399,62 @@ async function search(env: Env, u: URL): Promise<Response> {
   return json({ sort, projects: results.map((r) => card(ranked ? { ...r, recent: r.recent ?? 0 } : r, u.origin)) });
 }
 
+/** A person's cloud projects (?space=<org id>: an organization's of theirs; all: theirs and their organizations'), with
+ * what that space uses and may keep. */
 async function mine(env: Env, u: URL, who: Who): Promise<Response> {
-  const { results } = await env.DB.prepare(`${SELECT} WHERE p.owner = ? ORDER BY p.updated_at DESC`).bind(who.id).all();
-  return json({ projects: results.map((r) => own(r, u.origin)), used: await usage(env, who.id), quota: await quotaOf(env, who) }, 200, 'no-store');
+  const asked = u.searchParams.get('space') ?? who.id;
+  if (asked !== 'all' && !may(who, asked)) return fail(404, 'no such organization');
+  const spaces = asked === 'all' ? [who.id, ...Object.keys(who.orgs ?? {})] : [asked];
+  const { results } = await env.DB.prepare(`${SELECT} WHERE p.owner IN (${spaces.map(() => '?').join(',')}) ORDER BY p.updated_at DESC`)
+    .bind(...spaces)
+    .all();
+  const space = asked === 'all' ? who.id : asked;
+  return json(
+    {
+      projects: results.map((r) => own(r, u.origin)),
+      used: await spaceUsed(env, space),
+      quota: await quotaOf(env, space === who.id ? who : { id: space, admin: false }),
+    },
+    200,
+    'no-store',
+  );
+}
+
+/** Moves a project to another space (yours, or an organization's you are in): its snapshots' and room's chunks are
+ * counted there instead, refused when they would leave it over its quota. Taking one out of an organization needs its
+ * admin. The bytes stay where they are in R2. */
+async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<Response> {
+  const to = String(((await req.json().catch(() => ({}))) as { space?: string }).space ?? '');
+  const from = String(p.owner);
+  if (!to || to === from) return fail(400, 'space: the space to move it to (your id or an organization of yours)');
+  if (!may(who, to)) return fail(403, 'you are not in that organization');
+  if (ORG_ID.test(from) && !may(who, from, 'admin')) return fail(403, "only an organization's admin takes a project out of it");
+  // a room's files let go in the last 30 days stay in the old space until they expire there
+  const { results: snaps } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(p.id).all<{ id: string }>();
+  const scopes = await exportScopes(env, from, [...snaps.map((s) => `s:${s.id}`), `r:${String(p.id)}`]);
+  const quota = await quotaOf(env, to === who.id ? who : { id: to, admin: false });
+  const taken: string[] = [];
+  for (const [scope, items] of Object.entries(scopes)) {
+    const r = await link(env, to, scope, items, quota);
+    if (!r.ok) {
+      for (const s of taken) await unlink(env, to, s);
+      return json({ error: `it needs more room than ${mb(quota ?? 0)} leaves there; free some first`, used: r.used, quota }, 413, 'no-store');
+    }
+    taken.push(scope);
+  }
+  await env.DB.prepare(`UPDATE projects SET owner = ?, updated_at = ? WHERE id = ?`).bind(to, now(), p.id).run();
+  for (const scope of taken) await unlink(env, from, scope);
+  return json(own((await load(env, String(p.id)))!, u.origin), 200, 'no-store');
 }
 
 async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
   const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(p.id).all<{ id: string }>();
   await dropSnapshots(
     env,
+    String(p.owner),
     results.map((r) => r.id),
   );
+  await unlink(env, String(p.owner), `r:${String(p.id)}`, undefined, true);
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id),
     env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(p.id),
@@ -498,7 +510,7 @@ export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Pr
     }
     return fail(405, 'method not allowed');
   }
-  const r = /^\/v1\/projects\/([^/]+)(?:\/(snapshots|publish|unpublish|cover)(?:\/([^/]+))?)?$/.exec(path);
+  const r = /^\/v1\/projects\/([^/]+)(?:\/(snapshots|publish|unpublish|cover|move)(?:\/([^/]+))?)?$/.exec(path);
   if (!r) return path.startsWith('/v1/projects/') ? fail(404, 'not found') : null;
   const [, id, action, sid] = r;
   if (m === 'GET' && !action) {
@@ -513,6 +525,7 @@ export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Pr
   if (p instanceof Response) return p;
   const who = (await whoIs(req, env))!;
   if (m === 'DELETE' && !action) return remove(env, ctx, p);
+  if (m === 'POST' && action === 'move' && !sid) return move(env, req, u, who, p);
   if (m === 'POST' && action === 'snapshots' && !sid) return save(env, ctx, req, u, who, p);
   // a project goes public as a package now (kind project): one library, docs/decisions/hub.md#project-packages
   if (m === 'POST' && action === 'publish' && !sid)

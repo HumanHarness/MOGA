@@ -6,6 +6,8 @@ import * as esbuild from 'esbuild';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import worker, { type D1, type Env, type R2 } from './worker.ts';
+import { SpaceCore, SpaceHost, type Ask, type Sql } from './space.ts';
+import { TallyCore, type TallyAsk } from './tally.ts';
 
 const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
 
@@ -37,8 +39,64 @@ export function r2(): R2 & { keys: () => string[] } {
   };
 }
 
+/** SQLite in memory, as a Durable Object's own storage. */
+function memorySql(): Sql {
+  const db = new DatabaseSync(':memory:');
+  return {
+    all: (q, ...a) => db.prepare(q).all(...(a as never[])) as Record<string, unknown>[],
+    tx: (fn) => {
+      db.exec('BEGIN');
+      try {
+        const r = fn();
+        db.exec('COMMIT');
+        return r;
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    },
+  };
+}
+
+/** Durable Objects in this process: one object per name, made by `make`, answering `answer`. */
+function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown> | unknown) {
+  const all = new Map<string, T>();
+  return {
+    all,
+    idFromName: (name: string) => name as unknown,
+    get: (id: unknown) => ({
+      fetch: async (req: Request) => {
+        const name = String(id);
+        if (!all.has(name)) all.set(name, make());
+        return Response.json(await answer(all.get(name)!, await req.json()));
+      },
+    }),
+  };
+}
+
+/** The spaces as Durable Objects would keep them: one SQLite database in memory per space, moving env's counts of
+ * who holds each chunk (none without env.DB). */
+export const spaces = (env: Partial<Env> = {}) =>
+  objects(
+    () => new SpaceHost(new SpaceCore(memorySql()), env as Env),
+    (s, a: Ask) => s.answer(a),
+  );
+
+/** The tallies, each writing to D1 as soon as it counts (no alarms here), so a test reads the counts at once. */
+export const tallies = (env: Env) =>
+  objects(
+    () => new TallyCore(memorySql()),
+    async (t, a: TallyAsk) => {
+      const counted = await t.count(a);
+      await t.flush(env);
+      return { counted };
+    },
+  );
+
 /** Serves the Worker on 127.0.0.1 (port 0 picks a free one); `pending` holds its waitUntil work. */
 export async function serve(env: Env, port = 0) {
+  env.SPACES ??= spaces(env);
+  env.TALLIES ??= tallies(env);
   const pending: Promise<unknown>[] = [];
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];

@@ -63,7 +63,9 @@ export function commitTitle(c: Commit) {
   if (c.message === c.op || c.message.startsWith(c.op + ' ')) return opName(c.op) + c.message.slice(c.op.length);
   return c.message;
 }
-const who = (c: Commit) =>
+/** Who made a change, and on which device when it was made on another one (live sync). */
+const who = (c: Commit) => (c.synced && c.device ? `${author(c)} · ${c.device.name}` : author(c));
+const author = (c: Commit) =>
   c.op === 'outside'
     ? tr('history.outside')
     : c.author.kind === 'agent'
@@ -269,7 +271,10 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
                 <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                   {c.op !== 'start' && !why() ? namesOf(c) : ''}
                 </Text>
-                <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
+                <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {/* made on another device (live sync): which, so a change that just appeared says where it came from */}
+                  {c.synced && c.device ? `${c.device.name} · ${when(c.at)}` : when(c.at)}
+                </Text>
               </View>
               {/* what it applied to: the compositions it changed */}
               <Compositions c={c} />

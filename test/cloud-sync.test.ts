@@ -41,7 +41,7 @@ test('auto sync is off until the person turns it on, and needs an account', asyn
   assert.deepEqual({ auto: s.auto, signedIn: s.signedIn, project: s.project }, { auto: false, signedIn: false, project: null });
   assert.equal((await run(laptop, 'cloud_sync')).state, 'signed-out');
   process.env.MOGA_HUB_TOKEN = 'mh_ana';
-  assert.deepEqual(await run(laptop, 'set_cloud_sync', { auto: true }), { auto: true });
+  assert.deepEqual(await run(laptop, 'set_cloud_sync', { auto: true }), { auto: true, live: false });
   assert.equal((await run(laptop, 'cloud_sync_status')).auto, true);
 });
 
@@ -116,4 +116,20 @@ test('the loop serve runs saves a change by itself, and stops when auto sync is 
   assert.equal((await run(laptop, 'cloud_sync_status')).last.state, 'saved');
   assert.equal((await run(desktop, 'cloud_sync')).state, 'pulled');
   assert.equal(read(desktop, 'notes.md'), 'saved by the loop');
+});
+
+test('live sync on saves a project to the cloud first, and its cloud project is its room; off stays off', async () => {
+  process.env.MOGA_HUB_TOKEN = 'mh_ana';
+  const p = tmpProject();
+  const steps: string[] = [];
+  const on = await registry.run('live_sync', { on: true }, { ...createContext(p), progress: (s: { message: string }) => steps.push(s.message) });
+  const s = await run(p, 'cloud_sync_status');
+  assert.match(s.project, /^pj/);
+  assert.deepEqual(on, { room: s.project, state: 'on' }, 'the room is the cloud project, so cloud_open elsewhere and live sync there joins it');
+  assert.ok(s.snapshot, 'uploaded once');
+  assert.equal(s.liveSync.room, s.project);
+  assert.deepEqual(await run(p, 'live_sync', { on: false }), { state: 'off' });
+  assert.deepEqual(await run(p, 'set_cloud_sync', { live: true }), { auto: false, live: true });
+  assert.equal((await run(p, 'live_sync_status')).state, 'off', 'turned off by the person: live sync for every project leaves it');
+  await run(p, 'set_cloud_sync', { live: false });
 });

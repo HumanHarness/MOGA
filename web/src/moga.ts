@@ -14,7 +14,16 @@ import { boot, ensureProject, flush, HOME, PROJECT, unloadedProjects } from './s
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
+import { written } from './node/fs.ts';
+import { host, resumeLiveSync, setLiveSync, writes } from '../../ops/live-sync.ts';
 
+// the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
+host.on = true;
+host.media = 'lazy';
+writes.watch = (_dir, f) => {
+  written.add(f);
+  return () => written.delete(f);
+};
 let ctx: Context | null = null;
 const listeners = new Set<() => void>();
 
@@ -37,6 +46,9 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}):
   // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in
   if (!listProjects().some((p) => p.id === idOf(PROJECT))) openProject(PROJECT);
   bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
+  // ?room=<id> opens another copy's synced project here (docs/decisions/sync.md); the link is only good to its owner
+  const room = new URLSearchParams(location.search).get('room');
+  if (room) setLiveSync(PROJECT, true, room).catch((err) => console.warn('[moga] live sync', err));
   return r;
 }
 
@@ -56,6 +68,7 @@ export function contextOf(dir: string): Context {
       onChange: () => changed(),
     };
     contexts.set(dir, c);
+    resumeLiveSync(dir);
   }
   return c;
 }

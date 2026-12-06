@@ -1,11 +1,11 @@
 // MOGA Hub (DP14): the online library of component packages and bundles (a library folder's components, skills and
-// rules together; a card counts what a bundle holds), at hub.trymoga.app. Anyone may search it, look at a
-// package and download one; publishing and taking down need an account (WorkOS: Google or GitHub), and a package
-// belongs to whoever first published it. Packages and their pictures are kept in R2 by
-// content hash, so a key never changes what it holds and is served with a year-long cache; what is listed, which
-// version is the newest and how often each was imported live in D1. A package is checked here exactly as MOGA checks
-// it before importing (ops/package-format.ts). A person's package is private until MOGA approves a request to list it,
-// unless they are trusted (review.ts: its routes, the private space and its quota).
+// rules together; a card counts what a bundle holds), at hub.trymoga.app. Anyone may search it, look at a package and
+// download one; publishing and taking down need an account (WorkOS: Google or GitHub), and a package belongs to whoever
+// first published it. Packages and their pictures are kept in R2 by content hash, so a key never changes what it holds
+// and is served with a year-long cache; what is listed, which version is the newest and how often each was imported
+// live in D1. A package is checked here exactly as MOGA checks it before importing (ops/package-format.ts). A person's
+// package is private until MOGA approves a request to list it, unless they are trusted (review.ts: its routes, the
+// private space and its quota).
 //
 //   GET  /v1/packages?q=&sort=&kind=&limit=&offset=  search the listed packages: sort updated (default), new, hot,
 //                                            rising, downloads or favorites (see RANKINGS); kind component, bundle,
@@ -65,7 +65,6 @@ import {
   now,
   OWNER,
   serveImmutable,
-  whoIs,
   type Ctx,
   type Env,
   type Row,
@@ -88,6 +87,9 @@ import {
 } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
+import { session, syncPackages } from './space.ts';
+import { orgRoute, planOf } from './orgs.ts';
+import { may, SESSION, spaceOf, whoIs } from './who.ts';
 import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
@@ -293,7 +295,10 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const owner = await env.DB.prepare(`SELECT owner, kind, visibility FROM packages WHERE name = ?`)
     .bind(m.name)
     .first<{ owner: string | null; kind: string; visibility: string }>();
-  if (owner && owner.owner !== who.id && !who.admin) return fail(403, `${m.name} belongs to someone else; publish under another name`);
+  if (owner && !may(who, owner.owner)) return fail(403, `${m.name} belongs to someone else; publish under another name`);
+  // a new package goes to the space named (x-moga-space: an organization of theirs), else to the publisher's own
+  const space = owner?.owner ?? spaceOf(req, who);
+  if (!may(who, space)) return fail(403, 'you are not in that organization');
   if (owner && owner.kind !== m.kind) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
   if (!owner && !who.admin && m.name.startsWith('@moga/')) return fail(403, "@moga/ is MOGA's own; publish under another name");
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
@@ -338,7 +343,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
         )
       : env.DB.prepare(
           `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, who.id, plan!.visibility, t, t),
+        ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, space, plan!.visibility, t, t),
     env.DB.prepare(
       `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, items, publisher, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
@@ -358,7 +363,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     ...keepPieces,
   ]);
   const latest = await refreshLatest(env, m.name);
-  const seen = await applyPublish(env, m.name, owner?.owner ?? who.id, m.version, plan!);
+  const seen = await applyPublish(env, m.name, space, m.version, plan!);
   return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews), ...seen }, 201, 'no-store');
 }
 
@@ -381,7 +386,7 @@ const latestOf = async (env: Env, name: string) =>
 
 async function yank(env: Env, req: Request, who: Who, name: string, version: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
-  if (p && p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  if (p && !may(who, p.owner)) return fail(403, `${name} belongs to someone else`);
   const body = (await req.json().catch(() => ({}))) as { reason?: string };
   const reason = String(body.reason ?? '').slice(0, 500);
   const v = await env.DB.prepare(`SELECT version FROM versions WHERE name = ? AND version = ?`).bind(name, version).first();
@@ -389,14 +394,16 @@ async function yank(env: Env, req: Request, who: Who, name: string, version: str
   await env.DB.prepare(`UPDATE versions SET state = 'yanked', reason = ? WHERE name = ? AND version = ?`)
     .bind(reason || null, name, version)
     .run();
-  return json({ name, version, state: 'yanked', latest: await refreshLatest(env, name) }, 200, 'no-store');
+  const latest = await refreshLatest(env, name);
+  await syncPackages(env, p?.owner);
+  return json({ name, version, state: 'yanked', latest }, 200, 'no-store');
 }
 
 /** Only a package's publisher (or MOGA) may unlist, relist or delete it. */
 async function owned(env: Env, who: Who, name: string): Promise<Response | null> {
   const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
   if (!p) return fail(404, `no package ${name}`);
-  if (p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  if (!may(who, p.owner)) return fail(403, `${name} belongs to someone else`);
   return null;
 }
 
@@ -416,12 +423,11 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
   const { results } = await env.DB.prepare(`SELECT hash, previews, items FROM versions WHERE name = ?`)
     .bind(name)
     .all<{ hash: string; previews: string | null; items: string | null }>();
-  const c = await env.DB.prepare(`SELECT cover FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null }>();
+  const c = await env.DB.prepare(`SELECT cover, owner FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null; owner: string | null }>();
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM downloads WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM download_visitors WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM module_loads WHERE name = ?`).bind(name),
     // favorites stay on each person's list, marked deleted, so a package that later takes the name is not kept by them
     env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),
@@ -439,6 +445,7 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
   ]);
   if (c?.cover) keys.push(c.cover);
   if (keys.length) await env.BLOBS.delete(keys);
+  await syncPackages(env, c?.owner);
   return json({ name, deleted: true, versions: results.length }, 200, 'no-store');
 }
 
@@ -525,17 +532,19 @@ async function token(env: Env, req: Request): Promise<Response> {
     await env.DB.prepare(`INSERT INTO users (id, name, avatar, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
       .bind(w.id, [w.first_name, w.last_name].filter(Boolean).join(' ') || (w.email ?? '').split('@')[0], w.profile_picture_url ?? null, w.email ?? null, t, t)
       .run();
-  const session = `mh_${[...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
-  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-    .bind(await hex(session), w.id, t, t)
-    .run();
-  return json({ token: session, user: await me(env, new URL(req.url), w.id) }, 200, 'no-store');
+  const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  // the token names its person, whose own space keeps the session (space.ts): checking it later reads no D1
+  const token = `mh_${w.id}.${secret}`;
+  if (!SESSION.test(token)) return fail(502, `the sign-in brought a user id the Hub does not read: ${w.id}`);
+  await session(env, w.id, 'login', await hex(token));
+  return json({ token, user: await me(env, new URL(req.url), w.id) }, 200, 'no-store');
 }
 
 async function me(env: Env, u: URL, id: string) {
   const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at FROM users WHERE id = ?`).bind(id).first();
   if (!r) return id === 'moga' ? { id, name: 'MOGA', admin: true } : null;
-  return { id: r.id, name: r.name, email: r.email, avatar: avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin) };
+  const avatar = avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin);
+  return { id: r.id, name: r.name, email: r.email, avatar, plan: await planOf(env, String(r.id)) };
 }
 
 const MAX_AVATAR = 512 * 1024;
@@ -571,11 +580,14 @@ async function avatar(env: Env, id: string): Promise<Response> {
 }
 
 async function myPackages(env: Env, u: URL, who: Who): Promise<Response> {
+  // ?space=<org id>: an organization's of theirs
+  const space = u.searchParams.get('space') ?? who.id;
+  if (!may(who, space)) return fail(404, 'no such organization');
   const { results } = await env.DB.prepare(
     `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner WHERE p.owner = ? ORDER BY p.updated_at DESC`,
   )
-    .bind(who.id)
+    .bind(space)
     .all();
   return json({ packages: results.map((r) => ({ ...card(r, u.origin), ...(r.review_reason ? { review_reason: r.review_reason } : {}) })) }, 200, 'no-store');
 }
@@ -656,9 +668,12 @@ function favoritePath(pathname: string): string | null {
 
 async function logout(env: Env, req: Request): Promise<Response> {
   const t = (req.headers.get('authorization') ?? '').slice(7).trim();
-  await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`)
-    .bind(await hex(t))
-    .run();
+  const user = SESSION.exec(t)?.[1];
+  if (user && env.SPACES) await session(env, user, 'logout', await hex(t));
+  else
+    await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`)
+      .bind(await hex(t))
+      .run();
   return json({ ok: true }, 200, 'no-store');
 }
 
@@ -684,6 +699,13 @@ const hub = {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (u.pathname === '/' || u.pathname === '/v1') return json({ name: 'MOGA Hub', api: '/v1/packages' });
+    // live sync: a copy's WebSocket goes to its project's room, which checks who it is (room.ts)
+    const room = /^\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(u.pathname);
+    if (room) {
+      if (!env.ROOMS) return fail(503, 'live sync is not available on this Hub');
+      if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return fail(426, 'open a WebSocket to a room');
+      return env.ROOMS.get(env.ROOMS.idFromName(room[1]!)).fetch(req);
+    }
     // a chunk or a blob is read by its hash, so opening or pulling a project reads one per file and saving one sends one
     // per changed file: those count against READS, which allows a whole project at once, and everything else against RATE
     const limiter = /^\/v1\/(chunks|blobs)\//.test(u.pathname) && req.method !== 'POST' ? env.READS : env.RATE;
@@ -697,6 +719,7 @@ const hub = {
     try {
       const pr =
         (await feedbackRoute(req, env, u)) ??
+        (await orgRoute(req, env, u)) ??
         (await reviewRoute(req, env, u)) ??
         (await projectRoute(req, env, ctx, u)) ??
         (await moveRoute(req, env, u)) ??

@@ -97,9 +97,11 @@ export function MediaWait() {
                 ? tr('preview.media_missing')
                 : s().phase === 'failed'
                   ? tr('preview.media_file_failed', { why: s().error ?? '' })
-                  : s().phase === 'downloading' && s().size
-                    ? tr('preview.media_file_downloading', { done: size(s().received ?? 0), size: size(s().size), pct: pct((s().received ?? 0) / s().size) })
-                    : tr('preview.media_file_coming', { size: size(s().size) })}
+                  : s().uploading && s().size
+                    ? tr('preview.media_file_uploading', { from: s().uploading!.from ?? '', pct: pct(s().uploading!.done / s().size) })
+                    : s().phase === 'downloading' && s().size
+                      ? tr('preview.media_file_downloading', { done: size(s().received ?? 0), size: size(s().size), pct: pct((s().received ?? 0) / s().size) })
+                      : tr('preview.media_file_coming', { size: size(s().size) })}
             </Text>
           </View>
           <If when={s().phase === 'missing'}>
@@ -110,7 +112,7 @@ export function MediaWait() {
           </If>
         </View>
         <If when={!failed()}>
-          <LinearProgress value={() => (s().size ? (s().received ?? 0) / s().size : null)} testID="media-wait-progress" />
+          <LinearProgress value={() => (s().size ? (s().uploading?.done ?? s().received ?? 0) / s().size : null)} testID="media-wait-progress" />
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('preview.media_file_then')}</Text>
         </If>
       </View>

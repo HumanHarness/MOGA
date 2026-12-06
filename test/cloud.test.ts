@@ -52,7 +52,7 @@ test('cloud_save keeps a private snapshot and sends only what the cloud lacks', 
   cloudId = first.project;
   assert.match(cloudId, /^pj[a-z2-7]{20}$/);
   assert.ok(first.uploaded > 0);
-  assert.ok(first.used > 0 && first.quota === 1024 ** 3);
+  assert.ok(first.used > 0 && first.quota === 1024 ** 3, 'Free: 1 GB');
   const m = JSON.parse(new TextDecoder().decode(new Uint8Array(await (await bucket.get(`snapshots/${first.snapshot}.json`))!.arrayBuffer())));
   assert.ok(m.files['moga.json'] && m.files['chats/c1.json'], 'a cloud save keeps the chats');
   assert.ok(!m.files['.env'] && !m.files['out/render.mp4'], '.env files and out/ never leave the computer');
@@ -134,6 +134,26 @@ test('a project is no longer made public here: the Hub points to the Marketplace
   assert.match((await r.json()).error, /project package/);
   assert.equal((await run(laptop, 'cloud_delete', { id: cloudId })).deleted, true);
   assert.equal((await run(laptop, 'cloud_projects')).used, 0);
+});
+
+test('a chunk no space holds is deleted an hour after it was let go, and not before', async () => {
+  as(ana);
+  const notes = 'sha256-' + crypto.createHash('sha256').update('one more file').digest('hex');
+  const row = () => env.DB.prepare(`SELECT spaces, released_at FROM chunks WHERE hash = ?`).bind(notes).first<{ spaces: number; released_at: string }>();
+  assert.equal((await row())?.spaces, 0, 'the deleted project was the only one holding it');
+  const sweepAfterASave = async () => {
+    const dir = tmpProject();
+    const saved = await run(dir, 'cloud_save');
+    await run(dir, 'cloud_delete', { id: saved.project });
+    await new Promise((r) => setTimeout(r, 200));
+  };
+  await env.DB.prepare(`UPDATE chunks SET created_at = '2000-01-01T00:00:00.000Z' WHERE hash = ?`).bind(notes).run();
+  await sweepAfterASave();
+  assert.ok(await row(), 'let go just now: kept');
+  await env.DB.prepare(`UPDATE chunks SET released_at = '2000-01-01T00:00:00.000Z' WHERE hash = ?`).bind(notes).run();
+  await sweepAfterASave();
+  assert.equal(await row(), null);
+  assert.ok(!bucket.keys().includes(`chunks/${notes.slice(7)}`));
 });
 
 test('the Hub refuses a manifest that writes outside its project or lies about its chunks', async () => {

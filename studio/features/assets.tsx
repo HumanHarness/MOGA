@@ -26,6 +26,7 @@ import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, mak
 import { codePath, linkCodebase, linking } from './assets-import';
 import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, importPickedPhotos, incoming, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
+import { liveComing } from './cloud-sync';
 import { ActiveFilters, FilterMenu, filtersOn } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
 import { ExampleCard } from './assets-example';
@@ -49,6 +50,7 @@ import {
   query,
   renaming,
   scope,
+  onHub,
   sort,
   order,
   type Kind,
@@ -446,7 +448,7 @@ function addVia(v: string) {
 
 export function AssetsPane() {
   // files on their way in show where they will land: in this project's own library
-  const coming = () => (scope() === 'here' ? incoming() : []);
+  const coming = () => (scope() === 'here' ? [...incoming(), ...liveComing()] : []);
   // what the list shows: the listing, narrowed to the kinds of 素材 picked (the server lists every 素材)
   const shown = computed(() => items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media))));
   // a new search, filter, order or folder starts at the top, where the best matches and the first items are
@@ -473,7 +475,7 @@ export function AssetsPane() {
   effect(() => {
     if (!query().trim()) online.set('');
   });
-  const submit = () => (scope() === 'online' ? online.set(query().trim()) : openFirst());
+  const submit = () => (onHub() ? online.set(query().trim()) : openFirst());
   // the guide's demo rows count with the project's
   const counts = computed(() => {
     const c = listing()?.counts;
@@ -485,8 +487,7 @@ export function AssetsPane() {
   const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
   const over = signal(false);
   // the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts
-  const folders = () =>
-    scope() === 'online' ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming()));
+  const folders = () => (onHub() ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming())));
   // the search, what comes in and where the list is. On a phone they scroll away with the list, so the little height
   // under the stage goes to what is in the library; at the top of the project there is no name to show (it is the
   // only project open), only a folder's way back
@@ -548,7 +549,7 @@ export function AssetsPane() {
         </View>
         <ActiveFilters toggle={toggle} />
       </View>
-      <If when={scope() !== 'online' && (!phone() || !!folder())}>
+      <If when={!onHub() && (!phone() || !!folder())}>
         <Crumbs />
       </If>
       <If when={linking()}>
@@ -611,7 +612,11 @@ export function AssetsPane() {
         <If when={scope() === 'online'}>
           <OnlinePane q={online} limit={60} />
         </If>
-        <If when={!!listing() && scope() !== 'online'}>
+        {/* 云端: what one published, or an organization of theirs */}
+        <If when={scope() === 'cloud'}>
+          <OnlinePane q={online} limit={60} mine />
+        </If>
+        <If when={!!listing() && !onHub()}>
           <Enter class="gap-(--space-1)">
             {(() => {
               const rows = shown();
@@ -642,7 +647,7 @@ export function AssetsPane() {
             })()}
           </Enter>
         </If>
-        <If when={scope() !== 'online' && listing() && (searching() || !listing()!.folders.length) && !shown().length && !coming().length}>
+        <If when={!onHub() && listing() && (searching() || !listing()!.folders.length) && !shown().length && !coming().length}>
           <Empty
             icon={searching() ? 'search' : 'folder'}
             title={

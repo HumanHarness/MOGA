@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
 import { token } from './hub.ts';
+import { liveAll, liveSyncStatus } from './live-sync.ts';
 import { bindingOf, changesHere, cloudPull, cloudSave, projectInfo, recordSync, type OwnCard, type SyncReport } from './cloud.ts';
 
 export const LOOK = 30_000;
@@ -27,10 +28,17 @@ export function autoSync(): boolean {
   }
 }
 
-export function setAutoSync(auto: boolean) {
+/** Sets auto sync, live sync for every project (docs/decisions/sync.md#opt-in), or both, for this computer; what is
+ * left out stays as it was. */
+export function setAutoSync(set: { auto?: boolean; live?: boolean }) {
+  let was: { auto?: boolean; live?: boolean } = {};
+  try {
+    was = JSON.parse(fs.readFileSync(file(), 'utf8')) as typeof was;
+  } catch {}
+  const now = { auto: set.auto ?? was.auto === true, live: set.live ?? was.live === true };
   fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify({ auto }));
-  return { auto };
+  fs.writeFileSync(file(), JSON.stringify(now));
+  return now;
 }
 
 const nameOf = (dir: string) => {
@@ -82,6 +90,8 @@ export function syncStatus(dir: string) {
   const b = bindingOf(dir);
   return {
     auto: autoSync(),
+    live: liveAll(),
+    liveSync: liveSyncStatus(dir),
     signedIn: !!token(),
     project: b?.project ?? null,
     snapshot: b?.base ?? null,

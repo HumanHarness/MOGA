@@ -603,3 +603,6 @@ export type PreviewHint = {
   under?: 'cut' | 'shot';
 };
 export type Components = Record<string, ComponentSchema>;
+
+/** What a person pays for on MOGA Hub now (hub/plans.ts): plus while the trial lasts (trial: when it ends). */
+export type HubPlan = { plan: 'free' | 'plus' | 'pro' | 'studio'; trial: string | null; until: string | null; quota: number; devices: number };

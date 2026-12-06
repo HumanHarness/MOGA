@@ -18,10 +18,12 @@
 //                                             package names; trust also marks their owners trusted           (MOGA)
 //   GET  /v1/admin/users?q=&limit=&offset=    people with what they keep, their quota and whether trusted   (MOGA)
 //   POST /v1/admin/users/<id> { trusted?, quota? }  mark someone trusted, or set what they may keep        (MOGA)
-import { avatarUrl, fail, json, now, OWNER, whoIs, type Env, type Row, type Who } from './base.ts';
+import { avatarUrl, fail, json, now, OWNER, type Env, type Row, type Who } from './base.ts';
+import { may, spaceOf, whoIs } from './who.ts';
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
-import { added, mb, quotaOf, usage } from './projects.ts';
+import { mb, quotaOf } from './projects.ts';
+import { chunkSizes, link, spaceUsed, syncPackages } from './space.ts';
 import { refreshLatest } from './versions.ts';
 import { NAME } from '../ops/package-format.ts';
 
@@ -89,7 +91,7 @@ export async function planPublish(
 ): Promise<PublishPlan | Response> {
   const wantsPrivate = req.headers.get('x-moga-visibility') === 'private';
   const asks = req.headers.get('x-moga-request') === 'public';
-  const owner = had?.owner ?? who.id;
+  const owner = had?.owner ?? spaceOf(req, who);
   // MOGA publishing on someone's package changes nothing about who may see it
   const free = who.admin || (await trusted(env, who));
   const plan: PublishPlan = wantsPrivate
@@ -102,9 +104,10 @@ export async function planPublish(
   if ((plan.visibility === 'private' || plan.pending) && owner !== 'moga') {
     const quota = await quotaOf(env, { id: owner, admin: false });
     if (quota !== null) {
-      const used = await usage(env, owner);
-      const more = await added(env, owner, pkg.hash, pkg.size, pkg.pieces);
-      if (more && used + more > quota)
+      const sizes = await chunkSizes(env, pkg.pieces);
+      const items = [{ hash: `pkg:${pkg.hash}`, size: pkg.size }, ...pkg.pieces.map((h) => ({ hash: h, size: sizes.get(h) ?? 0 }))];
+      const { used, adds: more, ok } = await link(env, owner, `v:${pkg.hash}`, items, quota, true);
+      if (!ok)
         return json(
           {
             error: `your private space (${mb(quota)}) has ${mb(Math.max(0, quota - used))} left and this needs ${mb(more)}; delete a private package or cloud project, or ask for one to be public (hub_request_public)`,
@@ -122,6 +125,12 @@ export async function planPublish(
 
 /** After a publish: the package's visibility as planned, and its request opened when it needs one. */
 export async function applyPublish(env: Env, name: string, owner: string, version: string | null, plan: PublishPlan) {
+  const seen = await publishState(env, name, version, owner, plan);
+  await syncPackages(env, owner);
+  return seen;
+}
+
+async function publishState(env: Env, name: string, version: string | null, owner: string, plan: PublishPlan) {
   if (plan.request)
     return {
       visibility: plan.visibility,
@@ -144,15 +153,17 @@ export async function applyPublish(env: Env, name: string, owner: string, versio
 async function request(env: Env, who: Who, name: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT owner, visibility, review, latest FROM packages WHERE name = ?`).bind(name).first<Row>();
   if (!p) return fail(404, `no package ${name}`);
-  if (p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  if (!may(who, String(p.owner))) return fail(403, `${name} belongs to someone else`);
   if (!p.latest) return fail(409, `${name} has no version on the Hub to review`);
   if (p.visibility === 'public') return json({ name, visibility: 'public', review: p.review ?? undefined }, 200, 'no-store');
   // the lighter path: a trusted publisher needs no review
   if (await trusted(env, who)) {
     await env.DB.prepare(`UPDATE packages SET visibility = 'public', review = NULL, review_reason = NULL WHERE name = ?`).bind(name).run();
+    await syncPackages(env, String(p.owner));
     return json({ name, visibility: 'public' }, 200, 'no-store');
   }
   const id = await openRequest(env, name, String(p.latest), String(p.owner), 'package');
+  await syncPackages(env, String(p.owner));
   return json({ name, visibility: 'private', review: 'pending', request: id }, 200, 'no-store');
 }
 
@@ -204,6 +215,7 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
       ...trusting,
     ]);
     await refreshLatest(env, t.name);
+    await syncPackages(env, p.owner);
     return { id, name: t.name, state, scope: 'version', version: open.version };
   }
   if (state === 'approved' && !p.latest) return { id, name: t.name, error: 'it has no version on the Hub' };
@@ -221,6 +233,7 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
     ),
     ...trusting,
   ]);
+  await syncPackages(env, p.owner);
   return { id, name: t.name, state, scope: 'package' };
 }
 
@@ -232,7 +245,7 @@ const page = (u: URL, most = 100) => ({
 /** What a person keeps and may keep, as the admin's lists show it. */
 async function space(env: Env, id: string) {
   return {
-    used: await usage(env, id),
+    used: await spaceUsed(env, id),
     quota: await quotaOf(env, { id, admin: false }),
   };
 }
@@ -378,7 +391,7 @@ async function setUser(env: Env, req: Request, id: string): Promise<Response> {
  * its admin controls, which call the admin routes. Anyone else sees neither. */
 export async function reviewFor(env: Env, req: Request, p: Row): Promise<Record<string, unknown>> {
   const who = await whoIs(req, env);
-  if (!who || (!who.admin && who.id !== p.owner)) return {};
+  if (!who || !may(who, String(p.owner))) return {};
   const reason = p.review_reason ? { review_reason: String(p.review_reason) } : {};
   if (!who.admin) return reason;
   const open = await env.DB.prepare(`SELECT id, scope, version, created_at FROM review_requests WHERE name = ? AND state = 'pending'`)

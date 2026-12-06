@@ -11,7 +11,7 @@ import { Project } from './project.ts';
 import { home, newProject, openPack, openProject, type ProjectEntry } from './projects.ts';
 import { addPrebuilt, BUILT, canBundle, contentKey, contentKeyOf } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
-import type { ComponentSchema } from '../core/types.ts';
+import type { ComponentSchema, HubPlan } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind, type Remote } from './package-format.ts';
@@ -27,7 +27,7 @@ const env = () => (globalThis as { process?: { env?: Record<string, string | und
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
 
 type Session = { hub: string; token: string; user: HubUser };
-export type HubUser = { id: string; name: string; email?: string; avatar?: string };
+export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan };
 
 const sessionFile = () => path.join(home(), 'hub.json');
 /** The session signed in on this computer, for the Hub in use. */
@@ -595,7 +595,7 @@ export type Published = { name: string; version: string; hash: string; latest?: 
 /** Sends a packed package to the Hub: private (in no list) unless its publisher is trusted, or with request, asked to be
  * listed. A bundle's video and sound go first, as pieces kept apart from the package (splitMedia); the package then
  * lists them, and its hash is the same. */
-export async function publish(packed: Uint8Array, o: { request?: boolean; private?: boolean } = {}): Promise<Published> {
+export async function publish(packed: Uint8Array, o: { request?: boolean; private?: boolean; space?: string } = {}): Promise<Published> {
   if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
   const { bytes, media } = splitMedia(packed);
   if (Object.keys(media).length) await sendPieces(media, readAny(bytes).remote);
@@ -614,6 +614,8 @@ export async function publish(packed: Uint8Array, o: { request?: boolean; privat
       'content-type': 'application/zip',
       ...(o.private ? { 'x-moga-visibility': 'private' } : {}),
       ...(o.request ? { 'x-moga-request': 'public' } : {}),
+      // a new package goes to this organization's space (hub/orgs.ts)
+      ...(o.space ? { 'x-moga-space': o.space } : {}),
       ...(Object.keys(placeholders).length ? { 'x-moga-placeholders': JSON.stringify(placeholders) } : {}),
     },
   });
@@ -694,7 +696,8 @@ export async function setProfile(o: { name?: string; avatar?: Uint8Array | null 
 }
 
 /** What the signed-in person published, with imports and the projects that imported each. */
-export const myPackages = () => call<{ packages: HubCard[] }>('/v1/me/packages', { headers: authed() });
+export const myPackages = (space?: string) =>
+  call<{ packages: HubCard[] }>(`/v1/me/packages${space ? `?space=${encodeURIComponent(space)}` : ''}`, { headers: authed() });
 
 export type HubFavorite = {
   name: string;

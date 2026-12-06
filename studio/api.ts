@@ -339,6 +339,9 @@ export type Commit = {
   snapshot?: string;
   /** The feedback (note or mark ids) the agent said this change answers. */
   feedback?: string[];
+  /** The device it was made on, and whether live sync brought it from another device. */
+  device?: { id: string; name: string };
+  synced?: boolean;
 };
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
