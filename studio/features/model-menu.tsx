@@ -1,12 +1,13 @@
 // The composer's model: a concrete model to answer with, never just a product, picked in the same picker as Settings'
 // model service (model-picker.tsx): the makers down the left, their models on the right. Claude Code's and Codex's
 // models are listed as their logins list them, each saying whether a subscription (its plan) or an API key pays for
-// it, and every model of each service there is a key for, always on that key. The button says the model's short name
+// it, and every model of each service there is a key for, always on that key. The web version leaves Claude Code and
+// Codex out: they answer only from the desktop app, on this computer's logins. The button says the model's short name
 // beside its maker's mark (only the mark where the composer is narrow), the model in full and who serves it in its
 // tooltip.
 import { computed, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import type { Engine, ModelGroup, Pick } from '../api';
+import { WEB, type Engine, type ModelGroup, type Pick } from '../api';
 import { BrandIcon, brandOf, engineBrand, shortModelName, type Brand } from '../ui/brand';
 import { Hint } from '../ui/button';
 import { spot } from '../ui/spot';
@@ -99,7 +100,10 @@ export function ModelMenu(props: { compact?: boolean; label: string; testID?: st
   const at = spot(props.testID, undefined, { choose: (v) => take(v) });
   const rows = computed(() =>
     (agentModels() ?? []).flatMap((g): PickerRow[] => {
-      const heading = groupHeading(g);
+      // a login on this computer is the desktop app's: the web version cannot answer with it
+      if (WEB && g.engine !== 'api') return [];
+      // a service is always on its key, so its name says enough; a login says whether its plan or a key pays
+      const heading = g.engine === 'api' ? g.label : groupHeading(g);
       const serviceBrand = g.engine === 'api' ? brandOf({ provider: g.provider }) : engineBrand({ id: g.engine, label: g.label });
       // a login that is not ready, or a service that lists nothing: under its own mark, saying why
       if (!g.ok || !g.models.length)
@@ -125,6 +129,7 @@ export function ModelMenu(props: { compact?: boolean; label: string; testID?: st
           serviceBrand,
           // a pasted id and the service's own name for it find it too
           keywords: [m.id, m.name ?? '', g.label],
+          fav: `${g.engine === 'api' ? g.provider : g.engine}/${m.id}`,
           ...(holding(m.limit) ? { limit: limitTag(m.limit!, uiLocale()) } : {}),
         };
       });
