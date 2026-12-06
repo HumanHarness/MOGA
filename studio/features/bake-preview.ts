@@ -8,12 +8,12 @@
 // Only where the Studio has its own MOGA (the desktop app or `moga serve`): the web version has no encoder.
 import { op, WEB } from '../api';
 import { composition, mode, playhead, revision, timeline } from '../store';
-import { later } from '../background';
+import { later, rushWhile } from '../background';
 import { bakeCache, bakeScale, previewMotion } from './preview-quality';
 import { here, scopeEffect } from '../scope';
+import { baked, baking, markSlow, slowSeconds, startView } from './bake-status';
+import { resume, waiting } from './bake-buffer';
 
-/** Seconds of each composition painted too slowly here when they last played (frames a second under 90 % of the film's). */
-const slow = new Map<string, Set<number>>();
 let last: { composition: string; t: number; frames: number } | null = null;
 
 /** Hears the stage's tally (once a second while playing: the film's time and how many of its frames it has shown). */
@@ -25,24 +25,29 @@ export function heardPace(name: string, fps: number, m: { t: number; frames: num
   // a wall second in which fewer frames than the film's rate showed: the seconds of film it played were too heavy here
   const wanted = (m.t - was.t) * fps;
   if (shown >= 0.9 * Math.max(wanted, fps * 0.5)) return;
-  const set = slow.get(name) ?? slow.set(name, new Set()).get(name)!;
-  for (let s = Math.floor(was.t); s <= Math.floor(m.t); s++) set.add(s);
+  const seconds: number[] = [];
+  for (let s = Math.floor(was.t); s <= Math.floor(m.t); s++) seconds.push(s);
+  markSlow(name, seconds);
 }
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 const generation = new Map<string, number>();
 
-/** The order a second is baked in: higher first (see the top of this file). */
+/** The order a second is baked in: higher first (see the top of this file); a second playing waits for goes before
+ * all. */
 function priority(name: string, s: number, at: number) {
+  const wait = waiting();
+  if (wait?.composition === name && wait.seconds.includes(s)) return 10000 - s;
   const d = s - Math.floor(at);
   const near = d >= 0 ? d : -2 * d;
-  const heavy = slow.get(name)?.has(s);
+  const heavy = slowSeconds().get(name)?.has(s);
   return (heavy ? (d >= 0 && d <= 5 ? 2000 : 1000) : 0) - near;
 }
 
 /** Bakes every second of the composition shown, in the order above, again after each edit. */
 export function bakeAsShown() {
   if (WEB) return;
+  rushWhile(() => !!waiting());
   scopeEffect(() => {
     const name = composition();
     const tl = timeline();
@@ -55,22 +60,34 @@ export function bakeAsShown() {
     const gen = (generation.get(w.key) ?? 0) + 1;
     generation.set(w.key, gen);
     const now = () => generation.get(w.key) === gen;
+    const view = `${name}|${theme}|${motion}|${scale}|${gen}`;
+    startView(view);
     const seconds = Math.ceil(tl.duration);
     for (let s = 0; s < seconds; s++)
       later({
         // one asked for before the latest edit goes first: it is dropped at once
-        priority: () =>
-          now() && !w.closed
-            ? priority(
-                name,
-                s,
-                w.run(() => playhead()),
-              )
-            : 1e9,
+        priority: () => (now() && !w.closed ? w.run(() => priority(name, s, playhead())) : 1e9),
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (signal) => {
           if (!now() || w.closed) return;
-          await op('bake', { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s] }, w, signal);
+          w.run(() => baking(view, s));
+          try {
+            const r = await op<{ skipped?: number }>('bake', { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s] }, w, signal);
+            w.run(() => {
+              baked(view, s, !!r.skipped);
+              resume();
+            });
+          } catch (e) {
+            // a second that fails to bake plays live, so playing never waits on it
+            if (!signal.aborted)
+              w.run(() => {
+                baked(view, s, true);
+                resume();
+              });
+            throw e;
+          } finally {
+            w.run(() => baking(view, null));
+          }
         },
       });
   });

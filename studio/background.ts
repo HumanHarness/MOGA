@@ -37,8 +37,19 @@ function busy(): boolean {
   return moved || open.some((s) => s.run(() => playing() || holds.some((h) => h())));
 }
 
+/** What has work start at once, asked in each open window (rushWhile). */
+const rushes: (() => boolean)[] = [];
+/** While `urgent` is true in a window (playing waits there for seconds to bake), work starts at once instead of after the
+ * Studio has been quiet a while, unless a window plays or holds it (holdWhile). */
+export function rushWhile(urgent: () => boolean) {
+  rushes.push(urgent);
+}
+
 function look(): boolean {
   if (busy()) quietSince = Date.now();
+  // a rush skips the wait for quiet, never a hold (a preview still loading what it shows keeps everything waiting)
+  const open = scopes().filter((s) => !s.closed);
+  if (open.some((s) => s.run(() => rushes.some((r) => r()))) && !open.some((s) => s.run(() => playing() || holds.some((h) => h())))) return true;
   return Date.now() - quietSince >= QUIET_MS;
 }
 
