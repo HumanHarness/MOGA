@@ -7,6 +7,9 @@
 // play button is not in: Safari on an iPad (and every iPhone browser) never lets the stage's AudioContext run, whatever
 // the frame is allowed. The stage then hands its sounds to the app that shows it (handSoundTo, host.ts "sound"), which
 // heard the tap and plays them on the stage's clock (studio/features/stage-sound.ts).
+//
+// The app that shows the stage sets how loud it is heard (its listening volume, host.ts "volume"): one gain every sound
+// goes through on its way out, so muting or turning it down changes nothing a render mixes.
 import { gainAt, type Sound } from '../core/types.ts';
 
 /** One sound on the play clock (seconds since it started at the playhead): from `start`, `skip` seconds into its file,
@@ -17,6 +20,16 @@ export type Voice = { url: string; start: number; skip: number; len?: number; fa
 export type HandOff = { voices: Voice[]; at: number } | { stop: true };
 
 let handTo: ((m: HandOff) => void) | null = null;
+
+/** The listening volume, 0–1, and the gain each context's sounds go out through. */
+let level = 1;
+const outs = new Set<GainNode>();
+/** Sets how loud the stage is heard (0 mutes it), at once, sounds already playing included. */
+export function setVolume(v: number) {
+  level = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+  for (const g of outs) g.gain.setTargetAtTime(level, g.context.currentTime, 0.015);
+}
+
 /** Where the sounds go when the page may not play them itself (the host's app), or null. */
 export function handSoundTo(to: ((m: HandOff) => void) | null) {
   handTo = to;
@@ -42,9 +55,9 @@ export function voices(list: Sound[], from: number, url: (src: string) => string
   return out;
 }
 
-/** Plays a voice whose play clock started at `clock` (the context's time); one already under way starts where it is
- * now. studio/features/stage-sound.ts plays a handed voice with a copy of this: keep the two the same. */
-export function sing(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, clock: number): AudioBufferSourceNode | null {
+/** Plays a voice whose play clock started at `clock` (the context's time), out through `out`; one already under way
+ * starts where it is now. studio/features/stage-sound.ts plays a handed voice with a copy of this: keep the two the same. */
+export function sing(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, clock: number, out: AudioNode = ctx.destination): AudioBufferSourceNode | null {
   const late = Math.max(0, ctx.currentTime - (clock + v.start));
   const skip = v.skip + late;
   const len = Math.min((v.len ?? Infinity) - late, buf.duration - skip);
@@ -59,7 +72,7 @@ export function sing(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, clock: n
     for (const [t, l] of points) if (clock + t > from) g.gain.linearRampToValueAtTime(l, clock + t);
     node = node.connect(g);
   }
-  node.connect(ctx.destination);
+  node.connect(out);
   src.start(from, skip, len);
   return src;
 }
@@ -77,6 +90,8 @@ export function levelAt(points: [number, number][], t: number): number {
 
 export class Sounds {
   private audio: AudioContext | null = null;
+  /** The listening volume's gain, between the sounds and the speakers. */
+  private out: GainNode | null = null;
   private readonly buffers = new Map<string, Promise<AudioBuffer | null>>();
   private voices: AudioBufferSourceNode[] = [];
   /** Whether the sounds playing were handed to the app. */
@@ -104,6 +119,13 @@ export class Sounds {
     if (typeof AudioContext === 'undefined') return this.hand(list, from);
     this.audio ??= new AudioContext();
     const ctx = this.audio;
+    if (!this.out) {
+      this.out = ctx.createGain();
+      this.out.gain.value = level;
+      this.out.connect(ctx.destination);
+      outs.add(this.out);
+    }
+    const out = this.out;
     await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
     if (ctx.state !== 'running') return this.hand(list, from);
     const plan = voices(list, from, this.url);
@@ -123,7 +145,7 @@ export class Sounds {
     // scheduled a little ahead, so every sound starts on the same sample
     const t0 = ctx.currentTime + 0.05;
     plan.forEach((v, i) => {
-      const src = bufs[i] && sing(ctx, v, bufs[i], t0);
+      const src = bufs[i] && sing(ctx, v, bufs[i], t0, out);
       if (src) this.voices.push(src);
     });
     const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);

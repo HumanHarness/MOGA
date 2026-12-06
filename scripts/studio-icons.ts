@@ -191,6 +191,10 @@ export const ICONS = [
   'copy-plus',
   'folder-search',
   'list-x',
+  // the preview's listening volume (preview-volume.tsx)
+  'volume-2',
+  'volume-1',
+  'volume-x',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

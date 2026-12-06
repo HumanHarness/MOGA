@@ -177,6 +177,9 @@ import arrowDownToLine from '../icons/arrow-down-to-line.svg';
 import copyPlus from '../icons/copy-plus.svg';
 import folderSearch from '../icons/folder-search.svg';
 import listX from '../icons/list-x.svg';
+import volume2 from '../icons/volume-2.svg';
+import volume1 from '../icons/volume-1.svg';
+import volumeX from '../icons/volume-x.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -357,5 +360,8 @@ export const ICONS = {
   'copy-plus': copyPlus,
   'folder-search': folderSearch,
   'list-x': listX,
+  'volume-2': volume2,
+  'volume-1': volume1,
+  'volume-x': volumeX,
 };
 export type IconName = keyof typeof ICONS;
