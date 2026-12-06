@@ -7,7 +7,7 @@
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
 import { SelectionToolbar } from './features/selection-toolbar';
-import { cleanup, colorScheme, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { cleanup, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
@@ -54,7 +54,7 @@ import {
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { grow, startPerf, watch } from './perf';
-import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
+import { error, info, launching, loadChats, loadProject, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
 import './launch';
@@ -393,7 +393,6 @@ async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
   void loadCamera();
-  effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
   const id = await Storage.getItem('moga.project').catch(() => null);
   // the released app starts its own MOGA when nothing answers (features/engine.ts): the first time it unpacks, so the
   // splash gives way to the lock's "Starting MOGA" while it does, and the project loads once MOGA answers
