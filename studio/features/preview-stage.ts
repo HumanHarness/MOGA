@@ -76,6 +76,8 @@ export const post = (m: object) => {
 };
 export const ready = scoped(false);
 export const stageHtml = scoped('');
+/** How many stage pages the preview has started (a web view mounted): each one arms its own hello timer. */
+const pages = scoped(0);
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
@@ -89,6 +91,7 @@ export function attachStage(web: WebViewRef | null) {
   own.web = web;
   own.helloAt = 0;
   ready.set(false);
+  pages.set(untracked(pages) + 1);
 }
 /** Releases the stage's WebView when a transient preview (such as the phone's) closes. */
 export function detachStage() {
@@ -186,14 +189,17 @@ export function retry() {
 }
 
 // A stage page that never says hello is started again, for as long as it stays silent, waiting longer each time (8 s,
-// 16 s, then every 30 s): a browser sometimes takes the page and then sits idle before fetching its scripts (WebView2
-// and Edge on a busy Windows PC, for seconds or for good), and a page that is not running never answers a load. Giving
-// up after two tries left the preview loading for good once a third page stalled too. A page that starts normally says
-// hello within about 2.5 s.
+// 16 s, 32 s, 64 s, then every 2 min): a browser sometimes takes the page and then sits idle before fetching its
+// scripts (WebView2 and Edge on a busy Windows PC, for seconds or for good), and a page that is not running never
+// answers a load. A page that starts normally says hello within about 2.5 s. The timer runs from each page's start,
+// the HTML fetched or a web view mounted: run from the fetch alone, it was spent on the start screen and a project
+// opened later was never started again. formal/stage/StageHello.tla checks these rules (verify-stage-hello skill).
 export const HELLO_MS = 8000;
-export const helloWait = (restarts: number) => Math.min(30000, HELLO_MS * 2 ** restarts);
+/** The wait grows past any page that does start (a 30 s ceiling cut a page slower than that every time). */
+export const helloWait = (restarts: number) => Math.min(120000, HELLO_MS * 2 ** restarts);
 scopeEffect(() => {
   if (!stageHtml()) return;
+  pages();
   const w = here();
   const own = st();
   const after = helloWait(own.restarts);
