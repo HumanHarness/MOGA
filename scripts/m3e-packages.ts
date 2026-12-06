@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import pkg from '../package.json' with { type: 'json' };
+import { actAsMoga } from '../ops/hub.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SRC = path.join(REPO, 'packages/m3e');
@@ -34,6 +35,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const files: string[] = [];
 const publish = process.argv.includes('--publish');
 if (publish && !process.env.MOGA_HUB_TOKEN) throw new Error("publishing as MOGA needs MOGA's admin token in MOGA_HUB_TOKEN");
+if (publish) actAsMoga();
 const version = pkg.version.replace(/-.*/, '');
 for (const tag of tags) {
   const r = (await registry.run('pack_component', { tag, version, name: `@m3e/${tag.replace(/^m3e-/, '')}`, to: OUT }, packer)) as {

@@ -419,45 +419,46 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       },
     },
     positional: ['tag', 'version'],
-    run: async (ctx, i) => {
-      if (i.media) {
-        if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
-        const packed = packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
-        const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
-        const warnings: string[] = [];
-        const previews = i.preview !== false ? await publishMediaPreviews(ctx, r.hash, packed.items, warnings) : 0;
-        return { ...r, file: packed.file, items: packed.items.length, previews, ...(warnings.length ? { warnings } : {}) };
-      }
-      if ([i.tag, i.folder, i.items, i.whole_project].filter(Boolean).length !== 1)
-        throw new Error('give tag (a component), folder or items (a bundle), media: true with folder or files, or whole_project: true, one of them');
-      const bundle = !!(i.folder || i.items);
-      const packed = (await runOperation(i.whole_project ? 'pack_project_package' : bundle ? 'pack_folder' : 'pack_component', i, ctx)) as {
-        file: string;
-        items?: { kind: string; name: string }[];
-        warnings?: string[];
-        skipped?: unknown[];
-      };
-      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
-      const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
-      const warnings = [...(packed.warnings ?? [])];
-      let covered = 0;
-      if (bundle && i.item_covers !== false && i.preview !== false) {
-        for (const c of await itemCovers(ctx, packed.items ?? [], warnings)) {
-          await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
-          covered++;
+    run: (ctx, i) =>
+      hub.asMogaFor(i.name, async () => {
+        if (i.media) {
+          if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
+          const packed = packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
+          const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
+          const warnings: string[] = [];
+          const previews = i.preview !== false ? await publishMediaPreviews(ctx, r.hash, packed.items, warnings) : 0;
+          return { ...r, file: packed.file, items: packed.items.length, previews, ...(warnings.length ? { warnings } : {}) };
         }
-        // a bundle's media are listed with the media of their type, with what each needs to be seen or heard
-        covered += await publishMediaPreviews(ctx, r.hash, packed.items ?? [], warnings);
-      }
-      return {
-        ...r,
-        file: packed.file,
-        ...(cover ? { cover } : {}),
-        ...(bundle ? { item_covers: covered } : {}),
-        ...(warnings.length ? { warnings } : {}),
-        ...(packed.skipped ? { skipped: packed.skipped } : {}),
-      };
-    },
+        if ([i.tag, i.folder, i.items, i.whole_project].filter(Boolean).length !== 1)
+          throw new Error('give tag (a component), folder or items (a bundle), media: true with folder or files, or whole_project: true, one of them');
+        const bundle = !!(i.folder || i.items);
+        const packed = (await runOperation(i.whole_project ? 'pack_project_package' : bundle ? 'pack_folder' : 'pack_component', i, ctx)) as {
+          file: string;
+          items?: { kind: string; name: string }[];
+          warnings?: string[];
+          skipped?: unknown[];
+        };
+        const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
+        const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
+        const warnings = [...(packed.warnings ?? [])];
+        let covered = 0;
+        if (bundle && i.item_covers !== false && i.preview !== false) {
+          for (const c of await itemCovers(ctx, packed.items ?? [], warnings)) {
+            await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
+            covered++;
+          }
+          // a bundle's media are listed with the media of their type, with what each needs to be seen or heard
+          covered += await publishMediaPreviews(ctx, r.hash, packed.items ?? [], warnings);
+        }
+        return {
+          ...r,
+          file: packed.file,
+          ...(cover ? { cover } : {}),
+          ...(bundle ? { item_covers: covered } : {}),
+          ...(warnings.length ? { warnings } : {}),
+          ...(packed.skipped ? { skipped: packed.skipped } : {}),
+        };
+      }),
   },
   {
     name: 'hub_yank',
@@ -531,9 +532,9 @@ export const PACKAGE_OPERATIONS: Operation[] = [
   {
     name: 'hub_me',
     fr: 'FR1',
-    description: 'Who is signed in to MOGA Hub on this computer: { user: { id, name, email, avatar } }, or { user: null }.',
+    description: 'Who is signed in to MOGA Hub here: { user }, or { user: null }; as: "moga" when calls go as MOGA (MOGA_HUB_TOKEN).',
     input: { type: 'object', properties: {} },
-    run: async () => ({ user: await hub.me() }),
+    run: async () => ({ user: await hub.me(), ...(hub.actingAsMoga() ? { as: 'moga' as const } : {}) }),
   },
   {
     name: 'hub_profile',

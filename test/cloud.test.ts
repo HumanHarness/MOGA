@@ -230,3 +230,21 @@ test("someone else's project opens before its large media; fetch_media brings th
   as(ana);
   await run(dir, 'cloud_delete', { id: saved.project });
 });
+
+test("a person signed in here saves as themselves even with MOGA's admin token in the environment", async () => {
+  const file = path.join(process.env.MOGA_HOME!, 'hub.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ hub: process.env.MOGA_HUB_URL, token: bo, user: { id: 'user_bo', name: 'Bo' } }));
+  as('secret');
+  try {
+    const dir = tmpProject();
+    assert.equal((await run(dir, 'hub_me')).as, undefined, 'signed in: calls go as the person');
+    const saved = await run(dir, 'cloud_save');
+    const mine = (await run(dir, 'cloud_projects')).projects as { id: string; space: string }[];
+    assert.equal(mine.find((p) => p.id === saved.project)?.space, 'user_bo', "Bo's space, not MOGA's");
+    assert.ok(Array.isArray((await run(dir, 'hub_review', {})).requests), "MOGA's review still goes as MOGA");
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+  assert.equal((await run(tmpProject(), 'hub_me')).as, 'moga', 'nobody signed in: the admin token acts as MOGA, and says so');
+});

@@ -14,6 +14,7 @@ import { PNG } from 'pngjs';
 import { NEUTRAL, gradePixel, parseCube, type Cube } from '../core/grade.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
+import { actAsMoga } from '../ops/hub.ts';
 
 type Source = { id: string; url: string; title: string; credit: string; license: string; licenseUrl: string };
 type Look = { name: string; title: string; from: string };
@@ -224,6 +225,7 @@ function cover(texts: string[]): Buffer {
 }
 
 export async function looksPackage(id: string, o: { version: string; publish: boolean }) {
+  if (o.publish && process.env.MOGA_HUB_TOKEN) actAsMoga();
   const pack = PACKS[id];
   if (!pack) throw new Error(`unknown pack ${id}: ${Object.keys(PACKS).join(', ')}`);
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `moga-${id}-`));

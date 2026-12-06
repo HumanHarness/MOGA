@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
+import { actAsMoga } from '../ops/hub.ts';
 
 /** cover: a picture in dir for the Hub card (hub_cover), in place of the first component's packed covers. renders:
  * media the pack carries that are made, not kept in Git: composition → the file under dir it renders to (rendered
@@ -178,6 +179,8 @@ export async function officialPackage(id: string, argv: string[]) {
   }
   let file: string;
   if (publish) {
+    // as MOGA when its admin token is here, even with someone signed in on this computer
+    if (process.env.MOGA_HUB_TOKEN) actAsMoga();
     const cover = pack.cover ? { cover: path.join(SRC, pack.cover) } : {};
     const r = (await registry.run('hub_publish', { ...meta, ...cover }, packer)) as { name: string; version: string; file: string };
     file = path.resolve(scratch, r.file);
