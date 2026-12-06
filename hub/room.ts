@@ -6,7 +6,7 @@
 //   copy → room   { t: 'hello', token, rev? }        join, signed in as the project's owner; rev: what it has
 //                 { t: 'change', seq, changes }       what this copy changed, numbered by it
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
-//                 { t: 'progress', file, done, total }   a file's bytes on their way to the Hub (passed on, not kept)
+//                 { t: 'progress', file, done, total, name? }   a file's bytes on their way to the Hub from device name (passed on, not kept)
 //                 { t: 'ask', ask }                   a message to a chat, for its home device to run (kept until done)
 //                 { t: 'turn', chat, message }        a turn's reply as it grows, from the device running it (passed on)
 //                 { t: 'done', id }                   the home device ran an ask
@@ -124,7 +124,8 @@ export class RoomCore {
     }
     if (m.t === 'progress') {
       if (typeof m.file !== 'string' || !PATH.test(m.file) || !Number.isFinite(m.done) || !Number.isFinite(m.total)) return [];
-      return [{ to: 'all', msg: { t: 'progress', by: copy, file: m.file, done: m.done, total: m.total } }];
+      const name = typeof m.name === 'string' ? { name: m.name.slice(0, 80) } : {};
+      return [{ to: 'all', msg: { t: 'progress', by: copy, file: m.file, done: m.done, total: m.total, ...name } }];
     }
     if (m.t === 'change') {
       if (!Array.isArray(m.changes) || !m.changes.every(valid)) return back({ t: 'error', error: 'a change is not one this room takes' });

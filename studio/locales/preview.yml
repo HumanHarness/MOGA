@@ -911,6 +911,16 @@ preview.media_file_coming:
   de: 'Wartet auf Download · %{size}'
   fr: 'En attente de téléchargement · %{size}'
   pt: 'Aguardando download · %{size}'
+preview.media_file_uploading:
+  en: '%{from} is uploading · %{pct}'
+  zh: '%{from} 上传中 · %{pct}'
+  zh-Hant: '%{from} 上傳中 · %{pct}'
+  ja: '%{from} がアップロード中 · %{pct}'
+  ko: '%{from}에서 업로드 중 · %{pct}'
+  es: '%{from} lo está subiendo · %{pct}'
+  de: '%{from} lädt hoch · %{pct}'
+  fr: '%{from} l’envoie · %{pct}'
+  pt: '%{from} está enviando · %{pct}'
 preview.media_file_then:
   en: 'It plays here once it is in.'
   zh: '下载完就在这里播放。'

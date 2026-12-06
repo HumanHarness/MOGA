@@ -4,8 +4,9 @@
 // that asks "can I show this?" asks here (media_state) instead of reading the later list, the downloads and the disk
 // on its own.
 //   phase    ready        the file is in the project
-//            coming       still to come (media-later.json), no download running
-//            downloading  on its way: received of size bytes (downloads, keyed later:<path>)
+//            coming       still to come (media-later.json), no download running; or, live sync, still going up to the
+//                         Hub from another device (uploading: how far, and the device's name)
+//            downloading  on its way: received of size bytes (downloads, keyed later:<path>; or live sync fetching it)
 //            failed       its last download failed (error); still listed, so fetch_media tries again
 //            missing      named by an element, not in the project and not coming
 //   preview  plays        the preview draws it now
@@ -15,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listDownloads } from './download.ts';
 import { kindOf, laterKey, mediaLater } from './media-later.ts';
+import { liveMedia } from './live-sync.ts';
 
 export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'missing';
 export type MediaPreview = 'plays' | 'waits' | 'none';
@@ -26,6 +28,8 @@ export type MediaState = {
   size: number;
   /** while downloading, the bytes in so far */
   received?: number;
+  /** coming from another device (live sync): its bytes up to the Hub so far, and that device's name */
+  uploading?: { done: number; from?: string };
   error?: string;
   preview: MediaPreview;
 };
@@ -48,12 +52,26 @@ export function mediaStates(dir: string, paths?: Iterable<string>): MediaState[]
   const want = paths ? [...new Set([...paths].map((p) => p.replace(/^\//, '')))] : [...later.keys()];
   const project = path.resolve(dir);
   const downloads = listDownloads(project);
+  const live = liveMedia(dir);
   return want.map((rel) => {
     const kind = kindOf(rel);
     const f = path.join(dir, ...rel.split('/'));
     const coming = later.get(rel);
+    // live sync: a file this copy is fetching, or one another device names and is still uploading
+    const fetching = live.fetching?.[rel];
+    if (fetching) return { path: rel, kind, phase: 'downloading', size: fetching.total, received: fetching.done, preview: previewOf('downloading', rel) };
+    const up = live.incoming?.[rel];
     if (!coming) {
       const size = fileSize(f);
+      if (size === null && up)
+        return {
+          path: rel,
+          kind,
+          phase: 'coming',
+          size: up.total,
+          uploading: { done: up.done, ...(up.name ? { from: up.name } : {}) },
+          preview: previewOf('coming', rel),
+        };
       const phase: MediaPhase = size === null ? 'missing' : 'ready';
       return { path: rel, kind, phase, size: size ?? 0, preview: previewOf(phase, rel) };
     }

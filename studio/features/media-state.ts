@@ -17,6 +17,8 @@ export type MediaState = {
   phase: MediaPhase;
   size: number;
   received?: number;
+  /** coming from another device (live sync): its bytes up to the Hub so far, and that device's name */
+  uploading?: { done: number; from?: string };
   error?: string;
   preview: 'plays' | 'waits' | 'none';
 };
@@ -94,6 +96,18 @@ export function mediaDownloadHeard(d: DownloadState) {
       preview: phase === 'failed' ? 'none' : 'waits',
     },
   ]);
+}
+/** Live sync says a media file moved (on its way here or to the Hub from another device, or in): asked again. */
+export function mediaHeard(p: string) {
+  const w = here();
+  void op<MediaState[]>('media_state', { path: p })
+    .then((all) =>
+      w.run(() => {
+        merge(all);
+        if (all[0]?.phase === 'ready') arrived(all[0].path);
+      }),
+    )
+    .catch(() => {});
 }
 /** A file came in: it plays, and the stage that waits on it draws again. */
 function arrived(p: string) {

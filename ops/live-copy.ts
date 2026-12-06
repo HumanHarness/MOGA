@@ -48,8 +48,8 @@ export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
  * room's project arrives. */
 /** dropped: how many of this copy's changes the room could not apply since it started (an element another copy
  * deleted meanwhile); they stay in this copy's history. */
-/** uploading: this copy's file on its way to the Hub; incoming: other copies' (by file); fetching: files this copy is
- * getting; full: set when the Hub refused an upload for want of space (sync.md#media-states). */
+/** uploading: this copy's file on its way to the Hub; incoming: other copies' (by file, with the device's name);
+ * fetching: files this copy is getting, with how far (total 0 until the first chunk is in); full: set when the Hub refused an upload for want of space (sync.md#media-states). */
 export type SyncStatus = {
   room: string;
   state: SyncState;
@@ -57,8 +57,8 @@ export type SyncStatus = {
   joining?: true;
   dropped?: number;
   uploading?: { file: string; done: number; total: number };
-  incoming?: Record<string, { done: number; total: number }>;
-  fetching?: string[];
+  incoming?: Record<string, { done: number; total: number; name?: string }>;
+  fetching?: Record<string, { done: number; total: number }>;
   full?: string;
   error?: string;
 };
@@ -67,7 +67,7 @@ export type SyncStatus = {
  * sent, down from them once the room says a file is new. */
 export type MediaMover = {
   upload(abs: string, rel: string, f: ManifestFile, progress: (done: number, total: number) => void): Promise<void>;
-  fetch(rel: string, f: ManifestFile): Promise<Uint8Array>;
+  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void): Promise<Uint8Array>;
 };
 /** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here. */
 export type Agreed = { rev: number; files: Files; fetching?: Record<string, Bytes> };
@@ -141,7 +141,10 @@ export class LiveSync {
   private active = new Set<string>();
   private hashes: Record<string, Cached> = {};
   private uploading: SyncStatus['uploading'];
-  private incoming: Record<string, { done: number; total: number }> = {};
+  private incoming: Record<string, { done: number; total: number; name?: string }> = {};
+  private received = new Map<string, number>();
+  /** Whose commits a file's bytes held back from the last change come from: its own change says so too. */
+  private later?: Origin;
   private full?: string;
   /** Asks waiting for their home device, every copy's (and whether it is online); this copy's not yet sent. */
   private asks = new Map<string, { ask: Ask; online: boolean }>();
@@ -192,7 +195,9 @@ export class LiveSync {
       ...(this.dropped ? { dropped: this.dropped } : {}),
       ...(this.uploading ? { uploading: this.uploading } : {}),
       ...(Object.keys(this.incoming).length ? { incoming: { ...this.incoming } } : {}),
-      ...(this.fetching.size ? { fetching: [...this.fetching.keys()] } : {}),
+      ...(this.fetching.size
+        ? { fetching: Object.fromEntries([...this.fetching].map(([f, b]) => [f, { done: this.received.get(f) ?? 0, total: b.$bytes.size }])) }
+        : {}),
       ...(this.full ? { full: this.full } : {}),
       ...(this.error ? { error: this.error } : {}),
     };
@@ -324,9 +329,17 @@ export class LiveSync {
     if (!ready.length) return;
     const out = await this.lock(() => {
       const local = this.read(ready);
-      const changes = diffFiles(shadow, local, ready);
+      const all = diffFiles(shadow, local, ready);
       for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
-      return { changes, from: changes.length ? this.o.origin?.() : undefined };
+      // the documents go ahead of a file's bytes still to upload, so an edit never waits on a large file: the other
+      // copies name the file meanwhile and show it coming (its upload's progress); its bytes follow in the next change
+      const bytes = (c: (typeof all)[number]) => 'value' in c && isBytes(c.value) && !!this.o.media;
+      const changes = all.some(bytes) && !all.every(bytes) ? all.filter((c) => !bytes(c)) : all;
+      let from = changes.length ? this.o.origin?.() : undefined;
+      // the bytes' change, sent next, says it comes from the same commits as the documents it was held back from
+      if (from && !from.commits?.length && this.later) from = this.later;
+      this.later = changes.length < all.length ? from : undefined;
+      return { changes, from };
     });
     if (!out.changes.length || this.waiting) return;
     const seq = (this.waiting = ++this.seq);
@@ -337,7 +350,7 @@ export class LiveSync {
       try {
         await this.o.media.upload(path.join(this.dir, c.file), c.file, f, (done, total) => {
           this.uploading = { file: c.file, done, total };
-          this.send({ t: 'progress', file: c.file, done, total });
+          this.send({ t: 'progress', file: c.file, done, total, ...(this.o.device ? { name: this.o.device.name } : {}) });
           this.emit();
         });
         this.full = undefined;
@@ -472,7 +485,7 @@ export class LiveSync {
     }
     if (m.t === 'progress') {
       if (m.by === this.you) return;
-      this.incoming[m.file] = { done: m.done, total: m.total };
+      this.incoming[m.file] = { done: m.done, total: m.total, ...(m.name ? { name: m.name } : {}) };
       this.emit();
       return;
     }
@@ -588,7 +601,10 @@ export class LiveSync {
     const job = (async () => {
       let bytes: Uint8Array;
       try {
-        bytes = await this.o.media!.fetch(f, want.$bytes);
+        bytes = await this.o.media!.fetch(f, want.$bytes, (done) => {
+          this.received.set(f, done);
+          this.emit();
+        });
       } catch {
         // tried again in a while (a cut download resumes at the next chunk); meanwhile it stays on its way
         setTimeout(() => !this.stopped && same(this.fetching.get(f), want) && this.fetch(f, want, from), 10_000);
@@ -609,6 +625,7 @@ export class LiveSync {
               this.writing = false;
             }
             this.fetching.delete(f);
+            this.received.delete(f);
           });
           this.o.onRemote?.([f]);
           this.emit();
@@ -640,6 +657,7 @@ export class LiveSync {
         }
         if (want[f] === undefined) {
           this.fetching.delete(f);
+          this.received.delete(f);
           fs.rmSync(p, { force: true });
         } else {
           fs.mkdirSync(path.dirname(p), { recursive: true });

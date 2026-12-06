@@ -12,7 +12,7 @@ import { startGuide } from './guide';
 import { loadPending } from './review';
 import { reloadTokens } from './choices';
 import { downloadHeard, type DownloadState } from './imports';
-import { mediaDownloadHeard } from './media-state';
+import { mediaDownloadHeard, mediaHeard } from './media-state';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -41,7 +41,9 @@ function changed(file: string) {
   if (made && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
   // the open conversation, a message or reply from another device in it
   const talk = /^chats\/([^/]+)\.json$/.exec(f);
-  if (talk) void chatChanged(talk[1]!);
+  if (talk) return void chatChanged(talk[1]!);
+  // a media file on its way (live sync): how far it has got, or in
+  if (f.startsWith('media/') && !f.endsWith('.json')) return mediaHeard(f);
   clearTimeout(kept().wait);
   // and what agents changed waits for a look in the stack over the preview
   const pruned = kept().pruned;

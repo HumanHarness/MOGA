@@ -160,3 +160,33 @@ test('a full space stops the upload, says so, and sends nothing the other copy c
   assert.equal(has(two, 'media/big.mp4'), false);
   await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
 });
+
+test("an edit does not wait on a large file's upload: the other copy has the edit, shows the file coming from that device, then gets it", async () => {
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  const slow: MediaMover = {
+    ...media,
+    upload: async (abs, rel, f, progress) => {
+      progress(f.size / 2, f.size);
+      await gate;
+      await media.upload(abs, rel, f, progress);
+    },
+  };
+  const mac = new LiveSync(project({}), ROOM, { token: () => 'x', connect, gather: 0, media: slow, device: { id: 'mac', name: 'MacBook' } }).start();
+  await until(() => mac.status().state === 'live' && has(mac, 'moga.json'), 'a third copy joins');
+  const film = crypto.randomBytes(200_000);
+  fs.mkdirSync(path.join(mac.dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(mac.dir, 'compositions/c.json'), '{"uses":"media/film.mp4"}\n');
+  write(mac, 'media/film.mp4', film);
+  mac.noteWrite(path.join(mac.dir, 'compositions/c.json'));
+  await until(() => has(two, 'compositions/c.json'), 'the edit came ahead of the file');
+  await until(() => !!two.status().incoming?.['media/film.mp4'], "the file's upload is heard");
+  assert.equal(has(two, 'media/film.mp4'), false);
+  assert.deepEqual(two.status().incoming?.['media/film.mp4'], { done: film.length / 2, total: film.length, name: 'MacBook' });
+  open();
+  await until(() => has(two, 'media/film.mp4'), 'then the file');
+  await two.idle();
+  assert.ok(fs.readFileSync(path.join(two.dir, 'media/film.mp4')).equals(film));
+  assert.equal(two.status().incoming, undefined);
+  mac.stop();
+});

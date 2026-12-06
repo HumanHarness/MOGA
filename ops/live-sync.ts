@@ -121,8 +121,9 @@ export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
  * it plays or exports it). */
 export const host = { on: false, media: true };
 
-/** Who hears that a chat's shown state changed in a project (by its resolved folder): the Studio's event streams. */
-export const chatHeard = new Set<(dir: string, chat: string) => void>();
+/** Who hears that what a file shows changed in a project (by its resolved folder) without the Studio seeing a write: a
+ * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
+export const heard = new Set<(dir: string, file: string) => void>();
 
 const running = new Map<string, { sync: LiveSync; unwatch: () => void }>();
 
@@ -142,7 +143,10 @@ function begin(dir: string, room: string): LiveSync {
     media: host.media
       ? {
           upload: (abs, rel, f, progress) => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }).then(() => {}),
-          fetch: (rel, f) => fetchBytes(room, rel, f),
+          fetch: (rel, f, progress) => {
+            let done = 0;
+            return fetchBytes(room, rel, f, { onBytes: (n) => progress?.((done += n)) });
+          },
         }
       : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
@@ -150,7 +154,7 @@ function begin(dir: string, room: string): LiveSync {
     device: thisDevice(),
     run: (chat, input) => asks.run(dir, chat, input),
     stop: (chat) => asks.stop(dir, chat),
-    onChat: (chat) => chatHeard.forEach((f) => f(path.resolve(dir), chat)),
+    onChat: (chat) => heard.forEach((f) => f(path.resolve(dir), `chats/${chat}.json`)),
     origin: () => {
       // the commits made here since the last message: whose they are travels with the change
       const commits = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start');
@@ -172,12 +176,36 @@ function begin(dir: string, room: string): LiveSync {
         fs.writeFileSync(agreedFile(room), JSON.stringify({ ...last, through: sent }));
       }, 500);
     },
-    onRemote: (files) => remoteWrites.forEach((f) => f(dir, files)),
+    onRemote: (files) => {
+      remoteWrites.forEach((f) => f(dir, files));
+      for (const file of files) if (!file.endsWith('.json')) heard.forEach((f) => f(path.resolve(dir), file));
+    },
+    onState: (s) => mediaMoved(dir, s),
   });
   const unwatch = writes.watch(dir, (abs) => sync.noteWrite(abs));
   running.set(dir, { sync, unwatch });
   return sync.start();
 }
+/** Files on their way, here or to the Hub from another device, said to the Studio at most once a second each. */
+const told = new Map<string, number>();
+function mediaMoved(dir: string, s: SyncStatus) {
+  const now = Date.now();
+  for (const file of [...Object.keys(s.incoming ?? {}), ...Object.keys(s.fetching ?? {})]) {
+    const key = `${dir}\0${file}`;
+    if (now - (told.get(key) ?? 0) < 1000) continue;
+    told.set(key, now);
+    heard.forEach((f) => f(path.resolve(dir), file));
+  }
+}
+
+/** The media files of a project on their way, as live sync knows them: another device uploading (incoming, by its
+ * name) and this copy fetching. Nothing when the project is not live here. */
+export function liveMedia(dir: string): Pick<SyncStatus, 'incoming' | 'fetching'> {
+  const r = running.get(dir) ?? [...running].find(([d]) => path.resolve(d) === path.resolve(dir))?.[1];
+  const s = r?.sync.status();
+  return { incoming: s?.incoming, fetching: s?.fetching };
+}
+
 function end(dir: string) {
   const r = running.get(dir);
   if (!r) return;

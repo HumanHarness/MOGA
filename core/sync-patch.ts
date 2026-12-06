@@ -30,7 +30,7 @@ export type ToRoom =
   | { t: 'hello'; token?: string; rev?: number; device?: Device }
   | { t: 'change'; seq: number; changes: Change[]; from?: Origin }
   | { t: 'resync' }
-  | { t: 'progress'; file: string; done: number; total: number }
+  | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
   | { t: 'turn'; chat: string; message: unknown }
   | { t: 'done'; id: string }
@@ -48,7 +48,7 @@ export type FromRoom =
   | { t: 'state'; you: string; rev: number; files: Files }
   | { t: 'catchup'; you: string; rev: number; applied: Applied[] }
   | Applied
-  | { t: 'progress'; by: string; file: string; done: number; total: number }
+  | { t: 'progress'; by: string; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask; online: boolean }
   | { t: 'turn'; by: string; chat: string; message: unknown }
   | { t: 'done'; id: string }
