@@ -1,8 +1,7 @@
-// An element's own tab, on the web target: under the tabs, the values its code declares in two ways, 属性 (each value,
-// a keyed one unfolding to its keyframes and their curves) and 关键帧 (the keyframes A, B, C, each with how many values
-// it sets); chips for all and each keyed value, and the keyframes on a row of their own over the play bar's track, one
-// diamond per moment: the picked value's alone, or with none picked the value nearest the playhead's in its colour and
-// the moments only others have muted. A press on a keyframe takes the playhead there and the rows show its values.
+// An element's own tab, on the web target: under the tabs, the values its code declares, a keyed one unfolding to its
+// keyframes and their curves; chips for all and each keyed value, and the keyframes on a row of their own over the play
+// bar's track, one diamond per moment: the picked value's alone, or with none picked the value nearest the playhead's in
+// its colour and the moments only others have muted. A press on a keyframe takes the playhead there and the rows show its values.
 // Pictures land in out/studio-nsh/params-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/params.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -23,7 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         'moga.settings': ZH,
         'moga.launcher': 'off',
         'moga.tabs': JSON.stringify({ width: 320 }),
-        'moga.params': JSON.stringify({ mode: 'attrs', snap: true }),
+        'moga.params': JSON.stringify({ snap: true }),
       },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
@@ -76,29 +75,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:param-stop-angle-45');
       await app.wait(1500);
       expect(app.texts()).toContain('90');
+      expect(app.texts()).toContain('在关键帧 B');
       expect(app.shows('id:param-ease-angle-45')).toBe(true);
       await app.screenshot(out(`params-attr-${colorScheme}`));
       await app.press('id:param-filter-all');
 
-      // 关键帧: A, B, C with how many values each sets; at B, its values, the rest folded
-      await app.press('id:param-mode-keys');
-      await app.wait(800);
-      for (const k of ['A', 'B', 'C']) expect(app.shows(`id:param-key-${k}`)).toBe(true);
-      expect(app.shows('id:param-row-fade')).toBe(true);
-      expect(app.shows('id:param-row-size')).toBe(false);
-      await app.press('id:param-key-more');
-      await app.wait(400);
-      expect(app.shows('id:param-row-size')).toBe(true);
-      await app.screenshot(out(`params-keys-${colorScheme}`));
-
-      // D, the angle's 225° at 3 s
-      await app.press('id:param-key-D');
-      await app.wait(1200);
-      expect(app.texts()).toContain('225');
-
       // the colour picker, with the design system's colours
-      await app.press('id:param-mode-attrs');
-      await app.wait(400);
       await app.press('id:param-tint-color');
       await app.wait(800);
       await app.screenshot(out(`params-color-${colorScheme}`));
