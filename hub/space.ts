@@ -63,10 +63,58 @@ export type Ask =
   /** a person's organizations and their role in each (set: as just read from WorkOS) */
   | { op: 'orgs'; set?: Record<string, Role>; staff?: boolean }
   /** a person's plan (plans.ts): read it, or change it */
-  | { op: 'plan'; set?: Partial<PlanRecord> };
+  | { op: 'plan'; set?: Partial<PlanRecord> }
+  /** a person's Waffo Test Mode subscription (billing.ts): read it, or apply one verified test event atomically */
+  | { op: 'test_sub'; apply?: TestSubEvent };
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
+export type PaidPlan = 'plus' | 'pro' | 'studio';
+export type BillingInterval = 'monthly' | 'yearly';
+export type SubscriptionStatus = 'active' | 'canceling' | 'past_due' | 'canceled';
+/** A person's Waffo Pancake Test Mode subscription kept apart from their live PlanRecord (billing.ts, plans.ts). */
+export type TestSubscriptionRecord = {
+  mode: 'test';
+  provider: 'waffo';
+  storeId: string;
+  orderId: string;
+  externalId: string;
+  productId: string;
+  plan: PaidPlan;
+  interval: BillingInterval;
+  status: SubscriptionStatus;
+  periodNumber: number;
+  periodStart: string | null;
+  periodEnd: string | null;
+  canceledAt: string | null;
+  lastEventAt: string;
+  lastEventType: string;
+  updatedAt: string;
+};
+export type TestSubEvent = {
+  dedupKey: string;
+  eventType:
+    | 'subscription.activated'
+    | 'subscription.renewed'
+    | 'subscription.recovered'
+    | 'subscription.canceling'
+    | 'subscription.uncanceled'
+    | 'subscription.past_due'
+    | 'subscription.canceled';
+  storeId: string;
+  orderId: string;
+  externalId: string;
+  productId: string;
+  plan: PaidPlan;
+  interval: BillingInterval;
+  periodNumber: number | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  canceledAt: string | null;
+  eventAt: string;
+  now: string;
+};
+export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
 export type OrgProfile = {
   name: string;
   owner: string;
@@ -93,6 +141,8 @@ export type Answer = {
   staff?: boolean;
   scopes?: Record<string, Item[]>;
   plan?: PlanRecord | null;
+  testSub?: TestSubscriptionRecord | null;
+  billingOutcome?: BillingOutcome;
 };
 
 /** How long a new account tries Plus (plans.ts TRIAL_DAYS). */
@@ -104,6 +154,40 @@ export const ROOM_KEEP_MS = 30 * 24 * 3_600_000;
 /** A chunk's hash, as D1 counts it (a package's own file, pkg:<hash>, is not one). */
 const isChunk = (h: string) => h.startsWith('sha256-');
 
+function statusForEvent(t: TestSubEvent['eventType']): SubscriptionStatus {
+  if (t === 'subscription.canceling') return 'canceling';
+  if (t === 'subscription.past_due') return 'past_due';
+  if (t === 'subscription.canceled') return 'canceled';
+  return 'active';
+}
+
+function isStaleTestSub(cur: TestSubscriptionRecord | null, ev: TestSubEvent): boolean {
+  if (!cur) return false;
+  if (cur.orderId === ev.orderId) {
+    if (cur.status === 'canceled') return true;
+    if (ev.eventType === 'subscription.canceled') return false;
+    if (ev.periodNumber !== null && cur.periodNumber > 0) {
+      if (ev.periodNumber < cur.periodNumber) return true;
+      if (ev.periodNumber > cur.periodNumber) return false;
+    }
+    if (ev.periodEnd && cur.periodEnd) {
+      if (ev.periodEnd < cur.periodEnd) return true;
+      if (ev.periodEnd > cur.periodEnd) return false;
+    }
+    if (ev.eventAt < cur.lastEventAt) return true;
+    if (ev.eventAt === cur.lastEventAt) {
+      if (ev.eventType === 'subscription.activated' && cur.lastEventType !== 'subscription.activated') return true;
+      if (ev.eventType === 'subscription.canceling' && cur.lastEventType === 'subscription.uncanceled') return true;
+      if (ev.eventType === 'subscription.past_due' && cur.lastEventType === 'subscription.recovered') return true;
+    }
+    return false;
+  }
+  const curActive = cur.status !== 'canceled' && (!cur.periodEnd || cur.periodEnd > ev.now);
+  const activates = ev.eventType === 'subscription.activated' || ev.eventType === 'subscription.renewed' || ev.eventType === 'subscription.recovered';
+  if (!activates) return true;
+  return curActive && ev.eventAt < cur.lastEventAt;
+}
+
 export class SpaceCore {
   private sql: Sql;
   constructor(sql: Sql) {
@@ -114,6 +198,7 @@ export class SpaceCore {
     sql.all(`CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, used_at TEXT NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS members (user TEXT PRIMARY KEY, role TEXT NOT NULL, membership TEXT)`);
     sql.all(`CREATE TABLE IF NOT EXISTS gone (project TEXT NOT NULL, hash TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project, hash))`);
+    sql.all(`CREATE TABLE IF NOT EXISTS billing_events (k TEXT PRIMARY KEY, at TEXT NOT NULL)`);
   }
 
   /** chunks the last ask began holding (firsts) and stopped holding (lasts): what D1's counts move by */
@@ -216,6 +301,50 @@ export class SpaceCore {
     return Number(this.meta('used') ?? 0);
   }
 
+  private testSub(): TestSubscriptionRecord | null {
+    const raw = this.meta('test_sub');
+    return raw ? (JSON.parse(String(raw)) as TestSubscriptionRecord) : null;
+  }
+
+  private applyTestSub(ev: TestSubEvent): Answer {
+    return this.sql.tx(() => {
+      const cur = this.testSub();
+      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length) {
+        return { used: this.used(), testSub: cur, billingOutcome: 'duplicate' as const };
+      }
+      const planRaw = this.meta('plan');
+      const live = planRaw ? (JSON.parse(String(planRaw)) as PlanRecord) : null;
+      if (live && live.plan !== 'free' && (!live.until || live.until > ev.now)) {
+        return { used: this.used(), testSub: cur, billingOutcome: 'live_plan' as const };
+      }
+      const stale = isStaleTestSub(cur, ev);
+      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
+      if (stale) return { used: this.used(), testSub: cur, billingOutcome: 'stale' as const };
+      const same = !!cur && cur.orderId === ev.orderId;
+      const status = statusForEvent(ev.eventType);
+      const next: TestSubscriptionRecord = {
+        mode: 'test',
+        provider: 'waffo',
+        storeId: ev.storeId,
+        orderId: ev.orderId,
+        externalId: ev.externalId,
+        productId: ev.productId,
+        plan: ev.plan,
+        interval: ev.interval,
+        status,
+        periodNumber: Math.max(same ? cur.periodNumber : 0, ev.periodNumber ?? 0),
+        periodStart: ev.periodStart ?? (same ? cur.periodStart : null),
+        periodEnd: ev.periodEnd ?? (same ? cur.periodEnd : null),
+        canceledAt: status === 'active' ? null : (ev.canceledAt ?? (same ? cur.canceledAt : null)),
+        lastEventAt: same && cur.lastEventAt > ev.eventAt ? cur.lastEventAt : ev.eventAt,
+        lastEventType: ev.eventType,
+        updatedAt: ev.now,
+      };
+      this.setMeta('test_sub', JSON.stringify(next));
+      return { used: this.used(), testSub: next, billingOutcome: 'applied' as const };
+    });
+  }
+
   answer(a: Ask): Answer {
     this.moves = { firsts: [], lasts: [] };
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
@@ -225,8 +354,9 @@ export class SpaceCore {
       if (a.set)
         this.setMeta('plan', JSON.stringify({ plan: 'free', until: null, trial: null, grants: [], ...(had ? JSON.parse(String(had)) : {}), ...a.set }));
       const now = this.meta('plan');
-      return { used: this.used(), plan: now ? (JSON.parse(String(now)) as PlanRecord) : null };
+      return { used: this.used(), plan: now ? (JSON.parse(String(now)) as PlanRecord) : null, testSub: this.testSub() };
     }
+    if (a.op === 'test_sub') return a.apply ? this.applyTestSub(a.apply) : { used: this.used(), testSub: this.testSub() };
     if (a.op === 'reset') return this.reset(a.scopes, a.gone ?? []);
     if (this.meta('built') === undefined) return { used: 0, rebuild: true };
     if (a.op === 'used') return { used: this.used() };
@@ -477,6 +607,9 @@ export const session = (env: Env, user: string, op: 'login' | 'session' | 'logou
 
 /** A person's plan in their own space (plans.ts). */
 export const planAsk = (env: Env, user: string, set?: Partial<PlanRecord>) => send(env, user, { op: 'plan', set });
+
+/** A person's Waffo Test Mode subscription in their own space (billing.ts). */
+export const testSubAsk = (env: Env, user: string, apply?: TestSubEvent) => send(env, user, { op: 'test_sub', apply });
 
 /** Asks a space about its organization, or a person's space about their organizations (orgs.ts). */
 export const orgAsk = (env: Env, space: string, a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>) => send(env, space, a);

@@ -21,6 +21,7 @@
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
 import { fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
+import { billingRoute } from './billing.ts';
 import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
@@ -168,6 +169,9 @@ async function remove(env: Env, id: string): Promise<Response> {
 export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
   const p = u.pathname;
   if (p === '/v1/workos/events') return workosEvents(req, env);
+  // Waffo Pancake Test Mode billing (checkout + test webhook)
+  const bill = await billingRoute(req, env, u);
+  if (bill) return bill;
   // a person's or an organization's plan, as MOGA (later billing) sets it
   if (p.startsWith('/v1/admin/plans/')) return planRoute(req, env, u);
   const admin = /^\/v1\/admin\/orgs\/([^/]+)$/.exec(p);
