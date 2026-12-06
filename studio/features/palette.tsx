@@ -155,7 +155,9 @@ const elements = scoped<El[]>([]);
 const counts = scoped<Listing['counts'] | undefined>(undefined);
 const kinds = scoped<ChipKind[]>([]);
 const media = scoped<Media[]>([]);
-const hi = scoped(0);
+/** The highlighted row, in the list it was moved in: a new list starts with its best row highlighted. */
+const moved = scoped<{ list: Item[]; i: number }>({ list: [], i: 0 });
+const hi = () => (moved().list === items() ? moved().i : 0);
 
 /** Grid or list, kept on this computer; the grid at first. */
 const layout = scoped<Layout>('grid');
@@ -375,15 +377,10 @@ export function Palette() {
     }, 80);
     return () => clearTimeout(wait);
   });
-  // a new list starts with its best row highlighted
-  effect(() => {
-    items();
-    untracked(() => hi.set(0));
-  });
   const refs: ViewRef[] = [];
   const move = (key: 'up' | 'down' | 'left' | 'right') => {
     if (!items().length) return;
-    hi.set(step(items(), columns(), hi(), key));
+    moved.set({ list: items(), i: step(items(), columns(), hi(), key) });
     refs[hi()]?.reveal({ vertical: 'nearest' });
   };
   // while it is open the arrows, Enter and Shift+Enter are the palette's, over the field that has the focus

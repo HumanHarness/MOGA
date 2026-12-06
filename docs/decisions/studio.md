@@ -188,3 +188,14 @@ files), and a native component laid over the stage shows the decoded frame (nsh 
 way). The stage only asks `show(n)` before it paints and hides the picture on any live draw.
 
 Benches: `bench/bake-mac/run.ts` (capture modes, encode, PSNR, decode, seek; macOS), `scripts/stress-project.ts`.
+
+## 9. No effects to sync state
+
+<a id="no-effects"></a>
+_Accepted 2026-12-06._
+
+UI state is derived or set where its cause is, never synced after the fact by an effect. A value that follows others is a `computed` (React: computed during render, `useMemo` when it is costly); what a press, a key or an answer causes happens in that handler or the op's `.then`; state that starts over when something changes is keyed by it; an event is a function call, never a signal written for an effect to read and clear. An effect runs after the change, so the UI draws once with the old value and again with the new one, a chain of them redraws once per link, and a reader cannot see from a handler what it sets off. Effects stay for what lives outside the UI: a timer, a subscription, a native, editor or player handle, each returning its cleanup.
+
+Costs: the Studio had 95 NSH `effect()` calls in 50 files and 47 `scopeEffect()` calls (`studio/scope.ts`, an effect per window) when the rule came in, many of them syncing state; they stay counted in `design/effects.json` and go as their files are touched, so for a while the code holds both ways. A real outside sync in a file with none needs its count raised in review, by hand.
+
+Enforced by: `scripts/effects.ts` in the design lint (`effect/nsh`: `effect()` and `scopeEffect()`, no file past its count in `design/effects.json`, lowered by `pnpm design`; `effect/react`: React's effect hooks only in `packages/player/react.ts` and `remotion.ts`); `test/effects-lint.test.ts`.
