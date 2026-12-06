@@ -123,13 +123,23 @@ class Capture {
   /** Paints `frames` of the stage at `url` and hands each one's pixels to onFrame, in order. */
   frames(url: string, width: number, height: number, frames: number[], onFrame: Asked['onFrame']): Promise<void> {
     clearTimeout(this.idle);
+    this.hold(true);
     const id = ++this.id;
     const done = new Promise<void>((resolve, reject) => this.asked.set(id, { onFrame, resolve, reject }));
     this.proc.stdin.write(JSON.stringify({ id, url, width, height, frames }) + '\n');
     return done.finally(() => {
-      // unref: a CLI that baked ends at once
-      if (!this.asked.size) this.idle = setTimeout(() => this.close(), IDLE_MS).unref();
+      if (this.asked.size) return;
+      // idle, it keeps no MOGA running: a CLI that baked ends at once
+      this.hold(false);
+      this.idle = setTimeout(() => this.close(), IDLE_MS).unref();
     });
+  }
+  /** Whether the running program keeps this process alive (only while it works). */
+  private hold(on: boolean) {
+    for (const x of [this.proc, this.proc.stdin, this.proc.stdout, this.proc.stderr] as unknown as { ref(): void; unref(): void }[]) {
+      if (on) x.ref();
+      else x.unref();
+    }
   }
   close() {
     clearTimeout(this.idle);

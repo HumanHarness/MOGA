@@ -26,8 +26,11 @@ func header(_ id: UInt32, _ n: UInt32, _ w: Int, _ h: Int, _ len: Int) -> Data {
 func send(_ parts: Data...) { writer.async { for p in parts { out.write(p) } } }
 
 let viewCount = max(1, Int(ProcessInfo.processInfo.environment["MOGA_CAPTURE_VIEWS"] ?? "4") ?? 4)
-/** The page's zoom: its layout stays the composition's size, the window is this much of it (MOGA_CAPTURE_ZOOM). */
-let zoom = Double(ProcessInfo.processInfo.environment["MOGA_CAPTURE_ZOOM"] ?? "1") ?? 1
+/** The page's zoom: its layout stays the composition's size, painted one CSS pixel to a screen pixel (on a Retina
+ * screen the window is half the composition's size in points). Smaller, WebKit keeps text at its smallest size and it
+ * comes out larger than the page's; larger, the window reaches past the screen and WebKit holds frames back for
+ * seconds (measured on an M3). MOGA_CAPTURE_ZOOM overrides it. */
+let zoom = Double(ProcessInfo.processInfo.environment["MOGA_CAPTURE_ZOOM"] ?? "") ?? 1 / (NSScreen.main?.backingScaleFactor ?? 1)
 
 final class View: NSObject, WKNavigationDelegate {
   let web: WKWebView
