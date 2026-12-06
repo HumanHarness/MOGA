@@ -57,7 +57,10 @@ class Capture {
   dead = false;
 
   constructor(bin: string) {
-    this.proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    // a view a core but one: WebKit draws the SVG filters of motion blur and depth of field on the CPU, one core a view
+    // (measured on an M3: about 50 CPU-seconds for 3 heavy seconds of the sample, at 1, 2 or 4 views alike)
+    const views = process.env.MOGA_CAPTURE_VIEWS ?? String(Math.max(2, Math.min(8, os.cpus().length - 1)));
+    this.proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, MOGA_CAPTURE_VIEWS: views } });
     this.proc.stderr.on('data', () => {});
     this.proc.stdin.on('error', () => {});
     this.proc.stdout.on('data', (d: Buffer) => this.heard(d));
