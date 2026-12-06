@@ -2,8 +2,9 @@
 // the rail and panels. On a phone (the iOS and Android apps, and a browser in the phone idiom), or on any screen with
 // Storage `moga.phone` = on (the pictures and tests take a phone's size in a desktop browser). Known before the window
 // draws (`decided`), so a live composer is never swapped for another layout under the person's thumb.
-import { computed, platform, signal, Storage } from 'nsh';
+import { cleanup, computed, platform, signal, Storage } from 'nsh';
 import { createNavStack, type NavStackState } from 'nsh/base';
+import { BackHandler } from 'nsh/mobile';
 import { perScope, scoped } from '../scope';
 
 const onPhone = platform.idiom === 'phone';
@@ -15,6 +16,13 @@ if (!onPhone)
     decided.set(true);
   });
 export const phone = computed(() => onPhone || forced());
+
+/** Android's back button, for as long as the calling component is drawn: `run` says whether it took the press. Only
+ * Android has one: elsewhere nothing is registered, since nsh/mobile's `BackHandler` has no `on` on the web, where a
+ * browser can show the phone layout (a phone's browser, or `moga.phone` = on) and calling it blanked the window (#617). */
+export function onBack(run: () => boolean) {
+  if (platform.os === 'android') cleanup(BackHandler.on('press', run));
+}
 
 /** The five sections in the phone's bottom bar, in order, under the stage that is always at the top. The conversation
  * is not one of them: it is a drawer over them (`chatOpen`), so the stage stays in sight while the person talks. */
