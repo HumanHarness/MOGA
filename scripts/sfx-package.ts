@@ -15,6 +15,7 @@ import { REPO } from '../ops/project.ts';
 import { newProject } from '../ops/projects.ts';
 import { registry } from '../ops/registry.ts';
 import { CATEGORIES, type Category } from './sfx/recipe.ts';
+import { actAsMoga } from '../ops/hub.ts';
 
 type Sound = { name: string; category: Category; title: { en: string; zh: string }; description: { en: string; zh: string }; tags: string[] };
 
@@ -51,6 +52,7 @@ async function main() {
   if (only && !(only in CATEGORIES)) throw new Error(`--only is one of ${Object.keys(CATEGORIES).join(', ')}`);
   const publish = process.argv.includes('--publish');
   if (publish && !process.env.MOGA_HUB_TOKEN) throw new Error("publishing as @moga/ needs MOGA's admin token in MOGA_HUB_TOKEN");
+  if (publish) actAsMoga();
 
   const out = path.join(REPO, 'out', 'sfx');
   if (!process.argv.includes('--skip-build')) {
