@@ -26,6 +26,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: latest
         version: 1.32.2(zod@4.6.7)
+      '@tanstack/query-core':
+        specifier: 5.108.6
+        version: 5.108.6
       ai:
         specifier: ^5.0.295
         version: 5.0.295(zod@4.6.7)
@@ -1129,6 +1132,9 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  '@tanstack/query-core@5.108.6':
+    resolution: {integrity: sha512-HvF8gQzWHTd3rSQcY/0wa11qeeCXSd5AOiqzJGiE6tSnA81Y61/aEgt9j94FcBPscMNof+ViDnWPBCOOrxW2fw==}
 
   '@types/dom-mediacapture-transform@0.1.12':
     resolution: {integrity: sha512-d7/QsLRwF864A5mgIM/YrfiglHoYn7zgCcAoJgW404r+2DwnNr7EBbLnCWpmOMgH8y0te73L1AV6H1bmauaWFw==}
@@ -3321,6 +3327,8 @@ snapshots:
   '@stablelib/base64@1.0.1': {}
 
   '@standard-schema/spec@1.1.0': {}
+
+  '@tanstack/query-core@5.108.6': {}
 
   '@types/dom-mediacapture-transform@0.1.12':
     dependencies:

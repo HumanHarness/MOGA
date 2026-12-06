@@ -23,6 +23,7 @@ import { loadOrgs, myOrgs } from './orgs';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';
+import { CardSkeleton } from '../ui/skeleton';
 import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
 import { goTo } from './projects';
 import { filterLabel, hasLook, isItemFilter, isMediaFilter, kindIcon, kindLabel, type PackageFilter } from './package-kinds';
@@ -540,7 +541,12 @@ export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
         )
       ) : (
         <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">
-          {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine() && !o.space()} />) : null}
+          {/* the first page on its way: two rows of cards in outline, where they will be */}
+          {width() && found() === null
+            ? Array.from({ length: cols() * 2 }, () => <CardSkeleton width={w()} testID="online-loading" />)
+            : width()
+              ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine() && !o.space()} />)
+              : null}
         </View>
       )}
       {/* the next page on its way, under the cards */}

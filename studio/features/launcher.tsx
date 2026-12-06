@@ -34,12 +34,16 @@ import { openProject, windowOf } from '../windows';
 import { notify } from '../notify';
 import { windowSize } from '../ui/panel';
 import { HOME_TILE, homeLogo, homeScroll, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
-import { loadDiscover, loadMine, ProjectShelves } from './cloud';
+import { bytes, loadDiscover, loadMine, mine, minePending, ProjectShelves } from './cloud';
+import { openCloud } from './cloud-link';
+import { myOrgs } from './orgs';
+import { RowSkeleton } from '../ui/skeleton';
+import { LinearProgress } from '../ui/progress';
 import { account, loadAccount } from './account';
-import { byOpened, filterProjects, groupByOpened } from './recent-groups';
+import { byOpened, filterProjects, groupByOpened, withCloud, type Row } from './recent-groups';
 import { HomeCard, loadActivity } from './home';
 import { menuOpener, RightMenu } from '../ui/menu';
-import { launchNote, projectMenu } from './launch-menus';
+import { cloudMenu, launchNote, projectMenu } from './launch-menus';
 
 const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
@@ -56,6 +60,10 @@ async function enter(id: string): Promise<Win> {
 }
 
 const all = scoped<ProjectEntry[]>([]);
+/** The list has come at least once in this window (until then its rows show in outline). */
+const allCame = scoped(false);
+/** The cloud project a row is bringing to this computer (cloud_open), '' none. */
+const fetchingCloud = signal('');
 /** How many times a window's start screen has asked for the list (Page), and which ask's answer it shows. */
 const listAsks = perScope(() => ({ asked: 0, shown: 0 }));
 /** The list read again, after a project's menu renamed, copied, took off or deleted one. */
@@ -63,6 +71,8 @@ const reload = () => {
   const set = all.set;
   return op<ProjectEntry[]>('list_projects').then(set, () => {});
 };
+/** What a row's menu changed in the cloud (moved it to another space): the cloud projects are asked for again. */
+const reloadCloud = () => loadMine(true);
 
 /** The projects the AI is answering in on this server now, however the turn was started (this window, another, MCP),
  * asked every few seconds (working_projects reads memory only); one list for every window, as they share the server. */
@@ -165,14 +175,15 @@ function Way(props: { id: string; icon: IconName; title: string; body: string; o
   );
 }
 
-function Recent(props: { p: ProjectEntry }) {
+function Recent(props: { p: Row<ProjectEntry> }) {
   const p = props.p;
+  if (p.remote) return <RemoteRecent p={p} />;
   const busy = () => workingIds().includes(p.id);
   const done = () => !busy() && doneIds().includes(p.id);
   const here = () => info()?.id === p.id;
   const opener = menuOpener();
   return (
-    <RightMenu items={() => projectMenu(p, { enter, reload })} opener={opener} testID={`launch-project-menu-${p.id}`}>
+    <RightMenu items={() => projectMenu(p, { enter, reload, cloud: p.cloud })} opener={opener} testID={`launch-project-menu-${p.id}`}>
       <Press
         onPress={() => {
           if (p.missing) return;
@@ -194,7 +205,15 @@ function Recent(props: { p: ProjectEntry }) {
             <Icon name={isSample(p.name) ? 'clapperboard' : 'folder'} size={16} tone="muted-foreground" />
           </View>
           <View class="flex-1 gap-(--space-1)">
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
+            <View class="flex-row items-center gap-(--space-2)">
+              <Text class="shrink text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
+              {/* saved to the cloud too: it opens on another computer, or from its link */}
+              {p.cloud ? (
+                <View accessibilityLabel={tr('launcher.in_cloud')} testID={`launch-cloud-mark-${p.id}`}>
+                  <Icon name="cloud" size={14} tone="muted-foreground" />
+                </View>
+              ) : null}
+            </View>
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
               {p.missing ? tr('launcher.missing', { dir: p.dir }) : p.dir}
             </Text>
@@ -211,6 +230,61 @@ function Recent(props: { p: ProjectEntry }) {
             <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
               {here() ? tr('launcher.last_opened') : ago(p.openedAt)}
             </Text>
+          )}
+        </View>
+      </Press>
+    </RightMenu>
+  );
+}
+
+/** A cloud project not on this computer: a press brings it here (cloud_open) and goes in; its menu is the cloud
+ * project's (its link, another space). */
+function RemoteRecent(props: { p: Extract<Row<ProjectEntry>, { remote: object }> }) {
+  const c = props.p.remote;
+  const opener = menuOpener();
+  const open = async () => {
+    if (fetchingCloud()) return;
+    const w = here();
+    fetchingCloud.set(c.id);
+    try {
+      const e = await openCloud(c.id);
+      await w.run(() => enter(e.id));
+    } catch (e) {
+      w.run(() => launchNote.set({ text: (e as Error).message, error: true }));
+    } finally {
+      fetchingCloud.set('');
+    }
+  };
+  const org = () => (c.space ? myOrgs()?.find((g) => g.id === c.space)?.name : undefined);
+  return (
+    <RightMenu
+      items={() => cloudMenu(c, () => void open(), reloadCloud, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined)}
+      opener={opener}
+      testID={`launch-cloud-menu-${c.id}`}
+    >
+      <Press
+        onPress={() => void open()}
+        disabled={!!fetchingCloud()}
+        class="rounded-(--radius-lg) hover:bg-surface-container-highest"
+        accessibilityLabel={tr('launcher.open_cloud_project', { name: c.name })}
+        testID={`launch-cloud-${c.id}`}
+      >
+        <View onLongPress={opener.hold} class="flex-row items-center gap-(--space-3) px-(--space-3) py-(--space-2)">
+          <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
+            <Icon name="cloud" size={16} tone="muted-foreground" />
+          </View>
+          <View class="flex-1 gap-(--space-1)">
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{c.name}</Text>
+            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
+              {[org() ?? tr('launcher.cloud_only'), bytes(c.latestSize)].join(' · ')}
+            </Text>
+          </View>
+          {fetchingCloud() === c.id ? (
+            <View class="w-24" testID={`launch-cloud-opening-${c.id}`}>
+              <LinearProgress />
+            </View>
+          ) : (
+            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{ago(c.updated)}</Text>
           )}
         </View>
       </Press>
@@ -245,6 +319,7 @@ function Page() {
   const showing = computed(() => launching() && reachable() !== false);
   effect(() => {
     const set = all.set;
+    const came = allCame.set;
     // asked again once MOGA answers, when it was started only after the app (the beta lock asked for `moga serve`)
     // an answer older than the one shown is dropped, and a failed one leaves the list as it is: on a phone the first ask
     // goes before the engine page has answered and can come back after a later one, or fail, which emptied a list that
@@ -253,8 +328,8 @@ function Page() {
       const asks = listAsks();
       const n = ++asks.asked;
       void op<ProjectEntry[]>('list_projects').then(
-        (l) => n > asks.shown && ((asks.shown = n), set(l)),
-        () => {},
+        (l) => n > asks.shown && ((asks.shown = n), set(l), came(true)),
+        () => came(true),
       );
     }
   });
@@ -319,9 +394,15 @@ function Page() {
     }
   };
   // the project this window is on was opened last of all, whatever the list says: it leads, under 今天
+  // with the person's cloud projects: marked where they are here, a row of their own where they are not
   const listed = () => {
     const id = info()?.id;
-    return byOpened(all().map((p) => (p.id === id ? { ...p, openedAt: new Date().toISOString() } : p)));
+    return byOpened(
+      withCloud(
+        all().map((p) => (p.id === id ? { ...p, openedAt: new Date().toISOString() } : p)),
+        mine()?.projects ?? [],
+      ),
+    );
   };
   const shown = () => (everything() ? listed() : listed().slice(0, 6));
   // the first screen is centred until the list changes length (a search, 全部): from then on its parts stay where they
@@ -477,7 +558,7 @@ function Page() {
               <>
                 <Section title={tr('launcher.recent')} action={wide() ? <SettingsGear /> : undefined}>
                   <If
-                    when={all().length > 0}
+                    when={listed().length > 0 || !allCame() || minePending()}
                     else={
                       <View
                         class="items-center gap-(--space-2) rounded-(--radius-xl) bg-surface-container px-(--space-6) py-(--space-10)"
@@ -504,7 +585,13 @@ function Page() {
                         testID="launch-search"
                       />
                       {/* typed: only what matches, no sections; else the last opened first, by when it was opened */}
-                      {searching() ? (
+                      {!allCame() ? (
+                        <View testID="launch-recent-loading">
+                          <RowSkeleton />
+                          <RowSkeleton />
+                          <RowSkeleton />
+                        </View>
+                      ) : searching() ? (
                         found().length ? (
                           found().map((p) => <Recent p={p} />)
                         ) : (
@@ -536,12 +623,16 @@ function Page() {
                           {launchNote()?.text ?? ''}
                         </Text>
                       </If>
-                      <If when={!searching() && all().length > 6}>
+                      {/* the cloud projects on their way, under the ones from this computer */}
+                      <If when={allCame() && !searching() && minePending()}>
+                        <RowSkeleton testID="launch-recent-cloud-loading" />
+                      </If>
+                      <If when={!searching() && listed().length > 6}>
                         <View class="flex-row px-(--space-1)">
                           <Button
                             variant="text"
                             size="sm"
-                            label={everything() ? tr('launcher.less') : tr('launcher.all', { n: all().length })}
+                            label={everything() ? tr('launcher.less') : tr('launcher.all', { n: listed().length })}
                             onPress={() => everything.set(!everything())}
                             testID="launch-all"
                           />

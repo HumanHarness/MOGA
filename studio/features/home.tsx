@@ -8,6 +8,7 @@ import { signal, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
+import { cached } from '../query';
 import { info, launching } from '../store';
 import { here, scopes } from '../scope';
 import { count } from './usage';
@@ -58,9 +59,10 @@ setInterval(() => {
 
 // ---------------------------------------------------------------- the start screen's card
 
-const report = signal<ActivityReport | null>(null);
-/** Asked each time the start screen shows. */
-export const loadActivity = () => op<ActivityReport>('activity', { weeks: WEEKS }).then(report.set, () => {});
+const activity = cached<ActivityReport | null>(['activity', 26], () => op<ActivityReport>('activity', { weeks: WEEKS }).then(null, () => null));
+const report = () => activity.data() ?? null;
+/** Asked when the start screen shows, unless it was asked in the last minute (query.ts). */
+export const loadActivity = () => activity.fresh();
 
 const WEEKS = 26;
 /** The legend's squares; the day squares grow to fill the card's width, up to MAX_CELL. */
