@@ -42,6 +42,7 @@ export function missing(i: BackfillItem): string[] {
 if (import.meta.main) {
   const apply = process.argv.includes('--apply');
   const hub = await import('../ops/hub.ts');
+  if (process.env.MOGA_HUB_TOKEN) hub.actAsMoga();
   const base = hub.hubUrl();
   const all: BackfillItem[] = [];
   for (let offset = 0; offset < 10000; offset += 100) {
