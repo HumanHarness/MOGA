@@ -1,0 +1,271 @@
+// The feedback inbox (docs/decisions/sync.md#inbox): a person and agents review one project at once, so each note and
+// each reply says who wrote it (a person or an agent, whose account, which device, which program), and each reader
+// keeps what they have read. What is new for a reader is every message on a note written by someone else after they
+// last read it; whose move it is (`awaiting`) is derived from the last message, as WeftCut's tacks do (its ADR 0185).
+// Delivery is pull: `inbox` answers what is new and then marks it read; an agent's edits over MCP carry how many notes
+// wait for it (mcp/server.ts), so one that is editing while the person writes hears of it on its next edit.
+//
+// What each reader has read is `library/reads.json`, { <reader>: { <note id>: <time read> } }: it syncs per property
+// like the rest of the library (ops/sync-kinds.ts), so two devices of one person agree, and two readers never undo
+// each other's marks. It is no part of the version history: reading changes nothing in the film.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { NoteReply, Who } from '../core/types.ts';
+import { thisDevice } from './device.ts';
+import { session } from './hub.ts';
+import { asNote, statusOf } from './feedback.ts';
+import { Library, type Example } from './library.ts';
+import { matching } from './search-index.ts';
+import type { Project } from './project.ts';
+import { writeFileAtomic } from './write-atomic.ts';
+
+/** Who calls an operation, as its context says (ops/context.ts Context): where from, and for an agent its program and
+ * the MOGA chat it answers. */
+export type Caller = { project: Project; surface?: string; client?: string; by?: { chat: string } };
+
+/** Who is calling: an agent over MCP or the command line, else a person (the Studio, over HTTP). */
+export function whoOf(ctx: Omit<Caller, 'project'>): Who {
+  const kind = ctx.surface === 'mcp' || ctx.surface === 'cli' ? 'agent' : 'person';
+  const s = session();
+  const d = thisDevice();
+  return {
+    kind,
+    ...(s?.user ? { user: { id: s.user.id, name: s.user.name } } : {}),
+    device: { id: d.id, name: d.name },
+    ...(kind === 'agent' && ctx.client ? { client: ctx.client } : {}),
+    ...(kind === 'agent' && ctx.by?.chat ? { chat: ctx.by.chat } : {}),
+  };
+}
+
+/**
+ * The key a reader's reads are kept under. A person is their account (so their phone and their computer agree), or
+ * this device when not signed in. An agent is the MOGA conversation it answers, else the program it runs in, so a
+ * Claude Code session that starts again still knows what it read.
+ */
+export function readerOf(w: Who): string {
+  if (w.kind === 'agent') return w.chat ? `agent:chat:${w.chat}` : w.client ? `agent:${w.client}` : 'agent';
+  return w.user ? `user:${w.user.id}` : w.device ? `device:${w.device.id}` : 'person';
+}
+
+/** One message on a note: its opening, or a reply. */
+export type Message = { at: string; kind: 'person' | 'agent'; by?: Who; text: string; status?: NoteReply['status']; opening?: true };
+
+/** A note's messages, the opening first. A record written before `by` was kept says only its side. */
+export function messagesOf(e: Example): Message[] {
+  const opening: Message = { at: e.createdAt, kind: e.by?.kind ?? sideOf(e.author), ...(e.by ? { by: e.by } : {}), text: e.note, opening: true };
+  return [
+    opening,
+    ...(e.thread ?? []).map((r) => ({
+      at: r.at,
+      kind: r.by?.kind ?? r.author,
+      ...(r.by ? { by: r.by } : {}),
+      text: r.text,
+      ...(r.status ? { status: r.status } : {}),
+    })),
+  ];
+}
+/** The side an author string names: notes said 'human' or a person's name, agents 'agent' or their program. */
+const sideOf = (author: string): 'person' | 'agent' => (/agent|claude|codex|bot|deepseek|opencode/i.test(author) ? 'agent' : 'person');
+
+/** Whether a reader wrote a message: the same reader key, or, for a message written before `by` was kept, the same side. */
+const wrote = (m: Message, me: Who) => (m.by ? readerOf(m.by) === readerOf(me) : m.kind === me.kind);
+
+/**
+ * Whose move it is: the side that did not write last. None once it is closed: resolved by a person, or by an agent on
+ * a note an agent opened. A fix an agent says it made waits for the person (review waiting).
+ */
+export function awaitingOf(e: Example): 'person' | 'agent' | null {
+  if (e.review === 'waiting') return 'person';
+  if (statusOf(e) === 'resolved') return null;
+  const last = messagesOf(e).at(-1)!;
+  return last.kind === 'person' ? 'agent' : 'person';
+}
+
+/** Still being worked on: open, or a fix waiting for the person's review. */
+export const active = (e: Example) => statusOf(e) === 'open' || e.review === 'waiting';
+
+type Reads = Record<string, Record<string, string>>;
+const readsFile = (p: Project) => path.join(p.dir, 'library', 'reads.json');
+export function readsOf(p: Project): Reads {
+  try {
+    return JSON.parse(fs.readFileSync(readsFile(p), 'utf8')) as Reads;
+  } catch {
+    return {};
+  }
+}
+
+/** The messages on a note a reader has not read: written by someone else after they last read it. */
+export function unreadOf(e: Example, me: Who, reads: Reads): Message[] {
+  const seen = reads[readerOf(me)]?.[e.id];
+  return messagesOf(e).filter((m) => !wrote(m, me) && (!seen || m.at > seen));
+}
+
+/**
+ * Marks notes read by a reader now (or unread: their mark taken away). Writing on a note reads it, so a reply never
+ * comes back to the one who wrote it as news.
+ */
+export function markRead(p: Project, me: Who, ids: string[], o: { unread?: boolean; at?: string } = {}): number {
+  if (!ids.length) return 0;
+  const reads = readsOf(p);
+  const key = readerOf(me);
+  const mine = { ...reads[key] };
+  const at = o.at ?? new Date().toISOString();
+  for (const id of ids) {
+    if (o.unread) delete mine[id];
+    else mine[id] = at;
+  }
+  reads[key] = mine;
+  fs.mkdirSync(path.dirname(readsFile(p)), { recursive: true });
+  writeFileAtomic(readsFile(p), JSON.stringify(reads, null, 2) + '\n');
+  return ids.length;
+}
+
+/** A reply as it is kept: with its own id and who wrote it. */
+export function reply(me: Who, text: string, o: { commit?: string; status?: NoteReply['status'] } = {}): NoteReply {
+  const at = new Date().toISOString();
+  return {
+    id: 'r' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'),
+    author: me.kind,
+    by: me,
+    text,
+    at,
+    ...(o.commit ? { commit: o.commit } : {}),
+    ...(o.status ? { status: o.status } : {}),
+  };
+}
+
+/**
+ * A thread with an id on every reply. Replies written before ids were kept get one from their place and time, the same
+ * on every copy, so the thread becomes an array live sync merges by id (core/sync-patch.ts) and two copies replying at
+ * once both land.
+ */
+export function withIds(thread: NoteReply[] | undefined): NoteReply[] {
+  return (thread ?? []).map((r, k) => (r.id ? r : { id: `r${k}-${(Date.parse(r.at) || 0).toString(36)}`, ...r }));
+}
+
+/** Who wrote something, as an agent reads it: the side, the person's name or the agent's program, and the device. */
+export const whoWords = (w: Who) => [w.kind, w.kind === 'agent' ? w.client : w.user?.name, w.device?.name].filter(Boolean).join(' · ');
+
+/** A message as a reader is shown it: when, which side, who exactly in a few words, what it said. */
+function said(m: Message) {
+  const who = m.by ? [m.by.kind === 'agent' ? m.by.client : m.by.user?.name, m.by.device?.name].filter(Boolean).join(' · ') : '';
+  return { at: m.at, from: m.kind, ...(who ? { who } : {}), text: m.text, ...(m.status ? { status: m.status } : {}) };
+}
+
+/** Every piece of feedback on compositions in the project (or one): comments and good or bad marks. */
+function notesIn(p: Project, composition?: string): Example[] {
+  return new Library(p)
+    .examples({ ...(composition ? { composition } : {}), all: true })
+    .filter((e) => !!e.composition && e.scope !== 'asset' && e.scope !== 'reference');
+}
+
+/** The notes whose words (the note, its replies, who wrote them, what it is on) hold every one of q's, by the search
+ * index (ops/search-index.ts). */
+async function holding(p: Project, notes: Example[], q: string): Promise<Example[]> {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return notes;
+  const docs = notes.map((e) => ({
+    key: e.id,
+    fields: [
+      e.note,
+      ...(e.thread ?? []).map((r) => r.text),
+      e.author,
+      e.by?.user?.name ?? '',
+      e.by?.client ?? '',
+      e.composition ?? '',
+      e.layer ?? '',
+      ...(e.layers ?? []),
+      ...(e.tags ?? []),
+    ],
+  }));
+  const keys = await matching(
+    `notes:${p.dir}`,
+    docs,
+    words.map((w) => [w]),
+  );
+  return notes.filter((e) => keys.has(e.id));
+}
+
+export type NoteQuery = {
+  composition?: string;
+  status?: 'open' | 'resolved';
+  q?: string;
+  unread?: boolean;
+  awaiting?: 'person' | 'agent';
+};
+
+/** list_notes: every note, or one composition's, with whose move it is and how many of its messages the caller has not read. */
+export async function listNotes(ctx: Caller, i: NoteQuery) {
+  const me = whoOf(ctx);
+  const reads = readsOf(ctx.project);
+  let notes = notesIn(ctx.project, i.composition);
+  if (i.q) notes = await holding(ctx.project, notes, i.q);
+  return notes
+    .map((e) => ({ e, unread: unreadOf(e, me, reads).length, awaiting: awaitingOf(e) }))
+    .filter((x) => (!i.status || statusOf(x.e) === i.status) && (!i.unread || x.unread > 0) && (!i.awaiting || x.awaiting === i.awaiting))
+    .map((x) => ({ ...asNote(x.e), composition: x.e.composition!, awaiting: x.awaiting, unread: x.unread }));
+}
+
+/** How many notes still being worked on have something the caller has not read. */
+export function unreadCount(ctx: Caller): number {
+  const me = whoOf(ctx);
+  const reads = readsOf(ctx.project);
+  return notesIn(ctx.project).filter((e) => active(e) && unreadOf(e, me, reads).length > 0).length;
+}
+
+/**
+ * The inbox: the notes with something the caller has not read (each with only what is new, and whose move it is),
+ * newest first; then marks them read, unless peek. all: the past inbox too, every note matching, read or not, open or
+ * closed, with its whole thread.
+ */
+export async function inbox(ctx: Caller, i: { composition?: string; q?: string; all?: boolean; peek?: boolean; limit?: number }) {
+  const me = whoOf(ctx);
+  const reads = readsOf(ctx.project);
+  let notes = notesIn(ctx.project, i.composition);
+  if (i.q) notes = await holding(ctx.project, notes, i.q);
+  const rows = notes
+    .map((e) => ({ e, news: unreadOf(e, me, reads), all: messagesOf(e) }))
+    .filter((x) => i.all || (x.news.length > 0 && (active(x.e) || x.news.some((m) => m.status))))
+    .sort((a, b) => (b.all.at(-1)!.at > a.all.at(-1)!.at ? 1 : -1));
+  const limit = i.limit ?? 20;
+  const shown = rows.slice(0, limit);
+  const answer = {
+    unread: rows.filter((x) => x.news.length).length,
+    notes: shown.map(({ e, news, all }) => ({
+      id: e.id,
+      composition: e.composition,
+      t: e.t ?? e.from ?? 0,
+      ...(e.to !== undefined && e.to > (e.t ?? e.from ?? 0) ? { to: e.to } : {}),
+      ...(e.layer ? { element: e.layer } : {}),
+      ...(e.layers?.length ? { elements: e.layers } : {}),
+      ...(e.track ? { track: e.track } : {}),
+      note: said(all[0]!),
+      status: statusOf(e),
+      ...(e.review ? { review: e.review } : {}),
+      awaiting: awaitingOf(e),
+      // what is new; the past inbox gives the whole thread
+      ...(news.some((m) => m.opening) ? { fresh: true } : {}),
+      ...(i.all ? { thread: all.slice(1).map(said), unread: news.length } : { new: news.filter((m) => !m.opening).map(said) }),
+    })),
+    ...(rows.length > limit ? { more: rows.length - limit } : {}),
+  };
+  if (!i.peek)
+    markRead(
+      ctx.project,
+      me,
+      shown.filter((x) => x.news.length).map((x) => x.e.id),
+    );
+  return answer;
+}
+
+/** How many messages of each note on a composition the caller has not read, for the notes that have any. */
+export function unreadOn(ctx: Caller, composition: string): Map<string, number> {
+  const me = whoOf(ctx);
+  const reads = readsOf(ctx.project);
+  return new Map(
+    notesIn(ctx.project, composition)
+      .map((e) => [e.id, unreadOf(e, me, reads).length] as const)
+      .filter(([, k]) => k > 0),
+  );
+}

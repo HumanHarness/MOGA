@@ -184,6 +184,16 @@ The merge itself is one module (`core/sync-patch.ts`); the room and every copy r
 - **Several people and several agents**: people of the organization edit one room, someone outside it is turned away, and agents writing one copy under its lock while another device writes all land (test/live-sync-order.test.ts).
 - Claims (an assignment owning elements) are read from the chats, so they hold across copies once chats sync (#556).
 
+<a id="inbox"></a>
+
+## Feedback while someone works: who wrote it, and who has read it
+
+A person reviews while an agent edits, on another device or in another tab, and several people and agents may write on one project. Each piece of feedback and each reply says who wrote it (`by`: the side, the account signed in where it was written, the device, and for an agent the program or the MOGA chat), and each reader keeps what they have read in `library/reads.json`, `{ <reader>: { <feedback id>: <time read> } }`, which syncs per property like the rest of the library, so two readers never undo each other's marks and a person's computer and phone agree. A reader is a person's account (this device when not signed in), or an agent's chat, else its program, so a Claude Code session started again still knows what it read. What is new to a reader is every message written by someone else after they last read that feedback; writing on it reads it. Replies carry their own `id`, so the thread is an array live sync merges by id and two copies answering at once both land (replies written before get one from their place and time, the same on every copy). Reading is not a change to the film: no commit.
+
+Delivery is pull, as in WeftCut's tacks (its ADR 0185): `inbox` answers what is new, with whose move it is (`awaiting`), then marks it read (`peek` leaves it; `all` is the past inbox with whole threads; `q` searches through the search index). One thing is pushed: an agent's edit over MCP answers `inbox: n` when n pieces of feedback still being worked on have news for it, so an agent that is editing while the person writes hears of it on its next edit and not only when asked. MCP gives a server no way to start an agent's turn; this is the cheapest signal that reaches a working one, and it costs nothing when there is no news.
+
+Why per reader, not one seen mark: with several people and agents, "an agent read it" does not tell a person whether their colleague has. Why not a blocking wait: it holds the agent's call open and returns as polling. An agent may close feedback an agent opened (a question, a finding); on a person's it says it is fixed and the person decides (`review_note`).
+
 <a id="later"></a>
 
 ## Later

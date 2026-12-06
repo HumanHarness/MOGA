@@ -266,6 +266,14 @@ _Avoid_: lint (for the whole), validate, test
 Where a project keeps its feedback, examples, templates, references and rules.
 _Avoid_: database, store
 
+**Inbox** (收件箱):
+The feedback with something one reader has not read yet: what others said, replied, reopened or accepted since that reader last looked. Each reader keeps their own (a person by their account, an agent by its chat or program), and reading marks it read for that reader alone (`inbox`, `mark_read`, `ops/inbox.ts`).
+_Avoid_: notifications, outbox, unread messages (for the whole)
+
+**Whose move** (`awaiting`):
+The side, person or agent, that did not write the last reply on a piece of feedback; none once it is closed. A fix an agent says it made is the person's move.
+_Avoid_: assignee, owner, turn (a chat's)
+
 ### Working on a project
 
 **Operation**:

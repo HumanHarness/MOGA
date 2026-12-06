@@ -6,7 +6,6 @@ import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './regist
 import { revert as revertCommit } from './revert.ts';
 import { SORT_INPUT, sortRows } from './library-sort.ts';
 import { filePath, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +16,7 @@ import { HOME_OPERATIONS } from './registry/home.ts';
 import { PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
+import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
@@ -56,7 +56,8 @@ import {
   summarize,
   type Codebase,
 } from './codebases.ts';
-import { asNote, notesOf, onFeedback, trackElements } from './feedback.ts';
+import { notesOf } from './feedback.ts';
+import { unreadOn } from './inbox.ts';
 import {
   componentFiles,
   componentsDir,
@@ -79,7 +80,7 @@ import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, s
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
-import { keepOf, reminder, trail } from './trail.ts';
+import { reminder } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
 import { labelRows, labelsOf, nestedOf, type Labelled } from './labels.ts';
@@ -275,18 +276,6 @@ async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: 
   return parts.length ? real(Math.min(...parts.map((p) => p.start)), Math.max(...parts.map((p) => p.end))) : undefined;
 }
 
-/**
- * Marked resolved: the last kept change it had is its fix (the attempt says so, and its message is the resolution, unless
- * one was written). A mark with no kept change archives nothing.
- */
-function fixOf(e: Example): Partial<Example> {
-  const a = e.attempts?.findLast((x) => x.outcome === 'accepted');
-  if (!a) return {};
-  for (const x of e.attempts!) delete x.fixed;
-  a.fixed = true;
-  return e.resolution ? {} : { resolution: a.message };
-}
-
 /** What a verdict did to the feedback the change answered, for the result. */
 /** The heights a kept clip can have, and the default: short clips at 720p are light enough to keep with every case. */
 export const CLIP_HEIGHTS = [480, 720, 1080] as const;
@@ -389,6 +378,9 @@ function keepClip(ctx: Context, e: Example) {
  * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
  * and is stale when what it is about changed after it was said (changed: how many fields).
  */
+/** Each note with how many of its messages the caller has not read, when any. */
+const withUnread = <N extends { id: string }>(unread: Map<string, number>, notes: N[]) =>
+  notes.map((n) => (unread.has(n.id) ? { ...n, unread: unread.get(n.id)! } : n));
 function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
   const file = `compositions/${composition}.json`;
   const since = new Map<string, string[]>();
@@ -424,10 +416,6 @@ function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['co
     const changed = changedSince(from).filter((p) => (!under || p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
     return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
   });
-}
-function onNote(ctx: Context, composition: string, id: string, fn: (n: Example) => void): Note {
-  ctx.project.get('compositions', composition); // a composition that is not there says so
-  return onFeedback(ctx.project, composition, id, fn);
 }
 /** What remove deletes, by kind: the operation that does it and the field it names the thing in. */
 const REMOVE = {
@@ -886,91 +874,7 @@ export const OPERATIONS: Operation[] = [
   },
   ...COMPOSITION_OPERATIONS,
   ...ELEMENT_OPERATIONS,
-  {
-    name: 'list_notes',
-    fr: 'FR7',
-    description:
-      "The review notes on one composition, each with its id, time, element (if it is on one), text, author, verdict and status. Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. search finds feedback across every composition.",
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: { composition: S.composition, status: { enum: ['open', 'resolved'], description: 'Only open or only resolved notes (default: both)' } },
-    },
-    positional: ['composition'],
-    run: (ctx, i) => {
-      ctx.project.get('compositions', i.composition);
-      return notesOf(ctx.project, i.composition).filter((n) => !i.status || (n.status || 'open') === i.status);
-    },
-  },
-  {
-    name: 'add_note',
-    fr: 'FR7',
-    description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element, several elements, or a track). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 't', 'text'],
-      properties: {
-        composition: S.composition,
-        t: S.t,
-        to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
-        text: { type: 'string', minLength: 1, description: 'What the note says' },
-        element: { type: 'string', description: 'The element (or nested composition) the note is about' },
-        elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
-        track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
-        author: { type: 'string', default: 'human', description: 'Who wrote it' },
-        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
-        about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
-        verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Words to group notes by' },
-        scores: {
-          type: 'object',
-          additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
-          description: "Scores on the library's dimensions (1 to 5), by dimension id",
-        },
-        phrases: { type: 'array', items: { type: 'string' }, description: 'Ids of reusable feedback phrases this note uses' },
-      },
-    },
-    run: (ctx, i) => {
-      const c = ctx.project.compiled({ composition: i.composition });
-      // its clock: the element's it is about, else the nested composition on screen at t
-      const on = i.element ? (MG.layerOf(c, i.element) ?? MG.groupOf(c, i.element)) : MG.groupAtTime(c, i.t);
-      if (!on) throw new Error(`element "${i.element}" is not in ${i.composition}`);
-      const elements: string[] = [...new Set((i.elements ?? []) as string[])];
-      for (const l of elements) if (!MG.layerOf(c, l) && !MG.groupOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
-      if (i.track && !trackElements(ctx.project, i.composition, i.track).length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
-      const t = +i.t.toFixed(3);
-      const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
-      // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
-      // knows the version it was said about, so a later change shows it may be out of date
-      const e: Example = {
-        id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
-        scope: to !== undefined ? 'range' : 'frame',
-        composition: i.composition,
-        ...(i.element ? { layer: i.element } : {}),
-        ...(elements.length ? { layers: elements } : {}),
-        ...(i.track ? { track: i.track } : {}),
-        t,
-        ...(to !== undefined ? { from: t, to } : {}),
-        note: i.text,
-        author: i.author || 'human',
-        status: 'open',
-        ...(i.verdict ? { verdict: i.verdict } : {}),
-        tags: i.tags ?? [],
-        ...(i.scores && Object.keys(i.scores).length ? { scores: i.scores } : {}),
-        ...(i.phrases?.length ? { phrases: i.phrases } : {}),
-        ...(i.refines ? { refines: i.refines } : {}),
-        ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
-        createdAt: new Date().toISOString(),
-        snapshot: undefined,
-        anchor: { offset: +(i.t - on.start).toFixed(3), version: history.checkpoint(ctx.project), ...(i.element ? {} : { in: (on as { id: string }).id }) },
-      };
-      delete e.snapshot;
-      new Library(ctx.project).save(e);
-      return asNote(e);
-    },
-  },
+  ...NOTE_OPERATIONS,
   {
     name: 'features',
     fr: 'FR3',
@@ -1277,125 +1181,7 @@ export const OPERATIONS: Operation[] = [
       return { kind: 'rule', name: r.id, title: r.id, format: 'markdown', text: lines.filter((l, k) => l !== '' || lines[k - 1] !== '').join('\n') };
     },
   },
-  {
-    name: 'resolve_note',
-    idempotent: true,
-    fr: 'FR7',
-    description:
-      "Mark a review note fixed, saying what was changed: the answer joins the note's thread with the change that made the fix (commit; default the latest change), and the note waits for the person's review_note.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'id'],
-      properties: { composition: S.composition, id: { type: 'string' }, resolution: { type: 'string' }, commit: { type: 'string' } },
-    },
-    run: (ctx, i) =>
-      onNote(ctx, i.composition, i.id, (note) => {
-        const commit = i.commit ?? history.head(ctx.project)?.id;
-        const by = commitOf(ctx, 'resolve_note', {}).author.kind;
-        note.thread = [...(note.thread || []), { author: by, text: i.resolution || '改好了', at: new Date().toISOString(), ...(commit ? { commit } : {}) }];
-        Object.assign(note, { status: 'resolved', review: 'waiting', ...(i.resolution ? { resolution: i.resolution } : {}) });
-      }),
-  },
-  {
-    name: 'set_note_status',
-    fr: 'FR7',
-    description:
-      'A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'id', 'status'],
-      properties: { composition: S.composition, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
-    },
-    run: (ctx, i) =>
-      onNote(ctx, i.composition, i.id, (note) => {
-        Object.assign(note, { status: i.status, ...(i.status === 'resolved' ? fixOf(note) : {}) });
-      }),
-  },
-  {
-    name: 'note',
-    fr: 'FR7',
-    description:
-      "Write on a review note. Without id: leave a new note at a moment t of a composition, or on a stretch t to `to`, optionally about an element, several elements or a track, with a verdict (good: keep doing this; bad: never again). With id: add text to that note's thread (a follow-up, a question, why something was done); with resolve, mark it fixed, text saying what was changed (it joins the thread with the change that made the fix, commit; default the latest), and the note waits for the person's review. search kind note lists notes; trail reads their threads.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        id: { type: 'string', description: 'A note to answer or resolve; leave out to leave a new one' },
-        text: { type: 'string', minLength: 1, description: 'What the note or the reply says; with resolve, what was changed' },
-        resolve: { type: 'boolean', description: 'With id: mark the note fixed' },
-        commit: { type: 'string', description: 'With resolve: the change that made the fix (default the latest)' },
-        t: S.t,
-        to: { type: 'number', minimum: 0, description: 'End of the stretch a new note is about (seconds)' },
-        element: { type: 'string', description: 'The element (or nested composition) a new note is about' },
-        elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
-        track: { type: 'string', description: 'The track it is about: an asset name or an inline element id' },
-        verdict: { enum: ['good', 'bad'] },
-        tags: { type: 'array', items: { type: 'string' } },
-        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise' },
-      },
-    },
-    run: (ctx, i) => {
-      if (i.id && i.resolve) return OPS.resolve_note!.run(ctx, { composition: i.composition, id: i.id, resolution: i.text, commit: i.commit });
-      if (i.id) {
-        if (!i.text) throw new Error('give text: the reply');
-        return OPS.reply_note!.run(ctx, { composition: i.composition, id: i.id, text: i.text });
-      }
-      if (i.t === undefined || !i.text) throw new Error('a new note takes t and text (or give id to answer one)');
-      const { id: _id, resolve: _r, commit: _c, ...add } = i;
-      return OPS.add_note!.run(ctx, add);
-    },
-  },
-  {
-    name: 'reply_note',
-    fr: 'FR7',
-    description: "Add to a note's thread: a follow-up, a question, or why something was done.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'id', 'text'],
-      properties: {
-        composition: S.composition,
-        id: { type: 'string', description: 'Note id' },
-        text: { type: 'string', minLength: 1, description: 'The reply' },
-      },
-    },
-    run: (ctx, i) =>
-      onNote(ctx, i.composition, i.id, (note) => {
-        note.thread = [...(note.thread || []), { author: commitOf(ctx, 'reply_note', {}).author.kind, text: i.text, at: new Date().toISOString() }];
-      }),
-  },
-  {
-    name: 'review_note',
-    fr: 'FR7',
-    description:
-      "The person's verdict on a fix. accepted: the note is done, and what its fixes changed is kept (each value with the one it replaced); an agent can no longer set those back. not_fixed: the note opens again, and text says what is still wrong.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'id', 'verdict'],
-      properties: { composition: S.composition, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
-    },
-    run: (ctx, i) =>
-      onNote(ctx, i.composition, i.id, (note) => {
-        if (i.text) note.thread = [...(note.thread || []), { author: 'person', text: i.text, at: new Date().toISOString() }];
-        if (i.verdict === 'accepted')
-          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []), ...fixOf(note) });
-        else Object.assign(note, { status: 'open', review: 'rejected' });
-      }),
-  },
-  {
-    name: 'trail',
-    fr: 'FR7',
-    description:
-      'Read this before changing a composition: every note as a thread (what the person said, what each fix changed field by field, their verdict, follow-ups) and the values accepted fixes set. Move forward from it: do not undo an earlier fix on your own; when the person asks for an older value, do it.',
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
-    positional: ['composition'],
-    run: (ctx, i) => trail(ctx.project, i.composition),
-  },
+  ...NOTE_THREAD_OPERATIONS,
   // ------------------------------------------------------------------ timeline and the library
   {
     name: 'timeline',
@@ -1506,7 +1292,7 @@ export const OPERATIONS: Operation[] = [
         tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
-        notes: i.composition ? placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition)) : [],
+        notes: i.composition ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition))) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
         ...(whole ? { element: whole } : {}),

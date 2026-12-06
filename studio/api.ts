@@ -101,6 +101,8 @@ export type Note = {
   to?: number;
   text: string;
   author: string;
+  /** Who wrote it: a person or an agent, their account, device and program. */
+  by?: Who;
   status: 'open' | 'resolved';
   resolution?: string;
   scene?: string;
@@ -114,7 +116,9 @@ export type Note = {
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
   mark?: boolean;
   /** The conversation on the note: fixes (with the change each made) and follow-ups. */
-  thread?: { author: 'person' | 'agent'; text: string; at: string; commit?: string }[];
+  thread?: { id?: string; author: 'person' | 'agent'; by?: Who; text: string; at: string; commit?: string; status?: 'resolved' | 'open' | 'accepted' }[];
+  /** How many of its messages this person has not read (inbox, mark_read). */
+  unread?: number;
   /** The person's verdict on the last fix. */
   review?: 'waiting' | 'accepted' | 'rejected';
   /** What an accepted fix set: an agent may not set it back. */
@@ -128,6 +132,8 @@ export type Note = {
   /** What it is about is gone: it has no place on the timeline. */
   lost?: boolean;
 };
+/** Who wrote a note or a reply (core/types.ts Who). */
+export type Who = { kind: 'person' | 'agent'; user?: { id: string; name: string }; device?: { id: string; name: string }; client?: string; chat?: string };
 export type Origin = { project: string; projectName?: string; name: string; version?: string };
 export type Timeline = {
   /** Where this copy came from, when it was taken from another project. */

@@ -17,7 +17,7 @@ const ASK_TOOL = 'ask_person';
 const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe', 'inbox'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -126,7 +126,7 @@ export const AREAS: [string, string[]][] = [
   ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
-  ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
+  ['Notes and examples', ['note', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
   ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert']],
   [

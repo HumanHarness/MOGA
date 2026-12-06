@@ -63,7 +63,9 @@ test('the person can set it back too, with no reminder', async () => {
 test('the trail tells an agent the story of a composition before it starts', async () => {
   const t = await run('trail', { composition: 'teaser' });
   const n = t.notes.find((x: any) => x.id === note.id);
-  assert.equal(n.thread.length, 3);
+  // the fix, the person's 还是小, the second fix, and the person accepting it
+  assert.equal(n.thread.length, 4);
+  assert.equal(n.thread.at(-1).status, 'accepted');
   assert.equal(n.review, 'accepted');
   assert.ok(n.keep.length);
   assert.ok(
