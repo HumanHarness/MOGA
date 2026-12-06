@@ -24,9 +24,9 @@ EXTENDS FiniteSets
 
 CONSTANTS
     Others,      \* the project's files other than moga.json: a chat (chats/<id>.json), the history (history/commits.jsonl)
-    GuardGone,   \* TRUE: an operation refuses to write in a project whose moga.json is gone (the fix under test)
-    BootRepairs, \* TRUE: boot writes moga.json again when the folder has files but no moga.json (the start-up hotfix)
-    DirFirst     \* TRUE: the mirror removes a folder gone from memory before any path inside it (a proposed flushOnce order)
+    GuardGone,   \* TRUE: an operation refuses to run in a project whose moga.json is gone (moga.ts registry.runOp)
+    BootRepairs, \* TRUE: boot writes moga.json again when the folder has files but no moga.json (store.ts boot, #568)
+    DirFirst     \* TRUE: the mirror removes what is gone before it writes, a folder before what was in it (store.ts flushOnce)
 
 Json == "moga.json"
 Files == {Json} \cup Others

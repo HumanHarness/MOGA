@@ -14,14 +14,18 @@ const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 
 /** What each config gives on the code as it is at the sync commit (see .agents/skills/verify-opfs-mirror). */
 const EXPECT = {
-  // today's code: a write after the starter project is deleted brings its folder back without moga.json
-  OpfsMirror: 'AlwaysStarts or NoFolderWithoutJson violated',
-  // refusing writes in a gone project is not enough: flushOnce can remove moga.json before the folder
-  Guarded: 'NoFolderWithoutJson violated',
-  // boot writing moga.json again when it is missing: every start succeeds
-  BootRepairs: 'pass',
-  // refusing writes in a gone project and removing a gone folder first: no folder without moga.json, ever
-  Fixed: 'pass',
+  // the code: operations refuse a deleted project (moga.ts), the mirror removes a gone folder first (store.ts
+  // flushOnce), and boot gives the start project its moga.json again (store.ts boot): both rules hold
+  OpfsMirror: 'pass',
+  // the code before those three (894f7cd): a write after the start project is deleted brings its folder back without
+  // moga.json, and every start fails
+  Before: 'AlwaysStarts or NoFolderWithoutJson violated',
+  // the two fixes at the source alone, no repair at boot: no folder without moga.json, ever
+  NoRepair: 'pass',
+  // refusing writes alone is not enough: the mirror could remove moga.json before its folder
+  GuardOnly: 'NoFolderWithoutJson violated',
+  // the boot repair alone: every start works, though a folder without moga.json can still be written
+  RepairOnly: 'pass',
 };
 
 function jar() {

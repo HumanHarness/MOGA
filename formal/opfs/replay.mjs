@@ -1,10 +1,10 @@
-// Replays OpfsMirror.tla's shortest AlwaysStarts counterexample on the real web build, one step per model action, through
+// Replays the shortest AlwaysStarts counterexample of OpfsMirror.tla's Before config on the real web build, one step per model action, through
 // the HTTP operations the Studio calls (POST /api/ops/<name>) and the browser's own storage:
 //   Boot        open the tab (first visit: the starter project is seeded)
 //   (another)   new_project "Other", so the starter can be deleted from it
 //   Delete      delete_project on the starter, trash false, run from Other (/p/<id>/api/ops)
 //   MirrorDir   wait for the mirror (moga.ts flushes every second): the starter is gone from OPFS
-//   WriteOther  new_chat through the tab's default /api/ops, which still runs in the starter's context
+//   WriteOther  new_chat through the tab's default /api/ops, the starter's context (refused since the fix)
 //   MirrorFile  wait for the mirror: moga/project/chats/<id>.json is in OPFS, moga.json is not
 //   End, Boot   reload: the start fails reading /moga/project/moga.json
 // Prints each step and exits 1 when the start failed (the bug is there), 0 when the tab started again.
