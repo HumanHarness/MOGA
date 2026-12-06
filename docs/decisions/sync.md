@@ -180,7 +180,8 @@ The merge itself is one module (`core/sync-patch.ts`); the room and every copy r
 - **An empty list beside a list of items with ids is a list of items with ids** (`core/sync-patch.ts` `diff`): two copies adding the first layer to a new scene both keep theirs, and clearing a list removes the items it had, not one another copy added meanwhile.
 - Inside a message, a change to something another copy removed meanwhile is dropped and the rest applies, the same on every copy.
 - **Two tabs of one browser** share its storage (OPFS). A tab's mirror of what it wrote runs under a lock every tab of the origin shares (`navigator.locks`), so one tab's operation lands whole before the other's starts; a file another tab wrote since this one last read it is merged, this tab's changes on top, property by property as live sync does (`web/src/tabs.ts`); and each tab takes what the other wrote into memory, under the project's lock, unless it changed the file itself meanwhile. Before, the second tab's mirror wrote its older copy over the first's edit. `test/web-tabs.test.ts`.
-- **Not yet atomic, known**: an undo that changes several files writes them one by one.
+- **Undo and redo work out every file first**, then move each into place whole, so a failure part way never leaves a file half written.
+- **Several people and several agents**: people of the organization edit one room, someone outside it is turned away, and agents writing one copy under its lock while another device writes all land (test/live-sync-order.test.ts).
 - Claims (an assignment owning elements) are read from the chats, so they hold across copies once chats sync (#556).
 
 <a id="later"></a>

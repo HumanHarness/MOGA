@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
+import * as history from '../ops/history.ts';
 import { LOG, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { applyAll, type Applied, type Files } from '../core/sync-patch.ts';
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -15,7 +16,8 @@ async function settle() {
   for (let i = 0; i < 20; i++) await tick();
 }
 
-function memoryRoom(owner = 'u1', keep = LOG) {
+/** A room in memory; org: the project is that organization's, and a token `person:<id>` is one of its members. */
+function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   let saved = { rev: 0, owner: null as string | null, files: {} as Files };
   let log: Applied[] = [];
   const core = new RoomCore({
@@ -25,6 +27,7 @@ function memoryRoom(owner = 'u1', keep = LOG) {
       for (const [k, v] of Object.entries(files)) if (v === undefined) delete saved.files[k];
       if (applied) log = [...log, structuredClone(applied)].slice(-keep);
     },
+    ...(org ? { ownerOf: async () => org } : {}),
     since: async (rev) => {
       const out = log.filter((a) => a.rev > rev);
       return out[0]?.rev === rev + 1 ? out : null;
@@ -62,7 +65,18 @@ function memoryRoom(owner = 'u1', keep = LOG) {
           const m = JSON.parse(text) as ToRoom;
           chain = chain.then(async () => {
             if (!sockets.get(id)?.up) return;
-            const who = m.t === 'hello' || sockets.get(id)!.joined ? (token === 'good' ? { id: owner, admin: false } : null) : null;
+            const person = token?.startsWith('person:') ? token.slice(7) : null;
+            const outsider = token?.startsWith('outsider:') ? token.slice(9) : null;
+            const who =
+              m.t === 'hello' || sockets.get(id)!.joined
+                ? token === 'good'
+                  ? { id: owner, admin: false }
+                  : person && org
+                    ? { id: person, admin: false, orgs: { [org]: 'member' as const } }
+                    : person || outsider
+                      ? { id: (person ?? outsider)!, admin: false }
+                      : null
+                : null;
             if (m.t === 'hello') sockets.get(id)!.device = m.device?.id;
             const out = await core.receive(id, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d));
             if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
@@ -138,11 +152,14 @@ const COPIES = Number(process.env.COPIES ?? 3);
 for (let seed = 1; seed <= SEEDS; seed++) {
   test(`seed ${seed}: every copy ends the same, and no layer a copy added and kept is lost`, async () => {
     const r = rng(seed);
-    const room = memoryRoom();
+    // PEOPLE: each copy is another member of the organization the project is in (several people, each with agents)
+    const people = !!process.env.PEOPLE || seed % 2 === 0;
+    const room = people ? memoryRoom('u1', LOG, 'org_team') : memoryRoom();
     const copies: LiveSync[] = [];
     for (let i = 0; i < COPIES; i++) {
       const files = i === 0 ? { 'moga.json': { name: 'P' }, [F]: start } : { 'moga.json': { name: 'empty' } };
-      const c = new LiveSync(project(files), 'room-0001', { token: () => 'good', connect: () => room.connect('good'), gather: 0 });
+      const token = people ? `person:p${i}` : 'good';
+      const c = new LiveSync(project(files), 'room-0001', { token: () => token, connect: () => room.connect(token), gather: 0 });
       c.start();
       await settle();
       copies.push(c);
@@ -229,4 +246,79 @@ test('a change that waits on the Hub for its media keeps its place: copies apply
   for (const m of sent) applyAll(copy, m.changes);
   const fresh = (await core.receive('c3', who, { t: 'hello' }))[0]!.msg as { files: Files };
   assert.deepEqual(copy['a.json'], fresh.files['a.json']);
+});
+
+test('people of the organization a project is in join its room; someone else is turned away', async () => {
+  const room = memoryRoom('u1', LOG, 'org_team');
+  const one = new LiveSync(project({ 'moga.json': { name: 'P' }, [F]: start }), 'room-0002', {
+    token: () => 'person:ana',
+    connect: () => room.connect('person:ana'),
+    gather: 0,
+  });
+  one.start();
+  await settle();
+  const two = new LiveSync(project({ 'moga.json': { name: 'empty' } }), 'room-0002', {
+    token: () => 'person:bo',
+    connect: () => room.connect('person:bo'),
+    gather: 0,
+  });
+  two.start();
+  await settle();
+  assert.equal(two.status().state, 'live');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(two.dir, F), 'utf8')), start);
+  const away = memoryRoom('u1', LOG, 'org_other');
+  const three = new LiveSync(project({ 'moga.json': { name: 'empty' } }), 'room-0003', {
+    token: () => 'person:cy',
+    connect: () => away.connect('person:cy'),
+    gather: 0,
+  });
+  three.start();
+  await settle();
+  assert.equal(three.status().state, 'live', 'a member of org_other joins its room');
+  const stranger = new LiveSync(project({ 'moga.json': { name: 'empty' } }), 'room-0002', {
+    token: () => 'person:eve',
+    connect: () => room.connect('stranger'),
+    gather: 0,
+  });
+  stranger.start();
+  await settle();
+  assert.equal(stranger.status().state, 'error', 'someone outside the organization is turned away');
+  for (const c of [one, two, three, stranger]) c.stop();
+});
+
+test('several agents writing one copy at once under its lock, and another device meanwhile: every edit lands, the copies agree', async () => {
+  const room = memoryRoom();
+  const lock = (dir: string) => (fn: () => unknown) => history.exclusiveAfter(dir, fn) as Promise<never>;
+  const dirA = project({ 'moga.json': { name: 'P' }, [F]: start });
+  const one = new LiveSync(dirA, 'room-0004', { token: () => 'good', connect: () => room.connect('good'), gather: 0, lock: lock(dirA) });
+  one.start();
+  await settle();
+  const dirB = project({ 'moga.json': { name: 'empty' } });
+  const two = new LiveSync(dirB, 'room-0004', { token: () => 'good', connect: () => room.connect('good'), gather: 0, lock: lock(dirB) });
+  two.start();
+  await settle();
+  // an agent's edit, as an operation makes it: read, change, write, under the project's lock
+  const edit = (c: LiveSync, dir: string, fn: (comp: Comp) => void) =>
+    history.exclusiveDir(dir, async () => {
+      const comp = JSON.parse(fs.readFileSync(path.join(dir, F), 'utf8')) as Comp;
+      await tick();
+      fn(comp);
+      write(c, F, comp);
+    });
+  const agents = ['ag1', 'ag2', 'ag3'];
+  await Promise.all([
+    ...agents.flatMap((ag) => [1, 2, 3].map((k) => edit(one, dirA, (c) => c.scenes[1]!.layers.push({ id: `${ag}-${k}`, props: { x: k } })))),
+    ...[1, 2, 3].map((k) => edit(two, dirB, (c) => c.scenes[0]!.layers.push({ id: `b-${k}`, props: { x: k } }))),
+    edit(two, dirB, (c) => (c.meta.title = 'from b')),
+  ]);
+  for (let i = 0; i < 80; i++) await tick();
+  const a = snapshot(dirA);
+  assert.deepEqual(snapshot(dirB), a);
+  const end = JSON.parse(a[F] as string) as Comp;
+  const ids = end.scenes.flatMap((s) => s.layers.map((l) => l.id));
+  for (const ag of agents) for (const k of [1, 2, 3]) assert.ok(ids.includes(`${ag}-${k}`), `${ag}-${k} landed`);
+  for (const k of [1, 2, 3]) assert.ok(ids.includes(`b-${k}`), `b-${k} landed`);
+  assert.equal(end.meta.title, 'from b');
+  one.stop();
+  two.stop();
 });
