@@ -34,6 +34,9 @@ const viewsList = arg('views', '1,4').split(',').map(Number);
 const server = await listen(createStageHandler(ctx.project));
 const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?composition=${encodeURIComponent(composition)}`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-mac-'));
+// built once, so no run pays (or is measured with) the compiler
+const snapBin = path.join(tmp, 'snap-many');
+execFileSync('swiftc', ['-O', path.join(import.meta.dirname, 'snap-many.swift'), '-o', snapBin], { stdio: 'inherit' });
 const result: Record<string, unknown> = {
   machine: `${os.cpus()[0]?.model} · ${os.cpus().length} cores · macOS ${os.release()}`,
   composition,
@@ -63,25 +66,50 @@ function against(out: string) {
   fs.rmSync(out, { recursive: true, force: true });
   return { identicalToFirst: `${same}/${last - first + 1}`, worstChannelDiff: worst };
 }
+/** The capture's cost, sampled every 250 ms with ps while it runs: the processes it adds (each swift capture process,
+ * WebKit's web content, GPU and networking processes started for it), as resident memory (peak of the sum) and CPU
+ * (seconds of CPU time used over the wall time: cores busy, of os.cpus().length). */
+function sampler() {
+  const before = new Set(psRows().map((r) => r.pid));
+  let peakMB = 0;
+  const cpuAt = new Map<number, number>();
+  const t0 = Date.now();
+  const look = () => {
+    const rows = psRows().filter((r) => !before.has(r.pid) && /snap-many|WebKit|WebContent/.test(r.cmd));
+    peakMB = Math.max(
+      peakMB,
+      rows.reduce((a, r) => a + r.rssMB, 0),
+    );
+    for (const r of rows) cpuAt.set(r.pid, Math.max(cpuAt.get(r.pid) ?? 0, r.cpuS));
+  };
+  const timer = setInterval(look, 250);
+  return () => {
+    clearInterval(timer);
+    const wall = (Date.now() - t0) / 1000;
+    const cpu = [...cpuAt.values()].reduce((a, b) => a + b, 0);
+    return { peakMB: Math.round(peakMB), coresBusy: +(cpu / wall).toFixed(2), of: os.cpus().length };
+  };
+}
+function psRows() {
+  const out = execFileSync('ps', ['-axo', 'pid=,rss=,time=,command='], { encoding: 'utf8', maxBuffer: 1 << 24 });
+  return out
+    .split('\n')
+    .map((l) => /^\s*(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)\s+(.*)$/.exec(l))
+    .filter((m): m is RegExpExecArray => !!m)
+    .map((m) => ({
+      pid: Number(m[1]),
+      rssMB: Number(m[2]) / 1024,
+      cpuS: Number(m[3] ?? 0) * 86400 + Number(m[4] ?? 0) * 3600 + Number(m[5]) * 60 + Number(m[6]),
+      cmd: m[7]!,
+    }));
+}
 type Summary = { frames: number; markerOk: number; startAt: number; endAt: number; fps: number };
 async function snap(views: number, out: string, offset: number, stride: number, settle: number): Promise<Summary> {
   // spawned, not spawnSync: the stage server the views load from runs in this process
-  const child = spawn(
-    'swift',
-    [
-      path.join(import.meta.dirname, 'snap-many.swift'),
-      url,
-      String(W),
-      String(H),
-      String(views),
-      String(first),
-      String(last),
-      out,
-      String(offset),
-      String(stride),
-    ],
-    { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, SETTLE_RAF: String(settle) } },
-  );
+  const child = spawn(snapBin, [url, String(W), String(H), String(views), String(first), String(last), out, String(offset), String(stride)], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, SETTLE_RAF: String(settle) },
+  });
   let stdout = '';
   child.stdout.on('data', (d: Buffer) => (stdout += d));
   await new Promise((ok) => child.on('exit', ok));
@@ -90,26 +118,30 @@ async function snap(views: number, out: string, offset: number, stride: number, 
 for (const settle of settles) {
   for (const views of viewsList) {
     const out = path.join(tmp, `v${views}-s${settle}`);
+    const stop = sampler();
     const s = await snap(views, out, 0, 1, settle);
+    const cost = stop();
     if (!framesDir) framesDir = out;
     const cmp = against(out);
-    capture.push({ mode: 'views in one process', settle, ...s, ...cmp });
+    capture.push({ mode: 'views in one process', settle, ...s, ...cmp, ...cost });
     console.log(
       `capture, ${views} views in one process, settle ${settle}: ${s.fps.toFixed(1)} fps (${(s.fps / fps).toFixed(2)}× real time), markers ${s.markerOk}/${s.frames}`,
-      cmp,
+      { ...cmp, ...cost },
     );
   }
   for (const p of procs) {
     const out = path.join(tmp, `p${p}-s${settle}`);
+    const stop = sampler();
     const all = await Promise.all(Array.from({ length: p }, (_, i) => snap(1, out, i, p, settle)));
+    const cost = stop();
     const frames = all.reduce((a, s) => a + s.frames, 0);
     const wall = Math.max(...all.map((s) => s.endAt)) - Math.min(...all.map((s) => s.startAt));
     const s = { frames, markerOk: all.reduce((a, s) => a + s.markerOk, 0), fps: frames / (wall / 1000) };
     const cmp = against(out);
-    capture.push({ mode: 'one view per process', processes: p, settle, ...s, ...cmp });
+    capture.push({ mode: 'one view per process', processes: p, settle, ...s, ...cmp, ...cost });
     console.log(
       `capture, ${p} processes, settle ${settle}: ${s.fps.toFixed(1)} fps (${(s.fps / fps).toFixed(2)}× real time), markers ${s.markerOk}/${s.frames}`,
-      cmp,
+      { ...cmp, ...cost },
     );
   }
 }
