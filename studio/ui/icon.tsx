@@ -19,6 +19,7 @@ export type Tone =
   | 'destructive'
   | 'destructive-foreground'
   | 'on-tertiary'
+  | 'inverse-on-surface'
   | 'on-tertiary-container'
   | `label-${Label}`
   | `on-label-${Label}-container`

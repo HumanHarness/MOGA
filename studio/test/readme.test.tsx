@@ -9,6 +9,7 @@
 import { open, test, type App } from 'nsh/test';
 import { closePanel, pickFilter, compareSetting, pickOnFrame, SEEDED } from './place';
 import manifest from '../nsh.json';
+import { said } from './said';
 
 const LANGS = {
   en: {
@@ -268,9 +269,10 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await shot(app, 'solo', lang, scheme, 1200);
         await app.press('id:toolbar-focus');
 
-        // what was said is ticked on the play bar; a tick opens its comment (the label without the kind before it)
+        // what was said is on the play bar's row; its icon (or its row in a chip's list) opens its comment (the label
+        // without the kind before it)
         await app.press('id:toolbar-close');
-        await app.press(`id:playbar-ticks >> label:${L.note.replace(/^[^：:]+[：:]\s*/, '')}`);
+        await app.press(await said(app, L.note.replace(/^[^：:]+[：:]\s*/, '')));
         await shot(app, 'comments-timeline', lang, scheme, 1500);
 
         // a region circled on the frame

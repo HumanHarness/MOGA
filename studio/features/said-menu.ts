@@ -1,16 +1,27 @@
 // The right-click menu of something said about the composition (a comment, a good or bad mark): on its tick on the
 // play bar and on its row in 反馈与历史. What its row's buttons do, and going to it.
 import { t as tr } from 'nsh/i18n';
-import { quote, settleNote, tell, timeline } from '../store';
+import { quote, refresh, settleNote, tell, timeline } from '../store';
+import { op } from '../api';
+import { here } from '../scope';
 import type { MenuEntries } from '../ui/menu';
 import { copy } from './copy';
 import { noteFocused, seek } from './feedback';
 import type { Item } from './said';
 
+/** The person has read a note (opening it), or keeps it for later (unread). */
+async function readNote(id: string, unread = false) {
+  const w = here();
+  await op('mark_read', { ids: [id], ...(unread ? { unread: true } : {}) });
+  await w.run(refresh);
+}
+
 /** Opens what a tick marks: the playhead goes to it and its card opens over the frame (a mark is a note too). */
 export function openSaid(it: Item) {
   seek(it.t);
   noteFocused.set(it.note?.id ?? it.example?.id ?? null);
+  // opening it is reading it
+  if (it.note?.unread) void readNote(it.note.id);
 }
 
 export function saidMenu(it: Item): MenuEntries {
@@ -22,6 +33,12 @@ export function saidMenu(it: Item): MenuEntries {
   return [
     { label: tr('menu.said.open'), icon: 'message-square', onSelect: () => openSaid(it), testID: `said-open-${it.key}` },
     { label: tr('menu.said.go'), icon: 'clock', onSelect: () => seek(it.t), testID: `said-go-${it.key}` },
+    it.note && {
+      label: it.note.unread ? tr('menu.said.read') : tr('menu.said.unread'),
+      icon: it.note.unread ? 'mail-check' : 'circle-dot',
+      onSelect: () => void readNote(it.note!.id, !it.note!.unread),
+      testID: `said-read-${it.key}`,
+    },
     { type: 'separator' },
     (e || (it.note && comp)) && {
       label: tr('menu.preview.quote'),

@@ -1,5 +1,5 @@
-// Moving time in the preview: the play bar under the frame (with the ticks of what was said over it, and how time
-// moves in its hint), and on the empty space around the frame a sideways drag, or a tap that plays and pauses.
+// Moving time in the preview: the play bar under the frame (with the row of what was said over its track, and how
+// time moves in its hint), and on the empty space around the frame a sideways drag, or a tap that plays and pauses.
 import { signal, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Hint } from '../ui/button';
@@ -21,8 +21,8 @@ import { VisibilityBadge } from './visibility';
 /** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
- * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`); in an element's tab, a row of its keyframes directly
- * above the track (`KeyRow`), and dragging time stops at one near the pointer (`snapTo`); in a compare tab, the stretches
+ * the track, a row of icons for each comment and good / bad mark where it was said (`Ticks`); in an element's tab, a row
+ * of its keyframes directly above the track (`KeyRow`), and dragging time stops at one near the pointer (`snapTo`); in a compare tab, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
  * (`TrimBar`); under the track, which seconds are baked (`BakeBar`). The preview's own (`badge`) carries the what-is-hidden
  * chip above its right end (visibility.tsx). It is a line of its own under the frame, as wide as the preview, over the
@@ -55,7 +55,9 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         if (props.badge) trackBox.set({ x: e.bounds.origin.x, w: e.bounds.size.width, d: props.d });
       }}
     >
-      {/* an element's tab with keyframes: one diamond per moment, over the track (param-keys.tsx) */}
+      {/* the rows over the track, top to bottom: what was said (playbar-ticks.tsx), then an element's tab's keyframes,
+      one diamond per moment (param-keys.tsx), then the track */}
+      <Ticks from={from()} to={end()} />
       <KeyRow from={from()} to={end()} />
       {/* how time moves in the preview, on a pause over the bar */}
       <View
@@ -86,7 +88,6 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           // a layer's tab plays its element's stretch over and over: the bar glides there too
           playing={playing()}
         />
-        <Ticks from={from()} to={end()} />
         <BakeBar from={from()} to={end()} />
         <TrimBar from={from()} to={end()} />
       </View>

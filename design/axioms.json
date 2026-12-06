@@ -81,6 +81,7 @@
         "core/isolate.ts",
         "core/ground.ts",
         "ops/trail.ts",
+        "ops/inbox.ts",
         "ops/projects.ts",
         "ops/trash.ts",
         "ops/write-atomic.ts",
