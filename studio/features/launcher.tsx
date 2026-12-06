@@ -4,15 +4,15 @@
 // folder picker opens at once: folder.ts) or a .moga file; under them 发现项目, the Marketplace's projects to open as a
 // copy (cloud.tsx), the official sample first: MOGA ships none, and its copy is where the onboarding tour runs. On the
 // right the projects opened lately, a greeting with the last week's time and a square per day (home.tsx), and the
-// person's cloud projects. The language sits at the top right, where anyone who cannot read this one looks for it; the
-// look and the layout are asked once a project opens (setup.tsx).
+// person's cloud projects. Settings (the language among them) open from a gear at the top right, level with the logo,
+// before any project is open (home-settings.tsx); the look and the layout are asked once a project opens (setup.tsx).
 // Opened from `moga serve` (the npm package), what MOGA still needs on this computer (./doctor), under the ways in.
 // A right click on a project (a finger held on a touch screen) opens its menu: rename, duplicate, its folder, delete
 // (launch-menus.ts). A narrow window puts the columns one under the other. Asking the AI for a film happens in the
 // project, where the conversation is, not here. The web build opens on the same page.
 import { computed, effect, Notifications, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button } from '../ui/button';
+import { Button, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
@@ -23,7 +23,9 @@ import { pickProjectFolder } from './folder';
 import { reachable } from './beta';
 import { startGuide } from './guide';
 import { isOfficialSample, isSample, openSample } from './sample';
-import { askLayout, LanguagePick } from './setup';
+import { askLayout } from './setup';
+import { HomeSettings } from './home-settings';
+import { settingsOpen } from './settings-open';
 import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scopeEffect, scoped, scopedComputed, scopes, type Win } from '../scope';
@@ -215,16 +217,24 @@ function Recent(props: { p: ProjectEntry }) {
   );
 }
 
-function Section(props: { title: string; body?: string; children?: JSX.Element }) {
+function Section(props: { title: string; body?: string; action?: JSX.Element; children?: JSX.Element }) {
   return (
     <View class="gap-(--space-2)">
       <View class="gap-(--space-1) px-(--space-1)">
-        <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{props.title}</Text>
+        <View class="flex-row items-center gap-(--space-2)">
+          <Text class="flex-1 text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{props.title}</Text>
+          {props.action}
+        </View>
         {props.body ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{props.body}</Text> : null}
       </View>
       {props.children}
     </View>
   );
+}
+
+/** Settings from the start screen (home-settings.tsx). */
+function SettingsGear() {
+  return <IconButton icon="settings" label={tr('settings.title')} onPress={() => settingsOpen.set(true)} testID="launch-settings" />;
 }
 
 function Page() {
@@ -346,16 +356,23 @@ function Page() {
           style={{ minHeight: Math.max(560, windowSize().height - 160), ...(pinned() ? { paddingTop: pinned()!.top } : {}) }}
           testID="launch-first"
         >
-          {/* left from a project: the way back to it, where the eye starts; the language, where anyone who cannot read
-              this one looks for it */}
-          <View class="flex-row items-center" onLayout={(e) => !pinned() && (at.top = e.bounds.origin.y)}>
-            <If when={leftProject() && info()}>
+          {/* left from a project: the way back to it, where the eye starts */}
+          <If when={leftProject() && info()}>
+            <View class="flex-row items-center" onLayout={(e) => !pinned() && (at.top = e.bounds.origin.y)}>
               <Button variant="outlined" icon="chevron-left" label={tr('launcher.back', { name: info()!.name })} onPress={leave} testID="launch-back" />
+            </View>
+          </If>
+          <View
+            class={wide() ? 'flex-row items-start gap-(--space-12)' : 'gap-(--space-10)'}
+            onLayout={(e) => !pinned() && !(leftProject() && info()) && (at.top = e.bounds.origin.y)}
+          >
+            {/* Settings, without opening a project first (the language among them), level with the logo's top edge: a
+                narrow window's top right, beside the logo; a wide one's at the end of 最近的工程's title */}
+            <If when={!wide()}>
+              <View class="absolute right-0 top-0 z-10">
+                <SettingsGear />
+              </View>
             </If>
-            <View class="flex-1" />
-            <LanguagePick testID="launch-lang" />
-          </View>
-          <View class={wide() ? 'flex-row items-start gap-(--space-12)' : 'gap-(--space-10)'}>
             {/* left: who we are, then the ways in */}
             <View
               class={`gap-(--space-8) ${wide() ? 'w-96' : 'w-full'}`}
@@ -454,7 +471,7 @@ function Page() {
               testID="launch-side"
             >
               <>
-                <Section title={tr('launcher.recent')}>
+                <Section title={tr('launcher.recent')} action={wide() ? <SettingsGear /> : undefined}>
                   <If
                     when={all().length > 0}
                     else={
@@ -573,6 +590,7 @@ export function Launcher() {
     <If when={launching()}>
       <View class="absolute inset-0 bg-surface-container-low" testID="launcher">
         <Page />
+        <HomeSettings />
       </View>
     </If>
   );
