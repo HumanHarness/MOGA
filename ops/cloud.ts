@@ -43,7 +43,7 @@ export type CloudCard = {
   published: string | null;
   cover?: string;
 };
-export type OwnCard = CloudCard & { public: boolean; latest: string | null; latestSize: number; updated: string; created: string };
+export type OwnCard = CloudCard & { public: boolean; latest: string | null; latestSize: number; updated: string; created: string; space?: string };
 export type Progress = {
   onProgress?: (d: Download) => void;
   signal?: AbortSignal;
@@ -271,14 +271,15 @@ export type SaveResult = {
 
 /** Saves the project to the cloud: a new snapshot, only its owner sees it. force: save even when another computer
  * saved since this folder last matched the cloud (that save stays in the history). */
-export async function cloudSave(dir: string, name: string, o: Progress & { force?: boolean } = {}): Promise<SaveResult> {
+export async function cloudSave(dir: string, name: string, o: Progress & { force?: boolean; space?: string } = {}): Promise<SaveResult> {
   needAccount('saving to the cloud');
   const d = path.resolve(dir);
   let s = loadState(d);
   if (!s) {
+    // space: an organization of theirs keeps it (hub/orgs.ts), else their own
     const created = await call<{ id: string }>('/v1/projects', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, ...(o.space ? { space: o.space } : {}) }),
       headers: { ...authed(), 'content-type': 'application/json' },
     });
     s = { hub: hubUrl(), dir: d, project: created.id, base: null, baseFiles: {}, cache: {} };
@@ -322,9 +323,10 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
 }
 
 /** The person's cloud projects, what they use and may keep, and which of them are on this computer (dir). */
-export async function cloudProjects(): Promise<{ projects: (OwnCard & { dir?: string })[]; used: number; quota: number | null }> {
+export async function cloudProjects(space?: string): Promise<{ projects: (OwnCard & { dir?: string })[]; used: number; quota: number | null }> {
   needAccount('cloud projects');
-  const r = await call<{ projects: OwnCard[]; used: number; quota: number | null }>('/v1/me/projects', { headers: authed() });
+  const q = space ? `?space=${encodeURIComponent(space)}` : '';
+  const r = await call<{ projects: OwnCard[]; used: number; quota: number | null }>(`/v1/me/projects${q}`, { headers: authed() });
   const here = new Map<string, string>();
   try {
     for (const f of fs.readdirSync(path.join(home(), 'cloud'))) {
@@ -335,6 +337,18 @@ export async function cloudProjects(): Promise<{ projects: (OwnCard & { dir?: st
     // nothing bound yet
   }
   return { ...r, projects: r.projects.map((p) => (here.has(p.id) ? { ...p, dir: here.get(p.id) } : p)) };
+}
+
+/** Moves this folder's cloud project to another space: the person's own (their id) or an organization of theirs. */
+export async function cloudMove(dir: string, space: string): Promise<OwnCard> {
+  needAccount('moving a cloud project');
+  const s = loadState(path.resolve(dir));
+  if (!s) throw new Error('this project is not in the cloud yet: save it first (cloud_save)');
+  return call<OwnCard>(`/v1/projects/${encodeURIComponent(s.project)}/move`, {
+    method: 'POST',
+    body: JSON.stringify({ space }),
+    headers: { ...authed(), 'content-type': 'application/json' },
+  });
 }
 
 type Info = (CloudCard | OwnCard) & { snapshots?: { id: string; size: number; files: number; public: boolean; created: string }[] };

@@ -595,7 +595,7 @@ export type Published = { name: string; version: string; hash: string; latest?: 
 /** Sends a packed package to the Hub: private (in no list) unless its publisher is trusted, or with request, asked to be
  * listed. A bundle's video and sound go first, as pieces kept apart from the package (splitMedia); the package then
  * lists them, and its hash is the same. */
-export async function publish(packed: Uint8Array, o: { request?: boolean; private?: boolean } = {}): Promise<Published> {
+export async function publish(packed: Uint8Array, o: { request?: boolean; private?: boolean; space?: string } = {}): Promise<Published> {
   if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
   const { bytes, media } = splitMedia(packed);
   if (Object.keys(media).length) await sendPieces(media, readAny(bytes).remote);
@@ -614,6 +614,8 @@ export async function publish(packed: Uint8Array, o: { request?: boolean; privat
       'content-type': 'application/zip',
       ...(o.private ? { 'x-moga-visibility': 'private' } : {}),
       ...(o.request ? { 'x-moga-request': 'public' } : {}),
+      // a new package goes to this organization's space (hub/orgs.ts)
+      ...(o.space ? { 'x-moga-space': o.space } : {}),
       ...(Object.keys(placeholders).length ? { 'x-moga-placeholders': JSON.stringify(placeholders) } : {}),
     },
   });

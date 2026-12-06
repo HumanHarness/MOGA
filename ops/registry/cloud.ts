@@ -6,6 +6,7 @@ import * as cloud from '../cloud.ts';
 import * as sync from '../cloud-sync.ts';
 import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
+import { ORG_OPERATIONS } from './orgs.ts';
 
 export const CLOUD_OPERATIONS: Operation[] = [
   {
@@ -17,9 +18,12 @@ export const CLOUD_OPERATIONS: Operation[] = [
       "Save this whole project to the cloud (MOGA Hub): a snapshot only you see and can open on any computer you sign in on (cloud_open). Only files the cloud lacks are sent, so footage already saved is not sent again. Left out: out/, .git, node_modules, .env files; references and codebases linked from elsewhere on this computer are listed in outside, not uploaded. Each account keeps up to its quota (used, quota in bytes). When another computer saved this project since this folder last matched the cloud, the save is refused: cloud_pull brings that save in (or opens it beside this one when both changed), or force saves anyway (the other save stays in the cloud's history). Saving is not publishing: hub_publish { whole_project: true } puts a project on the Marketplace. Needs hub_sign_in.",
     input: {
       type: 'object',
-      properties: { force: { type: 'boolean', default: false, description: "Save even though another computer's save came in since" } },
+      properties: {
+        force: { type: 'boolean', default: false, description: "Save even though another computer's save came in since" },
+        space: { type: 'string', description: 'The first save only: an organization of yours (org_…, hub_orgs) to keep it, instead of your own space' },
+      },
     },
-    run: (ctx, i) => cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force }),
+    run: (ctx, i) => cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force, space: i.space }),
   },
   {
     name: 'cloud_pull',
@@ -92,9 +96,9 @@ export const CLOUD_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Your projects in the cloud: id, name, public (whether a snapshot is published, with title, license and opens), latest (the newest snapshot) and latestSize, updated, and dir when it is on this computer; with used and quota (bytes) for the whole account. Open one here with cloud_open <id>. Needs hub_sign_in.',
-    input: { type: 'object', properties: {} },
-    run: () => cloud.cloudProjects(),
+      'Your projects in the cloud: id, name, public (whether a snapshot is published, with title, license and opens), latest (the newest snapshot) and latestSize, updated, and dir when it is on this computer; with used and quota (bytes) for the whole account; space: one of your organizations (hub_orgs), or all for yours and theirs together. Open one here with cloud_open <id>. Needs hub_sign_in.',
+    input: { type: 'object', properties: { space: { type: 'string', description: 'An organization (org_…), or all' } } },
+    run: (_ctx, i) => cloud.cloudProjects(i.space),
   },
   {
     name: 'cloud_open',
@@ -125,4 +129,5 @@ export const CLOUD_OPERATIONS: Operation[] = [
     positional: ['id'],
     run: (_ctx, i) => cloud.deleteCloudProject(i.id),
   },
+  ...ORG_OPERATIONS,
 ];

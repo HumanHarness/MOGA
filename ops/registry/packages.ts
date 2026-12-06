@@ -409,6 +409,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         tags: PACKAGE_TAGS,
         request_public: { type: 'boolean', description: 'Ask MOGA to list it on the Marketplace (hub_request_public)' },
         private: { type: 'boolean', description: 'Keep it private even if you are a trusted publisher' },
+        space: { type: 'string', description: 'A new package: an organization of yours (org_…, hub_orgs) to own it, counted in its space' },
         preview: { type: 'boolean', default: true },
         item_covers: {
           type: 'boolean',
@@ -422,7 +423,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       if (i.media) {
         if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
         const packed = packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
-        const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private });
+        const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
         const warnings: string[] = [];
         const previews = i.preview !== false ? await publishMediaPreviews(ctx, r.hash, packed.items, warnings) : 0;
         return { ...r, file: packed.file, items: packed.items.length, previews, ...(warnings.length ? { warnings } : {}) };
@@ -436,7 +437,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         warnings?: string[];
         skipped?: unknown[];
       };
-      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private });
+      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
       const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
       const warnings = [...(packed.warnings ?? [])];
       let covered = 0;

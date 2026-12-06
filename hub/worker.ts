@@ -65,10 +65,6 @@ import {
   now,
   OWNER,
   serveImmutable,
-  SESSION,
-  may,
-  spaceOf,
-  whoIs,
   type Ctx,
   type Env,
   type Row,
@@ -93,6 +89,7 @@ import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from '.
 import { chunkSizes, projectRoute } from './projects.ts';
 import { session, syncPackages } from './space.ts';
 import { orgRoute } from './orgs.ts';
+import { may, SESSION, spaceOf, whoIs } from './who.ts';
 import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
@@ -537,12 +534,9 @@ async function token(env: Env, req: Request): Promise<Response> {
       .run();
   const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
   // the token names its person, whose own space keeps the session (space.ts): checking it later reads no D1
-  const token = SESSION.test(`mh_${w.id}.${secret}`) && env.SPACES ? `mh_${w.id}.${secret}` : `mh_${secret}`;
-  if (token.includes('.')) await session(env, w.id, 'login', await hex(token));
-  else
-    await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-      .bind(await hex(token), w.id, t, t)
-      .run();
+  const token = `mh_${w.id}.${secret}`;
+  if (!SESSION.test(token)) return fail(502, `the sign-in brought a user id the Hub does not read: ${w.id}`);
+  await session(env, w.id, 'login', await hex(token));
   return json({ token, user: await me(env, new URL(req.url), w.id) }, 200, 'no-store');
 }
 

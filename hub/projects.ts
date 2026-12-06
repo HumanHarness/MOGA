@@ -34,7 +34,8 @@ import { chunkSizes, link, orgAsk, spaceUsed, unlink } from './space.ts';
 import { ORG_ID, orgQuota } from './orgs.ts';
 
 export { chunkSizes };
-import { fail, imageType, json, MAX_COVER, may, now, OWNER, publisherOf, serveImmutable, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { may, whoIs } from './who.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const MAX_FILE = 2 * 1024 ** 3;

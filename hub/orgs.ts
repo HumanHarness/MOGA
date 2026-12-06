@@ -19,60 +19,20 @@
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
-import { fail, json, may, now, whoIs, type Env, type Who } from './base.ts';
-import { orgAsk, spaceUsed, type Member, type OrgProfile, type Role } from './space.ts';
+import { fail, json, now, type Env, type Role, type Who } from './base.ts';
+import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
+import { may, whoIs } from './who.ts';
+import { refreshOrgs, workos } from './workos.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
 /** How many people a free organization holds, open invitations included. */
 export const FREE_SEATS = 3;
 /** What each seat adds to an organization's quota. */
 export const SEAT_QUOTA = 5 * 1024 ** 3;
-/** How long a person's organizations are trusted before they are read from WorkOS again. */
-const STALE_MS = 10 * 60_000;
-
-type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
-
-/** Calls WorkOS's API with the Hub's key; null when the Hub has none (organizations are then not available). */
-async function workos<T>(env: Env, path: string, init: RequestInit = {}): Promise<T> {
-  const base = (env.WORKOS_API ?? 'https://api.workos.com').replace(/\/$/, '');
-  const r = await fetch(`${base}${path}`, {
-    ...init,
-    headers: { authorization: `Bearer ${env.WORKOS_API_KEY}`, 'content-type': 'application/json', ...(init.headers as Record<string, string>) },
-  });
-  const text = await r.text();
-  const b = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  if (!r.ok) throw new Error(`WorkOS: ${String(b.message ?? b.error_description ?? b.error ?? r.status)}`);
-  return b as T;
-}
-
 /** The quota of an organization's space. */
 export const orgQuota = (o: OrgProfile) => o.quota ?? o.seats * SEAT_QUOTA;
 
-/** A person's organizations: what their space says, read again from WorkOS when it is older than STALE_MS. */
-export async function freshOrgs(env: Env, user: string, orgs: Record<string, Role>, at: string | null): Promise<Record<string, Role>> {
-  if (!env.WORKOS_API_KEY || (at && Date.now() - Date.parse(at) < STALE_MS)) return orgs;
-  return refreshOrgs(env, user).catch(() => orgs);
-}
-
-/** Reads a person's memberships from WorkOS (an invitation they accepted is one), takes each role from its
- * organization's space, and keeps them in the person's space. */
-export async function refreshOrgs(env: Env, user: string): Promise<Record<string, Role>> {
-  const { data } = await workos<{ data: { id: string; organization_id: string; status: string }[] }>(
-    env,
-    `/user_management/organization_memberships?user_id=${encodeURIComponent(user)}&limit=100`,
-  );
-  const out: Record<string, Role> = {};
-  for (const m of data) {
-    const view = await orgAsk(env, m.organization_id, { op: 'org' });
-    // an organization of the same WorkOS account made elsewhere is not one of the Hub's
-    if (!view.org || view.org.owner === '') continue;
-    let me = view.members?.find((x) => x.user === user);
-    if (!me) me = (await orgAsk(env, m.organization_id, { op: 'member', user, role: 'member', membership: m.id })).members?.find((x) => x.user === user);
-    if (me) out[m.organization_id] = me.role;
-  }
-  await orgAsk(env, user, { op: 'orgs', set: out });
-  return out;
-}
+type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
 
 async function pendingInvitations(env: Env, org: string): Promise<Invitation[]> {
   const { data } = await workos<{ data: Invitation[] }>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}&limit=100`);

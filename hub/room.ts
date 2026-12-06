@@ -26,7 +26,8 @@
 import { applyAll, chunksOf, isBytes, type Applied, type Ask, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
-import { may, whoIs, type Env, type Who } from './base.ts';
+import { type Env, type Who } from './base.ts';
+import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */

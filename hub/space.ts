@@ -17,7 +17,9 @@
 // D1 stays the record of what each snapshot, room and package uses (who may read a chunk, what the sweep may delete).
 // A space that was never built, and every space once a day, is rebuilt from it, so a step that reached D1 and not the
 // space is put right.
-import { type Env } from './base.ts';
+import { type Env, type Role } from './base.ts';
+
+export type { Role };
 
 export type Item = { hash: string; size: number };
 type Row = Record<string, unknown>;
@@ -48,7 +50,6 @@ export type Ask =
   | { op: 'members'; list: { user: string; membership: string }[] }
   /** a person's organizations and their role in each (set: as just read from WorkOS) */
   | { op: 'orgs'; set?: Record<string, Role> };
-export type Role = 'owner' | 'admin' | 'member';
 export type OrgProfile = { name: string; owner: string; seats: number; quota: number | null; created: string };
 export type Member = { user: string; role: Role; membership: string | null };
 export type Answer = {

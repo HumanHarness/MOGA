@@ -8,6 +8,12 @@ import { createHash } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { session } from '../hub/space.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
 
 /** WorkOS's organizations, memberships and invitations, in memory. */
 const orgs = new Map<string, { id: string; name: string }>();
@@ -74,10 +80,12 @@ const env: Env = {
 const { server, url } = await serve(env);
 after(() => server.close());
 
+const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
+
 /** Signs a person in: their user row, and a session in their own space. */
 async function person(id: string, name: string, email: string) {
   await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, name, email).run();
-  const token = `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
+  const token = tokenOf(id);
   await session(env, id, 'login', createHash('sha256').update(token).digest('hex'));
   return async (path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; raw?: Uint8Array } = {}) => {
     const r = await fetch(`${url}${path}`, {
@@ -204,4 +212,25 @@ test('leaving, removing, and deleting an organization once it owns nothing', asy
   for (const x of projects) await ana(`/v1/projects/${x.id}`, { method: 'DELETE' });
   assert.deepEqual((await ana(`/v1/orgs/${org}`, { method: 'DELETE' })).body, { id: org, deleted: true });
   assert.deepEqual((await ana('/v1/me/orgs')).body.orgs, []);
+});
+
+test('the operations: an organization made, a project saved into it and moved out, as the Studio and agents ask', async () => {
+  process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  process.env.MOGA_HUB_URL = url;
+  delete process.env.MOGA_HUB_TOKEN;
+  fs.writeFileSync(path.join(process.env.MOGA_HOME, 'hub.json'), JSON.stringify({ hub: url, token: tokenOf('user_cy'), user: { id: 'user_cy', name: 'Cy' } }));
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, ctx);
+  const made = await run('hub_org_create', { name: 'Cy & Co' });
+  assert.deepEqual(
+    (await run('hub_orgs')).orgs.map((o: any) => [o.name, o.role]),
+    [['Cy & Co', 'owner']],
+  );
+  await run('cloud_save', { space: made.id });
+  const inOrg = await run('cloud_projects', { space: made.id });
+  assert.equal(inOrg.projects.length, 1);
+  assert.ok(inOrg.used > 0);
+  assert.equal((await run('cloud_move', { space: 'user_cy' })).space, 'user_cy');
+  assert.equal((await run('cloud_projects', { space: made.id })).used, 0);
+  assert.equal((await run('hub_org_invite', { id: made.id, email: 'dee@example.com' })).taken, 2);
 });

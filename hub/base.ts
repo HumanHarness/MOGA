@@ -10,9 +10,6 @@ type Stmt = {
   all<T = Row>(): Promise<{ results: T[] }>;
   run(): Promise<unknown>;
 };
-import { session, type Role } from './space.ts';
-import { freshOrgs } from './orgs.ts';
-
 export type D1 = { prepare(sql: string): Stmt; batch(s: Stmt[]): Promise<unknown> };
 type Obj = { arrayBuffer(): Promise<ArrayBuffer>; body?: ReadableStream; size?: number };
 export type R2 = {
@@ -66,43 +63,10 @@ export const hexBytes = async (b: Uint8Array) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>))].map((x) => x.toString(16).padStart(2, '0')).join('');
 export const hex = (s: string) => hexBytes(new TextEncoder().encode(s));
 
-/** Who is asking: their id, whether they are MOGA itself, and the organizations they belong to with their role in each. */
+export type Role = 'owner' | 'admin' | 'member';
+/** Who is asking: their id, whether they are MOGA itself, and the organizations they belong to with their role in each
+ * (who.ts says who). */
 export type Who = { id: string; admin: boolean; orgs?: Record<string, Role> };
-
-/** Whether `who` may act for what `owner` owns: their own, an organization's they belong to (with at least `least`'s
- * role), or anything for MOGA. */
-export function may(who: Who | null, owner: string | null | undefined, least: Role = 'member'): boolean {
-  if (!who || !owner) return !!who?.admin;
-  if (who.admin || owner === who.id) return true;
-  const role = who.orgs?.[owner];
-  return !!role && RANK[role] >= RANK[least];
-}
-const RANK: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
-
-/** The space a new project or package goes to: x-moga-space (an organization's id), else the person's own. */
-export const spaceOf = (req: Request, who: Who) => req.headers.get('x-moga-space') || who.id;
-
-/** A session token: `mh_<user id>.<secret>` names whose space keeps it; an older one (`mh_<secret>`) is in D1. */
-export const SESSION = /^mh_(user_[A-Za-z0-9]+)\.[0-9a-f]{64}$/;
-
-/** Who is asking: MOGA itself (its admin token), someone signed in (a session token), or nobody. A session is checked
- * in its person's own space (space.ts), so asking reads no D1. */
-export async function whoIs(req: Request, env: Env): Promise<Who | null> {
-  const auth = req.headers.get('authorization') ?? '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  if (!token) return null;
-  if (env.HUB_ADMIN_TOKEN && token === env.HUB_ADMIN_TOKEN) return { id: 'moga', admin: true };
-  const h = await hex(token);
-  const user = SESSION.exec(token)?.[1];
-  if (user && env.SPACES) {
-    const s = await session(env, user, 'session', h);
-    if (!s.ok) return null;
-    return { id: user, admin: false, orgs: await freshOrgs(env, user, s.orgs ?? {}, s.orgsAt ?? null) };
-  }
-  // a session from before spaces kept them: read in D1 until its person signs in again
-  const s = await env.DB.prepare(`SELECT user_id FROM sessions WHERE token_hash = ?`).bind(h).first<{ user_id: string }>();
-  return s ? { id: s.user_id, admin: false } : null;
-}
 
 export const MAX_COVER = 2 * 1024 * 1024;
 /** The picture's type from its first bytes: PNG, JPEG or WebP, or '' for anything else. */

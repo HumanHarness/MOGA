@@ -19,7 +19,8 @@
 import { checkMediaInfo, MEDIA_EXTENSIONS, MEDIA_FILE_TYPES, MEDIA_USES, mediaTypeOf, type MediaInfo } from '../ops/media-meta.ts';
 import { BUNDLE_KINDS, CHUNK, isMediaName, type PackageItem } from '../ops/package-format.ts';
 import { itemUrl } from './registry.ts';
-import { cors, fail, json, MAX_COVER, may, OWNER, type Env, type Who } from './base.ts';
+import { cors, fail, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
+import { may } from './who.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 
 /** A media item's type in SQL: as its manifest says, else from its name's extension (a bundle's media packed before

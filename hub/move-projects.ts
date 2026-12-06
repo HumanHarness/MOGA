@@ -27,7 +27,8 @@ import {
   type ProjectManifest,
   type Remote,
 } from '../ops/package-format.ts';
-import { fail, json, now, whoIs, type Env, type Row } from './base.ts';
+import { fail, json, now, type Env, type Row } from './base.ts';
+import { whoIs } from './who.ts';
 import { normaliseTags } from '../ops/tags.ts';
 import { refreshTags } from './tags.ts';
 

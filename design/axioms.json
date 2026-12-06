@@ -93,6 +93,7 @@
         "ops/package-format.ts",
         "ops/hub.ts",
         "ops/hub-review.ts",
+        "ops/hub-orgs.ts",
         "ops/cloud.ts",
         "ops/cloud-sync.ts",
         "ops/live-sync.ts",

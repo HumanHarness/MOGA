@@ -18,7 +18,8 @@
 //                                             package names; trust also marks their owners trusted           (MOGA)
 //   GET  /v1/admin/users?q=&limit=&offset=    people with what they keep, their quota and whether trusted   (MOGA)
 //   POST /v1/admin/users/<id> { trusted?, quota? }  mark someone trusted, or set what they may keep        (MOGA)
-import { avatarUrl, fail, json, may, now, OWNER, spaceOf, whoIs, type Env, type Row, type Who } from './base.ts';
+import { avatarUrl, fail, json, now, OWNER, type Env, type Row, type Who } from './base.ts';
+import { may, spaceOf, whoIs } from './who.ts';
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
 import { mb, quotaOf } from './projects.ts';
