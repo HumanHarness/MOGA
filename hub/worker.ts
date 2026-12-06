@@ -425,7 +425,6 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
     env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM downloads WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM download_visitors WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM module_loads WHERE name = ?`).bind(name),
     // favorites stay on each person's list, marked deleted, so a package that later takes the name is not kept by them
     env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),

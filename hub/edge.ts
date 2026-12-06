@@ -9,6 +9,8 @@ import worker, { type Env } from './worker.ts';
 export { Room } from './room.ts';
 // the spaces whose storage the Hub counts: the Durable Object class wrangler.jsonc binds as SPACES
 export { Space } from './space.ts';
+// each package's tally of downloads and module loads: the Durable Object class wrangler.jsonc binds as TALLIES
+export { Tally } from './tally.ts';
 import { reconcile } from './space.ts';
 
 let ready: Promise<void> | undefined;

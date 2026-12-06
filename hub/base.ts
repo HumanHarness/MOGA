@@ -43,6 +43,8 @@ export type Env = {
   ROOMS?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
   /** the spaces whose storage the Hub counts, one Durable Object per person (later per organization) (space.ts) */
   SPACES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  /** each package's tally of downloads and module loads, written to D1 once a minute (tally.ts) */
+  TALLIES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
 };
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 
