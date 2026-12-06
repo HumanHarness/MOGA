@@ -32,7 +32,7 @@ const srv = spawn('node', [path.join(REPO, 'cli/moga.ts'), 'serve', '--port', '8
 });
 const stopServer = () => {
   try {
-    process.kill(-srv.pid!, 'SIGTERM');
+    process.kill(-srv.pid!, 'SIGKILL');
   } catch {
     /* gone */
   }
@@ -57,12 +57,8 @@ try {
     .first()
     .click({ timeout: 3000 })
     .catch(() => {});
-  // the start screen lists the project by its folder, shortened when long: the newest one is this copy
-  await page
-    .getByText(dir)
-    .first()
-    .click({ timeout: 5000 })
-    .catch(() => page.getByText(path.basename(dir)).first().click());
+  // the start screen lists the project by its folder, cut short before its last part when long: matched by its start
+  await page.getByText(dir.slice(0, 40)).first().click();
   await page.locator('[data-testid="stage-ready"]').waitFor({ state: 'attached', timeout: 60000 });
   for (let i = 0; i < 6; i++) {
     const x = page.getByText(/^(下一步|开始|完成|跳过|知道了|好的|开始使用|不用了)$/).first();
@@ -136,3 +132,5 @@ try {
   stopServer();
   fs.rmSync(dir, { recursive: true, force: true });
 }
+// the server's output pipe would keep this process waiting
+process.exit(0);
