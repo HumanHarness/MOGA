@@ -127,7 +127,8 @@ class Capture {
     const done = new Promise<void>((resolve, reject) => this.asked.set(id, { onFrame, resolve, reject }));
     this.proc.stdin.write(JSON.stringify({ id, url, width, height, frames }) + '\n');
     return done.finally(() => {
-      if (!this.asked.size) this.idle = setTimeout(() => this.close(), IDLE_MS);
+      // unref: a CLI that baked ends at once
+      if (!this.asked.size) this.idle = setTimeout(() => this.close(), IDLE_MS).unref();
     });
   }
   close() {

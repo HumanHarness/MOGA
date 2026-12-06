@@ -26,8 +26,8 @@ func header(_ id: UInt32, _ n: UInt32, _ w: Int, _ h: Int, _ len: Int) -> Data {
 func send(_ parts: Data...) { writer.async { for p in parts { out.write(p) } } }
 
 let viewCount = max(1, Int(ProcessInfo.processInfo.environment["MOGA_CAPTURE_VIEWS"] ?? "4") ?? 4)
-/** Shown at a quarter of the composition's size: a smaller window, the same pixels in the snapshot. */
-let zoom = 0.25
+/** The page's zoom: its layout stays the composition's size, the window is this much of it (MOGA_CAPTURE_ZOOM). */
+let zoom = Double(ProcessInfo.processInfo.environment["MOGA_CAPTURE_ZOOM"] ?? "1") ?? 1
 
 final class View: NSObject, WKNavigationDelegate {
   let web: WKWebView
@@ -40,7 +40,8 @@ final class View: NSObject, WKNavigationDelegate {
     web.setValue(false, forKey: "drawsBackground")
     web.pageZoom = zoom
     window = NSWindow(
-      contentRect: NSRect(x: 40 + Double(slot) * 20, y: 80, width: 480, height: 270), styleMask: [.titled],
+      // borderless: a window larger than the screen keeps its size
+      contentRect: NSRect(x: 40 + Double(slot) * 20, y: 80, width: 480, height: 270), styleMask: [.borderless],
       backing: .buffered, defer: false)
     window.alphaValue = 0
     window.ignoresMouseEvents = true
