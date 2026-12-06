@@ -130,6 +130,7 @@ test/registry.test.ts
 test/reply-mentions.test.ts
 test/review.test.ts
 test/sample-package.test.ts
+test/sampler.test.ts
 test/scene-ci.test.ts
 test/search-words.test.ts
 test/send-keys.test.ts

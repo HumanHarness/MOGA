@@ -1,61 +1,149 @@
 // The keyframes of an element's own tab on the play bar, and the magnet for snapping to them. The keyframes sit on a row of their
-// own directly above the track, as wide as it so each stands over its moment, one diamond per moment and never two.
-// With a value picked (its chip), the row holds that value's keyframes alone, in its colour; with none, it follows the
-// value whose keyframe is nearest the playhead, its keyframes in its colour and the moments only other values have a
-// keyframe at small and muted, so it changes as the playhead moves (param-looks.ts keyRow). The diamond at the playhead
-// is larger and outlined. A press takes the playhead there; a diamond of the value followed held and dragged sideways
-// (past DRAG_PX; less is a press) moves that keyframe to another moment on a whole frame (set_param, once let go), never
-// past the value's keyframe before or after it, caught by the other keyframes and the playhead while snapping is on,
-// the playhead following it and the stage showing the keyframe's value there as it goes (tune). With a value picked,
-// its keyframes are edited here (key-edit.ts): a press picks one out, a second press opens its value (key-popover.tsx),
-// and a hollow diamond at the playhead adds one there. The magnet (SnapToggle) turns snapping on and off: dragging
-// time on the play bar stops at a keyframe near the pointer (snapTo).
-import { signal, View, type GestureResponderEvent } from 'nsh';
+// own directly above the track, as wide as it so each stands over its moment, one per moment and never two. With a
+// value picked (its chip), the row holds that value's keyframes alone, in its colour; with none, it follows the value
+// whose keyframe is nearest the playhead, its keyframes in its colour and the moments only other values have a
+// keyframe at small and muted, so it changes as the playhead moves (param-looks.ts rowPlan, rowFollows).
+//
+// The row is one canvas, drawn as a list too long to make a view of each is: only the moments between the bar's `from`
+// and `to` (the window it shows) are drawn, each by the room it has (param-looks.ts lookAt): a diamond where its
+// neighbours are 12 points away or more, a tick down to 3, and under that a band with the followed value's line in it,
+// where a camera path baked to a keyframe every frame is too dense to tell one from the next. The moments are worked out
+// once per change of the keyframes (rowPlanned) and drawn again only when the value followed, the window or the width
+// changes; what moves with the playhead (the moment at it, larger and outlined) is drawn on a canvas of its own over it.
+//
+// A press takes the nearest moment drawn within reach (pressedMoment: never its neighbour, however close they are) and
+// takes the playhead there; a diamond of the value followed held and dragged sideways (past DRAG_PX; less is a press)
+// moves that keyframe to another moment on a whole frame (set_param, once let go), never past the value's keyframe
+// before or after it, caught by the other keyframes and the playhead while snapping is on, the playhead following it and
+// the stage showing the keyframe's value there as it goes (tune).
+// With a value picked, its keyframes are edited here (key-edit.ts): a press picks one out, a second press opens its
+// value (key-popover.tsx), and a hollow diamond at the playhead adds one there. Each diamond drawn (a few dozen at most,
+// whatever the keyframes) has an empty view over it with its words and testID, for tests and screen readers. The
+// magnet (SnapToggle) turns snapping on and off: dragging time on the play bar stops at a keyframe near the pointer
+// (snapTo).
+import { Canvas, computed, signal, token, View, type CanvasRenderingContext2D, type GestureResponderEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { playhead, playing, stamp } from '../store';
-import { POINTER } from '../ui/cursors';
+import { POINTER, type Cursor } from '../ui/cursors';
 import { Hint, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { PARAM_LOOK } from '../ui/param-look';
 import { inContent } from '../ui/zoom';
 import { seek } from './feedback';
+import { tokenList } from './choices';
+import { layerFocus } from './layer-focus';
+import { samplerOf, tokenMap } from './curve-maths';
 import { addGhost, closeValue, focusMoved, focusedKey, ghost, pressKey } from './key-edit';
 import { KeyPopover } from './key-popover';
 import { tune, untune } from './preview-stage';
-import { DRAG_PX, keyDrag, type RowKey } from './param-looks';
-import { filtered, frameOf, lookOf, marks, moveStop, params, row, setParamsView, shown as valueOf, snapping, snapTo } from './params';
+import { DRAG_PX, keyDrag, lookAt, momentOnFrame, momentsIn, pressedMoment, rowKey, type RowKey, type RowLook } from './param-looks';
+import { filtered, frameOf, lookOf, marks, moveStop, params, rowFollowing, rowPlanned, setParamsView, shown as valueOf, snapping, snapTo } from './params';
 
 /** How near (px) a dragged moment has to come to a keyframe to be caught by it. */
 export const SNAP_PX = 8;
-/** A diamond's press target (px): at least 24, whatever the diamond's size. */
+/** A diamond's press target (px): at least 24, whatever the diamond's size; a press takes the nearest moment within
+ * half of it. */
 const HIT = 24;
+/** The row's height (points, h-7) and a diamond's half height at each size: the icon's diamond is 20/24 of its box. */
+const ROW_H = 28;
+const half = (size: number) => (size * 10) / 24;
 
-/** The row of keyframes over the play bar's track, on its clock (`from` to `to`), only in an element's tab with
- * keyframes. */
+/** The moments in the window, each with its place along the row and how it is drawn. */
+type Laid = { from: number; to: number; xs: Float64Array; looks: RowLook[] };
+
+/** The row of keyframes over the play bar's track, on its clock (`from` to `to`: the window it shows), only in an
+ * element's tab with keyframes. */
 export function KeyRow(props: { from: number; to: number }) {
   const width = signal(0);
   /** The keyframe being dragged (value and moment), and where it is now. */
   const drag = signal<{ name: string; t: number; to: number } | null>(null);
+  /** The moment under the pointer (its place in the plan), for its words and its highlight; -1: none. */
+  const hovered = signal(-1);
+  const cursor = signal<Cursor | undefined>(undefined);
   const span = () => props.to - props.from || 1;
   const x = (t: number) => ((t - props.from) / span()) * width();
-  const shown = () => row().keys.filter((k) => k.t >= props.from - 1e-3 && k.t <= props.to + 1e-3);
+  const plan = rowPlanned;
+  const follows = rowFollowing;
+  /** The moment on the playhead's frame (-1: none): the one thing on the row that follows the playhead. */
+  const here = computed(() => {
+    const p = params();
+    return p ? momentOnFrame(plan(), frameOf(playhead(), p.fps)) : -1;
+  });
+  /** The moments in the window, laid out: worked out again when the keyframes, the window or the width change. */
+  const laid = computed<Laid>(() => {
+    const pl = plan();
+    const [from, to] = momentsIn(pl, props.from, props.to);
+    const n = to - from;
+    const xs = new Float64Array(n);
+    for (let i = 0; i < n; i++) xs[i] = x(pl.ts[from + i]!);
+    // the room a moment has: the nearer of its neighbours, those just outside the window too
+    const looks: RowLook[] = [];
+    for (let i = 0; i < n; i++) {
+      const k = from + i;
+      const l = k > 0 ? xs[i]! - x(pl.ts[k - 1]!) : Infinity;
+      const r = k + 1 < pl.ts.length ? x(pl.ts[k + 1]!) - xs[i]! : Infinity;
+      looks.push(lookAt(Math.min(l, r)));
+    }
+    return { from, to, xs, looks };
+  });
+  const keyAt = (i: number) => {
+    const p = params();
+    return rowKey(plan(), i, follows(), p ? frameOf(playhead(), p.fps) : NaN);
+  };
   const names = (k: RowKey) => {
     const p = params();
     return k.names.map((n) => p?.params.find((x) => x.name === n)?.label ?? n).join('、');
   };
+  const label = (k: RowKey) => `${names(k)} · ${stamp(k.t - (params()?.start ?? 0))}`;
+  /** The diamonds drawn, a view each for tests and screen readers (only diamonds: at most one per 12 points). */
+  const diamonds = computed(() => {
+    const l = laid();
+    const out: RowKey[] = [];
+    for (let i = 0; i < l.looks.length; i++) if (l.looks[i] === 'diamond') out.push(rowKey(plan(), l.from + i, follows(), NaN));
+    return out;
+  });
+  /** The followed value's keyframes compiled, for its line inside a band. */
+  const tokens = computed(() => tokenMap(tokenList(layerFocus()?.composition ?? '')));
+  const followed = computed(() => {
+    const p = params();
+    const f = follows();
+    if (!p || !f) return null;
+    const x = p.params.find((v) => v.name === f);
+    return x?.stops && x.stops.every((s) => typeof s.v === 'number') ? { p, sm: samplerOf(x.stops, tokens()) } : null;
+  });
+  const inkOf = (name: string) => {
+    const p = params();
+    return p ? (token(PARAM_LOOK[lookOf(p, name)].ink) as string) : (token('primary') as string);
+  };
+
   let x0 = 0;
   let moved = false;
-  const grab = (k: RowKey) => (e: GestureResponderEvent) => {
+  /** What a press at x takes: the nearest moment drawn within reach, and how it is drawn there. */
+  const hitAt = (lx: number) => {
+    const i = pressedMoment(plan(), lx, x, HIT / 2);
+    const l = laid();
+    return i >= 0 ? { i, look: i >= l.from && i < l.to ? l.looks[i - l.from]! : ('band' as RowLook) } : null;
+  };
+  /** Whether the press is a diamond of the value followed, which a drag moves in time; and whether it is the value
+   * followed's at all. */
+  let draggable = false;
+  let pressedMine = false;
+  const grant = (e: GestureResponderEvent) => {
+    const h = hitAt(e.locationX);
+    if (!h) return;
+    const k = keyAt(h.i);
     x0 = inContent(e).pageX;
     moved = false;
+    draggable = k.mine && h.look === 'diamond';
     playing.set(false);
+    pressedMine = k.mine;
     drag.set({ name: k.name, t: k.t, to: k.t });
   };
   const move = (e: GestureResponderEvent) => {
     const d = drag();
     const p = params();
-    if (!d || !p) return;
+    if (!d || !p || !draggable) return;
     const dx = inContent(e).pageX - x0;
     // under DRAG_PX it is still a press
     if (!moved && Math.abs(dx) < DRAG_PX) return;
@@ -64,22 +152,23 @@ export function KeyRow(props: { from: number; to: number }) {
     const per = span() / Math.max(1, width());
     const raw = d.t + dx * per;
     const caught = snapping() && Math.abs(raw - playhead()) <= SNAP_PX * per ? playhead() : snapTo(raw, SNAP_PX * per, d.t);
-    const x = p.params.find((v) => v.name === d.name);
-    const ts = x?.stops?.map((s) => p.start + s.t) ?? [];
+    const val = p.params.find((v) => v.name === d.name);
+    const ts = val?.stops?.map((s) => p.start + s.t) ?? [];
     const to = keyDrag(ts, d.t, caught, p.fps, p.start, p.end);
     drag.set({ ...d, to });
     playhead.set(to);
     // the stage shows the keyframe where it is held: its value at the playhead, before anything is written
-    const held = x?.stops?.find((s) => frameOf(p.start + s.t, p.fps) === frameOf(d.t, p.fps));
-    if (x && held) tune(p.element, x.prop, held.v);
+    const held = val?.stops?.find((s) => frameOf(p.start + s.t, p.fps) === frameOf(d.t, p.fps));
+    if (val && held) tune(p.element, val.prop, held.v);
   };
   const release = () => {
     const d = drag();
     const p = params();
     drag.set(null);
     if (!d || !p) return;
-    // a press: with the value picked, picks the keyframe out (or opens its value); else takes the playhead there
-    if (!moved) return filtered() ? pressKey(d.name, d.t) : seek(d.t);
+    // a press: on the value followed with it picked, picks the keyframe out (or opens its value); else takes the
+    // playhead there
+    if (!moved) return pressedMine && filtered() ? pressKey(d.name, d.t) : seek(d.t);
     if (frameOf(d.to, p.fps) === frameOf(d.t, p.fps)) {
       untune();
       return seek(d.t);
@@ -95,70 +184,193 @@ export function KeyRow(props: { from: number; to: number }) {
     untune();
     seek(d.t);
   };
+  const hover = (lx: number) => {
+    const h = hitAt(lx);
+    hovered.set(h ? h.i : -1);
+    cursor.set(h ? POINTER : undefined);
+  };
+  const hoverLabel = () => {
+    const i = hovered();
+    if (i < 0 || i >= plan().moments.length) return '';
+    const k = keyAt(i);
+    return filtered() && k.here ? tr('preview.key_press_again', { what: label(k) }) : label(k);
+  };
   const ghostLabel = () => {
     const g = ghost();
     if (!g) return '';
     const v = valueOf(g.p, g.x);
     return tr('preview.key_add_here', { t: stamp(playhead() - g.p.start), v: typeof v === 'number' ? String(+v.toFixed(2)) : String(v ?? '') });
   };
-  const at = (k: RowKey) => {
+  const at = (k: { name: string; t: number }) => {
     const d = drag();
     return d && d.name === k.name && d.t === k.t ? d.to : k.t;
   };
+  /** The moment at the playhead as a diamond: worked out again only when the playhead reaches another moment. */
+  const hereKey = computed(() => {
+    const i = here();
+    return i >= 0 ? rowKey(plan(), i, follows(), plan().moments[i]!.frame) : null;
+  });
+
+  /** Everything but what follows the playhead: bands, ticks and diamonds in the window. */
+  const drawRow = (cx: CanvasRenderingContext2D, w: number) => {
+    cx.clearRect(0, 0, w, ROW_H);
+    const l = laid();
+    const pl = plan();
+    const f = follows();
+    const fInk = f ? inkOf(f) : (token('muted-foreground') as string);
+    const muted = token('muted-foreground') as string;
+    const d = drag();
+    cx.lineJoin = 'round';
+    cx.lineCap = 'round';
+    // a band over each run of moments too close to tell apart, with the followed value's line across it
+    let run = -1;
+    const band = (a: number, b: number) => {
+      const xa = Math.max(0, l.xs[a]! - 1),
+        xb = Math.min(w, l.xs[b]! + 1);
+      let mine = false;
+      for (let i = a; i <= b && !mine; i++) mine = f !== null && pl.moments[l.from + i]!.names.includes(f);
+      cx.fillStyle = mine ? fInk : muted;
+      cx.globalAlpha = 0.16;
+      cx.beginPath();
+      cx.roundRect(xa, 4, Math.max(2, xb - xa), ROW_H - 8, 4);
+      cx.fill();
+      cx.globalAlpha = 1;
+      const fl = followed();
+      const n = Math.max(1, Math.ceil(xb - xa));
+      if (!mine || !fl || n < 4) return;
+      const t = (px: number) => props.from + (px / Math.max(1, w)) * span() - fl.p.start;
+      const vs = fl.sm.sample(t(xa), t(xb), n);
+      let lo = Infinity,
+        hi = -Infinity;
+      for (const v of vs) {
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+      }
+      const y = (v: number) => ROW_H - 7 - ((v - lo) / (hi - lo || 1)) * (ROW_H - 14);
+      cx.strokeStyle = fInk;
+      cx.lineWidth = 1.25;
+      cx.globalAlpha = 0.9;
+      cx.beginPath();
+      cx.moveTo(xa, y(vs[0]!));
+      for (let j = 1; j <= n; j++) cx.lineTo(xa + ((xb - xa) * j) / n, y(vs[j]!));
+      cx.stroke();
+      cx.globalAlpha = 1;
+    };
+    for (let i = 0; i <= l.looks.length; i++) {
+      const inBand = i < l.looks.length && l.looks[i] === 'band';
+      if (inBand && run < 0) run = i;
+      if (!inBand && run >= 0) {
+        band(run, i - 1);
+        run = -1;
+      }
+    }
+    for (let i = 0; i < l.looks.length; i++) {
+      const look = l.looks[i]!;
+      if (look === 'band') continue;
+      const m = pl.moments[l.from + i]!;
+      const mine = f !== null && m.names.includes(f);
+      if (look === 'tick') {
+        cx.strokeStyle = mine ? fInk : muted;
+        cx.lineWidth = mine ? 1.5 : 1;
+        cx.globalAlpha = mine ? 0.9 : 0.6;
+        cx.beginPath();
+        cx.moveTo(l.xs[i]!, mine ? 7 : 10);
+        cx.lineTo(l.xs[i]!, ROW_H - (mine ? 7 : 10));
+        cx.stroke();
+        cx.globalAlpha = 1;
+        continue;
+      }
+      const k = rowKey(pl, l.from + i, f, NaN);
+      diamond(cx, d && d.name === k.name && d.t === k.t ? x(d.to) : l.xs[i]!, half(mine ? 14 : 10), mine ? fInk : muted);
+    }
+  };
+  /** What follows the playhead and the pointer: the moment at the playhead larger and outlined, the one under the
+   * pointer lit. */
+  const drawHere = (cx: CanvasRenderingContext2D, w: number) => {
+    cx.clearRect(0, 0, w, ROW_H);
+    const l = laid();
+    const h = hovered();
+    if (h >= l.from && h < l.to && l.looks[h - l.from] !== 'band') {
+      cx.fillStyle = token('accent') as string;
+      cx.beginPath();
+      cx.roundRect(l.xs[h - l.from]! - HIT / 2, 2, HIT, HIT, 4);
+      cx.fill();
+      // the diamond drawn under it again, over the highlight
+      const k = keyAt(h);
+      if (l.looks[h - l.from] === 'diamond' && !k.here)
+        diamond(cx, x(at(k)), half(k.mine ? 14 : 10), k.mine ? inkOf(k.name) : (token('muted-foreground') as string));
+    }
+    const k = hereKey();
+    if (!k) return;
+    const i = here();
+    const look = i >= l.from && i < l.to ? l.looks[i - l.from]! : null;
+    if (!look) return;
+    const xh = x(at(k));
+    if (look !== 'diamond') {
+      // too dense for a diamond: a tick of the playhead's moment, stronger than the rest
+      cx.strokeStyle = k.mine ? inkOf(k.name) : (token('muted-foreground') as string);
+      cx.lineWidth = 2.5;
+      cx.beginPath();
+      cx.moveTo(xh, 4);
+      cx.lineTo(xh, ROW_H - 4);
+      cx.stroke();
+      return;
+    }
+    if (!k.mine) return diamond(cx, xh, half(12), token('muted-foreground') as string);
+    diamond(cx, xh, half(18), inkOf(k.name));
+    // outlined, as the diamond icon draws it: a line 2/24 of its size
+    cx.strokeStyle = token('foreground') as string;
+    cx.lineWidth = 1.5;
+    path(cx, xh, half(18) - 0.75);
+    cx.stroke();
+  };
+
   return (
-    <If when={row().keys.length > 0}>
+    <If when={plan().moments.length > 0}>
       <View
         class="h-7 rounded-(--radius-sm) bg-surface-container"
+        style={{ cursor: cursor() }}
         onLayout={(e) => width.set(e.bounds.size.width)}
+        onStartShouldSetResponder={(e) => !!hitAt(e.locationX)}
+        onResponderGrant={grant}
+        onResponderMove={move}
+        onResponderRelease={release}
+        onResponderTerminate={cancel}
+        onMouseMove={(e) => hover(e.position.x)}
+        onMouseLeave={() => {
+          hovered.set(-1);
+          cursor.set(undefined);
+        }}
+        tooltip={<Hint off={!hoverLabel()}>{hoverLabel()}</Hint>}
         accessibilityLabel={tr('preview.keys_row')}
+        accessibilityValue={{ text: tr('preview.keys_count', { n: plan().moments.length }) }}
         testID="playbar-keys"
       >
-        {/* rows kept by moment and value, so the one held keeps the pointer while the playhead follows it */}
-        <Each of={shown()} key={(k) => `${k.frame}:${k.name}:${k.mine}`}>
-          {(k) => {
-            const p = () => params()!;
-            const label = () => `${names(k())} · ${stamp(k().t - p().start)}`;
-            const box = () => `absolute items-center justify-center rounded-(--radius-xs) hover:bg-accent ${k().here ? 'z-10' : ''}`;
-            const style = () => ({ left: x(at(k())) - HIT / 2, top: 2, width: HIT, height: HIT, cursor: POINTER });
-            return k().mine ? (
-              <View
-                class={box()}
-                style={style()}
-                onStartShouldSetResponder={() => true}
-                onResponderGrant={(e) => grab(k())(e)}
-                onResponderMove={move}
-                onResponderRelease={release}
-                onResponderTerminate={cancel}
-                accessibilityLabel={label()}
-                tooltip={<Hint>{filtered() && k().here ? tr('preview.key_press_again', { what: label() }) : label()}</Hint>}
-                testID={`playbar-key-${k().frame}`}
-              >
-                <View class="items-center justify-center" testID={`playbar-key-${k().frame}-${k().name}`}>
-                  <Icon name="diamond-filled" size={k().here ? 18 : 14} tone={PARAM_LOOK[lookOf(p(), k().name)].ink} />
-                  <If when={k().here}>
-                    <View
-                      class="absolute inset-0 items-center justify-center"
-                      testID={focusedKey() ? `playbar-key-${k().frame}-focus` : `playbar-key-${k().frame}-here`}
-                    >
-                      <Icon name="diamond" size={18} tone="foreground" />
-                    </View>
-                  </If>
-                </View>
-              </View>
-            ) : (
-              <Press
-                class={box()}
-                style={style()}
-                onPress={() => seek(k().t)}
-                accessibilityLabel={label()}
-                tooltip={<Hint>{label()}</Hint>}
-                testID={`playbar-key-${k().frame}`}
-              >
-                <Icon name="diamond-filled" size={k().here ? 12 : 10} tone="muted-foreground" />
-              </Press>
-            );
-          }}
+        <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx, size) => drawRow(cx, size.width)} testID="playbar-keys-canvas" />
+        <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx, size) => drawHere(cx, size.width)} />
+        {/* each diamond drawn, as an empty view over it: its words for screen readers, its testID for tests */}
+        <Each of={diamonds()} key={(k) => `${k.frame}:${k.name}:${k.mine}`}>
+          {(k) => (
+            <View
+              class="absolute"
+              style={{ left: x(at(k())) - HIT / 2, top: 2, width: HIT, height: HIT, pointerEvents: 'none' }}
+              accessibilityLabel={label(k())}
+              testID={`playbar-key-${k().frame}`}
+            >
+              <If when={k().mine}>
+                <View class="absolute inset-0" testID={`playbar-key-${k().frame}-${k().name}`} />
+              </If>
+            </View>
+          )}
         </Each>
+        {/* the moment at the playhead, however it is drawn */}
+        <If when={hereKey()}>
+          <View
+            class="absolute"
+            style={{ left: x(at(hereKey()!)) - HIT / 2, top: 2, width: HIT, height: HIT, pointerEvents: 'none' }}
+            testID={focusedKey() ? `playbar-key-${hereKey()!.frame}-focus` : `playbar-key-${hereKey()!.frame}-here`}
+          />
+        </If>
         {/* the picked value has no keyframe at the playhead: a hollow diamond there adds one (key-edit.ts) */}
         <If when={ghost() && playhead() >= props.from - 1e-3 && playhead() <= props.to + 1e-3}>
           <Press
@@ -178,6 +390,25 @@ export function KeyRow(props: { from: number; to: number }) {
       </View>
     </If>
   );
+}
+
+/** A diamond's outline at x, centred on the row, `r` from its centre to each point, its corners rounded as the icon's. */
+function path(cx: CanvasRenderingContext2D, x: number, r: number) {
+  const y = ROW_H / 2;
+  cx.beginPath();
+  cx.moveTo(x, y - r);
+  cx.lineTo(x + r, y);
+  cx.lineTo(x, y + r);
+  cx.lineTo(x - r, y);
+  cx.closePath();
+}
+function diamond(cx: CanvasRenderingContext2D, x: number, r: number, ink: string) {
+  cx.fillStyle = ink;
+  cx.strokeStyle = ink;
+  cx.lineWidth = 1.2;
+  path(cx, x, r - 0.6);
+  cx.fill();
+  cx.stroke();
 }
 
 /** The magnet in an element's tab with keyframes: turns snapping on and off. */

@@ -34,6 +34,10 @@ export const trackBox = signal({ x: 0, w: 0, d: 1 });
 /** The stretch the bar runs over: a layer's tab its element's, else the whole composition (`d` seconds). */
 export const barFrom = () => layerSpan()?.from ?? 0;
 export const barEnd = (d: number) => Math.max((layerSpan()?.to ?? d) - 1 / 30, barFrom() + 0.01);
+/** The window of time the preview's bar and what lines up with it (the keyframe row, the curve area) show, on the
+ * composition's clock. Its widest is the bar's whole stretch, which is all it is for now: a zoom narrows it, and
+ * everything drawn along the bar draws only what falls inside it (and a margin), so what is outside costs nothing. */
+export const viewRange = () => ({ from: barFrom(), to: barEnd(trackBox().d) });
 
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);

@@ -12,7 +12,7 @@ import { LABELS, type Label } from '../ui/labels';
 import type { Tokens } from '../../core/types.ts';
 import { layerFocus } from './layer-focus';
 import { nowOf } from './param-now';
-import { keyRow, paramLooks } from './param-looks';
+import { paramLooks, rowFollows, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
@@ -184,35 +184,53 @@ export const filtered = scopedComputed(() => {
   return p && n && p.params.some((x) => x.name === n && x.stops?.length) ? n : null;
 });
 
-/** The keyframes the play bar steps through and snaps to, on the composition's clock: the picked value's, or every
- * value's. */
+/** The keyframes the play bar steps through and snaps to, on the composition's clock, in time order: the picked
+ * value's, or every value's. */
 export const marks = scopedComputed(() => {
   const p = params();
   if (!p || !layerFocus()) return [];
   const only = filtered();
   return keyed(p)
     .filter((x) => !only || x.name === only)
-    .flatMap((x) => x.stops!.map((s) => ({ name: x.name, t: p.start + s.t })));
+    .flatMap((x) => x.stops!.map((s) => ({ name: x.name, t: p.start + s.t })))
+    .sort((a, b) => a.t - b.t);
 });
-/** The play bar's keyframe row at the playhead: the value it follows (the picked one, or the one whose keyframe is
- * nearest), and one diamond per moment (param-looks.ts keyRow). */
-const NO_ROW: ReturnType<typeof keyRow> = { follows: null, keys: [] };
-export const row = scopedComputed(() => {
+/** The play bar's keyframe row (param-looks.ts rowPlan): its moments, one per frame, worked out once each time the
+ * keyframes or the value picked change, never as the playhead moves. */
+const NO_PLAN = rowPlan([], null, 30);
+export const rowPlanned = scopedComputed(() => {
   const p = params();
-  if (!p || !layerFocus()) return NO_ROW;
-  const ks = keyed(p).map((x) => ({ name: x.name, ts: x.stops!.map((s) => p.start + s.t) }));
-  return keyRow(ks, filtered(), playhead(), p.fps);
+  if (!p || !layerFocus()) return NO_PLAN;
+  return rowPlan(
+    keyed(p).map((x) => ({ name: x.name, ts: x.stops!.map((s) => p.start + s.t) })),
+    filtered(),
+    p.fps,
+  );
 });
-/** A moment dragged to on the play bar, caught by the nearest keyframe within `reach` seconds while snapping is on. */
+/** The value the keyframe row follows at the playhead: the picked one, or the one whose keyframe is nearest (a binary
+ * search per value). It changes, and the row is drawn again, only when another value's keyframe becomes the nearest. */
+export const rowFollowing = scopedComputed(() => rowFollows(rowPlanned(), playhead()));
+/** A moment dragged to on the play bar, caught by the nearest keyframe within `reach` seconds while snapping is on
+ * (the keyframes in time order, found by binary search). */
 export function snapTo(t: number, reach: number, skip?: number): number {
   if (!snapping()) return t;
+  const ms = marks();
+  let lo = 0,
+    hi = ms.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (ms[m]!.t < t - reach) lo = m + 1;
+    else hi = m;
+  }
   let best = t,
     d = reach;
-  for (const m of marks())
+  for (let i = lo; i < ms.length && ms[i]!.t <= t + reach; i++) {
+    const m = ms[i]!;
     if (m.t !== skip && Math.abs(m.t - t) <= d) {
       d = Math.abs(m.t - t);
       best = m.t;
     }
+  }
   return best;
 }
 

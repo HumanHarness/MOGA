@@ -7,7 +7,8 @@
 // value last tuned on it (the `tune` the Studio sent the stage last, on its own or with a load; runtime/props.ts draws
 // it, test/value-tune.test.ts), else the document's keyframe there; then `test.probe`, counted up once both are written.
 // F10 writes the same element with a baked angle of 600 keyframes, one every 4 frames (params-sync.test.tsx), and F11
-// deletes that.
+// deletes that. F9 writes a dense one: a minute of an angle keyframed every second frame and a size keyframed on
+// the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
 import { keymap, Storage } from 'nsh';
 import { op } from '../api';
 import { st } from '../features/preview-stage';
@@ -128,6 +129,28 @@ const BAKED = {
   ],
 };
 
+/** A minute at 30 fps: the angle keyframed on every even frame, the size on every odd one. */
+const dense = (name: string, every: number, from: number, v: (k: number) => number) =>
+  Array.from({ length: Math.floor((1800 - from) / every) - 1 }, (_, k) => ({
+    prop: `param:${name}`,
+    from: v(k),
+    to: v(k + 1),
+    at: (from + k * every) / 30,
+    dur: every / 30,
+    ease: { bezier: [0.33, 0, 0.67, 1] },
+  }));
+const DENSE = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '密集的关键帧', duration: 60 },
+  elements: [
+    {
+      ...DEMO.elements[0]!,
+      end: 60,
+      anim: [...dense('angle', 2, 0, (k) => 180 + 150 * Math.sin(k / 40)), ...dense('size', 2, 1, (k) => 420 + 200 * Math.cos(k / 70))],
+    },
+  ],
+};
+
 keymap.bind(
   {
     f10: () =>
@@ -135,13 +158,18 @@ keymap.bind(
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-baked##spinner' })),
     f11: () => void op('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
+    f9: () =>
+      void op('put_composition', { name: 'params-dense', composition: DENSE })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-dense##spinner' })),
     f6: () =>
       void op('put_composition', { name: 'params-demo', composition: DEMO })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' }))
         .then(watchStage),
     // the project is shared with the other tests: the composition goes when the test is done
-    f7: () => void op('delete_composition', { name: 'params-demo' }).then(() => loadProject()),
+    f7: () =>
+      void Promise.all(['params-demo', 'params-dense'].map((name) => op('delete_composition', { name }).catch(() => undefined))).then(() => loadProject()),
     f8: () => {
       watchStage();
       void Promise.all([
