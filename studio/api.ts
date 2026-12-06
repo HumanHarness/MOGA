@@ -1,4 +1,5 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
+import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
 import { here, scoped, scopedComputed, type Win } from './scope';
@@ -46,6 +47,7 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
     if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself
     if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
+    afterOp(name);
     return body.result;
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that

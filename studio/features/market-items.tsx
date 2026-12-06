@@ -16,6 +16,7 @@ import { concentric } from '../ui/shape';
 import { CircularProgress } from '../ui/progress';
 import { LOOK } from '../ui/labels';
 import { op } from '../api';
+import { ask as cachedAsk, kept } from '../query';
 import { mode, refresh, tell } from '../store';
 import { bind, here } from '../scope';
 import { importFromHub, importItemFromHub } from './imports';
@@ -84,23 +85,31 @@ async function searchItems(m: Items, next = false) {
   const ask = next ? m.asked.n : ++m.asked.n;
   const offset = next ? (m.found()?.length ?? 0) : 0;
   const f = m.filter();
-  try {
-    const r = await op<{ items: HubItem[] }>('hub_items', {
-      ...(isMediaFilter(f) ? { kind: 'media', ...MEDIA_FILTERS[f] } : f === 'any' ? {} : { kind: f }),
-      query: m.q().trim(),
-      sort: m.sort(),
-      limit: m.limit,
-      ...(offset ? { offset } : {}),
-    });
-    if (ask !== m.asked.n) return;
+  const input = {
+    ...(isMediaFilter(f) ? { kind: 'media', ...MEDIA_FILTERS[f] } : f === 'any' ? {} : { kind: f }),
+    query: m.q().trim(),
+    sort: m.sort(),
+    limit: m.limit,
+    ...(offset ? { offset } : {}),
+  };
+  // kept in the Studio's cache by what it was asked with (query.ts): the same chip again shows at once
+  const key = ['hub_items', JSON.stringify(input)];
+  const show = (r: { items: HubItem[] }) => {
     m.failed.set('');
     const had = next ? (m.found() ?? []) : [];
     const seen = new Set(had.map(keyOf));
     m.found.set([...had, ...r.items.filter((i) => !seen.has(keyOf(i)) && !!seen.add(keyOf(i)))]);
     m.more.set(r.items.length === m.limit);
+  };
+  const before = next ? undefined : kept<{ items: HubItem[] }>(key);
+  if (before) show(before);
+  try {
+    const r = await cachedAsk(key, () => op<{ items: HubItem[] }>('hub_items', input));
+    if (ask !== m.asked.n) return;
+    show(r);
   } catch (e) {
     if (ask !== m.asked.n) return;
-    if (next) return m.more.set(false);
+    if (next || before) return m.more.set(false);
     m.found.set([]);
     m.more.set(false);
     m.failed.set((e as Error).message);

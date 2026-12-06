@@ -24,6 +24,7 @@ import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { CardSkeleton } from '../ui/skeleton';
+import { ask as cachedAsk, kept } from '../query';
 import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
 import { goTo } from './projects';
 import { filterLabel, hasLook, isItemFilter, isMediaFilter, kindIcon, kindLabel, type PackageFilter } from './package-kinds';
@@ -112,26 +113,33 @@ async function searchOnline(o: Online, q: string, next = false) {
   if (isMediaFilter(o.kind()) || isItemFilter(o.kind())) return;
   const ask = next ? o.asked.n : ++o.asked.n;
   const offset = next ? (o.found()?.length ?? 0) : 0;
-  try {
-    const words = q.trim().toLowerCase();
-    const r = o.favs()
+  const words = q.trim().toLowerCase();
+  // each page is kept in the Studio's cache (query.ts) by what it was asked with: the same search again shows its
+  // first page at once, and asks the Hub only once that is older than a minute
+  const [key, read] = o.favs()
+    ? ([['hub_favorites'], () => op<{ favorites: { title: string; package?: HubCard }[] }>('hub_favorites')] as const)
+    : o.mine()
+      ? ([['hub_mine', o.space()], () => op<{ packages: HubCard[] }>('hub_mine', o.space() ? { space: o.space() } : {})] as const)
+      : ([
+          ['hub_search', q.trim(), o.limit, offset, o.sort(), searchKind(o.kind()) ?? '', o.tag()],
+          () =>
+            op<{ packages: HubCard[] }>('hub_search', {
+              query: q.trim(),
+              limit: o.limit,
+              ...(offset ? { offset } : {}),
+              ...(o.sort() === 'updated' ? {} : { sort: o.sort() }),
+              ...(searchKind(o.kind()) ? { kind: searchKind(o.kind()) } : {}),
+              ...(o.tag() ? { tag: o.tag() } : {}),
+            }),
+        ] as const);
+  // what one keeps, matching the words: a package taken off the Hub has no card left to show
+  const packagesOf = (r: { packages: HubCard[] } | { favorites: { title: string; package?: HubCard }[] }) =>
+    'favorites' in r
       ? {
-          // what one keeps, matching the words: a package taken off the Hub has no card left to show
-          packages: (await op<{ favorites: { title: string; package?: HubCard }[] }>('hub_favorites')).favorites
-            .filter((f) => !!f.package && (!words || `${f.package.name} ${f.title}`.toLowerCase().includes(words)))
-            .map((f) => f.package!),
+          packages: r.favorites.filter((f) => !!f.package && (!words || `${f.package.name} ${f.title}`.toLowerCase().includes(words))).map((f) => f.package!),
         }
-      : o.mine()
-        ? await op<{ packages: HubCard[] }>('hub_mine', o.space() ? { space: o.space() } : {})
-        : await op<{ packages: HubCard[] }>('hub_search', {
-            query: q.trim(),
-            limit: o.limit,
-            ...(offset ? { offset } : {}),
-            ...(o.sort() === 'updated' ? {} : { sort: o.sort() }),
-            ...(searchKind(o.kind()) ? { kind: searchKind(o.kind()) } : {}),
-            ...(o.tag() ? { tag: o.tag() } : {}),
-          });
-    if (ask !== o.asked.n) return;
+      : r;
+  const show = (r: { packages: HubCard[] }) => {
     o.failed.set('');
     const got = o.mine() ? r.packages.filter((c) => shows(o.kind(), c)) : r.packages;
     const had = next ? (o.found() ?? []) : [];
@@ -139,9 +147,16 @@ async function searchOnline(o: Online, q: string, next = false) {
     const seen = new Set(had.map((c) => c.name));
     o.found.set([...had, ...got.filter((c) => !seen.has(c.name))]);
     o.more.set(!o.mine() && !o.favs() && r.packages.length === o.limit);
+  };
+  const before = next ? undefined : kept<Parameters<typeof packagesOf>[0]>(key);
+  if (before) show(packagesOf(before));
+  try {
+    const r = packagesOf(await cachedAsk(key, read as () => Promise<Parameters<typeof packagesOf>[0]>));
+    if (ask !== o.asked.n) return;
+    show(r);
   } catch (e) {
     if (ask !== o.asked.n) return;
-    if (next) return o.more.set(false);
+    if (next || before) return o.more.set(false);
     o.found.set([]);
     o.more.set(false);
     o.failed.set((e as Error).message);

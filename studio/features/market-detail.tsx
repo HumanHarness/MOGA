@@ -12,6 +12,7 @@ import { Chip } from '../ui/chip';
 import { CircularProgress } from '../ui/progress';
 import { radius } from '../ui/shape';
 import { op } from '../api';
+import { ask as cachedAsk, kept as keptAnswer } from '../query';
 import { uiLocale } from '../store';
 import { here } from '../scope';
 import { account, Avatar, requireSignIn } from './account';
@@ -33,7 +34,7 @@ const kept = signal<Set<string> | null>(null);
 async function loadKept() {
   if (!account()) return kept.set(null);
   try {
-    const r = await op<{ favorites: { name: string }[] }>('hub_favorites');
+    const r = await cachedAsk(['hub_favorites'], () => op<{ favorites: { name: string }[] }>('hub_favorites'));
     kept.set(new Set(r.favorites.map((f) => f.name)));
   } catch {
     kept.set(null);
@@ -98,9 +99,12 @@ export function MarketDetail(props: { o: Online; open: Signal<HubCard | null>; o
       favorites.set(null);
       if (!holds()) return;
       const w = here();
-      void op<{ items?: Omit<HubItem, 'package'>[] }>('hub_info', { name }).then(
+      // a package's page opened again shows its items at once (query.ts)
+      const known = keptAnswer<{ items?: Omit<HubItem, 'package'>[] }>(['hub_info', name]);
+      if (known) items.set((known.items ?? []).map((i) => ({ ...i, package: c() }) as HubItem));
+      void cachedAsk(['hub_info', name], () => op<{ items?: Omit<HubItem, 'package'>[] }>('hub_info', { name })).then(
         (r) => w.run(() => props.open()?.name === name && items.set((r.items ?? []).map((i) => ({ ...i, package: c() }) as HubItem))),
-        () => w.run(() => items.set([])),
+        () => w.run(() => known || items.set([])),
       );
     });
   });

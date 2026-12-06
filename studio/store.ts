@@ -1,4 +1,5 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
+import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
@@ -578,18 +579,14 @@ export const focusRef = (): Ref | null => {
 /** Every model a conversation can answer with, by who serves it (list_agent_models): asked once the chat opens, and
  * again as the menu opens when what it knows is a minute old (Claude Code and Codex take seconds to answer). */
 export const agentModels = signal<ModelGroup[] | null>(null);
-let modelsAt = 0;
-let modelsAsking: Promise<void> | null = null;
-export function loadAgentModels(force = false) {
-  if (modelsAsking || (!force && agentModels() && Date.now() - modelsAt < 60000)) return modelsAsking ?? Promise.resolve();
-  modelsAsking = op<{ groups: ModelGroup[] }>('list_agent_models')
-    .then((r) => {
-      agentModels.set(r.groups);
-      modelsAt = Date.now();
-    })
-    .catch(() => agentModels.set(agentModels() ?? []))
-    .finally(() => (modelsAsking = null));
-  return modelsAsking;
+/** Through the Studio's cache (query.ts): asked once however many ask at the same time, and again only once a minute
+ * old; `force` asks now (a provider just connected). */
+export function loadAgentModels(force = false): Promise<void> {
+  if (force) void queries.invalidateQueries({ queryKey: ['list_agent_models'], refetchType: 'none' });
+  return cachedAsk(['list_agent_models'], () => op<{ groups: ModelGroup[] }>('list_agent_models')).then(
+    (r) => agentModels.set(r.groups),
+    () => agentModels.set(agentModels() ?? []),
+  );
 }
 
 export async function loadChats() {
