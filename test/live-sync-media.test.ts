@@ -11,7 +11,7 @@ import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
 import type { Env } from '../hub/worker.ts';
 import { RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
-import { usage } from '../hub/projects.ts';
+import { keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
 import { LiveSync, type MediaMover, type Socket } from '../ops/live-sync.ts';
 import { fetchBytes, uploadFile } from '../ops/cloud.ts';
@@ -52,16 +52,7 @@ function memoryRoom() {
       if (applied) log.push(structuredClone(applied));
     },
     since: async (rev) => log.filter((a) => a.rev > rev),
-    bytes: async (added, gone) => {
-      for (const h of added)
-        await env.DB.prepare(
-          `INSERT INTO room_chunks (project, hash, deleted_at) VALUES (?, ?, NULL) ON CONFLICT (project, hash) DO UPDATE SET deleted_at = NULL`,
-        )
-          .bind(ROOM, h)
-          .run();
-      for (const h of gone)
-        await env.DB.prepare(`UPDATE room_chunks SET deleted_at = ? WHERE project = ? AND hash = ?`).bind(new Date().toISOString(), ROOM, h).run();
-    },
+    bytes: (added, gone) => keepRoomBytes(env, ROOM, added, gone),
   });
   const joined = new Set<Socket>();
   let chain = Promise.resolve();

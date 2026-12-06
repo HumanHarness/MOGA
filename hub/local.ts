@@ -6,6 +6,7 @@ import * as esbuild from 'esbuild';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import worker, { type D1, type Env, type R2 } from './worker.ts';
+import { SpaceCore, type Ask } from './space.ts';
 
 const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
 
@@ -37,8 +38,41 @@ export function r2(): R2 & { keys: () => string[] } {
   };
 }
 
+/** The spaces as Durable Objects would keep them: one SQLite database in memory per space. */
+export function spaces(): NonNullable<Env['SPACES']> {
+  const all = new Map<string, SpaceCore>();
+  const open = () => {
+    const db = new DatabaseSync(':memory:');
+    return new SpaceCore({
+      all: (q, ...a) => db.prepare(q).all(...(a as never[])) as Record<string, unknown>[],
+      tx: (fn) => {
+        db.exec('BEGIN');
+        try {
+          const r = fn();
+          db.exec('COMMIT');
+          return r;
+        } catch (e) {
+          db.exec('ROLLBACK');
+          throw e;
+        }
+      },
+    });
+  };
+  return {
+    idFromName: (name) => name,
+    get: (id) => ({
+      fetch: async (req) => {
+        const name = String(id);
+        if (!all.has(name)) all.set(name, open());
+        return Response.json(all.get(name)!.answer((await req.json()) as Ask));
+      },
+    }),
+  };
+}
+
 /** Serves the Worker on 127.0.0.1 (port 0 picks a free one); `pending` holds its waitUntil work. */
 export async function serve(env: Env, port = 0) {
+  env.SPACES ??= spaces();
   const pending: Promise<unknown>[] = [];
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];

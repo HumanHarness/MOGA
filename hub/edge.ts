@@ -7,6 +7,9 @@ import worker, { type Env } from './worker.ts';
 
 // live sync's rooms: the Durable Object class wrangler.jsonc binds as ROOMS
 export { Room } from './room.ts';
+// the spaces whose storage the Hub counts: the Durable Object class wrangler.jsonc binds as SPACES
+export { Space } from './space.ts';
+import { reconcile } from './space.ts';
 
 let ready: Promise<void> | undefined;
 const BUILD = {
@@ -20,4 +23,6 @@ const BUILD = {
 
 export default {
   fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...env, BUILD }, ctx),
+  // once a day (wrangler.jsonc triggers): every space rebuilt from D1
+  scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => ctx.waitUntil(reconcile(env)),
 };

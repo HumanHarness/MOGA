@@ -88,6 +88,7 @@ import {
 } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
+import { syncPackages } from './space.ts';
 import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
@@ -389,7 +390,9 @@ async function yank(env: Env, req: Request, who: Who, name: string, version: str
   await env.DB.prepare(`UPDATE versions SET state = 'yanked', reason = ? WHERE name = ? AND version = ?`)
     .bind(reason || null, name, version)
     .run();
-  return json({ name, version, state: 'yanked', latest: await refreshLatest(env, name) }, 200, 'no-store');
+  const latest = await refreshLatest(env, name);
+  await syncPackages(env, p?.owner);
+  return json({ name, version, state: 'yanked', latest }, 200, 'no-store');
 }
 
 /** Only a package's publisher (or MOGA) may unlist, relist or delete it. */
@@ -416,7 +419,7 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
   const { results } = await env.DB.prepare(`SELECT hash, previews, items FROM versions WHERE name = ?`)
     .bind(name)
     .all<{ hash: string; previews: string | null; items: string | null }>();
-  const c = await env.DB.prepare(`SELECT cover FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null }>();
+  const c = await env.DB.prepare(`SELECT cover, owner FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null; owner: string | null }>();
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
@@ -439,6 +442,7 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
   ]);
   if (c?.cover) keys.push(c.cover);
   if (keys.length) await env.BLOBS.delete(keys);
+  await syncPackages(env, c?.owner);
   return json({ name, deleted: true, versions: results.length }, 200, 'no-store');
 }
 

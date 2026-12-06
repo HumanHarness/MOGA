@@ -39,6 +39,8 @@ export type Env = {
   HUB_QUOTA?: string;
   /** live sync's rooms, one Durable Object per synced project (room.ts) */
   ROOMS?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  /** the spaces whose storage the Hub counts, one Durable Object per person (later per organization) (space.ts) */
+  SPACES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
 };
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 

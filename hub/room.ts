@@ -27,6 +27,7 @@ import { applyAll, chunksOf, isBytes, type Applied, type Ask, type Change, type 
 
 export type { FromRoom, ToRoom };
 import { whoIs, type Env, type Who } from './base.ts';
+import { keepRoomBytes } from './space.ts';
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
 export interface RoomStore {
@@ -219,22 +220,11 @@ export class Room {
     this.state = state;
     this.env = env;
     const s = state.storage;
-    const db = env.DB;
     this.core = new RoomCore({
       async bytes(added, gone) {
         // the room is named by its cloud project (live_sync), so the chunks are kept under that project
         const project = await s.get<string>('name');
-        if (!project || !db) return;
-        const t = new Date().toISOString();
-        const stmts = [
-          ...added.map((h) =>
-            db
-              .prepare(`INSERT INTO room_chunks (project, hash, deleted_at) VALUES (?, ?, NULL) ON CONFLICT (project, hash) DO UPDATE SET deleted_at = NULL`)
-              .bind(project, h),
-          ),
-          ...gone.map((h) => db.prepare(`UPDATE room_chunks SET deleted_at = ? WHERE project = ? AND hash = ?`).bind(t, project, h)),
-        ];
-        for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+        if (project && env.DB) await keepRoomBytes(env, project, added, gone);
       },
       async load() {
         const files: Files = {};

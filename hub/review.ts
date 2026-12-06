@@ -21,7 +21,8 @@
 import { avatarUrl, fail, json, now, OWNER, whoIs, type Env, type Row, type Who } from './base.ts';
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
-import { added, mb, quotaOf, usage } from './projects.ts';
+import { mb, quotaOf } from './projects.ts';
+import { chunkSizes, link, spaceUsed, syncPackages } from './space.ts';
 import { refreshLatest } from './versions.ts';
 import { NAME } from '../ops/package-format.ts';
 
@@ -102,9 +103,10 @@ export async function planPublish(
   if ((plan.visibility === 'private' || plan.pending) && owner !== 'moga') {
     const quota = await quotaOf(env, { id: owner, admin: false });
     if (quota !== null) {
-      const used = await usage(env, owner);
-      const more = await added(env, owner, pkg.hash, pkg.size, pkg.pieces);
-      if (more && used + more > quota)
+      const sizes = await chunkSizes(env, pkg.pieces);
+      const items = [{ hash: `pkg:${pkg.hash}`, size: pkg.size }, ...pkg.pieces.map((h) => ({ hash: h, size: sizes.get(h) ?? 0 }))];
+      const { used, adds: more, ok } = await link(env, owner, `v:${pkg.hash}`, items, quota, true);
+      if (!ok)
         return json(
           {
             error: `your private space (${mb(quota)}) has ${mb(Math.max(0, quota - used))} left and this needs ${mb(more)}; delete a private package or cloud project, or ask for one to be public (hub_request_public)`,
@@ -122,6 +124,12 @@ export async function planPublish(
 
 /** After a publish: the package's visibility as planned, and its request opened when it needs one. */
 export async function applyPublish(env: Env, name: string, owner: string, version: string | null, plan: PublishPlan) {
+  const seen = await publishState(env, name, version, owner, plan);
+  await syncPackages(env, owner);
+  return seen;
+}
+
+async function publishState(env: Env, name: string, version: string | null, owner: string, plan: PublishPlan) {
   if (plan.request)
     return {
       visibility: plan.visibility,
@@ -150,9 +158,11 @@ async function request(env: Env, who: Who, name: string): Promise<Response> {
   // the lighter path: a trusted publisher needs no review
   if (await trusted(env, who)) {
     await env.DB.prepare(`UPDATE packages SET visibility = 'public', review = NULL, review_reason = NULL WHERE name = ?`).bind(name).run();
+    await syncPackages(env, String(p.owner));
     return json({ name, visibility: 'public' }, 200, 'no-store');
   }
   const id = await openRequest(env, name, String(p.latest), String(p.owner), 'package');
+  await syncPackages(env, String(p.owner));
   return json({ name, visibility: 'private', review: 'pending', request: id }, 200, 'no-store');
 }
 
@@ -204,6 +214,7 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
       ...trusting,
     ]);
     await refreshLatest(env, t.name);
+    await syncPackages(env, p.owner);
     return { id, name: t.name, state, scope: 'version', version: open.version };
   }
   if (state === 'approved' && !p.latest) return { id, name: t.name, error: 'it has no version on the Hub' };
@@ -221,6 +232,7 @@ async function decide(env: Env, id: string | number, state: 'approved' | 'reject
     ),
     ...trusting,
   ]);
+  await syncPackages(env, p.owner);
   return { id, name: t.name, state, scope: 'package' };
 }
 
@@ -232,7 +244,7 @@ const page = (u: URL, most = 100) => ({
 /** What a person keeps and may keep, as the admin's lists show it. */
 async function space(env: Env, id: string) {
   return {
-    used: await usage(env, id),
+    used: await spaceUsed(env, id),
     quota: await quotaOf(env, { id, admin: false }),
   };
 }

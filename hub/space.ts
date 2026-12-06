@@ -1,0 +1,255 @@
+// A space: whose cloud storage the Hub counts (docs/decisions/hub.md#quota). Today each person has one, named by
+// their id; an organization will be one too, named by its own id, its members sharing its quota, its seats and its
+// content. A space is a Durable Object with its own SQLite: what it holds and the bytes that come to, kept as each
+// holding comes and goes, so a quota check reads one row and never scans, and checking and taking room are one step.
+//
+//   holds(hash, size, n)   each content the space keeps, counted once however often it is used (n: by how many scopes)
+//   refs(scope, hash)      what uses it: s:<snapshot>, r:<project> (a live-synced room's files now), v:<package hash>
+//                          (a private package's version, or one waiting for review: its file as pkg:<hash>, and its
+//                          media's chunks)
+//   meta(k, v)             used: the bytes held; built: when the space was last rebuilt from D1; seats (for later)
+//
+// D1 stays the record of what each snapshot, room and package uses (who may read a chunk, what the sweep may delete).
+// A space that was never built, and every space once a day, is rebuilt from it, so a step that reached D1 and not the
+// space is put right.
+import { type Env } from './base.ts';
+
+export type Item = { hash: string; size: number };
+type Row = Record<string, unknown>;
+
+/** What the space needs of SQLite: a statement's rows, and a transaction (undone when fn throws). */
+export interface Sql {
+  all(q: string, ...a: unknown[]): Row[];
+  tx<T>(fn: () => T): T;
+}
+
+export type Ask =
+  | { op: 'used' }
+  /** keep these for scope; refused (nothing kept) when the space would go over limit; dry: only say what it adds */
+  | { op: 'link'; scope: string; items: Item[]; limit?: number | null; dry?: boolean }
+  /** let these go (all the scope's when hashes is left out) */
+  | { op: 'unlink'; scope: string; hashes?: string[] }
+  /** make the scopes starting with prefix exactly these */
+  | { op: 'replace'; prefix: string; scopes: Record<string, Item[]> }
+  /** forget everything and hold exactly these */
+  | { op: 'reset'; scopes: Record<string, Item[]> };
+export type Answer = { used: number; ok?: boolean; adds?: number; rebuild?: true };
+
+export class SpaceCore {
+  private sql: Sql;
+  constructor(sql: Sql) {
+    this.sql = sql;
+    sql.all(`CREATE TABLE IF NOT EXISTS holds (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, n INTEGER NOT NULL)`);
+    sql.all(`CREATE TABLE IF NOT EXISTS refs (scope TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (scope, hash))`);
+    sql.all(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)`);
+  }
+
+  private meta(k: string): unknown {
+    return this.sql.all(`SELECT v FROM meta WHERE k = ?`, k)[0]?.v;
+  }
+  private setMeta(k: string, v: unknown) {
+    this.sql.all(`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`, k, v);
+  }
+  used(): number {
+    return Number(this.meta('used') ?? 0);
+  }
+
+  answer(a: Ask): Answer {
+    if (a.op === 'reset') return this.reset(a.scopes);
+    if (this.meta('built') === undefined) return { used: 0, rebuild: true };
+    if (a.op === 'used') return { used: this.used() };
+    if (a.op === 'link') return this.link(a.scope, a.items, a.limit ?? null, !!a.dry);
+    if (a.op === 'unlink') return this.sql.tx(() => (this.unlink(a.scope, a.hashes), { used: this.used() }));
+    return this.replace(a.prefix, a.scopes);
+  }
+
+  private link(scope: string, items: Item[], limit: number | null, dry: boolean): Answer {
+    // what the space does not hold yet; a space answers one ask at a time, so nothing comes between this and keeping it
+    const fresh = new Map(items.filter((i) => !this.sql.all(`SELECT 1 FROM holds WHERE hash = ?`, i.hash).length).map((i) => [i.hash, i.size]));
+    const adds = [...fresh.values()].reduce((n, s) => n + s, 0);
+    const used = this.used();
+    if (adds && limit !== null && used + adds > limit) return { used, ok: false, adds };
+    if (!dry) this.sql.tx(() => this.add(scope, items));
+    return { used: this.used(), ok: true, adds };
+  }
+
+  private add(scope: string, items: Item[]) {
+    let used = this.used();
+    for (const i of items) {
+      if (this.sql.all(`SELECT 1 FROM refs WHERE scope = ? AND hash = ?`, scope, i.hash).length) continue;
+      this.sql.all(`INSERT INTO refs (scope, hash) VALUES (?, ?)`, scope, i.hash);
+      const had = this.sql.all(`SELECT n FROM holds WHERE hash = ?`, i.hash)[0];
+      if (had) this.sql.all(`UPDATE holds SET n = n + 1 WHERE hash = ?`, i.hash);
+      else {
+        this.sql.all(`INSERT INTO holds (hash, size, n) VALUES (?, ?, 1)`, i.hash, i.size);
+        used += i.size;
+      }
+    }
+    this.setMeta('used', used);
+  }
+
+  private unlink(scope: string, hashes?: string[]) {
+    const gone = hashes ?? this.sql.all(`SELECT hash FROM refs WHERE scope = ?`, scope).map((r) => String(r.hash));
+    let used = this.used();
+    for (const h of gone) {
+      if (!this.sql.all(`SELECT 1 FROM refs WHERE scope = ? AND hash = ?`, scope, h).length) continue;
+      this.sql.all(`DELETE FROM refs WHERE scope = ? AND hash = ?`, scope, h);
+      const had = this.sql.all(`SELECT n, size FROM holds WHERE hash = ?`, h)[0]!;
+      if (Number(had.n) > 1) this.sql.all(`UPDATE holds SET n = n - 1 WHERE hash = ?`, h);
+      else {
+        this.sql.all(`DELETE FROM holds WHERE hash = ?`, h);
+        used -= Number(had.size);
+      }
+    }
+    this.setMeta('used', used);
+  }
+
+  private replace(prefix: string, scopes: Record<string, Item[]>): Answer {
+    return this.sql.tx(() => {
+      const had = this.sql.all(`SELECT DISTINCT scope FROM refs WHERE substr(scope, 1, ?) = ?`, prefix.length, prefix).map((r) => String(r.scope));
+      for (const s of had) if (!(s in scopes)) this.unlink(s);
+      for (const [s, items] of Object.entries(scopes)) this.add(s, items);
+      return { used: this.used() };
+    });
+  }
+
+  private reset(scopes: Record<string, Item[]>): Answer {
+    return this.sql.tx(() => {
+      this.sql.all(`DELETE FROM refs`);
+      this.sql.all(`DELETE FROM holds`);
+      this.setMeta('used', 0);
+      for (const [s, items] of Object.entries(scopes)) this.add(s, items);
+      this.setMeta('built', new Date().toISOString());
+      return { used: this.used() };
+    });
+  }
+}
+
+// What a Durable Object is given, as far as the space uses it (Cloudflare's own types are not a dependency here).
+type DOState = {
+  storage: { sql: { exec(q: string, ...a: unknown[]): { toArray(): Row[] } }; transactionSync<T>(fn: () => T): T };
+};
+
+/** The space as Cloudflare runs it: SpaceCore over the object's own SQLite, asked over fetch (POST an Ask). */
+export class Space {
+  private core: SpaceCore;
+  constructor(state: DOState) {
+    const s = state.storage;
+    this.core = new SpaceCore({ all: (q, ...a) => s.sql.exec(q, ...a).toArray(), tx: (fn) => s.transactionSync(fn) });
+  }
+  async fetch(req: Request): Promise<Response> {
+    return Response.json(this.core.answer((await req.json()) as Ask));
+  }
+}
+
+/** The bytes of these chunks the Hub has, by hash. */
+export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (let i = 0; i < hashes.length; i += 90) {
+    const part = hashes.slice(i, i + 90);
+    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE hash IN (${part.map(() => '?').join(',')})`)
+      .bind(...part)
+      .all<{ hash: string; size: number }>();
+    for (const r of results) out.set(r.hash, r.size);
+  }
+  return out;
+}
+
+const group = (rows: { scope: string; hash: string; size: number }[], into: Record<string, Item[]> = {}) => {
+  for (const r of rows) (into[r.scope] ??= []).push({ hash: r.hash, size: Number(r.size) });
+  return into;
+};
+
+/** The scopes of a space's packages as D1 has them: each private version, or one waiting for review. */
+async function packageScopes(env: Env, owner: string): Promise<Record<string, Item[]>> {
+  const counted = `SELECT v.hash, max(v.size) AS size FROM versions v JOIN packages k ON k.name = v.name
+    WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending') GROUP BY v.hash`;
+  const files = await env.DB.prepare(`SELECT 'v:' || hash AS scope, 'pkg:' || hash AS hash, size FROM (${counted})`)
+    .bind(owner)
+    .all<{ scope: string; hash: string; size: number }>();
+  const pieces = await env.DB.prepare(
+    `SELECT 'v:' || pc.package AS scope, pc.hash, c.size FROM package_chunks pc JOIN chunks c ON c.hash = pc.hash WHERE pc.package IN (SELECT hash FROM (${counted}))`,
+  )
+    .bind(owner)
+    .all<{ scope: string; hash: string; size: number }>();
+  return group(pieces.results, group(files.results));
+}
+
+/** Everything a space holds, as D1 has it. */
+async function scopesOf(env: Env, owner: string): Promise<Record<string, Item[]>> {
+  const snaps = await env.DB.prepare(
+    `SELECT 's:' || sc.snapshot AS scope, sc.hash, c.size FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot
+     JOIN projects p ON p.id = s.project JOIN chunks c ON c.hash = sc.hash WHERE p.owner = ?`,
+  )
+    .bind(owner)
+    .all<{ scope: string; hash: string; size: number }>();
+  const rooms = await env.DB.prepare(
+    `SELECT 'r:' || rc.project AS scope, rc.hash, c.size FROM room_chunks rc JOIN projects p ON p.id = rc.project
+     JOIN chunks c ON c.hash = rc.hash WHERE p.owner = ? AND rc.deleted_at IS NULL`,
+  )
+    .bind(owner)
+    .all<{ scope: string; hash: string; size: number }>();
+  return { ...group(snaps.results, group(rooms.results)), ...(await packageScopes(env, owner)) };
+}
+
+/** Asks the space of `owner` (a person's id, later an organization's); one never built is built from D1 first. */
+async function ask(env: Env, owner: string, a: Ask): Promise<Answer> {
+  const spaces = env.SPACES;
+  if (!spaces) throw new Error('this Hub has no SPACES binding');
+  const stub = spaces.get(spaces.idFromName(owner));
+  const send = async (x: Ask) => (await (await stub.fetch(new Request('https://space/', { method: 'POST', body: JSON.stringify(x) }))).json()) as Answer;
+  const r = await send(a);
+  if (!r.rebuild) return r;
+  await send({ op: 'reset', scopes: await scopesOf(env, owner) });
+  return send(a);
+}
+
+/** The bytes a space keeps. */
+export const spaceUsed = async (env: Env, owner: string) => (await ask(env, owner, { op: 'used' })).used;
+
+/** Keeps items for scope in owner's space unless it would go over limit (null: no limit); dry only answers. */
+export const link = (env: Env, owner: string, scope: string, items: Item[], limit: number | null = null, dry = false) =>
+  ask(env, owner, { op: 'link', scope, items, limit, dry }) as Promise<Answer & { ok: boolean; adds: number }>;
+
+/** Lets a scope go (or only these hashes of it). */
+export const unlink = (env: Env, owner: string, scope: string, hashes?: string[]) => ask(env, owner, { op: 'unlink', scope, hashes });
+
+/** Brings a space's packages in line with D1 after any of them was published, changed visibility, decided or deleted. */
+export async function syncPackages(env: Env, owner: string | null | undefined) {
+  if (owner) await ask(env, owner, { op: 'replace', prefix: 'v:', scopes: await packageScopes(env, owner) });
+}
+
+/** A live-synced room's files point at new chunks (added) or stopped pointing at some (gone): D1 keeps them under the
+ * project (gone ones marked, kept 30 days outside the quota), the owner's space counts the ones in use. */
+export async function keepRoomBytes(env: Env, project: string, added: string[], gone: string[]) {
+  const t = new Date().toISOString();
+  const stmts = [
+    ...added.map((h) =>
+      env.DB.prepare(
+        `INSERT INTO room_chunks (project, hash, deleted_at) VALUES (?, ?, NULL) ON CONFLICT (project, hash) DO UPDATE SET deleted_at = NULL`,
+      ).bind(project, h),
+    ),
+    ...gone.map((h) => env.DB.prepare(`UPDATE room_chunks SET deleted_at = ? WHERE project = ? AND hash = ?`).bind(t, project, h)),
+  ];
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  const p = await env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>();
+  if (!p || !env.SPACES) return;
+  if (added.length) {
+    const sizes = await chunkSizes(env, added);
+    await link(
+      env,
+      p.owner,
+      `r:${project}`,
+      added.filter((h) => sizes.has(h)).map((h) => ({ hash: h, size: sizes.get(h)! })),
+    );
+  }
+  if (gone.length) await unlink(env, p.owner, `r:${project}`, gone);
+}
+
+/** Rebuilds every space from D1 (the daily cron): what a step that reached D1 and not its space left wrong is put right. */
+export async function reconcile(env: Env) {
+  const { results } = await env.DB.prepare(`SELECT DISTINCT owner FROM projects UNION SELECT DISTINCT owner FROM packages WHERE owner IS NOT NULL`).all<{
+    owner: string;
+  }>();
+  for (const r of results) await ask(env, r.owner, { op: 'reset', scopes: await scopesOf(env, r.owner) });
+}
