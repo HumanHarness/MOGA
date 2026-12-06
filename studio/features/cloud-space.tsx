@@ -1,7 +1,7 @@
 // The start screen's cloud space (docs/decisions/hub.md#organizations): whose space it shows, one's own or an
 // organization's one belongs to, and that space's packages on MOGA Hub (hub_mine with its space; an organization's
 // private ones are seen by its members). Its cloud projects are listed by cloud.tsx, narrowed to the space picked here.
-import { effect, signal, Text, View } from 'nsh';
+import { signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip, ChipGroup } from '../ui/chip';
 import { ListCard, ListRow } from '../ui/list';
@@ -12,8 +12,9 @@ import { kindIcon } from './package-kinds';
 import { myOrgs } from './orgs';
 import type { HubCard } from './online';
 
-/** The space the start screen shows: '' one's own, else an organization's id. */
-export const homeSpace = signal('');
+const picked = signal('');
+/** The space the start screen shows: '' one's own, else an organization's id (one left is no longer shown). */
+export const homeSpace = () => (picked() && myOrgs()?.some((g) => g.id === picked()) ? picked() : '');
 /** Whose a project or package is, as the space picked here names it. */
 export const inSpace = (owner: string | undefined) => (owner ?? account()?.id) === (homeSpace() || account()?.id);
 
@@ -41,12 +42,8 @@ export function spaceLine(own: { used: number; quota: number | null } | null): {
 
 /** 我的 and each organization: which space the start screen shows. */
 export function SpaceSwitch() {
-  // an organization one left is no longer offered: back to one's own
-  effect(() => {
-    if (homeSpace() && myOrgs() && !myOrgs()!.some((g) => g.id === homeSpace())) homeSpace.set('');
-  });
   const pick = (id: string) => {
-    homeSpace.set(id);
+    picked.set(id);
     loadSpacePackages();
   };
   // drawn again as the organizations come in (a component's body runs once)

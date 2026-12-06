@@ -487,8 +487,7 @@ export function AssetsPane() {
   const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
   const over = signal(false);
   // the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts
-  const folders = () =>
-    onHub() ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming()));
+  const folders = () => (onHub() ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming())));
   // the search, what comes in and where the list is. On a phone they scroll away with the list, so the little height
   // under the stage goes to what is in the library; at the top of the project there is no name to show (it is the
   // only project open), only a folder's way back

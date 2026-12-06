@@ -69,7 +69,7 @@ plan.trial:
   ko: '체험 중, %{days}일 남음'
   es: 'Prueba, quedan %{days} días'
   de: 'Testphase, noch %{days} Tage'
-  fr: "Essai, encore %{days} jours"
+  fr: 'Essai, encore %{days} jours'
   pt: 'Teste, faltam %{days} dias'
 plan.line:
   en: '%{quota} of cloud space · edit on %{devices} devices at once'
@@ -89,5 +89,5 @@ plan.free_note:
   ko: 'Free는 클라우드 저장만 됩니다. 여러 기기 동시 편집은 Plus부터.'
   es: 'Gratis guarda en la nube; editar un proyecto en varios dispositivos a la vez llega con Plus.'
   de: 'Free speichert in der Cloud; ein Projekt auf mehreren Geräten gleichzeitig bearbeiten gibt es ab Plus.'
-  fr: "Gratuit garde les sauvegardes cloud ; modifier un projet sur plusieurs appareils à la fois vient avec Plus."
+  fr: 'Gratuit garde les sauvegardes cloud ; modifier un projet sur plusieurs appareils à la fois vient avec Plus.'
   pt: 'Grátis guarda na nuvem; editar um projeto em vários dispositivos ao mesmo tempo vem com o Plus.'
