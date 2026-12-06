@@ -14,7 +14,7 @@ import { Footage } from './footage.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
-// how often a paused stage looks again for seconds baked since (the Studio bakes while the preview is still)
+// how often the stage looks again for seconds baked since (the Studio bakes while the preview is open)
 const LOOK_MS = 1000;
 
 export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) {
@@ -22,7 +22,8 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
   /** each second's segment key when it is baked as the film is now, else null */
   let seconds: (string | null)[] = [];
   let compiled: { c: Compiled; theme: string } | null = null;
-  let segmentKey: ((s: number) => string) | null = null;
+  /** each second's segment key as the film is now, worked out once per use() */
+  let keys: string[] = [];
   let looked = 0;
   let gen = 0;
   const open = new Map<number, { key: string; f: Footage | null; ready: boolean }>();
@@ -84,12 +85,13 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
     const ix = (await fetch(local('/baked/index.json'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)) as Index | null;
-    if (mine !== gen || !compiled || !segmentKey) return;
+    if (mine !== gen || !compiled) return;
     const have = new Set(ix?.version === 3 ? ix.segments : []);
-    seconds = Array.from({ length: bakeSeconds(compiled.c) }, (_, s) => {
-      const k = segmentKey!(s);
-      return have.has(k) ? k : null;
-    });
+    seconds = keys.map((k) => (have.has(k) ? k : null));
+  }
+  /** Looks at the index again at most once a LOOK_MS: the Studio bakes seconds while this stage is open. */
+  function lookAgain() {
+    if (on && compiled && Date.now() - looked > LOOK_MS) void look();
   }
 
   return {
@@ -103,11 +105,13 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
       compiled = live ? { c, theme } : null;
       if (!live) return;
       fps = Math.round(c.meta.fps);
-      segmentKey = bakeSegmentKeyer(c, theme);
+      const key = bakeSegmentKeyer(c, theme);
+      keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
       await look();
     },
     /** Playing at t: draws the baked frame over the page and says so, or says the page must paint. */
     frame(t: number): boolean {
+      lookAgain();
       if (!seconds.length) return false;
       const n = Math.round(t * fps);
       const s = Math.floor(n / fps);
@@ -132,7 +136,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
     /** Not playing: the page paints; the second at t is opened so playing on starts baked, and the index looked at again. */
     stop(t?: number) {
       hide();
-      if (on && compiled && Date.now() - looked > LOOK_MS) void look();
+      lookAgain();
       if (t === undefined || !seconds.length) return;
       const n = Math.round(t * fps),
         s = Math.floor(n / fps);

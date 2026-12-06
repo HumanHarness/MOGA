@@ -3,7 +3,7 @@
 // (outward from the playhead, the ones that played too slowly first), then plays from 42 s for 5 s and counts the
 // animation frames that showed a baked picture. The stage plays baked seconds only where the browser decodes video in
 // hardware (runtime/footage.ts): a machine without a GPU bakes, then plays live.
-//   pnpm studio:web && node scripts/bench-bake-studio.ts [--browser chromium|webkit] [--wait 120]
+//   pnpm studio:web && node scripts/bench-bake-studio.ts [--browser chromium|webkit] [--wait 120] [--headed] [--log]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,15 +17,39 @@ const arg = (k: string, d: string) => {
   const i = process.argv.indexOf(k);
   return i > 0 ? process.argv[i + 1]! : d;
 };
+const T0 = Date.now();
 const browser = arg('--browser', 'chromium');
 const WAIT = Number(arg('--wait', '120'));
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-studio-'));
-fs.cpSync(path.join(REPO, 'examples/sample'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
-const srv = spawn('node', [path.join(REPO, 'cli/moga.ts'), 'serve', '--port', '8799'], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] });
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-studio-')));
+fs.cpSync(path.join(REPO, 'examples/sample'), dir, {
+  recursive: true,
+  filter: (s) => !s.includes(`${path.sep}out`),
+});
+const srv = spawn('node', [path.join(REPO, 'cli/moga.ts'), 'serve', '--port', '8799'], {
+  cwd: dir,
+  stdio: ['ignore', 'pipe', 'inherit'],
+  detached: true,
+});
+const stopServer = () => {
+  try {
+    process.kill(-srv.pid!, 'SIGTERM');
+  } catch {
+    /* gone */
+  }
+};
+process.on('exit', stopServer);
 await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('MOGA →') && r(null)));
-const b = await (browser === 'webkit' ? webkit : chromium).launch();
-const page = await (await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' })).newPage();
+const b = await (browser === 'webkit' ? webkit : chromium).launch({
+  headless: !process.argv.includes('--headed'),
+});
+const page = await (
+  await b.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: 'zh-CN',
+  })
+).newPage();
 try {
+  if (process.argv.includes('--log')) page.on('console', (m) => console.log(((Date.now() - T0) / 1000).toFixed(1), m.text().slice(0, 200)));
   await page.goto('http://127.0.0.1:8799/');
   await page.waitForTimeout(6000);
   await page
@@ -33,7 +57,12 @@ try {
     .first()
     .click({ timeout: 3000 })
     .catch(() => {});
-  await page.getByText(dir).first().click();
+  // the start screen lists the project by its folder, shortened when long: the newest one is this copy
+  await page
+    .getByText(dir)
+    .first()
+    .click({ timeout: 5000 })
+    .catch(() => page.getByText(path.basename(dir)).first().click());
   await page.locator('[data-testid="stage-ready"]').waitFor({ state: 'attached', timeout: 60000 });
   for (let i = 0; i < 6; i++) {
     const x = page.getByText(/^(下一步|开始|完成|跳过|知道了|好的|开始使用|不用了)$/).first();
@@ -97,10 +126,13 @@ try {
   });
   await page.getByLabel('播放', { exact: true }).first().click();
   await page.waitForTimeout(5000);
-  const r = await stage.evaluate(() => ({ frames: (window as any).n as number, baked: (window as any).bk as number }));
+  const r = await stage.evaluate(() => ({
+    frames: (window as any).n as number,
+    baked: (window as any).bk as number,
+  }));
   console.log(`playing 42–47 s: ${(r.frames / 5).toFixed(1)} fps, ${Math.round((r.baked / Math.max(1, r.frames)) * 100)}% of them baked`);
 } finally {
   await b.close();
-  srv.kill();
+  stopServer();
   fs.rmSync(dir, { recursive: true, force: true });
 }
