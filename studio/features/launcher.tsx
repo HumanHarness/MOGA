@@ -4,11 +4,12 @@
 // folder picker opens at once: folder.ts) or a .moga file; under them 发现项目, the Marketplace's projects to open as a
 // copy (cloud.tsx), the official sample first: MOGA ships none, and its copy is where the onboarding tour runs. On the
 // right the projects opened lately, a greeting with the last week's time and a square per day (home.tsx), and the
-// person's cloud projects. Settings (the language among them) open from a gear at the top right, level with the logo,
+// person's cloud projects. A narrow window (a phone) puts them one under the other, the person's own projects right under
+// the ways in and 发现项目 at the foot. Settings (the language among them) open from a gear at the top right, level with the logo,
 // before any project is open (home-settings.tsx); the look and the layout are asked once a project opens (setup.tsx).
 // Opened from `moga serve` (the npm package), what MOGA still needs on this computer (./doctor), under the ways in.
 // A right click on a project (a finger held on a touch screen) opens its menu: rename, duplicate, its folder, delete
-// (launch-menus.ts). A narrow window puts the columns one under the other. Asking the AI for a film happens in the
+// (launch-menus.ts). Asking the AI for a film happens in the
 // project, where the conversation is, not here. The web build opens on the same page.
 import { computed, effect, Notifications, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -459,8 +460,11 @@ function Page() {
                   <DoctorNotice />
                 </If>
               </View>
-              {/* the Marketplace's projects, the official sample first (where the onboarding tour runs) */}
-              <ProjectShelves enter={enter} only="explore" sample={sample} max={4} />
+              {/* the Marketplace's projects, the official sample first (where the onboarding tour runs): beside the
+                  person's own projects in a wide window; in a narrow one under them, at the foot (below) */}
+              <If when={wide()}>
+                <ProjectShelves enter={enter} only="explore" sample={sample} max={4} />
+              </If>
             </View>
 
             {/* right: the projects to go back to */}
@@ -551,6 +555,10 @@ function Page() {
                 <ProjectShelves enter={enter} only="mine" />
               </>
             </View>
+            {/* a narrow window (a phone): the person's own projects first, under the ways in; then what others made */}
+            <If when={!wide()}>
+              <ProjectShelves enter={enter} only="explore" sample={sample} max={4} />
+            </If>
           </View>
         </View>
       </View>
