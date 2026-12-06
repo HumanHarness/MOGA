@@ -23,10 +23,12 @@ const SLOP = 8;
 /** The area's height for its width: 16:9, as a film is mostly made. */
 const AREA = 9 / 16;
 
-export function PhoneStage(props: { picking: boolean }) {
+/** `small`: half as tall, while the keyboard is up, so what is typed into has room under it and the picture stays in
+ * sight. */
+export function PhoneStage(props: { picking: boolean; small?: boolean }) {
   const w = here();
   const width = signal(0);
-  const height = computed(() => Math.round(width() * AREA));
+  const height = computed(() => Math.round(width() * AREA * (props.small ? 0.5 : 1)));
   // the frame fits the area at the composition's own aspect, centred
   const frame = computed(() => {
     const fw = timeline()?.width ?? 16;
