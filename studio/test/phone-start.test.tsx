@@ -15,7 +15,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       network: 'live',
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.phone': 'on' },
     });
-    await app.waitFor('id:phone', { timeout: 20000 });
+    await app.waitFor('id:launcher-scroll', { timeout: 20000 });
     await app.wait(3000);
     await app.screenshot(out(`start-${colorScheme}`));
   }, 120000);
