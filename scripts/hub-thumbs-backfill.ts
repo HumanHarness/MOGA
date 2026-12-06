@@ -3,7 +3,7 @@
 // URLs, makes the thumbnail here and sends it as MOGA, through the same routes a publisher's MOGA uses.
 //
 //   node scripts/hub-thumbs-backfill.ts                lists what lacks a thumbnail (nothing changes on the Hub)
-//   node scripts/hub-thumbs-backfill.ts --apply        makes and sends them (MOGA_HUB_TOKEN: the Hub's admin token)
+//   node scripts/hub-thumbs-backfill.ts --apply        makes and sends them as MOGA (staff signed in, or MOGA_HUB_TOKEN)
 //   node scripts/hub-thumbs-backfill.ts --d1 [--apply] finds them in D1 instead (wrangler, signed in to Cloudflare; it
 //                                                      only reads): private packages and older versions too, and the
 //                                                      packed covers of a package that shows a chosen one
@@ -127,8 +127,10 @@ const rows = <T>(sql: string): T[] => {
 };
 
 if (import.meta.main) {
-  const { hubUrl } = await import('../ops/hub.ts');
+  const { actAsMoga, hubUrl } = await import('../ops/hub.ts');
   const base = hubUrl();
+  // sent as MOGA: a person who runs the Hub signed in here, or MOGA_HUB_TOKEN (ops/hub-session.ts)
+  if (process.argv.includes('--apply')) actAsMoga();
   const jobs = unique(
     process.argv.includes('--d1')
       ? rowJobs(base, rows<VersionRow>(MISSING.versions), rows<CoverRow>(MISSING.covers))

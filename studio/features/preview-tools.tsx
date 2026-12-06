@@ -1,0 +1,76 @@
+// The preview header's switches that are set now and then, not every minute: how a click on the frame picks
+// (pick-mode.tsx) and what a drag on it draws, a box or a lasso (preview-pick.tsx). Where the header has room they sit
+// in it as icons, at the right before its other tools; where it has not (a narrow preview, an iPad's), they fold into
+// one settings button whose panel shows them in words. The play row under the frame keeps only what plays.
+import { signal, Text, View, type JSX } from 'nsh';
+import { Popover } from 'nsh/base';
+import { t as tr } from 'nsh/i18n';
+import { Hint } from '../ui/button';
+import { Icon } from '../ui/icon';
+import { PickMode, pickMode } from './pick-mode';
+import { PickTool, pickTool } from './preview-pick';
+
+/** How wide the two switches are in the header, side by side (two icon segments each, and the gap between), with a
+ * little air: they show inline only when the header's free space holds them. */
+const INLINE_W = 200;
+
+function Section(props: { title: string; children: JSX.Element }) {
+  return (
+    <View class="gap-(--space-2)">
+      <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{props.title}</Text>
+      {props.children}
+    </View>
+  );
+}
+
+/** The free space of the preview's header, between its title and its tools at the right end, with the switches in it
+ * when they fit, else the settings button after it. `on`: the tab shows a frame to pick on. The button shown takes its
+ * width from the free space, so it never makes room for the switches that would take its place: no flicker at the edge. */
+export function PreviewTools(props: { on: boolean }) {
+  const free = signal(0);
+  const open = signal(false);
+  const fits = () => free() >= INLINE_W;
+  // the button is filled while a switch is not as it starts, so a lasso or click-picks-one is never out of sight
+  const lit = () => open() || pickMode() !== 'add' || pickTool() !== 'box';
+  return (
+    <>
+      <View class="min-w-0 flex-1 flex-row items-center justify-end" onLayout={(e) => free.set(e.bounds.size.width)} testID="preview-tools-room">
+        <If when={props.on && fits()}>
+          <View class="flex-row items-center gap-(--space-2)" testID="preview-tools-inline">
+            <PickMode />
+            <PickTool />
+          </View>
+        </If>
+      </View>
+      <If when={props.on && !fits()}>
+        <Popover
+          open={open()}
+          onOpenChange={({ open: o }) => open.set(o)}
+          placement="bottom"
+          align="end"
+          offset={6}
+          popupClass="gap-(--space-5) rounded-(--radius) bg-surface-container-highest p-(--space-4) shadow-lg"
+          trigger={
+            <View
+              testID="preview-tools"
+              accessibilityLabel={tr('preview.tools')}
+              tooltip={<Hint off={open()}>{tr('preview.tools')}</Hint>}
+              class={`h-9 w-9 items-center justify-center rounded-(--radius-full) ${lit() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+            >
+              <Icon name="settings" size={20} tone={lit() ? 'on-secondary-container' : 'muted-foreground'} />
+            </View>
+          }
+        >
+          <View class="gap-(--space-5)" testID="preview-tools-panel">
+            <Section title={tr('preview.tools_click')}>
+              <PickMode words />
+            </Section>
+            <Section title={tr('preview.tools_drag')}>
+              <PickTool words />
+            </Section>
+          </View>
+        </Popover>
+      </If>
+    </>
+  );
+}

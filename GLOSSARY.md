@@ -114,6 +114,10 @@ _Avoid_: submission, moderation ticket
 A person MOGA marked trusted: what they publish is public at once, with no publication request, and MOGA can still take it down with a reason.
 _Avoid_: verified (a word for who someone is, not for what MOGA lets them do), whitelisted
 
+**Staff** (MOGA 管理员):
+A person who runs MOGA Hub: the role org-moga-admin in MOGA's own WorkOS organization. Signed in as themselves, they review uploads, trust people and set plans, and for any one action may act as MOGA (publish under @moga/, take a package down), which the Hub's audit trail records under their name.
+_Avoid_: admin token (MOGA's break-glass key, not a person), superuser, moderator
+
 **Auto sync**:
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
 _Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)
@@ -221,7 +225,7 @@ An audio element's volume keyframed over its time (a duck under a voice, a swell
 _Avoid_: envelope, automation
 
 **Param**:
-A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that.
+A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that. A component's props are params too (`attr:<name>`, declared in its `schema.json`, `title` the name a person reads). Either kind is one of five: number, color, boolean, text, choice. In an element's own tab the Studio lists them under the tabs, and the moments any of them has a keyframe at are its keyframes A, B, C, each a press away there and on the play bar; a value set at one sets that keyframe (`set_param`). The agent and a person edit the same keyframes, and each sees the other's changes.
 _Avoid_: uniform, variable
 
 **Token**:

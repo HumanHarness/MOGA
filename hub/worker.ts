@@ -57,7 +57,6 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
-import { thumbFile } from '../ops/thumb-file.ts';
 import { coverRoute, PLACEHOLDER, placeholdersJson } from './covers.ts';
 import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import {
@@ -79,25 +78,15 @@ import {
 } from './base.ts';
 import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
-import {
-  itemOut,
-  itemPreview,
-  itemPreviewKeys,
-  itemPreviewPath,
-  items,
-  mediaFile,
-  mediaFilePath,
-  mediaInfoPath,
-  refreshedItems,
-  setItemInfo,
-  setItemPreview,
-} from './items.ts';
+import { itemOut, itemPreview, itemPreviewPath, items, mediaFile, mediaFilePath, mediaInfoPath, refreshedItems, setItemInfo, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
-import { session, syncPackages } from './space.ts';
+import { session } from './space.ts';
 import { signedInAdmin, type WorkosUser } from './workos.ts';
 import { orgRoute, planOf } from './orgs.ts';
-import { may, SESSION, spaceOf, whoIs } from './who.ts';
+import { asMogaRefused, may, SESSION, spaceOf, whoIs } from './who.ts';
+import { audit, auditRoute } from './audit.ts';
+import { owned, remove, setListed, yank } from './takedown.ts';
 import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
@@ -352,6 +341,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   ]);
   const latest = await refreshLatest(env, m.name);
   const seen = await applyPublish(env, m.name, space, m.version, plan!);
+  if (who.admin) await audit(env, who, 'publish', `${m.name}@${m.version}`, { hash: m.hash, ...(owner ? {} : { new: true }) });
   return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews), ...seen }, 201, 'no-store');
 }
 
@@ -371,76 +361,6 @@ async function refreshManifest(env: Env, m: { name: string; version: string; has
 /** A package's newest listed version, as it is now. */
 const latestOf = async (env: Env, name: string) =>
   (await env.DB.prepare(`SELECT latest FROM packages WHERE name = ?`).bind(name).first<{ latest: string | null }>())?.latest ?? null;
-
-async function yank(env: Env, req: Request, who: Who, name: string, version: string): Promise<Response> {
-  const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
-  if (p && !may(who, p.owner)) return fail(403, `${name} belongs to someone else`);
-  const body = (await req.json().catch(() => ({}))) as { reason?: string };
-  const reason = String(body.reason ?? '').slice(0, 500);
-  const v = await env.DB.prepare(`SELECT version FROM versions WHERE name = ? AND version = ?`).bind(name, version).first();
-  if (!v) return fail(404, `no version ${name}@${version}`);
-  await env.DB.prepare(`UPDATE versions SET state = 'yanked', reason = ? WHERE name = ? AND version = ?`)
-    .bind(reason || null, name, version)
-    .run();
-  const latest = await refreshLatest(env, name);
-  await syncPackages(env, p?.owner);
-  return json({ name, version, state: 'yanked', latest }, 200, 'no-store');
-}
-
-/** Only a package's publisher (or MOGA) may unlist, relist or delete it. */
-async function owned(env: Env, who: Who, name: string): Promise<Response | null> {
-  const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
-  if (!p) return fail(404, `no package ${name}`);
-  if (!may(who, p.owner)) return fail(403, `${name} belongs to someone else`);
-  return null;
-}
-
-async function setListed(env: Env, who: Who, name: string, listed: boolean): Promise<Response> {
-  const no = await owned(env, who, name);
-  if (no) return no;
-  await env.DB.prepare(`UPDATE packages SET listed = ?, updated_at = ? WHERE name = ?`)
-    .bind(listed ? 1 : 0, now(), name)
-    .run();
-  return json({ name, listed }, 200, 'no-store');
-}
-
-/** Deletes a package: its rows, its files and covers. Projects that imported it keep their copies. */
-async function remove(env: Env, who: Who, name: string): Promise<Response> {
-  const no = await owned(env, who, name);
-  if (no) return no;
-  const { results } = await env.DB.prepare(`SELECT hash, previews, items FROM versions WHERE name = ?`)
-    .bind(name)
-    .all<{ hash: string; previews: string | null; items: string | null }>();
-  const c = await env.DB.prepare(`SELECT cover, cover_thumb, owner FROM packages WHERE name = ?`)
-    .bind(name)
-    .first<{ cover: string | null; cover_thumb: string | null; owner: string | null }>();
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM downloads WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM module_loads WHERE name = ?`).bind(name),
-    // favorites stay on each person's list, marked deleted, so a package that later takes the name is not kept by them
-    env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),
-    env.DB.prepare(`DELETE FROM package_tags WHERE name = ?`).bind(name),
-    env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
-    // its media's chunks, unless another package has the same content; a sweep deletes the ones nothing uses
-    env.DB.prepare(`DELETE FROM package_chunks WHERE package NOT IN (SELECT hash FROM versions)`),
-  ]);
-  const keys = results.flatMap((v) => [
-    `blobs/${v.hash}.mogapkg`,
-    // previews kept under every format so far
-    ...Array.from({ length: STAGE_FORMAT }, (_, k) => `stage/${k + 1}/${v.hash}.json`),
-    ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`),
-    // thumbnails, also those of covers replaced since (no longer listed, still kept)
-    ...['light', 'dark'].map((theme) => `previews/${v.hash}/${thumbFile(theme)}`),
-    ...itemPreviewKeys(v.hash, v.items),
-  ]);
-  if (c?.cover) keys.push(c.cover);
-  if (c?.cover_thumb) keys.push(c.cover_thumb);
-  if (keys.length) await env.BLOBS.delete(keys);
-  await syncPackages(env, c?.owner);
-  return json({ name, deleted: true, versions: results.length }, 200, 'no-store');
-}
 
 /** Sets a package's cover (bytes), or takes it back to the packed ones (null); the old picture is deleted. */
 async function setCover(env: Env, req: Request, u: URL, who: Who, name: string, clear: boolean): Promise<Response> {
@@ -704,6 +624,9 @@ const hub = {
     }
     try {
       const pr =
+        // acting as MOGA (x-moga-as: moga) is for the admin token and staff: anyone else is refused before any route
+        (await asMogaRefused(req, env)) ??
+        (await auditRoute(req, env, u)) ??
         (await feedbackRoute(req, env, u)) ??
         (await coverRoute(req, env, u)) ??
         (await orgRoute(req, env, u)) ??
@@ -745,7 +668,7 @@ const hub = {
         if (u.pathname === '/v1/auth/device') return await device(env);
         if (u.pathname === '/v1/auth/token') return await token(env, req);
         const who = await whoIs(req, env);
-        if (!who) return fail(401, 'sign in first (or publish with MOGA_HUB_TOKEN)');
+        if (!who) return fail(401, 'sign in first (hub_sign_in)');
         if (u.pathname === '/v1/auth/logout') return await logout(env, req);
         if (u.pathname === '/v1/me') return await setMe(env, req, u, who);
         if (u.pathname === '/v1/packages') return await publish(env, req, who);

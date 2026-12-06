@@ -24,6 +24,7 @@ import {
   type Applied,
   type Ask,
   type Bytes,
+  type Change,
   type Device,
   type Files,
   type FromRoom,
@@ -126,6 +127,9 @@ export class LiveSync {
   /** The change this copy sent and the room has not answered yet (its seq), 0 when none: one at a time, so a change
    * is never sent twice and never lands after another copy's later one. */
   private waiting = 0;
+  /** What that change carries: this copy's files are what the room has plus it, so what changed here since it was
+   * sent (an undo of it, say) is measured from there, not from the room's files alone. */
+  private sent: Change[] = [];
   /** This copy's name in the room. */
   private you = '';
   /** Files written here since the room last agreed with them. */
@@ -371,6 +375,7 @@ export class LiveSync {
     });
     if (!out.changes.length || this.waiting) return;
     const seq = (this.waiting = ++this.seq);
+    this.sent = out.changes;
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
     for (const c of out.changes) {
       if (!('value' in c) || !isBytes(c.value) || !this.o.media) continue;
@@ -387,7 +392,10 @@ export class LiveSync {
         const message = (e as Error).message;
         if (/full|413/.test(message)) this.full = c.file;
         this.uploading = undefined;
-        if (this.waiting === seq) this.waiting = 0;
+        if (this.waiting === seq) {
+          this.waiting = 0;
+          this.sent = [];
+        }
         this.emit();
         setTimeout(() => !this.stopped && this.schedule(), 30_000);
         return;
@@ -454,6 +462,7 @@ export class LiveSync {
       this.you = m.you;
       // a change sent before the room went away is either in this state or still on disk here, to be sent again
       this.waiting = 0;
+      this.sent = [];
       await this.lock(() => {
         if (!this.shadow) {
           if (m.rev === 0 && !Object.keys(m.files).length) {
@@ -523,6 +532,7 @@ export class LiveSync {
       if (!this.shadow) return;
       this.you = m.you;
       this.waiting = 0;
+      this.sent = [];
       for (const a of m.applied) if (!(await this.applyRemote(a))) return;
       if (this.rev !== m.rev) {
         this.send({ t: 'resync' });
@@ -538,10 +548,6 @@ export class LiveSync {
     }
     if (m.t === 'applied') {
       if (!(await this.applyRemote(m))) return;
-      if (m.by === this.you && m.seq === this.waiting) {
-        this.waiting = 0;
-        this.dropped += m.dropped ?? 0;
-      }
       this.emit();
       this.agreed();
       await this.flush();
@@ -580,12 +586,23 @@ export class LiveSync {
     }
     const shadow = this.shadow;
     for (const c of m.changes) delete this.incoming[c.file];
+    const answered = m.by === this.you && m.seq === this.waiting;
     await this.lock(() => {
-      const files = new Set([...this.dirty, ...m.changes.map((c) => c.file)]);
-      const mine = diffFiles(shadow, this.read(this.dirty), this.dirty);
+      const sent = this.sent;
+      const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
+      const files = new Set([...here, ...m.changes.map((c) => c.file)]);
+      // what changed here since this copy's change on its way was sent: an undo of it right after is a change too
+      const base = this.pick(here);
+      applyAll(base, sent);
+      const mine = diffFiles(base, this.read(here), here);
       applyAll(shadow, m.changes);
       this.rev = m.rev;
       const next = this.pick(files);
+      if (answered) {
+        this.waiting = 0;
+        this.sent = [];
+        this.dropped += m.dropped ?? 0;
+      } else applyAll(next, sent);
       // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
       this.dropped += mine.length - applyAll(next, mine).length;
       // this copy's own change, answered, is already on disk and in its history: nothing to record

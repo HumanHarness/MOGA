@@ -1,8 +1,8 @@
 // M3 Expressive's elements as component packages: packs each folder in packages/m3e/ as @m3e/<name> (m3e-button →
 // @m3e/button) into out/packages/m3e/, and imports them into each project named, replacing an older version.
 //   node scripts/m3e-packages.ts [project…]     e.g. examples/sample examples/sample-en examples/tobs
-//   node scripts/m3e-packages.ts --publish      also publishes each to MOGA Hub as MOGA (MOGA_HUB_TOKEN; MOGA_HUB_URL for
-//                                               another Hub), so a project from before MOGA stopped shipping them can
+//   node scripts/m3e-packages.ts --publish      also publishes each to MOGA Hub as MOGA (a person who runs the Hub
+//                                               signed in; MOGA_HUB_URL for another Hub), so a project from before MOGA stopped shipping them can
 //                                               hub_import @m3e/<name> back
 // Each folder builds alone (its own m3e.ts, icons.ts and shapes.ts), so the copies of those shared files must stay the
 // same: this refuses to pack when they differ.
@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import pkg from '../package.json' with { type: 'json' };
+import { actAsMoga } from '../ops/hub.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SRC = path.join(REPO, 'packages/m3e');
@@ -33,7 +34,7 @@ const packer = createContext(scratch);
 fs.mkdirSync(OUT, { recursive: true });
 const files: string[] = [];
 const publish = process.argv.includes('--publish');
-if (publish && !process.env.MOGA_HUB_TOKEN) throw new Error("publishing as MOGA needs MOGA's admin token in MOGA_HUB_TOKEN");
+if (publish) actAsMoga();
 const version = pkg.version.replace(/-.*/, '');
 for (const tag of tags) {
   const r = (await registry.run('pack_component', { tag, version, name: `@m3e/${tag.replace(/^m3e-/, '')}`, to: OUT }, packer)) as {

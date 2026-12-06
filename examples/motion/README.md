@@ -15,7 +15,7 @@ Each leaves so it is gone at its element's end (or after `hold` seconds), so a p
 
 ```
 node scripts/motion-package.ts [project…]     # pack out/packages/moga-motion-<v>.mogapkg, import it into each project
-node scripts/motion-package.ts --publish      # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/motion-package.ts --publish      # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render showcase --project examples/motion
 node cli/moga.ts ci --project examples/motion
 ```

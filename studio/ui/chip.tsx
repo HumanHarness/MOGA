@@ -5,6 +5,7 @@ import { computed, Text, View, type JSX } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { LOOK, type Label } from './labels';
+import type { ParamLook } from './param-look';
 import { VALUE_DRAG } from './cursors';
 import { spot } from './spot';
 import { Hint } from './button';
@@ -59,8 +60,9 @@ export function Chip(props: {
   tone?: ChipTone;
   /** The icon's colour on a neutral chip: what it names, in its colour label (ui/labels.ts). */
   ink?: Tone;
-  /** An element's chip: in its kind's colour label, as its box on the preview is, the icon by the label's first line. */
-  look?: Label;
+  /** An element's chip: in its kind's colour label, as its box on the preview is, the icon by the label's first line;
+   * or a value's chip in its own colour (param-look.ts). */
+  look?: Label | ParamLook;
   selected?: boolean;
   /** The tone a selected chip takes: primary by default; secondary on a surface that is itself primary-container (the
    * selection toolbar), as M3's selected filter chip. */
@@ -83,7 +85,7 @@ export function Chip(props: {
 }) {
   const tone = (): ChipTone => (props.selected ? (props.selectedTone ?? 'primary') : (props.tone ?? 'neutral'));
   const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
-  const look = () => (props.look && !props.selected ? LOOK[props.look] : undefined);
+  const look = () => (props.look && !props.selected ? (typeof props.look === 'string' ? LOOK[props.look] : props.look) : undefined);
   // an element's chip keeps its icon by the label's first line: the two sit in a block of their own, centred in the chip
   // as one, so a one-line chip is as centred as any other and a long name wraps under the icon's line
   const byFirstLine = () => !!look() && props.size !== 'lg';

@@ -3,7 +3,7 @@
 // imported package is the project's own copy (packages.ts), so being offline only hides the online section.
 // The Hub is hub.trymoga.app, or MOGA_HUB_URL (a local copy while testing). Publishing needs an account: signing in
 // (WorkOS's device flow: a code confirmed in the browser with Google or GitHub) leaves a session token in the MOGA
-// home (hub.json), sent with every call; MOGA_HUB_TOKEN, when set, is used instead (MOGA's own publishing).
+// home (hub.json), sent with every call; who calls go as (the person, or MOGA: a staff member acting for it) is ops/hub-session.ts.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,44 +11,19 @@ import { Project } from './project.ts';
 import { home, newProject, openPack, openProject, type ProjectEntry } from './projects.ts';
 import { addPrebuilt, BUILT, canBundle, contentKey, contentKeyOf } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
-import type { ComponentSchema, HubPlan } from '../core/types.ts';
+import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind, type Remote } from './package-format.ts';
 import { openProjectPackage, type PackageOrigin } from './project-package.ts';
 import { placeholderOf } from './placeholder.ts';
-import { writeFileAtomic } from './write-atomic.ts';
 import { download, downloadGroup, type Download } from './download.ts';
 import { openRemotePack } from './open-link.ts';
 import { addLater } from './media-later.ts';
 import type { MediaInfo } from './media-meta.ts';
 
-const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
-
-type Session = { hub: string; token: string; user: HubUser };
-export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan; staff?: boolean };
-
-const sessionFile = () => path.join(home(), 'hub.json');
-/** The session signed in on this computer, for the Hub in use. */
-export function session(): Session | null {
-  try {
-    const s = JSON.parse(fs.readFileSync(sessionFile(), 'utf8')) as Session;
-    return s.hub === hubUrl() && s.token ? s : null;
-  } catch {
-    return null;
-  }
-}
-function saveSession(s: Session | null) {
-  fs.mkdirSync(home(), { recursive: true });
-  if (s) writeFileAtomic(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
-  else fs.rmSync(sessionFile(), { force: true });
-}
-export const token = () => env().MOGA_HUB_TOKEN || session()?.token;
-export const authed = (): Record<string, string> => {
-  const t = token();
-  return t ? { authorization: `Bearer ${t}` } : {};
-};
+export { actAsMoga, actingAsMoga, adminAuthed, asMoga, asMogaFor, authed, HUB_AS, hubUrl, session, token, type HubAs, type HubUser } from './hub-session.ts';
+import { authed, hubUrl, saveSession, session, token, type HubUser } from './hub-session.ts';
 
 export type HubCard = {
   name: string;

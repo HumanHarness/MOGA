@@ -110,6 +110,10 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         // stream stays open and quiet, so a Studio on it does not ask again every second
         if (!fs.existsSync(project.dir)) return;
         let timer: NodeJS.Timeout | undefined;
+        // every file changed in a burst is told, not only the last: a revision live sync brought from another device
+        // removes a composition and writes other files at once, and the Studio closes the tabs of what is gone only
+        // when it hears of that composition's file (studio/features/live.ts)
+        const pending = new Set<string>();
         const w = fs.watch(project.dir, { recursive: true }, (_, f) => {
           if (f === path.join('out', 'show.json')) {
             // an agent pointing the Studio at something (the show_in_studio operation)
@@ -122,8 +126,12 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           }
           // a project component's code is drawn too (components/<tag>/component.js)
           if (!f || f.startsWith('out') || !(f.endsWith('.json') || /^components[\\/]/.test(f))) return;
+          pending.add(f);
           clearTimeout(timer);
-          timer = setTimeout(() => res.write(`data: ${JSON.stringify({ file: f })}\n\n`), 60);
+          timer = setTimeout(() => {
+            for (const file of pending) res.write(`data: ${JSON.stringify({ file })}\n\n`);
+            pending.clear();
+          }, 60);
         });
         // On Linux the recursive watch lists each new folder itself, and one that is gone by then (another process's
         // footage stills, made in a .part folder and removed) is an error event: without a listener it ends the server

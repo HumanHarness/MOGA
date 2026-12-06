@@ -23,10 +23,11 @@ SEEDS=200 COPIES=4 DROPS=1 node --test test/live-sync-order.test.ts   # the real
 
 The random test drives the real `RoomCore` and real `LiveSync` copies in temporary folders: layers added, removed, reordered and edited, titles set, socket drops (`DROPS=1`). It checks the same agreement and one more promise the model does not have: **a layer a copy added and kept is never lost**, whatever other copies did meanwhile.
 
-## What it found (both fixed)
+## What it found (all fixed)
 
 1. **A change with media could get its revision after a later one.** `RoomCore.receive` applied a change to the room's files, then awaited `store.bytes` (D1 and the owner's space). A Durable Object takes the next message during such I/O, so a second change could be applied, numbered and sent first. Copies applied them in revision order, the room had applied them in the other, and a property both set ended different in the room (and every new copy) than in the copies that were there. Now `RoomCore.receive` and `Room.webSocketMessage` answer one message at a time. `test/live-sync-order.test.ts` (*a change that waits on the Hub for its media keeps its place*) fails without that.
 2. **Two copies adding the first item to an empty list kept only one.** `diff` treated an empty array as one value, so `[] → [a]` and `[] → [b]` were two whole-value sets and the later won. A new scene's first layer, added on two devices at once, lost one. Now an empty array beside an id-keyed one is id-keyed (`#a`, `#b` are added), and clearing a list removes the items it had, not one added meanwhile. Found by the random test (seed 8); `test/sync-patch.test.ts` covers it.
+3. **An undo made before the room answered the change it takes back was lost** (#607). `applyRemote` measured what changed here from the shadow, which does not have this copy's change on its way yet; an undo of that change made the disk equal the shadow again, so nothing looked changed, and the room's answer wrote the change back over the undo with no commit. The next redo then recorded the disk as an edit outside MOGA, which empties the redo side: "nothing to redo". Agreement held (every copy had the delete), so neither check saw it. Now `LiveSync.sent` keeps what the change on its way carries, and what changed here is measured from the shadow with it. `test/live-sync-order.test.ts` (*an undo made while the room has not yet answered…*) fails without it.
 
 ## Reading a result
 
@@ -40,7 +41,7 @@ The random test drives the real `RoomCore` and real `LiveSync` copies in tempora
 | Model part | Code |
 | --- | --- |
 | `Edit` | an operation writing the project on one copy (`LiveSync.noteWrite`) |
-| `Flush` | `ops/live-copy.ts` `flush()`: one change in flight (`waiting`) |
+| `Flush` | `ops/live-copy.ts` `flush()`: one change in flight (`waiting`, what it carries `sent`) |
 | `Take` | `hub/room.ts` `RoomCore.answer` "change": `applyAll`, `rev++`, `save`, to every joined copy |
 | `TakeMedia`, `Number` | the same before the fix: `bytes()` awaited between the files changing and `rev++` |
 | `Hear` | `ops/live-copy.ts` `receive()` "applied" (`applyRemote`) and "state" |

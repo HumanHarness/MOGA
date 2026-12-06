@@ -1,7 +1,7 @@
 // Upload review on MOGA Hub, from MOGA (FR1.2; the Hub's side is hub/review.ts). A person's package is private until
-// MOGA approves a request to list it: its owner asks (requestPublic), MOGA's admin token lists the queue, approves or
-// rejects with a reason, and marks people trusted (their packages are public at once).
-import { authed, call, token } from './hub.ts';
+// MOGA approves a request to list it: its owner asks (requestPublic), a person who runs the Hub, signed in as themselves,
+// lists the queue, approves or rejects with a reason, and marks people trusted (their packages are public at once).
+import { adminAuthed, authed, call, token } from './hub.ts';
 import type { HubCard } from './hub.ts';
 
 export const REVIEW_STATES = ['pending', 'approved', 'rejected', 'all'] as const;
@@ -41,21 +41,24 @@ export type Decided = {
 };
 
 const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
-const signedIn = (what: string) => {
-  if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in), or MOGA_HUB_TOKEN`);
-  return authed();
+const signedIn = (what: string, asMoga = false) => {
+  if (!token())
+    throw new Error(
+      asMoga ? `${what} is for the people who run the Hub: sign in first (hub_sign_in)` : `${what} needs an account: sign in first (hub_sign_in)`,
+    );
+  return asMoga ? adminAuthed() : authed();
 };
-const json = (body: unknown, what: string): RequestInit => ({
+const json = (body: unknown, what: string, asMoga = false): RequestInit => ({
   method: 'POST',
   body: JSON.stringify(body),
-  headers: { ...signedIn(what), 'content-type': 'application/json' },
+  headers: { ...signedIn(what, asMoga), 'content-type': 'application/json' },
 });
 
 /** A person's plan (user_…) or an organization's (org_…), as it stands now; with set, changed first. */
 export const plan = (id: string, set?: Record<string, unknown>) =>
   call<Record<string, unknown>>(
     `/v1/admin/plans/${encodeURIComponent(id)}`,
-    set ? { ...json(set, 'setting a plan'), method: 'PUT' } : { headers: signedIn('reading a plan') },
+    set ? { ...json(set, 'setting a plan', true), method: 'PUT' } : { headers: signedIn('reading a plan', true) },
   );
 
 /** Asks MOGA to list one of your packages; a trusted publisher's is public at once. */
@@ -65,20 +68,20 @@ export const requestPublic = (name: string) =>
     headers: signedIn('asking for a package to be public'),
   });
 
-/** The publication requests (pending by default, oldest first). MOGA's token only. */
+/** The publication requests (pending by default, oldest first). MOGA only (a person who runs the Hub). */
 export const reviews = (state: ReviewState = 'pending', limit = 50, offset = 0) =>
   call<{ state: string; total: number; requests: ReviewRequest[] }>(`/v1/admin/reviews?state=${state}&limit=${limit}&offset=${offset}`, {
-    headers: signedIn('reviewing'),
+    headers: signedIn('reviewing', true),
   });
 
-/** Approves and rejects several at once, by request id or package name. MOGA's token only. */
+/** Approves and rejects several at once, by request id or package name. MOGA only (a person who runs the Hub). */
 export const decide = (o: { approve?: (string | number)[]; reject?: (string | number)[]; reason?: string; trust?: boolean }) =>
-  call<{ decided: Decided[] }>('/v1/admin/reviews', json(o, 'reviewing'));
+  call<{ decided: Decided[] }>('/v1/admin/reviews', json(o, 'reviewing', true));
 
-/** People on the Hub with what they keep, their quota and whether trusted. MOGA's token only. */
+/** People on the Hub with what they keep, their quota and whether trusted. MOGA only (a person who runs the Hub). */
 export const people = (q = '', limit = 50, offset = 0) =>
-  call<{ users: HubPerson[] }>(`/v1/admin/users?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`, { headers: signedIn('listing people') });
+  call<{ users: HubPerson[] }>(`/v1/admin/users?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`, { headers: signedIn('listing people', true) });
 
-/** Marks someone trusted (or not), or sets what they may keep (bytes; null: the Hub's default). MOGA's token only. */
+/** Marks someone trusted (or not), or sets what they may keep (bytes; null: the Hub's default). MOGA only (a person who runs the Hub). */
 export const setPerson = (id: string, o: { trusted?: boolean; quota?: number | null }) =>
-  call<{ id: string; trusted: boolean; used: number; quota: number | null }>(`/v1/admin/users/${encodeURIComponent(id)}`, json(o, 'trusting someone'));
+  call<{ id: string; trusted: boolean; used: number; quota: number | null }>(`/v1/admin/users/${encodeURIComponent(id)}`, json(o, 'trusting someone', true));

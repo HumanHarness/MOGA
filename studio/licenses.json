@@ -110,6 +110,12 @@
       "url": "https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react"
     },
     {
+      "name": "@material/material-color-utilities",
+      "version": "0.4.0",
+      "license": "Apache-2.0",
+      "url": "https://github.com/material-foundation/material-color-utilities/tree/HEAD/typescript"
+    },
+    {
       "name": "mediabunny",
       "version": "1.66.5",
       "license": "MPL-2.0",

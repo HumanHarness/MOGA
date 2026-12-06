@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import * as history from '../ops/history.ts';
+import { Project } from '../ops/project.ts';
 import { LOG, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { applyAll, type Applied, type Files } from '../core/sync-patch.ts';
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -319,6 +320,74 @@ test('several agents writing one copy at once under its lock, and another device
   for (const ag of agents) for (const k of [1, 2, 3]) assert.ok(ids.includes(`${ag}-${k}`), `${ag}-${k} landed`);
   for (const k of [1, 2, 3]) assert.ok(ids.includes(`b-${k}`), `b-${k} landed`);
   assert.equal(end.meta.title, 'from b');
+  one.stop();
+  two.stop();
+});
+
+test('an undo made while the room has not yet answered the change it takes back is kept, and its redo still works (#607)', async () => {
+  const room = memoryRoom();
+  const lock = (dir: string) => (fn: () => unknown) => history.exclusiveAfter(dir, fn) as Promise<never>;
+  const dirA = project({ 'moga.json': { name: 'P' }, [F]: start });
+  const one = new LiveSync(dirA, 'room-0005', { token: () => 'good', connect: () => room.connect('good'), gather: 0, lock: lock(dirA) });
+  one.start();
+  await settle();
+  // copy B, whose messages from the room can be held back: what the room answers arrives when the test says
+  const dirB = project({ 'moga.json': { name: 'empty' } });
+  const pB = new Project(dirB);
+  let hold = false;
+  const held: { data: unknown }[] = [];
+  let toB: Socket | null = null;
+  const two = new LiveSync(dirB, 'room-0005', {
+    token: () => 'good',
+    connect: () => {
+      const inner = room.connect('good');
+      const outer: Socket = { send: (t) => inner.send(t), close: () => inner.close(), onopen: null, onmessage: null, onclose: null, onerror: null };
+      inner.onopen = () => outer.onopen?.();
+      inner.onclose = () => outer.onclose?.();
+      inner.onerror = (e) => outer.onerror?.(e);
+      inner.onmessage = (e) => (hold ? held.push(e) : outer.onmessage?.(e));
+      toB = outer;
+      return outer;
+    },
+    gather: 0,
+    lock: lock(dirB),
+    commit: (from) => {
+      if (!history.head(pB)) history.checkpoint(pB);
+      else
+        history.record(pB, {
+          author: { kind: 'person' },
+          op: 'sync',
+          message: '另一台设备的修改',
+          synced: true,
+          ...(from?.device ? { device: from.device } : {}),
+        });
+    },
+  });
+  two.start();
+  await settle();
+  assert.ok(fs.existsSync(path.join(dirB, F)));
+  const person = { kind: 'person' as const };
+  // B deletes main; the room applies it, and its answer to B is held back
+  hold = true;
+  await history.exclusiveDir(dirB, () => history.around(pB, { author: person, op: 'delete', message: '删除 main' }, () => fs.rmSync(path.join(dirB, F))));
+  two.noteWrite(path.join(dirB, F));
+  await settle();
+  assert.equal(fs.existsSync(path.join(dirA, F)), false, 'A saw the delete');
+  assert.ok(held.length, 'the room answered B');
+  // B undoes before it hears the room's answer
+  await history.exclusiveDir(dirB, () => history.undo(pB, person));
+  two.noteWrite(path.join(dirB, F));
+  hold = false;
+  for (const e of held.splice(0)) toB!.onmessage?.(e);
+  await settle();
+  assert.ok(fs.existsSync(path.join(dirB, F)), 'B keeps its undo');
+  assert.ok(fs.existsSync(path.join(dirA, F)), 'A sees main come back');
+  // and B can redo it
+  await history.exclusiveDir(dirB, () => history.redo(pB, person));
+  two.noteWrite(path.join(dirB, F));
+  await settle();
+  assert.equal(fs.existsSync(path.join(dirB, F)), false);
+  assert.equal(fs.existsSync(path.join(dirA, F)), false, 'A sees the redo');
   one.stop();
   two.stop();
 });
