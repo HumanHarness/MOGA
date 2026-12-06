@@ -1,7 +1,8 @@
 // The library's state: what a row is, its kinds and media, the scope, folder, kinds and search it is browsed by, the
 // listing the server gives back (with the guide's demo rows and what was brought in lately ahead), what is picked, and
 // the grid or list view. Split from assets.tsx.
-import { Storage } from 'nsh';
+import { Storage, untracked } from 'nsh';
+import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
 import { LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
 import { op } from '../api';
@@ -243,8 +244,35 @@ export const items = () => {
   const now = all.filter(isFresh).sort((a, b) => rank(a) - rank(b));
   return now.length ? [...now, ...all.filter((r) => !isFresh(r))] : all;
 };
-// the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
+// the rows picked: a click picks one, ⌘/Ctrl click adds or takes one away, Shift click picks every row from the last one
+// clicked to it, in the order the library shows them (as in Finder and Explorer)
 export const picked = scoped<string[]>([]);
+/** What the library lists: everything, narrowed to the kinds of 素材 picked (the server lists every 素材). */
+export const shown = () => items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)));
+/** The row a Shift click ranges from: the last one clicked without Shift. */
+const anchor = scoped('');
+/** A press on a row or card with these keys held: picks it alone, adds or takes it out (⌘/Ctrl), or picks the range
+ * from the anchor to it (Shift; the anchor stays, so a second Shift click redraws the range from the same row). */
+export function pressPick(r: Row, held: Held) {
+  const k = keyOf(r);
+  const cur = untracked(picked);
+  const from = untracked(anchor);
+  if (held?.shift && from) {
+    const order = untracked(shown)
+      .filter((x) => x.kind !== 'example')
+      .map(keyOf);
+    const a = order.indexOf(from),
+      b = order.indexOf(k);
+    if (a >= 0 && b >= 0) {
+      const range = order.slice(Math.min(a, b), Math.max(a, b) + 1);
+      // ⌘/Ctrl with Shift adds the range to what is picked
+      return picked.set(togglesOne(held) ? [...new Set([...cur, ...range])] : range);
+    }
+  }
+  anchor.set(k);
+  if (held?.shift || togglesOne(held)) return picked.set(cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]);
+  picked.set([k]);
+}
 /** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
 export const libraryRows = () => listing()?.items ?? [];
 /** The view the library shows (grid or list), so a guide can put it back. */

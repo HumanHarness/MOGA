@@ -1,0 +1,27 @@
+// The preview's stage page in its web view. Gone (a text, a picture or a compare shown instead, or started again), it
+// is released: nothing waits on a page that is no longer there (the covers' hold, the watchdog in preview-stage.ts).
+import { cleanup, WebView, type WebViewRef } from 'nsh';
+import { base } from '../api';
+import { bind, here } from '../scope';
+import { attachStage, onMessage, releaseStage, stageHtml, stageSrc } from './preview-stage';
+
+export function StageView() {
+  const w = here();
+  let mine: WebViewRef | null = null;
+  cleanup(() => w.run(() => releaseStage(mine)));
+  return (
+    <WebView
+      ref={bind((r: WebViewRef | null) => {
+        if (r) mine = r;
+        attachStage(r);
+      })}
+      src={stageSrc() || undefined}
+      html={stageSrc() ? undefined : stageHtml()}
+      baseUrl={`${base()}/runtime/stage.html`}
+      scrollable={false}
+      onMessage={bind((e) => onMessage(e.data))}
+      class="absolute inset-0"
+      testID="stage"
+    />
+  );
+}
