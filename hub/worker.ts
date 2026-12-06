@@ -1,11 +1,11 @@
 // MOGA Hub (DP14): the online library of component packages and bundles (a library folder's components, skills and
-// rules together; a card counts what a bundle holds), at hub.trymoga.app. Anyone may search it, look at a
-// package and download one; publishing and taking down need an account (WorkOS: Google or GitHub), and a package
-// belongs to whoever first published it. Packages and their pictures are kept in R2 by
-// content hash, so a key never changes what it holds and is served with a year-long cache; what is listed, which
-// version is the newest and how often each was imported live in D1. A package is checked here exactly as MOGA checks
-// it before importing (ops/package-format.ts). A person's package is private until MOGA approves a request to list it,
-// unless they are trusted (review.ts: its routes, the private space and its quota).
+// rules together; a card counts what a bundle holds), at hub.trymoga.app. Anyone may search it, look at a package and
+// download one; publishing and taking down need an account (WorkOS: Google or GitHub), and a package belongs to whoever
+// first published it. Packages and their pictures are kept in R2 by content hash, so a key never changes what it holds
+// and is served with a year-long cache; what is listed, which version is the newest and how often each was imported
+// live in D1. A package is checked here exactly as MOGA checks it before importing (ops/package-format.ts). A person's
+// package is private until MOGA approves a request to list it, unless they are trusted (review.ts: its routes, the
+// private space and its quota).
 //
 //   GET  /v1/packages?q=&sort=&kind=&limit=&offset=  search the listed packages: sort updated (default), new, hot,
 //                                            rising, downloads or favorites (see RANKINGS); kind component, bundle,
@@ -88,7 +88,7 @@ import {
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { session, syncPackages } from './space.ts';
-import { orgRoute } from './orgs.ts';
+import { orgRoute, planOf } from './orgs.ts';
 import { may, SESSION, spaceOf, whoIs } from './who.ts';
 import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
@@ -543,7 +543,8 @@ async function token(env: Env, req: Request): Promise<Response> {
 async function me(env: Env, u: URL, id: string) {
   const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at FROM users WHERE id = ?`).bind(id).first();
   if (!r) return id === 'moga' ? { id, name: 'MOGA', admin: true } : null;
-  return { id: r.id, name: r.name, email: r.email, avatar: avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin) };
+  const avatar = avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin);
+  return { id: r.id, name: r.name, email: r.email, avatar, plan: await planOf(env, String(r.id)) };
 }
 
 const MAX_AVATAR = 512 * 1024;

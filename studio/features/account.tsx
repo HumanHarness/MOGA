@@ -19,8 +19,9 @@ import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { mode, tell, tellError } from '../store';
 import { OrgsSection } from './orgs';
+import { PlanSection, type HubPlan } from './plan';
 
-export type HubUser = { id: string; name: string; email?: string; avatar?: string };
+export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan };
 type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
 
 /** Who is signed in (null: nobody; undefined: not asked yet). */
@@ -581,6 +582,7 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
           </View>
         )}
       </Row>
+      <PlanSection Row={Row} plan={() => account()?.plan} />
       {account() ? <OrgsSection me={account()?.id} Row={Row} /> : null}
       {account() ? (
         <Row title={tr('account.manage_title')} body={tr('account.manage_body')}>

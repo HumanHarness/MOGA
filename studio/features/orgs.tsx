@@ -16,12 +16,14 @@ import { tell, tellError } from '../store';
 import { size } from './imports';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
-export type OrgCard = { id: string; name: string; role: OrgRole; seats: number; members: number; used: number; quota: number };
+export type OrgPlan = 'team' | 'enterprise';
+export type OrgCard = { id: string; name: string; role: OrgRole; seats: number; members: number; used: number; quota: number; plan: OrgPlan | null };
 export type Org = {
   id: string;
   name: string;
   owner: string;
   seats: number;
+  plan: OrgPlan | null;
   taken: number;
   used: number;
   quota: number;
@@ -78,7 +80,15 @@ function OrgMembers(props: { o: Org; me: string | undefined }) {
   return (
     <View class="gap-(--space-3) rounded-b-(--radius-lg) bg-surface-container-high p-(--space-3)" testID={`org-detail-${o().id}`}>
       <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-        {tr('orgs.seats_line', { taken: o().taken, seats: o().seats, used: bytes(o().used), quota: bytes(o().quota) })}
+        {o().plan
+          ? tr('orgs.seats_line', {
+              plan: tr(o().plan === 'enterprise' ? 'orgs.plan_enterprise' : 'orgs.plan_team'),
+              taken: o().taken,
+              seats: o().seats,
+              used: bytes(o().used),
+              quota: bytes(o().quota),
+            })
+          : tr('orgs.unpaid')}
       </Text>
       <ListCard testID={`org-members-${o().id}`}>
         {o().members.map((m, k, all) => (
@@ -148,7 +158,7 @@ function OrgMembers(props: { o: Org; me: string | undefined }) {
           />
         ))}
       </ListCard>
-      {admin() ? (
+      {admin() && o().plan ? (
         <View class="flex-row items-end gap-(--space-2)">
           <View class="flex-1">
             <TextField value={email()} onChange={email.set} label={tr('orgs.invite_label')} placeholder="name@example.com" testID="org-invite-email" />
@@ -168,7 +178,7 @@ function OrgMembers(props: { o: Org; me: string | undefined }) {
           />
         </View>
       ) : null}
-      {admin() && o().taken >= o().seats ? (
+      {admin() && o().plan && o().taken >= o().seats ? (
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('orgs.full', { seats: o().seats })}</Text>
       ) : null}
       <View class="flex-row justify-end gap-(--space-2)">
@@ -227,7 +237,7 @@ export function OrgsSection(props: { me: string | undefined; Row: (p: { title: s
                   count={all.length}
                   icon="users"
                   headline={c.name}
-                  supporting={tr('orgs.row', {
+                  supporting={tr(c.plan ? 'orgs.row' : 'orgs.row_unpaid', {
                     role: tr(`orgs.role_${c.role}`),
                     members: c.members,
                     seats: c.seats,

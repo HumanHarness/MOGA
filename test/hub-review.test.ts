@@ -153,7 +153,7 @@ test('a request waits for MOGA: rejected with a reason its owner reads, asked ag
   assert.equal(queue.total, 1);
   const [q] = queue.requests;
   assert.deepEqual([q.name, q.kind, q.version, q.state], ['eve-tile', 'component', '1.0.0', 'pending']);
-  assert.match(q.uploader, /^Eve Ng, 0\.00 GB of 5\.00 GB$/);
+  assert.match(q.uploader, /^Eve Ng, 0\.00 GB of 10\.00 GB$/);
   assert.equal(q.page, 'https://trymoga.app/market/eve-tile');
   const full = await asMoga(() => run('hub_review', { full: true }));
   assert.equal(full.requests[0].uploader.trusted, false);
@@ -311,9 +311,9 @@ test('a trusted publisher is public at once, unless they keep it private', async
   });
 });
 
-test('a private space holds 5 GB by default; an upload past it is refused with what it needs', async () => {
+test('a private space holds 10 GB in the Plus trial a new account starts with; an upload past it is refused with what it needs', async () => {
   const before = (await asMoga(() => run('hub_users', { query: 'user_tom' }))).users[0];
-  assert.equal(before.quota, 5 * 1024 ** 3);
+  assert.equal(before.quota, 10 * 1024 ** 3);
   assert.ok(before.used > 0, 'the private draft counts');
   const draft = (await mine())['tom-draft'];
   assert.equal(before.used, draft.size, 'public packages count nothing');
@@ -321,7 +321,7 @@ test('a private space holds 5 GB by default; an upload past it is refused with w
   writeTile('tom-big', 'Something new and longer than ten bytes');
   await assert.rejects(publish('tom-big', '1.0.0'), /your private space \(\d+ MB\) has .* left and this needs/);
   const res = await fetch(`${base}/v1/admin/users/user_tom`, { method: 'POST', headers: admin, body: JSON.stringify({ quota: null }) });
-  assert.deepEqual(((await res.json()) as { quota: number }).quota, 5 * 1024 ** 3, 'null goes back to the default');
+  assert.deepEqual(((await res.json()) as { quota: number }).quota, 10 * 1024 ** 3, "null goes back to the plan's");
   assert.equal((await publish('tom-big', '1.0.0')).visibility, 'private');
 });
 

@@ -11,7 +11,7 @@ import { Project } from './project.ts';
 import { home, newProject, openPack, openProject, type ProjectEntry } from './projects.ts';
 import { addPrebuilt, BUILT, canBundle, contentKey, contentKeyOf } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
-import type { ComponentSchema } from '../core/types.ts';
+import type { ComponentSchema, HubPlan } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind, type Remote } from './package-format.ts';
@@ -27,7 +27,7 @@ const env = () => (globalThis as { process?: { env?: Record<string, string | und
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
 
 type Session = { hub: string; token: string; user: HubUser };
-export type HubUser = { id: string; name: string; email?: string; avatar?: string };
+export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan };
 
 const sessionFile = () => path.join(home(), 'hub.json');
 /** The session signed in on this computer, for the Hub in use. */

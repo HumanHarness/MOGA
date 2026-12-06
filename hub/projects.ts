@@ -32,6 +32,7 @@
 import { dayOf, RISING_FLOOR } from './listing.ts';
 import { chunkSizes, exportScopes, link, orgAsk, reads, spaceUsed, unlink } from './space.ts';
 import { ORG_ID, orgQuota } from './orgs.ts';
+import { planOf } from './plans.ts';
 
 export { chunkSizes };
 import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
@@ -42,7 +43,6 @@ export const MAX_FILE = 2 * 1024 ** 3;
 export const MAX_FILES = 20_000;
 /** How many snapshots a project keeps besides the published one. */
 export const KEEP = 10;
-export const DEFAULT_QUOTA = 5 * 1024 ** 3;
 export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
 type ProjectSort = (typeof PROJECT_SORTS)[number];
 /** Hot and rising read the opens per day, as the packages' rankings read their downloads (docs/decisions/hub.md#popularity). */
@@ -100,7 +100,8 @@ export async function quotaOf(env: Env, who: Who): Promise<number | null> {
     return o ? orgQuota(o) : 0;
   }
   const r = await env.DB.prepare(`SELECT quota FROM users WHERE id = ?`).bind(who.id).first<{ quota: number | null }>();
-  return r?.quota ?? (Number(env.HUB_QUOTA) || DEFAULT_QUOTA);
+  // MOGA's own setting for this person, else this Hub's (tests), else their plan's (plans.ts)
+  return r?.quota ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
 }
 
 export const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);

@@ -61,8 +61,23 @@ export type Ask =
   /** an organization's members as WorkOS has them: new ones join as members, ones gone leave, roles stay */
   | { op: 'members'; list: { user: string; membership: string }[] }
   /** a person's organizations and their role in each (set: as just read from WorkOS) */
-  | { op: 'orgs'; set?: Record<string, Role> };
-export type OrgProfile = { name: string; owner: string; seats: number; quota: number | null; created: string };
+  | { op: 'orgs'; set?: Record<string, Role> }
+  /** a person's plan (plans.ts): read it, or change it */
+  | { op: 'plan'; set?: Partial<PlanRecord> };
+/** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
+ * and storage bought for a while (bytes until when), stacked on the plan's. */
+export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
+export type OrgProfile = {
+  name: string;
+  owner: string;
+  seats: number;
+  quota: number | null;
+  created: string;
+  /** team or enterprise (plans.ts); none until it is paid for */
+  plan?: string | null;
+  /** storage bought for a while, stacked on its seats' */
+  grants?: { bytes: number; until: string }[];
+};
 export type Member = { user: string; role: Role; membership: string | null };
 export type Answer = {
   used: number;
@@ -75,7 +90,11 @@ export type Answer = {
   /** when orgs was last read from WorkOS */
   orgsAt?: string | null;
   scopes?: Record<string, Item[]>;
+  plan?: PlanRecord | null;
 };
+
+/** How long a new account tries Plus (plans.ts TRIAL_DAYS). */
+const TRIAL_MS = 14 * 24 * 3_600_000;
 
 /** How long a chunk a room no longer points at is kept (a deleted file can come back). */
 export const ROOM_KEEP_MS = 30 * 24 * 3_600_000;
@@ -169,6 +188,9 @@ export class SpaceCore {
   private session(op: 'login' | 'session' | 'logout', hash: string): Answer {
     const t = new Date().toISOString();
     if (op === 'login') this.sql.all(`INSERT INTO sessions (token_hash, created_at, used_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, hash, t, t);
+    // a person's first sign-in starts their trial (plans.ts TRIAL_DAYS of Plus), once
+    if (op === 'login' && this.meta('plan') === undefined)
+      this.setMeta('plan', JSON.stringify({ plan: 'free', until: null, trial: new Date(Date.now() + TRIAL_MS).toISOString(), grants: [] }));
     if (op === 'logout') this.sql.all(`DELETE FROM sessions WHERE token_hash = ?`, hash);
     if (op !== 'session') return { used: this.used(), ok: true };
     const had = this.sql.all(`SELECT used_at FROM sessions WHERE token_hash = ?`, hash)[0];
@@ -191,6 +213,13 @@ export class SpaceCore {
     this.moves = { firsts: [], lasts: [] };
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
     if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return this.orgAnswer(a);
+    if (a.op === 'plan') {
+      const had = this.meta('plan');
+      if (a.set)
+        this.setMeta('plan', JSON.stringify({ plan: 'free', until: null, trial: null, grants: [], ...(had ? JSON.parse(String(had)) : {}), ...a.set }));
+      const now = this.meta('plan');
+      return { used: this.used(), plan: now ? (JSON.parse(String(now)) as PlanRecord) : null };
+    }
     if (a.op === 'reset') return this.reset(a.scopes, a.gone ?? []);
     if (this.meta('built') === undefined) return { used: 0, rebuild: true };
     if (a.op === 'used') return { used: this.used() };
@@ -438,6 +467,9 @@ async function send(env: Env, owner: string, a: Ask): Promise<Answer> {
 
 /** Keeps, checks or ends a person's session in their own space; a session checked says their organizations too. */
 export const session = (env: Env, user: string, op: 'login' | 'session' | 'logout', hash: string) => send(env, user, { op, hash });
+
+/** A person's plan in their own space (plans.ts). */
+export const planAsk = (env: Env, user: string, set?: Partial<PlanRecord>) => send(env, user, { op: 'plan', set });
 
 /** Asks a space about its organization, or a person's space about their organizations (orgs.ts). */
 export const orgAsk = (env: Env, space: string, a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>) => send(env, space, a);

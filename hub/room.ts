@@ -29,6 +29,7 @@ export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
+import { deviceRoom, devicesOf } from './plans.ts';
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
 export interface RoomStore {
@@ -295,6 +296,26 @@ export class Room {
     if (m.t === 'hello') {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
       a.device = typeof m.device?.id === 'string' ? m.device.id : null;
+      // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away
+      const project = a.who && this.env.DB ? await this.state.storage.get<string>('name') : undefined;
+      const owner = project ? (await this.env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner : null;
+      const limit = owner ? await devicesOf(this.env, owner) : null;
+      const others = this.state
+        .getWebSockets()
+        .filter((x) => x !== ws)
+        .map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
+      if (
+        !deviceRoom(
+          others.filter((o) => o.who).map((o) => o.device),
+          a.device,
+          limit,
+        )
+      ) {
+        a.who = null;
+        ws.serializeAttachment(a);
+        const error = `this project is being edited on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows; close it on one, or upgrade (Plus edits on 3)`;
+        return ws.send(JSON.stringify({ t: 'error', error, code: 'devices' } as FromRoom));
+      }
       ws.serializeAttachment(a);
     }
     const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });

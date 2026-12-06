@@ -6,8 +6,9 @@
 // who is asking says what they may act for without asking WorkOS each time.
 //
 // Roles: owner (one; deletes the organization, hands it on), admin (invites, removes, changes roles and the name),
-// member (works on everything the organization owns). Seats: members and open invitations together, FREE_SEATS for a
-// free organization; its quota is a seat's 5 GB per seat unless MOGA sets another.
+// member (works on everything the organization owns). Seats: members and open invitations together, as many as its plan
+// pays for (plans.ts: none is free; a new organization has no seats to invite into until it is on Team or Enterprise);
+// its quota is its seats' storage, pooled, unless MOGA sets another.
 //
 //   GET    /v1/me/orgs                                   the organizations you belong to                  (signed in)
 //   POST   /v1/orgs { name }                             a new organization, you its owner                (signed in)
@@ -22,15 +23,11 @@
 import { fail, json, now, type Env, type Role, type Who } from './base.ts';
 import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
+import { orgQuota, planOf, planRoute } from './plans.ts';
 import { refreshOrgs, workos } from './workos.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
-/** How many people a free organization holds, open invitations included. */
-export const FREE_SEATS = 3;
-/** What each seat adds to an organization's quota. */
-export const SEAT_QUOTA = 5 * 1024 ** 3;
-/** The quota of an organization's space. */
-export const orgQuota = (o: OrgProfile) => o.quota ?? o.seats * SEAT_QUOTA;
+export { orgQuota, planOf };
 
 type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
 
@@ -62,6 +59,7 @@ async function view(env: Env, id: string, u: URL) {
     name: o.name,
     owner: o.owner,
     seats: o.seats,
+    plan: o.plan ?? null,
     taken: members.length + invitations.length,
     used: await spaceUsed(env, id),
     quota: orgQuota(o),
@@ -80,7 +78,7 @@ async function create(env: Env, who: Who, req: Request, u: URL): Promise<Respons
     method: 'POST',
     body: JSON.stringify({ user_id: who.id, organization_id: org.id }),
   });
-  await orgAsk(env, org.id, { op: 'org', set: { name, owner: who.id, seats: FREE_SEATS, quota: null, created: now() } });
+  await orgAsk(env, org.id, { op: 'org', set: { name, owner: who.id, seats: 0, quota: null, plan: null, created: now() } });
   await orgAsk(env, org.id, { op: 'member', user: who.id, role: 'owner', membership: m.id });
   await orgAsk(env, who.id, { op: 'orgs', set: { ...who.orgs, [org.id]: 'owner' } });
   return json(await view(env, org.id, u), 201, 'no-store');
@@ -92,7 +90,16 @@ async function mine(env: Env, who: Who): Promise<Response> {
   for (const [id, role] of Object.entries(orgs)) {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org) continue;
-    out.push({ id, name: v.org.name, role, seats: v.org.seats, members: v.members?.length ?? 0, used: await spaceUsed(env, id), quota: orgQuota(v.org) });
+    out.push({
+      id,
+      name: v.org.name,
+      role,
+      plan: v.org.plan ?? null,
+      seats: v.org.seats,
+      members: v.members?.length ?? 0,
+      used: await spaceUsed(env, id),
+      quota: orgQuota(v.org),
+    });
   }
   return json({ orgs: out }, 200, 'no-store');
 }
@@ -104,6 +111,7 @@ async function invite(env: Env, who: Who, id: string, req: Request, u: URL): Pro
     .toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'an email address to invite');
   const v = await view(env, id, u);
+  if (!v.plan) return fail(402, 'an organization pays by the seat: subscribe it to Team (2 seats or more) before inviting');
   if (v.taken >= v.seats) return fail(409, `all ${v.seats} seats are taken (members and open invitations); remove someone or take an invitation back`);
   if (v.invitations.some((i) => i.email === email) || v.members.some((m) => m.email?.toLowerCase() === email))
     return fail(409, `${email} is already here or invited`);
@@ -159,6 +167,8 @@ async function remove(env: Env, id: string): Promise<Response> {
 
 export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
   const p = u.pathname;
+  // a person's or an organization's plan, as MOGA (later billing) sets it
+  if (p.startsWith('/v1/admin/plans/')) return planRoute(req, env, u);
   const admin = /^\/v1\/admin\/orgs\/([^/]+)$/.exec(p);
   if (!(p === '/v1/me/orgs' || p.startsWith('/v1/orgs') || admin)) return null;
   const who = await whoIs(req, env);

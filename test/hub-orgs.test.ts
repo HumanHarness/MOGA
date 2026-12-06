@@ -122,14 +122,18 @@ async function save(as: typeof ana, id: string, bytes: Uint8Array) {
   });
 }
 
-test('an organization: made by its owner, three seats, invitations by WorkOS, a member once they accept', async () => {
+test('an organization: made by its owner, paid by the seat, invitations by WorkOS, a member once they accept', async () => {
   const made = await ana('/v1/orgs', { body: { name: 'Studio A' } });
   assert.equal(made.status, 201);
   const org = made.body.id as string;
   assert.deepEqual(
     { owner: made.body.owner, seats: made.body.seats, quota: made.body.quota, members: made.body.members.map((m: any) => [m.name, m.role]) },
-    { owner: 'user_ana', seats: 3, quota: 15 * 1024 ** 3, members: [['Ana', 'owner']] },
+    { owner: 'user_ana', seats: 0, quota: 0, members: [['Ana', 'owner']] },
   );
+  // none is free: no one is invited until it is on a plan
+  assert.equal((await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'bo@example.com' } })).status, 402);
+  assert.equal((await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 1 })).error, 'team has at least 2 seats');
+  assert.equal((await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 3 })).quota, 150 * 1024 ** 3, 'Team: 50 GB a seat, pooled');
   assert.deepEqual(
     (await ana('/v1/me/orgs')).body.orgs.map((o: any) => [o.name, o.role]),
     [['Studio A', 'owner']],
@@ -160,7 +164,7 @@ test('an organization: made by its owner, three seats, invitations by WorkOS, a 
   assert.equal((await bo(`/v1/orgs/${org}/members/user_bo`, { method: 'PUT', body: { role: 'owner' } })).status, 403);
 
   // MOGA gives it more seats
-  assert.equal((await moga(`/v1/admin/orgs/${org}`, { seats: 5 })).quota, 25 * 1024 ** 3);
+  assert.equal((await moga(`/v1/admin/orgs/${org}`, { seats: 5 })).quota, 250 * 1024 ** 3);
 });
 
 test("an organization's projects: its members work on them, its space counts them, a project moves in and out", async () => {
@@ -226,6 +230,8 @@ test('the operations: an organization made, a project saved into it and moved ou
     (await run('hub_orgs')).orgs.map((o: any) => [o.name, o.role]),
     [['Cy & Co', 'owner']],
   );
+  // paid for (as billing will): two Team seats
+  await moga(`/v1/admin/plans/${made.id}`, { plan: 'team', seats: 2 });
   await run('cloud_save', { space: made.id });
   const inOrg = await run('cloud_projects', { space: made.id });
   assert.equal(inOrg.projects.length, 1);

@@ -52,7 +52,7 @@ test('cloud_save keeps a private snapshot and sends only what the cloud lacks', 
   cloudId = first.project;
   assert.match(cloudId, /^pj[a-z2-7]{20}$/);
   assert.ok(first.uploaded > 0);
-  assert.ok(first.used > 0 && first.quota === 5 * 1024 ** 3);
+  assert.ok(first.used > 0 && first.quota === 1024 ** 3, 'Free: 1 GB');
   const m = JSON.parse(new TextDecoder().decode(new Uint8Array(await (await bucket.get(`snapshots/${first.snapshot}.json`))!.arrayBuffer())));
   assert.ok(m.files['moga.json'] && m.files['chats/c1.json'], 'a cloud save keeps the chats');
   assert.ok(!m.files['.env'] && !m.files['out/render.mp4'], '.env files and out/ never leave the computer');
