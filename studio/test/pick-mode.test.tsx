@@ -1,4 +1,4 @@
-// The preview's two ways to pick, by the play bar: 点击追加 (the default) adds each element clicked on the frame;
+// The preview's two ways to pick, in its header: 点击追加 (the default) adds each element clicked on the frame;
 // 点击只选一个 picks the one clicked alone (Shift or ⌘/Ctrl held adds it, which this cannot test: keys are held only
 // headless, where there is no stage). Against a running `moga serve` (port 8790) on the demo project
 // (node scripts/studio-seed.ts --nested). nsh test --target web test/pick-mode.test.tsx; pictures in out/pick-mode/.
@@ -47,7 +47,7 @@ async function step(app: App, seconds: number) {
 const chosen = (app: App, id: string) => app.shows(`id:toolbar-selected-${id}`);
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`the frame picks by the switch by the play bar (${colorScheme})`, async () => {
+  test(`the frame picks by the switch in the preview header (${colorScheme})`, async () => {
     const app = await launch(colorScheme);
     await openTeaser(app);
     await goTo(app, '1');

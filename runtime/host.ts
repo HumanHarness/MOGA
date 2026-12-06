@@ -95,7 +95,7 @@ type Msg = {
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
   seq?: number;
   tokens?: any;
-  /** volume: how loud the sounds are heard, 0–1. */
+  /** volume: how loud the sounds are heard, 0–1.5. */
   volume?: number;
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };

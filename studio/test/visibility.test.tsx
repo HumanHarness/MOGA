@@ -1,5 +1,5 @@
-// What is hidden (H) or shown alone (F) on the preview is said in the play bar's tool row, and one press shows
-// everything again: hidden, alone, both; only in the tab it was pressed in; undo puts it back; the row's other
+// What is hidden (H) or shown alone (F) on the preview is said on a chip over the play bar's right end, and one press
+// shows everything again: hidden, alone, both; only in the tab it was pressed in; undo puts it back; the play row's
 // controls never move. At a desktop's and an iPad's size, light and dark. nsh test --target web
 // test/visibility.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
@@ -28,19 +28,16 @@ const said = (app: App) => app.accessibility('id:visibility')?.label ?? '';
 /** Where the row's other controls are, and how tall the tool row and the play bar are: nothing moves or wraps when the
  * indicator comes or goes. */
 const row = (app: App) => [
-  ...['play', 'loop', 'pick-mode-replace', 'pick-tool-lasso', 'comment-frame', 'playbar']
-    .map((id) => app.layout(`id:${id}`)!)
-    .map((r) => `${r.x},${r.y},${r.width}`),
+  ...['play', 'clock-chip', 'comment-frame', 'volume', 'loop', 'playbar'].map((id) => app.layout(`id:${id}`)!).map((r) => `${r.x},${r.y},${r.width}`),
   `tool-row ${app.layout('id:tool-row')!.height}`,
 ];
-/** The tool row on one line: the pick tools level with play. */
+/** The play row on one line: the loop button level with play. */
 const oneLine = (app: App) => {
   const mid = (id: string) => app.layout(`id:${id}`)!.y + app.layout(`id:${id}`)!.height / 2;
-  return Math.abs(mid('pick-tool-lasso') - mid('play')) < 2;
+  return Math.abs(mid('loop') - mid('play')) < 2;
 };
-/** The whole chip sits in the tool row where it fits (desktop), the short one above the play bar where it does not (iPad). */
+/** The chip always floats over the play bar's right end: the play row has no room set aside for it. */
 const where = (app: App) => (app.shows('id:visibility-badge') ? 'badge' : 'row');
-const WHERE = { desktop: 'row', ipad: 'badge' } as const;
 /** Picks what is drawn mid-frame at `t` and presses a key on it (h hides, f shows it alone), then lets the pick go. */
 async function onPicked(app: App, t: number, key: 'h' | 'f') {
   await pickOnFrame(app, t);
@@ -90,7 +87,7 @@ for (const [size, box] of Object.entries(SIZES))
       expect(said(app)).not.toContain('只看：');
       expect(row(app)).toEqual(before);
       expect(oneLine(app)).toBe(true);
-      expect(where(app)).toBe(WHERE[size as keyof typeof WHERE]);
+      expect(where(app)).toBe('badge');
       await app.screenshot(out(`visibility-hidden-${size}-${colorScheme}`));
       await showAll(app);
       expect(row(app)).toEqual(before);
