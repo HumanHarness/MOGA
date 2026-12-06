@@ -207,7 +207,15 @@ test('an ease is a token too: a curve or a transition that a keyframe names, ref
   assert.ok(!lint.issues.some((x: any) => x.rule === 'token/raw-ease' || x.rule === 'token/unknown'), JSON.stringify(lint.issues));
   // a value that would not ease is refused, naming its shape
   await assert.rejects(run('put_token', { ref: '{poster.ease.bad}', type: 'curve', value: { curve: 'wobble', dur: 1 } }), /named curve/);
-  await assert.rejects(run('put_token', { ref: '{poster.ease.bad}', type: 'curve', value: { curve: 'outQuart' } }), /seconds above 0/);
+  await assert.rejects(run('put_token', { ref: '{poster.ease.bad}', type: 'curve', value: { curve: 'outQuart', dur: 0 } }), /seconds above 0/);
+  await assert.rejects(run('put_token', { ref: '{poster.ease.bad}', type: 'cubicBezier', value: [0, 0, 1] }), /\[x1, y1, x2, y2\]/);
+  // a curve or a speed curve with no time of its own spans its keyframe's, as one written inline does (the curve area
+  // saves a keyframe's curve to the project this way)
+  await run('put_token', { ref: '{poster.ease.out}', type: 'curve', value: { curve: 'outQuart' } });
+  await run('put_token', { ref: '{poster.ease.soft}', type: 'cubicBezier', value: [0.2, 0, 0, 1] });
+  const flat2 = flattenTokens(ctx.project.tokens());
+  assert.deepEqual(easeSpec({ ease: '{poster.ease.out}', dur: 0.8 }, flat2), { kind: 'curve', name: 'outQuart', d: 0.8, settle: 0.8 });
+  assert.deepEqual(easeSpec({ ease: '{poster.ease.soft}', dur: 0.8 }, flat2), { kind: 'bezier', p: [0.2, 0, 0, 1], d: 0.8, settle: 0.8 });
   await assert.rejects(
     run('put_token', { ref: '{poster.ease.bad}', type: 'transition', value: { duration: '1s', timingFunction: [0, 0, 1] } }),
     /cubic Bézier/,

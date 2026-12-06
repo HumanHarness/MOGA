@@ -132,13 +132,19 @@ export function putToken(
 const isRef = (v: unknown) => typeof v === 'string' && /^\{[^}]+\}$/.test(v);
 const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 /** An ease token (an ease a keyframe names) whose value would not ease is refused here, not found as a jump later:
- * curve { curve: a named curve (inOutSine, outQuart…), dur: seconds }, transition { duration: "930ms", timingFunction:
- * [x1, y1, x2, y2] }. A ref to another token follows it. */
+ * curve { curve: a named curve (inOutSine, outQuart…), dur?: seconds; none: the keyframe's time }, transition { duration:
+ * "930ms", timingFunction: [x1, y1, x2, y2] }, cubicBezier [x1, y1, x2, y2] (over the keyframe's time). A ref to
+ * another token follows it. */
 function checkEase(type: string, v: unknown): void {
-  if ((type !== 'curve' && type !== 'transition') || isRef(v)) return;
+  if ((type !== 'curve' && type !== 'transition' && type !== 'cubicBezier') || isRef(v)) return;
+  const four = (p: unknown) => Array.isArray(p) && p.length === 4 && p.every((x) => typeof x === 'number' && Number.isFinite(x));
+  if (type === 'cubicBezier') {
+    if (!four(v)) throw new Error('a cubicBezier token is [x1, y1, x2, y2]');
+    return;
+  }
   const o = (own(v) ? v : {}) as Node;
-  if (type === 'curve' && !(typeof o.curve === 'string' && namedEase(o.curve) && positive(o.dur)))
-    throw new Error('a curve token is { "curve": a named curve such as "inOutSine" or "outQuart", "dur": seconds above 0 }');
+  if (type === 'curve' && !(typeof o.curve === 'string' && namedEase(o.curve) && (o.dur === undefined || positive(o.dur))))
+    throw new Error('a curve token is { "curve": a named curve such as "inOutSine" or "outQuart", "dur": seconds above 0 (none: the keyframe\'s time) }');
   if (type === 'transition') {
     const ms = typeof o.duration === 'string' && /^\d+(\.\d+)?ms$/.test(o.duration) ? parseFloat(o.duration) : o.duration;
     const p = o.timingFunction;

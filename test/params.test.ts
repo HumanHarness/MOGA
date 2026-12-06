@@ -143,6 +143,16 @@ test('element_params lists the values and their keyframes; set_param sets one wh
     ],
   );
   await run('set_param', { composition: 'c', element: 'cube', names: ['angle', 'tint'], t: 1.5, to: 1 });
+  // several keyframes eased the same in one change (the curve area's handles and presets): a spring by feel, a named
+  // curve, a speed curve, each kept as written
+  for (const ease of [{ bounce: 0.3, dur: 0.6 }, 'outBack(1.7)', [0.2, 0.8, 0.533, 1.133]]) {
+    await run('set_param', { composition: 'c', element: 'cube', name: 'angle', ts: [1, 2.5], ease });
+    assert.deepEqual(
+      (await at()).params[0].stops.map((s: any) => s.ease),
+      [undefined, ease, ease],
+    );
+  }
+  await assert.rejects(run('set_param', { composition: 'c', element: 'cube', name: 'angle', ts: [1], remove: true }), /give ease alone/);
   // a keyframe taken away
   await run('set_param', { composition: 'c', element: 'cube', name: 'angle', t: 1, remove: true });
   assert.deepEqual(

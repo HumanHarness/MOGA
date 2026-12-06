@@ -214,3 +214,16 @@ Why the core and not a cache of our own: dedupe, staleness, retries and paginati
 Switching the Marketplace panel between 工程 and 全部 twice asked the Hub 6 times before and 3 after (each list once). Measured with a Hub 600 ms away (`node scripts/hub-local.ts`, a delaying proxy): going back to the start screen from a project asked the Hub 6 times before (the sample, the orgs, 30 projects for 4 cards, the cloud projects, the packages, the hot tags) and once after (the orgs).
 
 Enforced by: [recent projects](../../test/recent-groups.test.ts).
+
+## 11. The curve area draws the engine's own curves, under the track
+
+<a id="curve-area"></a>
+_Accepted 2026-12-07._
+
+An element's tab has a curve area under the play bar's track (`studio/features/curve-area.tsx`): the curve of the one value picked by its chip, its time lined up point for point with the track (`trackBox`, the same span as the bar). It opens from a button on the row of controls under the track and stays shut with 全部 or a value without a move; open or shut is kept on the device (`moga.params`). Its header is one row of fixed height: 数值曲线 / 速度曲线 (a colour only as speed), 二次 / 三次 and 曲线预设; no number fields and nothing that pops over the plot, so nothing moves while a handle is dragged.
+
+The plot never reimplements easing: the Studio imports core's `easeSpec`, `easeAt` and `keyedAt` and core/params.ts's `segmentsOf` (`studio/features/curve-maths.ts`), so what it draws is what the stage and the render play, a spring until it settles, a named curve, an ease token. Keyframes are points that are pressed (picked, the playhead taken there), never dragged: moving them in time is the keyframe row's. A handle edits the speed curve into a keyframe, time kept within the move and the value free to swing past; let go it is one change, the same curve written into every picked speed curve (`set_param` `ts` with `ease`). A quadratic curve is the cubic `[⅔Qx, ⅔Qy, ⅓+⅔Qx, ⅓+⅔Qy]` of its one point Q, so the engine and every package read it as they read any speed curve.
+
+A preset is an ease as `set_param` takes it. 存到工程 writes it as an ease token of the project (`put_token`): a speed curve as `cubicBezier`, a spring as `spring`, a named curve as `curve`, the last two without `dur`, so they span the keyframe's time where they are used. Collaborators and the packages made from the project carry them, and they show first in the popover.
+
+Enforced by: [curve maths](../../test/curve-maths.test.ts), [params](../../test/params.test.ts), [tokens](../../test/tokens.test.ts), `studio/test/curve.test.tsx`.

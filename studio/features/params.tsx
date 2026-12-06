@@ -110,18 +110,22 @@ export const paramsMode = signal<ParamsMode>('attrs');
 export const keyFilter = signal<string | null>(null);
 /** Dragging time stops at keyframes near the pointer (the magnet in the tool row). Kept on this device. */
 export const snapping = signal(true);
-const save = () => void Storage.setItem('moga.params', JSON.stringify({ mode: paramsMode(), snap: snapping() })).catch(() => {});
+/** The curve area under the play bar is open (curve-area.tsx). Kept on this device, closed at first. */
+export const curvesOpen = signal(false);
+const save = () => void Storage.setItem('moga.params', JSON.stringify({ mode: paramsMode(), snap: snapping(), curves: curvesOpen() })).catch(() => {});
 void Storage.getItem('moga.params')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { mode?: string; snap?: boolean };
+    const s = JSON.parse(v) as { mode?: string; snap?: boolean; curves?: boolean };
     paramsMode.set(s.mode === 'keys' ? 'keys' : 'attrs');
     snapping.set(s.snap !== false);
+    curvesOpen.set(s.curves === true);
   })
   .catch(() => {});
-export function setParamsView(s: { mode?: ParamsMode; snap?: boolean }) {
+export function setParamsView(s: { mode?: ParamsMode; snap?: boolean; curves?: boolean }) {
   if (s.mode) paramsMode.set(s.mode);
   if (s.snap !== undefined) snapping.set(s.snap);
+  if (s.curves !== undefined) curvesOpen.set(s.curves);
   save();
 }
 
@@ -193,13 +197,13 @@ export function shown(p: Params, x: Param): unknown {
 
 /** One change through set_param, then the answer asked for again at once (in under the next count, so nothing shows the
  * old value in between). `name` is the value drawn as being set meanwhile. */
-function change(input: Record<string, unknown>, name: string, v?: unknown) {
+function change(input: Record<string, unknown>, name: string, v?: unknown): Promise<unknown> | undefined {
   const f = layerFocus();
   if (!f) return;
   const w = here();
   if (v !== undefined) draft.set({ ...draft(), [name]: v });
   const at = { composition: f.composition, element: f.layer };
-  void op('set_param', { ...at, ...input }, w)
+  return op('set_param', { ...at, ...input }, w)
     .then(() => op<Params>('element_params', at, w))
     .then((a) =>
       w.run(() => {
@@ -234,3 +238,6 @@ export const removeStop = (name: string, t: number) => change({ name, t, remove:
 /** Adds a keyframe to one value at a moment (seconds from the element's start), holding the value already there and
  * keeping its motion as it was (set_param split). */
 export const splitAt = (name: string, t: number) => change({ name, t, split: true }, name);
+/** Sets the same curve into several of one value's keyframes (seconds from the element's start), as one change; done
+ * once the new keyframes are in params(). */
+export const easeStops = (name: string, ts: number[], ease: unknown) => change({ name, ts, ease }, name);

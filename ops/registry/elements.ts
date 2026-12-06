@@ -340,7 +340,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2], "linear", or a spring token, which lands when it settles); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve). Only the named values\' keyframes change.',
+      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2] or "linear", which span the time from the keyframe before; a spring token or a spring by feel { bounce, dur }, which lands when it settles; a named curve such as "outCubic"; or an ease token of the project\'s); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve); ts with ease sets the same curve into several of its keyframes at once, one change. Only the named values\' keyframes change.',
     mutates: true,
     input: {
       type: 'object',
@@ -354,8 +354,17 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: set the keyframe there" },
         remove: { type: 'boolean', description: 'With t: take the keyframe at t away' },
         to: { type: 'number', minimum: 0, description: "With t: move the keyframe at t to this moment (seconds from the element's start)" },
-        ease: { description: 'With t: the curve into the keyframe at t: [x1, y1, x2, y2], "linear" or a spring token' },
+        ease: {
+          description:
+            'With t (or ts): the curve into the keyframe: [x1, y1, x2, y2], "linear", a spring token, { bounce, dur }, a named curve ("outBack(1.7)") or an ease token',
+        },
         split: { type: 'boolean', description: 'With t and no value: add a keyframe at t holding the value there, the motion unchanged' },
+        ts: {
+          type: 'array',
+          items: { type: 'number', minimum: 0 },
+          minItems: 1,
+          description: "With ease: several keyframes' moments (seconds from the element's start), each eased the same, in one change",
+        },
       },
     },
     run: (ctx, i) => {
@@ -364,7 +373,9 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       if (names.length > 1 && i.to === undefined) throw new Error('names is for moving several keyframes: give t and to');
       const edits = i.remove || i.to !== undefined || i.ease !== undefined || i.split;
       if (i.value === undefined && !edits) throw new Error('set_param takes a value (or t with remove, to, ease or split)');
-      if (edits && typeof i.t !== 'number') throw new Error('remove, to, ease and split take t: the moment of the keyframe');
+      if (i.ts && (i.ease === undefined || i.value !== undefined || i.remove || i.to !== undefined || i.split))
+        throw new Error('ts is for easing several keyframes: give ease alone');
+      if (edits && typeof i.t !== 'number' && !i.ts) throw new Error('remove, to, ease and split take t: the moment of the keyframe');
       if (i.split && i.value !== undefined) throw new Error('split takes no value: the keyframe holds the value already at t');
       const raw = ctx.project.get('compositions', i.composition) as Doc;
       const id = MG.elementNames(raw).get(i.element) ?? i.element;
@@ -389,6 +400,11 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         const el = elementOf(d, id);
         for (const p of ps) {
           const stops = 'stops' in p ? (p.stops as Stop[]) : [];
+          if (i.ts && p.keyable) {
+            const next = (i.ts as number[]).reduce((s, t) => easedStop(s, t, i.ease, fps), stops);
+            el.anim = [...(el.anim ?? []).filter((g) => g.prop !== p.prop), ...paramSegments(p.prop, next)];
+            continue;
+          }
           if (typeof i.t !== 'number' || !p.keyable) {
             if (i.value !== undefined) el.props = { ...el.props, [p.prop]: i.value };
             continue;

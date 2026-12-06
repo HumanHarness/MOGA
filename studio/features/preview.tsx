@@ -34,6 +34,7 @@ import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
 import { dragTime, PlayBar } from './preview-time';
 import { SnapToggle } from './param-keys';
+import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
@@ -675,6 +676,8 @@ export function PreviewPane() {
                   <View class="flex-row">
                     <PlayBar d={d()} onDown={takeKeys} badge />
                   </View>
+                  {/* an element's tab: the curve of the value picked, right under the track, its time lined up with it (curve-area.tsx) */}
+                  <CurveArea />
                   {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
                   heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
                   <View class="flex-row flex-wrap items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
@@ -716,6 +719,8 @@ export function PreviewPane() {
                     <View class="min-w-0 shrink grow flex-row flex-wrap items-center justify-end gap-(--space-3)" testID="tool-row-rest">
                       {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
                       <SnapToggle />
+                      {/* the curve area under the track opened and shut (curve-area.tsx) */}
+                      <CurveToggle />
                       <Clock jump={jump()} onJump={jump.set} />
                       {/* how loud it is heard here (never what is exported), and looping */}
                       <PlayOptions />
