@@ -29,6 +29,7 @@ import { stageTally, tick, watch, type StageSecond } from '../perf';
 import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
+import { holdWhile } from '../background';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
@@ -153,7 +154,7 @@ export function diagnosis(): string {
     `app: ${WEB ? 'web' : 'desktop'} · ${platform.os} · server ${base()}`,
     `showing: ${t?.what ?? '(nothing)'} · theme ${untracked(mode)}${untracked(lang) ? ' · lang ' + untracked(lang) : ''} · t ${untracked(playhead).toFixed(2)} s`,
     tl ? `format: ${tl.width}×${tl.height} · ${tl.fps} fps · ${tl.duration} s` : 'format: unknown',
-    `stage page: ${!untracked(stageHtml) ? 'not fetched' : st().helloAt ? `running (hello at ${st().helloAt} ms)` : 'fetched, never said hello'}`,
+    `stage page: ${!untracked(stageHtml) ? 'not fetched' : st().helloAt ? `running (hello at ${st().helloAt} ms)` : `fetched, never said hello${st().restarts ? ` (started again ${st().restarts}×)` : ''}`}`,
   ];
   if (t) {
     lines.push(`load #${t.seq}, started at ${t.started} ms:`);
@@ -184,26 +185,33 @@ export function retry() {
   load();
 }
 
-// A stage page that never says hello is started again, at most twice: WebView2 sometimes takes the page and then sits
-// idle before fetching its scripts (seen on a busy Windows PC, for seconds or for good), and a page that is not running
-// never answers a load. A page that starts normally says hello within about 2.5 s.
+// A stage page that never says hello is started again, for as long as it stays silent, waiting longer each time (8 s,
+// 16 s, then every 30 s): a browser sometimes takes the page and then sits idle before fetching its scripts (WebView2
+// and Edge on a busy Windows PC, for seconds or for good), and a page that is not running never answers a load. Giving
+// up after two tries left the preview loading for good once a third page stalled too. A page that starts normally says
+// hello within about 2.5 s.
 export const HELLO_MS = 8000;
+export const helloWait = (restarts: number) => Math.min(30000, HELLO_MS * 2 ** restarts);
 scopeEffect(() => {
   if (!stageHtml()) return;
   const w = here();
   const own = st();
+  const after = helloWait(own.restarts);
   const t = setTimeout(
     () =>
       w.run(() => {
-        if (!own.web || own.helloAt || own.restarts >= 2) return;
+        if (!own.web || own.helloAt) return;
         own.restarts++;
-        note('warn', 'stage.restart', { data: { restarts: own.restarts, after: HELLO_MS } });
+        note('warn', 'stage.restart', { data: { restarts: own.restarts, after } });
         retry();
       }),
-    HELLO_MS,
+    after,
   );
   return () => clearTimeout(t);
 });
+// background work (library covers) waits while the preview loads what it shows: the composition a person opened comes
+// first, and a cover's stage loads the same scripts and fonts at the same time
+holdWhile(() => !!st().web && !comparing() && !!trace() && !ready() && !failed());
 export const hovered = scoped<{ layer: string; box: Region } | null>(null);
 /** Each element's main colours in the theme shown, as the stage reads them from its props after every load and theme
  * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
@@ -255,6 +263,7 @@ export function onMessage(data: string) {
   }
   if (m.type === 'hello') {
     st().helloAt = now();
+    st().restarts = 0;
     // a new page plays nothing: what the one before handed over stops with it
     stopStageSound();
     // a page that says hello is a new one, with nothing drawn and nothing soloed or followed: the effects that tell it
