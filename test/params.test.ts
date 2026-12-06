@@ -58,6 +58,57 @@ test("a code element's params and a component's props are one list of five kinds
   assert.deepEqual(paramsOf('text', { text: 'x' }), []);
 });
 
+test("a component's params carry the part of the picture they change; those without one are the one group of the rest", () => {
+  const schema = {
+    properties: {
+      line1: { type: 'string' as const, default: 'A', 'x-moga-group': '标题' },
+      line2: { type: 'string' as const, default: 'B', 'x-moga-group': ' 标题 ' },
+      note: { type: 'string' as const, default: '', 'x-moga-group': '注释' },
+      scale: { type: 'number' as const, default: 1 },
+      blank: { type: 'boolean' as const, default: false, 'x-moga-group': '' },
+    },
+  };
+  assert.deepEqual(
+    paramsOf('component', {}, schema).map((p) => [p.name, p.group]),
+    [
+      ['line1', '标题'],
+      ['line2', '标题'],
+      ['note', '注释'],
+      ['scale', undefined],
+      ['blank', undefined],
+    ],
+  );
+  assert.ok(!('group' in paramsOf('component', {}, schema)[3]!));
+  assert.ok(paramsOf('code', { params: PARAMS }).every((p) => !('group' in p)));
+});
+
+test('element_params answers each component param with its group', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const code = 'export default class extends HTMLElement { renderAt(t, props) { this.textContent = props.title; } }';
+  const properties = {
+    title: { type: 'string', default: 'Hi', 'x-moga-group': '标题' },
+    note: { type: 'string', default: '', 'x-moga-group': '注释' },
+    scale: { type: 'number', default: 1, minimum: 0.5, maximum: 2, 'x-m3e-animatable': true },
+  };
+  await run('put_component', { tag: 'x-title', code, schema: { title: 'Title', description: 'A title', properties } });
+  await run('new_composition', { name: 'c' });
+  await run('patch_composition', {
+    name: 'c',
+    patch: [{ op: 'add', path: '/elements/-', value: { id: 't', type: 'component', props: { tag: 'x-title', x: 0, y: 0, w: 400, h: 200 } } }],
+  });
+  const r = await run('element_params', { composition: 'c', element: 't' });
+  assert.equal(r.tag, 'x-title');
+  assert.deepEqual(
+    r.params.map((p: any) => [p.name, p.prop, p.group]),
+    [
+      ['title', 'attr:title', '标题'],
+      ['note', 'attr:note', '注释'],
+      ['scale', 'attr:scale', undefined],
+    ],
+  );
+});
+
 test('stops read back from the segments they write, and the moments they make', () => {
   const stops = [
     { t: 0, v: 0 },

@@ -297,7 +297,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     name: 'element_params',
     fr: 'FR1',
     description:
-      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment. Any other kind of element has none.',
+      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment. Any other kind of element has none.',
     input: {
       type: 'object',
       required: ['composition', 'element'],

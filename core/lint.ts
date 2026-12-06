@@ -15,11 +15,13 @@ import {
   inGroupTime,
   siblingGroups,
 } from './core.ts';
+import { COMPONENT_RULES, componentIssues } from './component-lint.ts';
+export { COMPONENT_ERRORS, schemaReview } from './component-lint.ts';
 import { depthIssues } from './depth.ts';
 import { cropOf } from './fit.ts';
 import { flightIssues } from './flight-lint.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
-import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
+import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, Severity } from './types.ts';
 
 export type { Issue, Severity };
 type Where = { layer?: string; t?: number };
@@ -152,15 +154,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'layout/overflow': { sev: 'error', doc: 'Text overflows its box, or is cut off or hangs off its card inside a component.' },
   'a11y/contrast': { sev: 'warn', doc: 'Text contrast against what is behind it is below 4.5:1.' },
   'i18n/missing': { sev: 'warn', doc: 'A readable string has no translation in the language being checked; it falls back to the source language.' },
-  'component/unknown': { sev: 'error', doc: 'A component layer names a tag the project has no component for (components/<tag>/).' },
   'media/missing': { sev: 'error', doc: 'An element shows a file that is gone from where it was: relink_media it, or refetch_media.' },
   'media/unknown': { sev: 'error', doc: 'An element names a file by an id ("media:<id>") the project does not have, so it shows nothing.' },
-  'component/build': {
-    sev: 'error',
-    doc: "A project component's source does not build (TypeScript, JSX or an import it cannot find), so its layers draw nothing.",
-  },
+
   'example/repeat': { sev: 'error', doc: 'An element a person marked as a bad example is back, unchanged.' },
-  'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
   'adjustment/code-beneath': {
     sev: 'error',
     doc: "A code element drawn before an adjustment element: the grade reads back what is under it, and a code element's sandboxed page cannot be read back, so it does not show. Put it after the adjustment element.",
@@ -177,31 +174,9 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   },
   'composition/crop': { sev: 'error', doc: "A nested composition's crop is not a region inside its frame (x, y, w, h in its own pixels)." },
   'composition/stretched': { sev: 'warn', doc: 'A nested composition is stretched (fit: fill) into a box of another shape, so its picture is distorted.' },
+  ...COMPONENT_RULES,
 };
 
-// Every prop a component layer sets: attrs{}, "attr:<name>" props, and keyframes on "attr:<name>".
-function componentProps(l: CompiledLayer): [string, unknown, string][] {
-  const out: [string, unknown, string][] = [];
-  for (const [k, v] of Object.entries((l.props.attrs as Record<string, unknown>) || {})) out.push([k, v, `attrs.${k}`]);
-  for (const [k, v] of Object.entries(l.props)) if (k.startsWith('attr:')) out.push([k.slice(5), v, k]);
-  l.anim.forEach((seg, j) => {
-    if (!seg.prop.startsWith('attr:')) return;
-    for (const v of [seg.from, seg.to]) if (v !== undefined) out.push([seg.prop.slice(5), v, `anim[${j}].${seg.prop}`]);
-  });
-  return out;
-}
-
-function badValue(v: unknown, s: PropSchema): string | null {
-  if (s.type === 'number' && !(typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v))))) return 'is not a number';
-  if (s.type === 'boolean' && typeof v !== 'boolean' && v !== 'true' && v !== 'false') return 'is not true or false';
-  if (s.type === 'array' && !Array.isArray(v) && typeof v !== 'string') return 'is not a list';
-  if (s.enum && !s.enum.includes(String(v))) return `is not one of ${s.enum.join(', ')}`;
-  return null;
-}
-
-/** The M3 Expressive elements MOGA shipped until they became packages (packages/m3e, on MOGA Hub as @m3e/<name>): a project made before then names
- * them with no components/ of its own, and MOGA draws none of them. */
-const FORMER_KIT = new Set(['m3e-shape', 'm3e-button', 'm3e-icon-button', 'm3e-chip', 'm3e-list', 'm3e-text-field', 'm3e-loading-indicator']);
 const EFFECT_PROPS = /^(opacity|char:opacity|blur|char:blur|color|fill|background)$/;
 const pct = (v: number) => (v * 100).toFixed(1) + ' %';
 
@@ -312,14 +287,24 @@ const SIZE_FITS: [RegExp, RegExp][] = [
   [/^(gap|padding|margin)$/, /\.spacing\./],
 ];
 
-// flight: false leaves out the rules that sample every frame (flightIssues), for a caller that runs them (runFlight)
+// flight: false leaves out the rules that sample every frame (flightIssues), for a caller that runs them (runFlight).
+// packaged: the components that came as packages (moga.json packages), whose params their package's author groups.
 export function lintDoc(
   c: Compiled,
-  opts: { maxHold?: number; components?: Components; limits?: MotionLimits; product?: { name?: string; forbiddenNames?: string[] }; flight?: boolean } = {},
+  opts: {
+    maxHold?: number;
+    components?: Components;
+    packaged?: string[];
+    limits?: MotionLimits;
+    product?: { name?: string; forbiddenNames?: string[] };
+    flight?: boolean;
+  } = {},
 ): Issue[] {
   const maxHold = opts.maxHold || 3;
   const lim = opts.limits || BASE_LIMITS;
   const issues: Issue[] = [];
+  // the components whose grouping is said (once each) or not this project's to say
+  const groupsSaid = new Set(opts.packaged);
   const add = (rule: string, where: Where, msg: string, fix: string) => issues.push({ rule, severity: RULES[rule].sev, ...where, message: msg, fix });
   // a size the design system or the project names: the project's own first, then the kit's that fit the prop
   const sizeToken = (prop: string, v: number) => {
@@ -716,34 +701,7 @@ export function lintDoc(
             'Set window.seek = (t) => { … } to draw any time directly, if the page can.',
           );
       }
-      if (l.type === 'component' && opts.components) {
-        const tag = String(l.props.tag || '');
-        const schema = opts.components[tag];
-        if (!schema)
-          add(
-            'component/unknown',
-            L,
-            `<${tag}> is not one of the project's components`,
-            FORMER_KIT.has(tag)
-              ? `<${tag}> was one of the M3 Expressive elements MOGA shipped; it ships none now, and this project is older than that. Bring it back from MOGA Hub: hub_import @m3e/${tag.slice(4)} (or import_item from a project that has it).`
-              : `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
-          );
-        else
-          for (const [name, v, where] of componentProps(l)) {
-            const s = schema.properties[name];
-            if (!s) add('component/prop', L, `${where}: <${tag}> has no prop "${name}"`, `Props: ${Object.keys(schema.properties).join(', ')}.`);
-            else {
-              const why = badValue(v, s);
-              if (why)
-                add(
-                  'component/prop',
-                  L,
-                  `${where}: ${JSON.stringify(v)} ${why}`,
-                  s.description ? `${name}: ${s.description}.` : `Check ${name} in list_components.`,
-                );
-            }
-          }
-      }
+      if (l.type === 'component' && opts.components) for (const f of componentIssues(l, opts.components, groupsSaid)) add(f.rule, L, f.message, f.fix);
       if (l.type === 'text' && l.props.text) {
         const txt = String(l.props.text);
         const cjk = (txt.match(/[㐀-鿿]/g) || []).length;

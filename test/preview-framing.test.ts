@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MG, REPO } from '../ops/project.ts';
 import { createContext } from '../ops/context.ts';
-import { lintDoc } from '../core/lint.ts';
+import { COMPONENT_ERRORS, lintDoc } from '../core/lint.ts';
 import { PREVIEW_FRAME, previewDoc, previewHint } from '../ops/component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 
@@ -35,7 +35,7 @@ test('every official component is framed for its preview, and the framing is val
       // nothing in it is dropped as the wrong kind
       assert.deepEqual(Object.keys(previewHint(schema)).sort(), Object.keys(raw).sort(), `${tag}: every field of its x-moga-preview is used`);
       const doc = previewDoc(tag, schema, {});
-      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components }).filter((x) => x.rule.startsWith('component/'));
+      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components }).filter((x) => COMPONENT_ERRORS.has(x.rule));
       assert.deepEqual(
         lint.map((x) => x.message),
         [],

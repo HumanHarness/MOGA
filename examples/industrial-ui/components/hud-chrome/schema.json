@@ -5,33 +5,39 @@
     "title": {
       "type": "string",
       "description": "The film's name, top left, with its // prefix",
+      "x-moga-group": "Top left",
       "default": "// INDUSTRIAL-UI",
       "x-m3e-text": true
     },
     "code": {
       "type": "string",
       "description": "A short code after the name",
+      "x-moga-group": "Top left",
       "default": "PV-001"
     },
     "chapter": {
       "type": "string",
       "description": "The chapter number, two digits",
+      "x-moga-group": "Top left",
       "default": "00"
     },
     "section": {
       "type": "string",
       "description": "The section's name, upper case",
+      "x-moga-group": "Top left",
       "default": "BOOT",
       "x-m3e-text": true
     },
     "date": {
       "type": "string",
       "description": "The film's date, YYYY.MM.DD",
+      "x-moga-group": "Top right",
       "default": "2026.12.04"
     },
     "bpm": {
       "type": "number",
       "description": "The music's tempo, for the bar counter, ruler and beat lights",
+      "x-moga-group": "Top right",
       "default": 115,
       "minimum": 40,
       "maximum": 240
@@ -39,6 +45,7 @@
     "meter": {
       "type": "number",
       "description": "Beats to a bar",
+      "x-moga-group": "Top right",
       "default": 4,
       "minimum": 2,
       "maximum": 8
@@ -46,6 +53,7 @@
     "phase": {
       "type": "number",
       "description": "The phase number shown at the bottom",
+      "x-moga-group": "Bottom bar",
       "default": 1,
       "minimum": 0,
       "maximum": 99
@@ -53,6 +61,7 @@
     "clock": {
       "type": "number",
       "description": "Seconds of film before this element starts, so the timecode and bars run on from the section before",
+      "x-moga-group": "Bottom bar",
       "default": 0,
       "minimum": 0,
       "maximum": 36000
@@ -60,12 +69,14 @@
     "ground": {
       "type": "string",
       "description": "What lies faintly under the frame",
+      "x-moga-group": "Ground",
       "enum": ["contours", "grid", "hatch", "plain"],
       "default": "contours"
     },
     "seed": {
       "type": "number",
       "description": "Another number draws other contour lines (keep it the same across a film)",
+      "x-moga-group": "Ground",
       "default": 7,
       "minimum": 0,
       "maximum": 9999
@@ -73,28 +84,33 @@
     "enter": {
       "type": "boolean",
       "description": "Draw the border and decode the labels in at the start (the first section only)",
+      "x-moga-group": "Look",
       "default": true
     },
     "theme": {
       "type": "string",
       "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "x-moga-group": "Look",
       "enum": ["auto", "light", "dark"],
       "default": "auto"
     },
     "accent": {
       "type": "string",
       "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "x-moga-group": "Look",
       "default": "yellow"
     },
     "paper": {
       "type": "string",
       "description": "The paper's tint",
+      "x-moga-group": "Look",
       "enum": ["neutral", "warm", "cool"],
       "default": "neutral"
     },
     "exit": {
       "type": "string",
       "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "x-moga-group": "Look",
       "enum": ["none", "wipe", "fade"],
       "default": "none"
     }

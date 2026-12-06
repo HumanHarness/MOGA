@@ -224,7 +224,15 @@
       "fr": "Find craft problems before a person looks.",
       "dp": "DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint.",
       "level": 3,
-      "modules": ["core/lint.ts", "runtime/inspect.ts", "core/taste-rules.ts", "core/design-features.ts", "core/inertia.ts", "core/flight-lint.ts"],
+      "modules": [
+        "core/lint.ts",
+        "runtime/inspect.ts",
+        "core/taste-rules.ts",
+        "core/design-features.ts",
+        "core/inertia.ts",
+        "core/flight-lint.ts",
+        "core/component-lint.ts"
+      ],
       "dependsOn": ["DP1", "DP2"],
       "children": [
         {

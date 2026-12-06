@@ -42,7 +42,8 @@ const isDoc = (r: unknown): r is Doc & Record<string, unknown> =>
   !!r && typeof r === 'object' && Array.isArray((r as Doc).elements) && 'version' in r && 'meta' in r;
 
 /** An edit's answer for an agent: ok, the ids it added or removed (against `before`, when it answered with the
- * document), lint errors, and whatever else it said that is a short plain value (a new element's id, a name). */
+ * document), lint errors, what to look at in what it wrote (put_component's review), and whatever else it said that is
+ * a short plain value (a new element's id, a name). */
 export function compactEdit(result: unknown, composition: string | undefined, before: Doc | undefined): unknown {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return small(result) ? { ok: true, result } : { ok: true };
   const out: Record<string, unknown> = { ok: true };
@@ -62,6 +63,7 @@ export function compactEdit(result: unknown, composition: string | undefined, be
   }
   for (const [k, v] of Object.entries(rest)) {
     if (k === 'lint' && v && typeof v === 'object') out.lint = slimLint(v as Lint);
+    else if (k === 'review' && Array.isArray(v)) out.review = v;
     else if (small(v) && !(k in out)) out[k] = v;
   }
   return out;

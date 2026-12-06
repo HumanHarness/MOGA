@@ -50,6 +50,8 @@ export function checkSchema(tag: string, raw: unknown): ComponentSchema {
     if (!/^[a-z][A-Za-z0-9-]*$/.test(name)) throw new Error(`${tag}: prop "${name}" must start with a lowercase letter (letters, digits, -)`);
     if (!p || typeof p !== 'object') throw new Error(`${tag}: prop "${name}" must be a schema object`);
     if (!TYPES.has(p.type)) throw new Error(`${tag}: prop "${name}" has type ${JSON.stringify(p.type)}; use number, string, boolean or array`);
+    if (p['x-moga-group'] !== undefined && typeof p['x-moga-group'] !== 'string')
+      throw new Error(`${tag}: prop "${name}" x-moga-group must be a string: the part of the picture it changes`);
     if (p['x-m3e-animatable'] && p.type !== 'number') throw new Error(`${tag}: prop "${name}" is animatable, so it must be a number`);
     if (p.enum && (!Array.isArray(p.enum) || !p.enum.every((v) => typeof v === 'string')))
       throw new Error(`${tag}: prop "${name}" enum must be a list of strings`);
