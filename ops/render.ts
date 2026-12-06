@@ -607,9 +607,9 @@ export class Renderer extends JobRunner {
     });
   }
 
-  // ---------------------------------------------------------------- promise API (used by operations)
-  async run<A>(effect: Effect.Effect<A, RenderError>): Promise<A> {
-    const exit = await Effect.runPromiseExit(effect);
+  // ---------------------------------------------------------------- promise API (used by operations; a signal interrupts)
+  async run<A>(effect: Effect.Effect<A, RenderError>, signal?: AbortSignal): Promise<A> {
+    const exit = await Effect.runPromiseExit(effect, { signal });
     if (Exit.isSuccess(exit)) return exit.value;
     const e = Cause.squash(exit.cause);
     throw e instanceof Error ? e : new Error(String((e as { message?: string })?.message ?? e));

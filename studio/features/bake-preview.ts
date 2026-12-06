@@ -64,9 +64,10 @@ export function bakeAsShown() {
                 w.run(() => playhead()),
               )
             : 1e9,
-        run: async () => {
+        // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
+        run: async (signal) => {
           if (!now() || w.closed) return;
-          await op('bake', { composition: name, theme, seconds: [s] }, w);
+          await op('bake', { composition: name, theme, seconds: [s] }, w, signal);
         },
       });
   });
