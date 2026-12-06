@@ -587,8 +587,9 @@ function StageSkeleton() {
   );
 }
 
-/** The frame's inset from the preview's sides (--space-7), and from its top when there is room. */
-const FRAME_INSET = 24;
+/** The frame's inset from the preview's left side (--space-3), as far as the tab column stands from the panel's
+ * right side and from the frame; at the top the frame starts level with the column's pin block. */
+const FRAME_INSET = 8;
 /** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
 const ROW_WORDS = 480;
 
@@ -603,9 +604,6 @@ export function PreviewPane() {
     const k = Math.max(0, Math.min(room().width / w, room().height / h));
     return { width: Math.floor(w * k), height: Math.floor(h * k) };
   });
-  // the frame stands at the top, as far from it as from the sides (or less, when that is all the room there is): what
-  // height is left goes under it, by the play bar, where the selection toolbar and what was said open
-  const top = () => Math.min(FRAME_INSET, Math.max(0, room().height - size().height));
   const d = computed(() => duration() || 1);
   // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
   // off the button or field that had it (a header's menu button, the composer), so the keys are the preview's: Space
@@ -633,16 +631,16 @@ export function PreviewPane() {
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel), and a tap plays or pauses, around a compare tab's frames too; a frame keeps its presses */}
               <View
-                class={`flex-1 items-center px-(--space-7) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
+                class={`flex-1 items-center pl-(--space-3) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) => room.set({ width: e.bounds.size.width - 2 * FRAME_INSET, height: e.bounds.size.height }))}
+                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_INSET, height: e.bounds.size.height }))}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }} onStartShouldSetResponder={() => true}>
+                    <View style={{ width: size().width, height: size().height, cursor: ARROW }} onStartShouldSetResponder={() => true}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
                           <StageView />
@@ -669,7 +667,7 @@ export function PreviewPane() {
                 <SaidCard />
               </View>
               <If when={showing()}>
-                <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+                <View class="gap-(--space-1) pl-(--space-3) pt-(--space-3)">
                   {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
                   <CompareBar end={<RevertButton />} />
                   {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}

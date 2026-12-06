@@ -68,7 +68,7 @@ export function TabSide(props: { children: JSX.Element }) {
   const side = (s: 'left' | 'right') => (
     <ResizablePanel visible={tabsPlace() === s} size={Math.min(tabWidth(), most())} minSize={TAB_MIN} maxSize={most()} fixed class="flex">
       <If when={tabsPlace() === s}>
-        <TabColumn side={s} />
+        <TabColumn />
       </If>
     </ResizablePanel>
   );
@@ -95,13 +95,9 @@ export function TabSide(props: { children: JSX.Element }) {
   );
 }
 
-function TabColumn(props: { side: 'left' | 'right' }) {
+function TabColumn() {
   return (
-    <View
-      class={`flex-1 gap-(--space-3) ${props.side === 'left' ? 'pl-(--space-3)' : 'pl-(--space-2)'}`}
-      testID="tab-column"
-      onLayout={bind((e) => liveWidth.set(e.bounds.size.width))}
-    >
+    <View class="flex-1 gap-(--space-3) pl-(--space-3)" testID="tab-column" onLayout={bind((e) => liveWidth.set(e.bounds.size.width))}>
       <PinGrid />
       {/* a composition nested in the one in front: outlined where it is drawn while its tab is hovered or held */}
       <OpenTabs peek={(t) => peek(() => drawnOf(tabElements(t)))} />
