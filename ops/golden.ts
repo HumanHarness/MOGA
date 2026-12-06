@@ -19,7 +19,15 @@ export function writeGolden(frame: string, to: string): void {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   if (!to.endsWith('.webp')) return fs.copyFileSync(frame, to);
   const r = spawnSync(ffmpeg(), ['-nostdin', '-v', 'error', '-y', '-i', frame, '-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', to]);
-  if (r.status !== 0) throw new Error(`golden ${to}: ffmpeg could not write it: ${String(r.stderr).trim()}`);
+  if (r.status === 0) return;
+  const err = String(r.stderr).trim();
+  if (!/Unknown encoder 'libwebp'/.test(err)) throw new Error(`golden ${to}: ffmpeg could not write it: ${err}`);
+  // an ffmpeg built without libwebp (Homebrew's ffmpeg): libwebp's own encoder writes the same pixels
+  const c = spawnSync('cwebp', ['-quiet', '-lossless', '-exact', '-z', '6', frame, '-o', to]);
+  if (c.error || c.status !== 0)
+    throw new Error(
+      `golden ${to}: this ffmpeg has no libwebp encoder (Homebrew's ffmpeg is built without it) and cwebp ${c.error ? 'is not on the PATH' : `failed: ${String(c.stderr).trim()}`}. Install libwebp's tools (macOS: brew install webp; Debian/Ubuntu: sudo apt install webp) or an ffmpeg with libwebp, and run again.`,
+    );
 }
 
 /** A golden's pixels as RGBA, or null when its size is not `width` × `height`. */
