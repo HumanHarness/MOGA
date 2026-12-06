@@ -26,7 +26,7 @@ export const APP_ONLY = new Set(
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project rename_project duplicate_project forget_project delete_project ' +
-    'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
+    'jobs cancel ci bake undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
   ).split(' '),

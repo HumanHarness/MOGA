@@ -54,6 +54,7 @@ import {
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { grow, startPerf, watch } from './perf';
+import { bakeAsShown } from './features/bake-preview';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
@@ -653,6 +654,8 @@ focusScope(first);
 void start(first);
 
 startPerf();
+// the preview's seconds baked on this computer while it is quiet (studio/features/bake-preview.ts)
+bakeAsShown();
 // while files come in, the probe watches frames and the UI's redraws (the rail's ring among them)
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));
