@@ -23,7 +23,8 @@ import { VisibilityBadge } from './visibility';
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
  * (`TrimBar`); under the track, which seconds are baked (`BakeBar`). The preview's own (`badge`) carries the what-is-hidden
  * chip above its right end (visibility.tsx). It sits in the preview's one play row, between the play button and the
- * clock, and takes all the width they leave. */
+ * clock, and takes all the width they leave; rows of moments over the track (keyframes, then what was said) stack above
+ * it and never move the track or the controls beside it. */
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
   // a layer's tab: the bar runs over its element's stretch only
@@ -31,38 +32,38 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
   const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
   const frame = (t: number) => Math.round(t * 30) / 30;
   return (
-    // how time moves in the preview, on a pause over the bar
-    <View
-      ref={spot('playbar-row')}
-      class="min-w-0 flex-1 flex-row items-center"
-      tooltip={<Hint>{tr('preview.time_hint')}</Hint>}
-      onLayout={(e) => height.set(e.bounds.size.height)}
-    >
-      <Slider
-        value={Math.max(from(), Math.min(playhead(), end()))}
-        min={from()}
-        max={end()}
-        step={1 / 30}
-        onStart={() => {
-          props.onDown?.();
-          playing.set(false);
-        }}
-        onChange={(t) => playhead.set(frame(t))}
-        label={tr('preview.time')}
-        text={stamp(playhead())}
-        time
-        size="lg"
-        // a compare tab: where the version looked at changed something lights up on the bar
-        ranges={changedRanges()}
-        testID="playbar"
-        handleTestID="playbar-handle"
-        // a layer's tab plays its element's stretch over and over: the bar glides there too
-        playing={playing()}
-      />
-      <Ticks from={from()} to={end()} />
-      <BakeBar from={from()} to={end()} />
-      <TrimBar from={from()} to={end()} />
-      {/* the preview's play bar: what this tab hides or shows alone, floating over its right end */}
+    // the bar is a column with the track at its foot: rows that mark moments on the track stack above it, nearest
+    // first (the keyframes, then what was said), each only when it has something, as wide as the track so a moment
+    // stands over its time; the controls beside it line up with the track, not with the column
+    <View class="min-w-0 flex-1 justify-end" onLayout={(e) => height.set(e.bounds.size.height)}>
+      {/* how time moves in the preview, on a pause over the bar */}
+      <View ref={spot('playbar-row')} class="h-10 flex-row items-center" tooltip={<Hint>{tr('preview.time_hint')}</Hint>}>
+        <Slider
+          value={Math.max(from(), Math.min(playhead(), end()))}
+          min={from()}
+          max={end()}
+          step={1 / 30}
+          onStart={() => {
+            props.onDown?.();
+            playing.set(false);
+          }}
+          onChange={(t) => playhead.set(frame(t))}
+          label={tr('preview.time')}
+          text={stamp(playhead())}
+          time
+          size="lg"
+          // a compare tab: where the version looked at changed something lights up on the bar
+          ranges={changedRanges()}
+          testID="playbar"
+          handleTestID="playbar-handle"
+          // a layer's tab plays its element's stretch over and over: the bar glides there too
+          playing={playing()}
+        />
+        <Ticks from={from()} to={end()} />
+        <BakeBar from={from()} to={end()} />
+        <TrimBar from={from()} to={end()} />
+      </View>
+      {/* the preview's play bar: what this tab hides or shows alone, floating over its right end, above any row */}
       <If when={props.badge}>
         <VisibilityBadge height={height()} />
       </If>

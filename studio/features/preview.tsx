@@ -686,8 +686,9 @@ export function PreviewPane() {
                       <PlayBar d={d()} onDown={takeKeys} badge />
                     </View>
                   </If>
-                  {/* one row: play, the bar (all the width left), the clock, 批注, how loud, looping */}
-                  <View class="flex-row items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
+                  {/* one row: play, the bar (all the width left), the clock, 批注, how loud, looping; lined up at their foot, so
+                  rows over the bar's track grow it upward and the controls stay level with the track */}
+                  <View class="flex-row items-end gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
                     <IconButton
                       icon={playing() ? 'pause' : 'play'}
                       label={playing() ? tr('preview.pause') : tr('preview.play')}
