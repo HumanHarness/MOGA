@@ -79,7 +79,7 @@ Assumed and not modeled:
 - **Time.** `Grow` stands for "the wait ends up longer than any page that does start takes". The model calls a page slow or stalled, never "39 s".
 - **A page that dies after its hello.** The Studio then waits on `slow` and the retry button.
 - **Playing and scrubbing,** which make the queue wait too, and the 2 s of quiet that `look` asks for.
-- **The release of a web view** was found by the model and has not been reproduced in a browser: no step tried so far unmounted the preview's web view mid-load.
+- **The release of a web view** is reproduced in a browser by hand (hold the stage script, open a layer's source, open Library); replay.mjs does not script it.
 - **A cover already running when a load starts.** It finishes, because `ask` takes no signal. `CoverWaits` covers only the start of a cover.
 - **Failed loads** (`trace.error`), **compare tabs,** and **several windows.** Each window keeps its own stage state.
 
