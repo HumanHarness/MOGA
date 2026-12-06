@@ -67,10 +67,3 @@ export function keyRow(
   }
   return { follows, keys: [...byFrame.values()].sort((a, b) => a.t - b.t) };
 }
-
-/** Where the keyframe before or after the playhead is: the picked value's, or any value's. */
-export function stepTo(ts: readonly number[], playhead: number, fps: number, dir: -1 | 1): number | undefined {
-  const half = 0.5 / fps;
-  const sorted = [...new Set(ts)].sort((a, b) => a - b);
-  return dir < 0 ? sorted.filter((x) => x < playhead - half).at(-1) : sorted.find((x) => x > playhead + half);
-}

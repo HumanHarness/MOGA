@@ -10,7 +10,7 @@ import { here, scopedComputed } from '../scope';
 import { playhead, playing, revision, tell } from '../store';
 import { LABELS, type Label } from '../ui/labels';
 import { layerFocus } from './layer-focus';
-import { keyRow, paramLooks, stepTo } from './param-looks';
+import { keyRow, paramLooks } from './param-looks';
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
 export type Stop = { t: number; v: unknown; ease?: unknown };
@@ -151,18 +151,6 @@ export const row = scopedComputed(() => {
   const ks = keyed(p).map((x) => ({ name: x.name, ts: x.stops!.map((s) => p.start + s.t) }));
   return keyRow(ks, filtered(), playhead(), p.fps);
 });
-/** Where the playhead goes from here to the keyframe before or after (of the picked value, or any). */
-export function stepKey(dir: -1 | 1): number | undefined {
-  const p = params();
-  return p
-    ? stepTo(
-        marks().map((m) => m.t),
-        playhead(),
-        p.fps,
-        dir,
-      )
-    : undefined;
-}
 /** A moment dragged to on the play bar, caught by the nearest keyframe within `reach` seconds while snapping is on. */
 export function snapTo(t: number, reach: number, skip?: number): number {
   if (!snapping()) return t;

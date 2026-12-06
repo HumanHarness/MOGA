@@ -3,7 +3,7 @@
 // the value nearest the playhead or showing the picked one alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fnv1a, keyRow, paramLooks, stepTo } from '../studio/features/param-looks.ts';
+import { fnv1a, keyRow, paramLooks } from '../studio/features/param-looks.ts';
 
 const LABELS = ['blue', 'purple', 'pink', 'red', 'clay', 'amber', 'green', 'teal'] as const;
 const home = (n: string) => LABELS[fnv1a(n) % LABELS.length];
@@ -100,12 +100,4 @@ test('the keyframe row with a value picked holds its keyframes alone', () => {
   );
   // a picked value with no keyframes: nothing followed
   assert.equal(keyRow(KEYED, 'tint', 0, 30).follows, null);
-});
-
-test('the keyframe before and after the playhead', () => {
-  const ts = KEYED.flatMap((x) => x.ts);
-  assert.equal(stepTo(ts, 1.5, 30, 1), 2);
-  assert.equal(stepTo(ts, 1.5, 30, -1), 0);
-  assert.equal(stepTo(ts, 3, 30, 1), undefined);
-  assert.equal(stepTo([0, 3], 1.5, 30, 1), 3);
 });

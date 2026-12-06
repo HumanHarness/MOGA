@@ -33,7 +33,7 @@ import { RevertButton } from './history';
 import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
 import { dragTime, PlayBar } from './preview-time';
-import { KeyTools } from './param-keys';
+import { SnapToggle } from './param-keys';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
@@ -707,7 +707,7 @@ export function PreviewPane() {
                     >
                       {/* an element's tab with keyframes: to the one before and after, which value the keyframe row follows,
                     and snapping (param-keys.tsx) */}
-                      <KeyTools />
+                      <SnapToggle />
                       <Clock jump={jump()} onJump={jump.set} />
                       {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is; its hint names
                     its key (C, or what the person set in Settings); in a narrow row, its icon alone */}

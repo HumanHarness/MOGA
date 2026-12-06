@@ -199,8 +199,6 @@ export const ICONS = [
   'diamond',
   'diamond-plus',
   'magnet',
-  'step-back',
-  'step-forward',
   'spline',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite

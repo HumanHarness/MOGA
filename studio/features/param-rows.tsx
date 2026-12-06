@@ -37,7 +37,6 @@ import {
   momentOf,
   params,
   paramsMode,
-  row,
   setParam,
   setParamsView,
   shown,
@@ -205,15 +204,6 @@ function ParamRow(props: { p: Params; x: Param; composition: string; adds?: bool
           </Text>
           <If when={x().unit}>
             <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{x().unit!}</Text>
-          </If>
-          {/* the value whose keyframes the play bar's row follows (no value picked) */}
-          <If when={!filtered() && row().follows === x().name}>
-            <Text
-              class="shrink-0 text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
-              testID={`param-follows-${x().name}`}
-            >
-              {`· ${tr('preview.params_following')}`}
-            </Text>
           </If>
         </View>
         <If when={n() > 0}>

@@ -44,9 +44,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:playbar-key-75-size')).toBe(false);
       expect(app.shows('id:playbar-key-0-size')).toBe(false);
       expect(app.shows('id:playbar-key-0-fade')).toBe(false);
-      expect(app.shows('id:param-follows-angle')).toBe(true);
-      expect(app.texts()).toContain('跟随');
       expect(app.shows('id:snap-toggle')).toBe(true);
+      for (const id of ['key-prev', 'key-next', 'key-follows']) expect(app.shows(`id:${id}`)).toBe(false);
       // the row sits directly over the track, as wide as it
       const keys = app.layout('id:playbar-keys')!;
       const track = app.layout('id:playbar')!;
@@ -63,24 +62,13 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:playbar-key-0-size')).toBe(true);
       expect(app.shows('id:playbar-key-45')).toBe(true);
       expect(app.shows('id:playbar-key-45-angle')).toBe(false);
-      expect(app.shows('id:param-follows-size')).toBe(true);
       await app.screenshot(out(`params-follow-${colorScheme}`));
-      // the next keyframe of any value: the angle's 3 s, which the row then follows
-      await app.press('id:key-next');
-      await app.wait(1200);
-      expect(app.shows('id:playbar-key-90-here')).toBe(true);
-      expect(app.shows('id:param-follows-angle')).toBe(true);
 
       // the angle's chip: the row shows its keyframes alone, in its colour, nothing muted
       await app.press('id:param-filter-angle');
       await app.wait(600);
       for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}-angle`)).toBe(true);
       expect(app.shows('id:playbar-key-75')).toBe(false);
-      expect(app.texts()).toContain('只看');
-      // the keyframe before, of the angle alone: 1.5 s
-      await app.press('id:key-prev');
-      await app.wait(1200);
-      expect(app.shows('id:playbar-key-45-here')).toBe(true);
       await app.screenshot(out(`params-picked-${colorScheme}`));
       // its keyframes unfolded on its row: B's a press away, with the curve into it
       await app.press('id:param-stops-toggle-angle');
@@ -103,10 +91,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:param-row-size')).toBe(true);
       await app.screenshot(out(`params-keys-${colorScheme}`));
 
-      // the keyframe after B (1.5 s) is C, the size's 2.5 s, then D, the angle's 225° at 3 s
-      await app.press('id:key-next');
-      await app.wait(800);
-      await app.press('id:key-next');
+      // D, the angle's 225° at 3 s
+      await app.press('id:param-key-D');
       await app.wait(1200);
       expect(app.texts()).toContain('225');
 
