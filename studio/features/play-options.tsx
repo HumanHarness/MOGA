@@ -1,4 +1,4 @@
-// How the preview plays, at the right end of its play row: how loud it is heard here (volume.tsx), then the loop
+// How the preview plays, at the right end of its control row: how loud it is heard here (volume.tsx), then the loop
 // button. Split from preview.tsx.
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';

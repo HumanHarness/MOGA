@@ -1,4 +1,4 @@
-// The preview's 批注 button, right of the play bar: feedback on what the tab shows, as one whole, at the playhead, with
+// The preview's 批注 button, beside play under the play bar: feedback on what the tab shows, as one whole, at the playhead, with
 // nothing picked first. It opens the same selection toolbar, about the composition (整段 teaser), never picking the
 // elements drawn there (comment-previewed.test.tsx: a nested composition's and an element's tab, and a pick kept).
 // nsh test --target web test/comment-frame.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
@@ -24,10 +24,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:clock', '1.2');
     await app.submit('id:clock');
     await app.wait(400);
-    // beside the play bar, on its row
+    // under the play bar, right of play and as tall as it
     const bar = app.layout('id:playbar')!;
+    const play = app.layout('id:play')!;
     const button = app.layout('id:comment-frame')!;
-    expect(button.x).toBeGreaterThan(bar.x + bar.width - 1);
+    expect(button.y).toBeGreaterThan(bar.y + bar.height - 1);
+    expect(button.x).toBeGreaterThan(play.x + play.width - 1);
+    expect(button.height).toBe(play.height);
     await app.screenshot(out(`comment-frame-${colorScheme}`));
     await app.press('id:comment-frame');
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
