@@ -538,7 +538,10 @@ type Theme = 'light' | 'dark';
     // shutter is open for motionBlur degrees of the frame (180 by default) ending on this frame; the streak is a
     // directional blur (the layer averaged along its move, runtime/depth.ts streakFilter) on top of any blur it already has.
     let defs: SVGSVGElement | null = null;
+    // bench/motion-blur.ts: ?motionBlur=off draws no streaks
+    const MOTION_OFF = new URLSearchParams(location.search).get('motionBlur') === 'off';
     function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam, prev: Cam | null) {
+      if (MOTION_OFF) return;
       const angle = prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
       const [dx, dy] = streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height);
       if (Math.hypot(dx, dy) < 1) return;

@@ -160,7 +160,11 @@ const MAX_STREAK = 300;
 export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): void {
   // a big layer (a whole shot, a panel) is too costly to draw many times over: it gets one copy, a Gaussian stretched
   // along x and y, which is close enough on something that fills much of the frame
-  const taps = w * h > BIG ? 1 : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
+  // bench/motion-blur.ts: ?motionTaps=<most copies> and ?motionSoften=0 (no Gaussian after the copies)
+  const q = new URLSearchParams(globalThis.location?.search);
+  const most = Number(q.get('motionTaps')) || 24;
+  const soften = q.get('motionSoften') === '0' ? 0 : 1;
+  const taps = w * h > BIG || most === 1 ? 1 : Math.max(Math.min(5, most), Math.min(most, Math.round(Math.hypot(dx, dy) / 4) + 2));
   if (f.childElementCount !== taps * 2 + 1) {
     f.replaceChildren();
     f.setAttribute('color-interpolation-filters', 'sRGB'); // average the colours as they are drawn, or a streak shifts hue
@@ -188,7 +192,7 @@ export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: num
   // (copies a few px apart, softened by about half a step: a smooth streak with no halo across the motion)
   const sx = taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.5 : Math.abs(dx) * 0.3,
     sy = taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.5 : Math.abs(dy) * 0.3;
-  kids[taps * 2]!.setAttribute('stdDeviation', `${sx.toFixed(2)} ${sy.toFixed(2)}`);
+  kids[taps * 2]!.setAttribute('stdDeviation', `${(sx * soften).toFixed(2)} ${(sy * soften).toFixed(2)}`);
   // the region: the box and the reach of the streak each way (a fraction of the box; generous when the box is unknown)
   const reach = (d: number, s_: number, box: number) => (box > 0 ? Math.min(40, (Math.abs(d) / 2 + 3 * s_ + 4) / box) : 4);
   const rx = reach(dx, sx, w),
