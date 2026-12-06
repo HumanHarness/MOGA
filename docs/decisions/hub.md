@@ -254,6 +254,10 @@ No organization is free: Team gives 50 GB a seat (at least 2 seats), Enterprise 
 
 Storage add-ons are grants of bytes until a date, stacked on any plan. When a grant or a plan ends, what is over the quota stays readable and deletable but nothing new is kept until it fits; the Hub never deletes it.
 
-Devices at once are counted per live-synced room: a device joining a project's room when as many other devices of its owner's space are already in it is refused (`devices`). The Hub charges nothing yet: MOGA sets a plan with `PUT /v1/admin/plans/<user or org>` until billing (Stripe or a merchant of record) is wired.
+Devices at once are counted per live-synced room: a device joining a project's room when as many other devices of its owner's space are already in it is refused (`devices`). The Hub charges nothing yet: MOGA sets a plan with `PUT /v1/admin/plans/<user or org>` (`GET` reads it; `hub_plan` in the app and MCP) until billing (Stripe or a merchant of record) is wired.
+
+<a id="admins"></a>
+
+Who runs the Hub besides MOGA's own token: a person with the role `org-moga-admin` in MOGA's own WorkOS organization (`HUB_ADMIN_ORG`), given and taken away on that organization's members page in the WorkOS dashboard. WorkOS stays the one place that says who is who, and a role there is managed and audited like any other. The Hub reads it at each sign-in, and WorkOS's webhook (`POST /v1/workos/events`, signed with `WORKOS_WEBHOOK_SECRET`) reads it again as soon as a membership is made, changed or removed; every ten minutes it is read again anyway, in case an event is lost. The same event also brings a person's organizations up to date. Signed in as themselves, in the app or through its MCP, they do what the token does for people: review uploads, see the people, mark them trusted, set plans, seats and quotas (`governs` in `hub/base.ts`). Everywhere else they stay themselves: their own profile, their own space and their own plan.
 
 Enforced by: [plans](../../test/hub-plans.test.ts), [organizations](../../test/hub-orgs.test.ts).

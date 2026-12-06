@@ -30,7 +30,7 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "MOGA's review of what people ask to list on MOGA Hub (MOGA_HUB_TOKEN only). With nothing to decide, lists the requests (state: pending by default, oldest first; approved, rejected or all): each with its id, its scope (package: make a private package public; version: list an update of a public package, whose approved version stays listed meanwhile), the package (name, kind, title, description, tags, size, version, page), its uploader (name, trusted, used of quota) and the preview links. approve and reject take request ids or package names, several at once; reject needs a reason, which the uploader reads (rejecting a public package takes it off the Marketplace). trust: true also marks the approved packages' uploaders trusted.",
+      "MOGA's review of what people ask to list on MOGA Hub (MOGA_HUB_TOKEN, or a person who runs the Hub: hub_me staff). With nothing to decide, lists the requests (state: pending by default, oldest first; approved, rejected or all): each with its id, its scope (package: make a private package public; version: list an update of a public package, whose approved version stays listed meanwhile), the package (name, kind, title, description, tags, size, version, page), its uploader (name, trusted, used of quota) and the preview links. approve and reject take request ids or package names, several at once; reject needs a reason, which the uploader reads (rejecting a public package takes it off the Marketplace). trust: true also marks the approved packages' uploaders trusted.",
     input: {
       type: 'object',
       properties: {
@@ -82,7 +82,7 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Mark someone on MOGA Hub trusted (MOGA_HUB_TOKEN only): what they publish is public at once, with no review, and MOGA can still take it down (hub_review reject). trusted: false takes it back. quota sets what their private space may keep (bytes; null: the Hub's 1 GB default). user is their id (hub_users).",
+      "Mark someone on MOGA Hub trusted (MOGA_HUB_TOKEN, or a person who runs the Hub: hub_me staff): what they publish is public at once, with no review, and MOGA can still take it down (hub_review reject). trusted: false takes it back. quota sets what their private space may keep (bytes; null: the Hub's 1 GB default). user is their id (hub_users).",
     input: {
       type: 'object',
       required: ['user'],
@@ -100,12 +100,41 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'The people on MOGA Hub (MOGA_HUB_TOKEN only), those with requests waiting first: id, name, email, trusted, packages (private, pending) and their private space (used and quota, bytes). query narrows by name, email or id.',
+      'The people on MOGA Hub (MOGA_HUB_TOKEN, or a person who runs the Hub: hub_me staff), those with requests waiting first: id, name, email, trusted, packages (private, pending) and their private space (used and quota, bytes). query narrows by name, email or id.',
     input: {
       type: 'object',
       properties: { query: { type: 'string' }, limit: { type: 'number', default: 50 }, offset: { type: 'number', default: 0 } },
     },
     positional: ['query'],
     run: (_ctx, i) => review.people(i.query, i.limit, i.offset),
+  },
+  {
+    name: 'hub_plan',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "A person's or an organization's plan on MOGA Hub (MOGA_HUB_TOKEN, or a person who runs the Hub: hub_me staff). With only user, reads it: plan, trial, until, quota and devices (a person) or plan, seats and quota (an organization). With plan, until, trial, seats or grants, sets them first. A person's plan is free, plus, pro or studio (Free 1 GB 1 device, Plus 10 GB 3, Pro 100 GB 5, Studio 500 GB 10); an organization's team or enterprise. until: when a paid plan ends (ISO time; null: never). trial: when a Plus trial ends (null: none). grants: extra storage for a while, [{ bytes, until }], replacing what was granted. user is a user_… or org_… id (hub_users finds a person by name or email).",
+    input: {
+      type: 'object',
+      required: ['user'],
+      properties: {
+        user: { type: 'string', description: 'user_… or org_…' },
+        plan: { type: ['string', 'null'], enum: ['free', 'plus', 'pro', 'studio', 'team', 'enterprise', null] },
+        until: { type: ['string', 'null'] },
+        trial: { type: ['string', 'null'] },
+        seats: { type: 'number' },
+        grants: {
+          type: 'array',
+          items: { type: 'object', required: ['bytes', 'until'], properties: { bytes: { type: 'number' }, until: { type: 'string' } } },
+        },
+      },
+    },
+    positional: ['user', 'plan'],
+    run: (_ctx, i) => {
+      const set: Record<string, unknown> = {};
+      for (const k of ['plan', 'until', 'trial', 'seats', 'grants'] as const) if (i[k] !== undefined) set[k] = i[k];
+      return review.plan(i.user, Object.keys(set).length ? set : undefined);
+    },
   },
 ];

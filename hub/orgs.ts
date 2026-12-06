@@ -20,11 +20,11 @@
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
-import { fail, json, now, type Env, type Role, type Who } from './base.ts';
+import { fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
 import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
-import { refreshOrgs, workos } from './workos.ts';
+import { refreshOrgs, workos, workosEvents } from './workos.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
 export { orgQuota, planOf };
@@ -167,6 +167,7 @@ async function remove(env: Env, id: string): Promise<Response> {
 
 export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
   const p = u.pathname;
+  if (p === '/v1/workos/events') return workosEvents(req, env);
   // a person's or an organization's plan, as MOGA (later billing) sets it
   if (p.startsWith('/v1/admin/plans/')) return planRoute(req, env, u);
   const admin = /^\/v1\/admin\/orgs\/([^/]+)$/.exec(p);
@@ -175,7 +176,7 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   if (!who) return fail(401, 'sign in first');
   if (!env.WORKOS_API_KEY || !env.SPACES) return fail(503, 'organizations are not set up on this hub');
   if (admin) {
-    if (!who.admin) return fail(403, "only MOGA changes an organization's seats or quota");
+    if (!governs(who)) return fail(403, "only MOGA changes an organization's seats or quota");
     const b = (await req.json().catch(() => ({}))) as { seats?: number; quota?: number | null };
     const set: Partial<OrgProfile> = {};
     if (b.seats !== undefined) set.seats = Math.max(1, Math.floor(Number(b.seats)));

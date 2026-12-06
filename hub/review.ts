@@ -18,7 +18,7 @@
 //                                             package names; trust also marks their owners trusted           (MOGA)
 //   GET  /v1/admin/users?q=&limit=&offset=    people with what they keep, their quota and whether trusted   (MOGA)
 //   POST /v1/admin/users/<id> { trusted?, quota? }  mark someone trusted, or set what they may keep        (MOGA)
-import { avatarUrl, fail, json, now, OWNER, type Env, type Row, type Who } from './base.ts';
+import { avatarUrl, fail, governs, json, now, OWNER, type Env, type Row, type Who } from './base.ts';
 import { may, spaceOf, whoIs } from './who.ts';
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
@@ -419,7 +419,7 @@ export async function reviewRoute(req: Request, env: Env, u: URL): Promise<Respo
   const who = await whoIs(req, env);
   if (!who) return fail(401, 'sign in first');
   if (asks) return request(env, who, name);
-  if (!who.admin) return fail(403, 'only MOGA reviews uploads');
+  if (!governs(who)) return fail(403, 'only MOGA reviews uploads');
   if (u.pathname === '/v1/admin/reviews')
     return req.method === 'GET' ? reviews(env, u) : req.method === 'POST' ? decideMany(env, req) : fail(405, 'method not allowed');
   if (u.pathname === '/v1/admin/users') return req.method === 'GET' ? users(env, u) : fail(405, 'method not allowed');

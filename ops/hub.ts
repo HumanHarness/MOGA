@@ -27,7 +27,7 @@ const env = () => (globalThis as { process?: { env?: Record<string, string | und
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
 
 type Session = { hub: string; token: string; user: HubUser };
-export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan };
+export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan; staff?: boolean };
 
 const sessionFile = () => path.join(home(), 'hub.json');
 /** The session signed in on this computer, for the Hub in use. */
