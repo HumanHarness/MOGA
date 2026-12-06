@@ -27,6 +27,8 @@ for (const colorScheme of ['light', 'dark'] as const)
   test(`call element chips ${colorScheme}`, async () => {
     const app = await opened(colorScheme);
     await app.waitFor('id:reply-work');
+    // a finished reply's steps are folded: open them
+    await app.press('id:reply-work-toggle >> nth=0');
     // a chip per kind of touch: the button looked at and changed, the sticker removed; and the composition each call
     // worked on, at the moment the look asked for
     await app.waitFor('id:tool-call-elements');

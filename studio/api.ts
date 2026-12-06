@@ -327,6 +327,10 @@ export type ContextUsage = {
     subscription: boolean;
   };
 };
+/** The run of versions a compare tab steps through one edit at a time (an agent's turn): features/compare-edits.tsx. */
+export type Turn = { from: string; to: string; title: string };
+/** What a compare tab shows (store.ts Tab): the change, what it is shown on, and the turn it is a step of. */
+export type CompareView = { from: string; to: string; title: string; composition?: string; asset?: string; chat?: boolean; turn?: Turn };
 /** One change in the version history (op history). */
 export type Commit = {
   id: string;

@@ -14,6 +14,7 @@ import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
 import { ElementList } from './tab-elements';
+import { CompareEdits } from './compare-edits';
 import { drawnOf, peek, tabElements } from './peek';
 import { iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, TAB_WIDTH, tabsPlace, tabWidth } from './tab-layout';
 import { moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
@@ -104,6 +105,8 @@ function TabColumn(props: { side: 'left' | 'right' }) {
       <PinGrid />
       {/* a composition nested in the one in front: outlined where it is drawn while its tab is hovered or held */}
       <OpenTabs peek={(t) => peek(() => drawnOf(tabElements(t)))} />
+      {/* a compare tab of an agent's turn: its edits one by one, over the elements they touched */}
+      <CompareEdits />
       <ElementList />
     </View>
   );

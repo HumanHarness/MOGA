@@ -63,7 +63,7 @@ export type Tab = {
   /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
-  compare?: { from: string; to: string; title: string; composition?: string; asset?: string; chat?: boolean };
+  compare?: import('./api').CompareView;
   market?: { kind: string; name: string; title: string }; // the market preview tab's Hub item (features/market-preview.tsx)
 };
 export const tabs = scoped<Tab[]>([]);
