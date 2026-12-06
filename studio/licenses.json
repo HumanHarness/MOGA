@@ -176,6 +176,12 @@
       "url": "https://github.com/pngjs/pngjs"
     },
     {
+      "name": "@tanstack/query-core",
+      "version": "5.108.6",
+      "license": "MIT",
+      "url": "https://github.com/TanStack/query/tree/HEAD/packages/query-core"
+    },
+    {
       "name": "three",
       "version": "0.187.0",
       "license": "MIT",

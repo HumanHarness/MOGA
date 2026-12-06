@@ -44,6 +44,7 @@ import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { PreviewQuality } from './preview-quality-menu';
+import { BufferNote } from './bake-bar';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
 import { HistoryButton } from './history-popover';
@@ -434,8 +435,7 @@ function CopyNote() {
 }
 
 function Toolbar() {
-  // the format is changed in Settings: the preview's own header keeps the title and the tools at its right end (what
-  // the checks found, the history of what is in front, its source), and export as an icon
+  // the format is changed in Settings: the header keeps the title and its tools at the right end, export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
       {/* the tabs are down the preview's side (tab-column.tsx): the header is the title and the tools at its right end */}
@@ -695,6 +695,7 @@ export function PreviewPane() {
       <Toolbar />
       <CopyNote />
       <MediaNote />
+      <BufferNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>

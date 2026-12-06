@@ -6,7 +6,9 @@ import { Picker as Files, Storage } from 'nsh';
 import { op, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';
 import { download, reveal } from './export';
-import { switchProject, tell, tellError } from '../store';
+import { launching, switchProject, tell, tellError } from '../store';
+import { linkedCloud, openCloud } from './cloud-link';
+import { loadAccount, requireSignIn } from './account';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -157,6 +159,8 @@ export async function openLinked(): Promise<boolean> {
   // NSH runs the Studio in a frame of the page: the address is the page's
   const page = (globalThis.top ?? globalThis) as Window;
   const href = page.location.href;
+  const cloud = linkedCloud(href);
+  if (cloud) return openLinkedCloud(cloud, page);
   const url = linkedPack(href);
   if (new URL(href).searchParams.has('open')) {
     const clean = new URL(href);
@@ -197,5 +201,38 @@ export async function openLinked(): Promise<boolean> {
     return false;
   } finally {
     show(null);
+  }
+}
+
+/** app.trymoga.app/?project=<cloud project> (cloud-link.ts): signed in first if need be, then opened, the snack bar
+ * saying so meanwhile. The address leaves the address bar, as ?open= does. True once it is open. */
+async function openLinkedCloud(
+  id: string,
+  page: { location: { href: string }; history: { state: unknown; replaceState(s: unknown, t: string, u: string): void } },
+): Promise<boolean> {
+  const clean = new URL(page.location.href);
+  clean.searchParams.delete('project');
+  page.history.replaceState(page.history.state, '', clean.href);
+  const w = here();
+  if (!(await loadAccount().catch(() => null))) {
+    // the start screen stays, with the sign-in over it; signed in, the project opens from there
+    requireSignIn(() => void w.run(() => openCloudNow(id).then((ok) => ok && w.run(() => launching.set(false)))));
+    return false;
+  }
+  return openCloudNow(id);
+}
+
+async function openCloudNow(id: string): Promise<boolean> {
+  const w = here();
+  w.run(() => opening.set({ name: tr('cloud.link_opening'), phase: 'opening', done: 0, total: 0 }));
+  try {
+    const p = await openCloud(id);
+    await w.run(() => goTo(p.id));
+    return true;
+  } catch (e) {
+    w.run(() => tellError(tr('cloud.link_failed', { error: (e as Error).message }), e));
+    return false;
+  } finally {
+    w.run(() => opening.set(null));
   }
 }
