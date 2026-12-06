@@ -7,18 +7,24 @@ import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
-import { Page, SECTIONS, type Section } from './settings';
+import { available, Page, SECTIONS, type Section } from './settings';
 import { SocialStack } from './social';
 import { closePhoneSettingsPage, openPhoneSettingsPage } from './phone-mode';
 
 /** Sections with no use on a phone: keyboard shortcuts and the desktop's panel layout. */
 const DESKTOP_ONLY: Section[] = ['keys', 'panels'];
-const LISTED = () => SECTIONS.filter((x) => x.id !== 'community' && !DESKTOP_ONLY.includes(x.id));
+const LISTED = () => available().filter((x) => x.id !== 'community' && !DESKTOP_ONLY.includes(x.id));
 
-export function PhoneSettings() {
+/** The list. In the project's tabs a section opens on the phone's NavStack; from the start screen (home-settings.tsx)
+ * `onOpen` shows it in place and `onBack` leads back to the start screen. */
+export function PhoneSettings(props: { onOpen?: (id: Section) => void; onBack?: () => void } = {}) {
+  const open = (id: Section) => (props.onOpen ? props.onOpen(id) : openPhoneSettingsPage(id));
   return (
-    <View class="flex-1" testID="phone-settings">
+    <View class="flex-1" style={props.onBack ? { paddingTop: safeArea().top } : undefined} testID="phone-settings">
       <View class="h-(--panel-header) shrink-0 flex-row items-center gap-(--space-1) px-(--space-2)">
+        <If when={props.onBack}>
+          <IconButton icon="chevron-left" label={tr('settings.back')} onPress={() => props.onBack!()} testID="phone-settings-home" />
+        </If>
         <Text class="flex-1 truncate px-(--space-2) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
           {tr('settings.title')}
         </Text>
@@ -26,7 +32,7 @@ export function PhoneSettings() {
       <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) px-(--space-3) pb-(--space-6)" testID="phone-settings-list">
         {LISTED().map((x) => (
           <Press
-            onPress={() => openPhoneSettingsPage(x.id)}
+            onPress={() => open(x.id)}
             accessibilityLabel={x.title}
             class="h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) active:bg-accent"
             testID={`phone-settings-${x.id}`}
@@ -37,7 +43,7 @@ export function PhoneSettings() {
           </Press>
         ))}
         <View class="pt-(--space-3)">
-          <SocialStack selected={false} onPress={() => openPhoneSettingsPage('community')} />
+          <SocialStack selected={false} onPress={() => open('community')} />
         </View>
       </Scroll>
     </View>
@@ -45,12 +51,17 @@ export function PhoneSettings() {
 }
 
 /** A pushed Settings detail screen in the phone's NavStack, with a back button and native swipe/system back. */
-export function PhoneSettingsPage(props: { id: Section }) {
+export function PhoneSettingsPage(props: { id: Section; onBack?: () => void }) {
   const title = () => SECTIONS.find((x) => x.id === props.id)?.title ?? tr('settings.title');
   return (
     <View class="flex-1 bg-surface-container-low" style={{ paddingTop: safeArea().top }} testID="phone-settings">
       <View class="h-(--panel-header) shrink-0 flex-row items-center gap-(--space-1) px-(--space-2)">
-        <IconButton icon="chevron-left" label={tr('settings.back')} onPress={closePhoneSettingsPage} testID="phone-settings-back" />
+        <IconButton
+          icon="chevron-left"
+          label={tr('settings.back')}
+          onPress={() => (props.onBack ? props.onBack() : closePhoneSettingsPage())}
+          testID="phone-settings-back"
+        />
         <Text class="flex-1 truncate px-(--space-2) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
           {title()}
         </Text>

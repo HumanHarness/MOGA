@@ -287,6 +287,9 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
     return tr(`settings.section.${id}`);
   },
 }));
+/** Sections that are about the open project: left out while none is (Settings from the start screen). */
+const PROJECT_ONLY: Section[] = ['rating'];
+export const available = () => SECTIONS.filter((x) => !!info() || !PROJECT_ONLY.includes(x.id));
 export const section = scoped<Section>('appearance');
 // which pages people open: a usage event, sent only when they said yes to analytics
 scopeEffect(() => {
@@ -371,29 +374,35 @@ export function Page(props: { id: Section }) {
           <Row title={tr('settings.ui_lang')} body={tr('settings.ui_lang_body')}>
             <LanguagePick testID="settings-ui-lang" />
           </Row>
-          <Row title={tr('settings.lang')} body={tr('settings.lang_body')}>
-            <Picker
-              items={[{ value: '', title: tr('settings.lang_source') }, ...(info()?.langs ?? []).map((l) => ({ value: l, title: l }))]}
-              value={lang() ?? ''}
-              onChange={(v) => saveSettings({ lang: v || null })}
-              label={tr('settings.lang')}
-              outlined
-              testID="settings-lang"
-            />
-          </Row>
-          <Row title={tr('settings.guide')} body={tr('settings.guide_body')}>
-            <Button
-              label={tr('settings.start')}
-              icon="mouse-pointer-click"
-              variant="tonal"
-              size="sm"
-              onPress={() => {
-                settingsOpen.set(false);
-                startGuide();
-              }}
-              testID="settings-guide"
-            />
-          </Row>
+          {/* the preview's language is one of the open project's; none open (the start screen), there is none to pick */}
+          <If when={info()}>
+            <Row title={tr('settings.lang')} body={tr('settings.lang_body')}>
+              <Picker
+                items={[{ value: '', title: tr('settings.lang_source') }, ...(info()?.langs ?? []).map((l) => ({ value: l, title: l }))]}
+                value={lang() ?? ''}
+                onChange={(v) => saveSettings({ lang: v || null })}
+                label={tr('settings.lang')}
+                outlined
+                testID="settings-lang"
+              />
+            </Row>
+          </If>
+          {/* the guide runs in a project */}
+          <If when={info()}>
+            <Row title={tr('settings.guide')} body={tr('settings.guide_body')}>
+              <Button
+                label={tr('settings.start')}
+                icon="mouse-pointer-click"
+                variant="tonal"
+                size="sm"
+                onPress={() => {
+                  settingsOpen.set(false);
+                  startGuide();
+                }}
+                testID="settings-guide"
+              />
+            </Row>
+          </If>
           <Row title={tr('settings.update')} body={tr('settings.update_body')}>
             <UpdateRow />
           </Row>
@@ -647,6 +656,10 @@ export function SettingsScreen() {
   const title = () => SECTIONS.find((x) => x.id === section())!.title;
   // Esc leaves, as the rail's 关闭 and the page's back arrow do
   effect(() => keymap.bind({ escape: () => settingsOpen.set(false) }, { when: 'always' }));
+  // from the start screen, a section about the project is not there to show
+  effect(() => {
+    if (!info() && PROJECT_ONLY.includes(section())) section.set('appearance');
+  });
   // a page of its own over everything right of the rail: one solid surface (nothing of the panels shows through), its
   // sections down the left, the section's page on the right
   return (
@@ -658,21 +671,23 @@ export function SettingsScreen() {
         </View>
         {/* the sections scroll when the window is too short for all of them, the title and back arrow stay */}
         <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-3)" testID="settings-nav">
-          {SECTIONS.filter((x) => x.id !== 'community').map((x) => (
-            <Press
-              ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
-              onPress={() => section.set(x.id)}
-              selected={section() === x.id}
-              accessibilityLabel={x.title}
-              class="group h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) hover:bg-accent selected:bg-secondary-container"
-              testID={`settings-nav-${x.id}`}
-            >
-              <Icon name={x.icon} size={20} tone={section() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
-              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground group-selected:text-on-secondary-container">
-                {x.title}
-              </Text>
-            </Press>
-          ))}
+          {available()
+            .filter((x) => x.id !== 'community')
+            .map((x) => (
+              <Press
+                ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
+                onPress={() => section.set(x.id)}
+                selected={section() === x.id}
+                accessibilityLabel={x.title}
+                class="group h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) hover:bg-accent selected:bg-secondary-container"
+                testID={`settings-nav-${x.id}`}
+              >
+                <Icon name={x.icon} size={20} tone={section() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
+                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground group-selected:text-on-secondary-container">
+                  {x.title}
+                </Text>
+              </Press>
+            ))}
         </Scroll>
         {/* where MOGA's people are: their marks stacked at the foot, under the sections, always in view */}
         <View class="pb-(--space-3)">
