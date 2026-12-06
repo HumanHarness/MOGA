@@ -2,6 +2,7 @@
 // last sync there and in the control bar (a turning ring while one runs), and a notice in each project window when
 // another computer's save and this one's changes meet. Live sync (ops/live-sync.ts) has its two switches beside it, this
 // project and every project, and the control bar says where the project's room stands once it is on.
+import type { Job } from './imports';
 import { signal, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -26,7 +27,7 @@ type Live =
       joining?: true;
       dropped?: number;
       uploading?: { file: string; done: number; total: number };
-      incoming?: Record<string, { done: number; total: number }>;
+      incoming?: Record<string, { done: number; total: number; name?: string }>;
       fetching?: Record<string, { done: number; total: number }>;
       full?: string;
       error?: string;
@@ -49,6 +50,28 @@ const busy = signal(false);
 const EVERY = 15_000;
 const SOON = 2_000;
 
+/** Another device's media files on their way here (live sync), as the library's placeholders: named and sized at
+ * once, with the device uploading it, then how far this copy has fetched it. They go once the file is in. */
+export function liveComing(): Job[] {
+  const l = status()?.liveSync;
+  if (!l || l.state === 'off') return [];
+  const job = (path: string, done: number, total: number, state: Job['state'], from?: string): Job => ({
+    id: `live:${path}`,
+    name: path.split('/').pop() ?? path,
+    via: 'live',
+    bytes: total,
+    done,
+    state,
+    path,
+    ...(from ? { from } : {}),
+  });
+  return [
+    ...Object.entries(l.incoming ?? {})
+      .filter(([p]) => !l.fetching?.[p])
+      .map(([p, x]) => job(p, x.done, x.total, 'sending', x.name)),
+    ...Object.entries(l.fetching ?? {}).map(([p, x]) => job(p, x.done, x.total, 'downloading')),
+  ];
+}
 /** Asks now (live sync said a media file moved): the control bar shows it at once, then follows it. */
 export const cloudStatusNow = () => void load();
 const load = (w = here()) =>

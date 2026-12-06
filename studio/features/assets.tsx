@@ -26,6 +26,7 @@ import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, mak
 import { codePath, linkCodebase, linking } from './assets-import';
 import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, importPickedPhotos, incoming, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
+import { liveComing } from './cloud-sync';
 import { ActiveFilters, FilterMenu, filtersOn } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
 import { ExampleCard } from './assets-example';
@@ -439,7 +440,7 @@ function addVia(v: string) {
 
 export function AssetsPane() {
   // files on their way in show where they will land: in this project's own library
-  const coming = () => (scope() === 'here' ? incoming() : []);
+  const coming = () => (scope() === 'here' ? [...incoming(), ...liveComing()] : []);
   // what the list shows: the listing, narrowed to the kinds of 素材 picked (the server lists every 素材)
   const shown = computed(() => items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media))));
   // a new search, filter, order or folder starts at the top, where the best matches and the first items are

@@ -37,7 +37,8 @@ export const refOfImport = (x: Imported): Ref | null =>
 
 /** Where a job's thing comes from: a file's bytes, a file copied from where it is, MOGA Hub, another project, or the
  * web a project was opened from (its media, which come after it: fetch_media). */
-export type Via = 'file' | 'path' | 'hub' | 'project' | 'later';
+/** live: another device's file on its way here (live sync), shown until it is in; not a job of this window. */
+export type Via = 'file' | 'path' | 'hub' | 'project' | 'later' | 'live';
 /** One thing coming in. bytes is 0 while its size is not known. */
 export type Job = {
   id: string;
@@ -52,6 +53,8 @@ export type Job = {
   kind?: Imported['kind'] | 'component';
   /** A file of the project still to come (via later): where it lands, which opens in the preview while it comes. */
   path?: string;
+  /** Via live: the device it comes from, while that device still uploads it. */
+  from?: string;
 };
 /** What a job's work is told as it goes. */
 export type Progress = { at(done: number, bytes?: number): void; state(s: Job['state'], attempt?: number): void };
@@ -514,6 +517,10 @@ export function iconOf(j: Job): IconName {
 /** What the line under the name says. */
 export function status(j: Job) {
   const pct = j.bytes ? Math.floor((j.done / j.bytes) * 100) : 0;
+  if (j.via === 'live')
+    return j.state === 'sending'
+      ? tr('imports.live_uploading', { from: j.from ?? '', done: size(j.done), size: size(j.bytes), pct })
+      : tr('imports.live_receiving', { done: size(j.done), size: size(j.bytes), pct });
   switch (j.state) {
     case 'failed':
       return j.error ?? '';
@@ -584,7 +591,7 @@ export function ImportPlaceholder(props: { j: Job; width?: number; radius: numbe
       onPress={props.onPress}
       disabled={!props.onPress}
       accessibilityLabel={j().name}
-      class={`gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3) ${props.onPress ? 'hover:bg-surface-container-high' : ''}`}
+      class={`gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3) ${props.onPress ? 'hover:bg-surface-container-high' : ''} ${j().via === 'live' ? 'border-2 border-dashed border-outline-variant' : ''}`}
       style={props.width ? { width: props.width } : undefined}
       testID={`importing-${j().name}`}
     >
@@ -622,7 +629,7 @@ export function ImportingRow(props: { j: Job; onPress?: () => void }) {
       onPress={props.onPress}
       disabled={!props.onPress}
       accessibilityLabel={j().name}
-      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2) ${props.onPress ? 'hover:bg-surface-container-high' : ''}`}
+      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2) ${props.onPress ? 'hover:bg-surface-container-high' : ''} ${j().via === 'live' ? 'border-2 border-dashed border-outline-variant' : ''}`}
       testID={`importing-${j().name}`}
     >
       <Icon name={failed() ? 'circle-exclamation-point' : iconOf(j())} size={20} tone={failed() ? 'bad-foreground' : 'primary'} />
