@@ -8,6 +8,7 @@
 //                          (a private package's version, or one waiting for review: its file as pkg:<hash>, and its
 //                          media's chunks)
 //   meta(k, v)             used: the bytes held; built: when the space was last rebuilt from D1; seats (for later)
+//   sessions(token_hash)   a person's own space: the sessions they signed in with, so checking a token reads no D1
 //
 // D1 stays the record of what each snapshot, room and package uses (who may read a chunk, what the sweep may delete).
 // A space that was never built, and every space once a day, is rebuilt from it, so a step that reached D1 and not the
@@ -32,7 +33,9 @@ export type Ask =
   /** make the scopes starting with prefix exactly these */
   | { op: 'replace'; prefix: string; scopes: Record<string, Item[]> }
   /** forget everything and hold exactly these */
-  | { op: 'reset'; scopes: Record<string, Item[]> };
+  | { op: 'reset'; scopes: Record<string, Item[]> }
+  /** a person's session: keep it (login), check it, or end it (logout); hash: the sha256 of its token */
+  | { op: 'login' | 'session' | 'logout'; hash: string };
 export type Answer = { used: number; ok?: boolean; adds?: number; rebuild?: true };
 
 export class SpaceCore {
@@ -42,6 +45,18 @@ export class SpaceCore {
     sql.all(`CREATE TABLE IF NOT EXISTS holds (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, n INTEGER NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS refs (scope TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (scope, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)`);
+    sql.all(`CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, used_at TEXT NOT NULL)`);
+  }
+
+  private session(op: 'login' | 'session' | 'logout', hash: string): Answer {
+    const t = new Date().toISOString();
+    if (op === 'login') this.sql.all(`INSERT INTO sessions (token_hash, created_at, used_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, hash, t, t);
+    if (op === 'logout') this.sql.all(`DELETE FROM sessions WHERE token_hash = ?`, hash);
+    if (op !== 'session') return { used: this.used(), ok: true };
+    const had = this.sql.all(`SELECT used_at FROM sessions WHERE token_hash = ?`, hash)[0];
+    // when it was last used, to the day: enough to tell a live session from a forgotten one, written once a day
+    if (had && String(had.used_at).slice(0, 10) !== t.slice(0, 10)) this.sql.all(`UPDATE sessions SET used_at = ? WHERE token_hash = ?`, t, hash);
+    return { used: this.used(), ok: !!had };
   }
 
   private meta(k: string): unknown {
@@ -55,12 +70,14 @@ export class SpaceCore {
   }
 
   answer(a: Ask): Answer {
+    if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
     if (a.op === 'reset') return this.reset(a.scopes);
     if (this.meta('built') === undefined) return { used: 0, rebuild: true };
     if (a.op === 'used') return { used: this.used() };
     if (a.op === 'link') return this.link(a.scope, a.items, a.limit ?? null, !!a.dry);
     if (a.op === 'unlink') return this.sql.tx(() => (this.unlink(a.scope, a.hashes), { used: this.used() }));
-    return this.replace(a.prefix, a.scopes);
+    if (a.op === 'replace') return this.replace(a.prefix, a.scopes);
+    throw new Error(`a space does not answer ${a.op}`);
   }
 
   private link(scope: string, items: Item[], limit: number | null, dry: boolean): Answer {
@@ -192,16 +209,23 @@ async function scopesOf(env: Env, owner: string): Promise<Record<string, Item[]>
   return { ...group(snaps.results, group(rooms.results)), ...(await packageScopes(env, owner)) };
 }
 
-/** Asks the space of `owner` (a person's id, later an organization's); one never built is built from D1 first. */
-async function ask(env: Env, owner: string, a: Ask): Promise<Answer> {
+/** Sends one ask to the space of `owner`, as it is. */
+async function send(env: Env, owner: string, a: Ask): Promise<Answer> {
   const spaces = env.SPACES;
   if (!spaces) throw new Error('this Hub has no SPACES binding');
   const stub = spaces.get(spaces.idFromName(owner));
-  const send = async (x: Ask) => (await (await stub.fetch(new Request('https://space/', { method: 'POST', body: JSON.stringify(x) }))).json()) as Answer;
-  const r = await send(a);
+  return (await (await stub.fetch(new Request('https://space/', { method: 'POST', body: JSON.stringify(a) }))).json()) as Answer;
+}
+
+/** Keeps, checks or ends a person's session in their own space. */
+export const session = async (env: Env, user: string, op: 'login' | 'session' | 'logout', hash: string) => !!(await send(env, user, { op, hash })).ok;
+
+/** Asks the space of `owner` (a person's id, later an organization's); one never built is built from D1 first. */
+async function ask(env: Env, owner: string, a: Ask): Promise<Answer> {
+  const r = await send(env, owner, a);
   if (!r.rebuild) return r;
-  await send({ op: 'reset', scopes: await scopesOf(env, owner) });
-  return send(a);
+  await send(env, owner, { op: 'reset', scopes: await scopesOf(env, owner) });
+  return send(env, owner, a);
 }
 
 /** The bytes a space keeps. */

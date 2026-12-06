@@ -57,3 +57,12 @@ test('replace brings one kind of scope in line and leaves the others', async () 
   await ask({ op: 'reset', scopes: { 's:a': [item('h1', 10)], 'v:p1': [item('pkg:p1', 3)] } });
   assert.equal((await ask({ op: 'replace', prefix: 'v:', scopes: { 'v:p2': [item('pkg:p2', 4), item('h1', 10)] } })).used, 14);
 });
+
+test("a person's sessions are kept in their own space: kept, checked, ended", async () => {
+  const ask = space();
+  assert.equal((await ask({ op: 'session', hash: 'h' })).ok, false);
+  await ask({ op: 'login', hash: 'h' });
+  assert.equal((await ask({ op: 'session', hash: 'h' })).ok, true);
+  await ask({ op: 'logout', hash: 'h' });
+  assert.equal((await ask({ op: 'session', hash: 'h' })).ok, false);
+});

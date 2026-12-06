@@ -65,6 +65,7 @@ import {
   now,
   OWNER,
   serveImmutable,
+  SESSION,
   whoIs,
   type Ctx,
   type Env,
@@ -88,7 +89,7 @@ import {
 } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
-import { syncPackages } from './space.ts';
+import { session, syncPackages } from './space.ts';
 import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
@@ -529,11 +530,15 @@ async function token(env: Env, req: Request): Promise<Response> {
     await env.DB.prepare(`INSERT INTO users (id, name, avatar, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
       .bind(w.id, [w.first_name, w.last_name].filter(Boolean).join(' ') || (w.email ?? '').split('@')[0], w.profile_picture_url ?? null, w.email ?? null, t, t)
       .run();
-  const session = `mh_${[...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
-  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-    .bind(await hex(session), w.id, t, t)
-    .run();
-  return json({ token: session, user: await me(env, new URL(req.url), w.id) }, 200, 'no-store');
+  const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  // the token names its person, whose own space keeps the session (space.ts): checking it later reads no D1
+  const token = SESSION.test(`mh_${w.id}.${secret}`) && env.SPACES ? `mh_${w.id}.${secret}` : `mh_${secret}`;
+  if (token.includes('.')) await session(env, w.id, 'login', await hex(token));
+  else
+    await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
+      .bind(await hex(token), w.id, t, t)
+      .run();
+  return json({ token, user: await me(env, new URL(req.url), w.id) }, 200, 'no-store');
 }
 
 async function me(env: Env, u: URL, id: string) {
@@ -660,9 +665,12 @@ function favoritePath(pathname: string): string | null {
 
 async function logout(env: Env, req: Request): Promise<Response> {
   const t = (req.headers.get('authorization') ?? '').slice(7).trim();
-  await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`)
-    .bind(await hex(t))
-    .run();
+  const user = SESSION.exec(t)?.[1];
+  if (user && env.SPACES) await session(env, user, 'logout', await hex(t));
+  else
+    await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`)
+      .bind(await hex(t))
+      .run();
   return json({ ok: true }, 200, 'no-store');
 }
 

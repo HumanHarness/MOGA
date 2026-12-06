@@ -10,6 +10,8 @@ type Stmt = {
   all<T = Row>(): Promise<{ results: T[] }>;
   run(): Promise<unknown>;
 };
+import { session } from './space.ts';
+
 export type D1 = { prepare(sql: string): Stmt; batch(s: Stmt[]): Promise<unknown> };
 type Obj = { arrayBuffer(): Promise<ArrayBuffer>; body?: ReadableStream; size?: number };
 export type R2 = {
@@ -61,17 +63,22 @@ export const hex = (s: string) => hexBytes(new TextEncoder().encode(s));
 
 export type Who = { id: string; admin: boolean };
 
-/** Who is asking: MOGA itself (its admin token), someone signed in (a session token), or nobody. */
+/** A session token: `mh_<user id>.<secret>` names whose space keeps it; an older one (`mh_<secret>`) is in D1. */
+export const SESSION = /^mh_(user_[A-Za-z0-9]+)\.[0-9a-f]{64}$/;
+
+/** Who is asking: MOGA itself (its admin token), someone signed in (a session token), or nobody. A session is checked
+ * in its person's own space (space.ts), so asking reads no D1. */
 export async function whoIs(req: Request, env: Env): Promise<Who | null> {
   const auth = req.headers.get('authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!token) return null;
   if (env.HUB_ADMIN_TOKEN && token === env.HUB_ADMIN_TOKEN) return { id: 'moga', admin: true };
   const h = await hex(token);
+  const user = SESSION.exec(token)?.[1];
+  if (user && env.SPACES) return (await session(env, user, 'session', h)) ? { id: user, admin: false } : null;
+  // a session from before spaces kept them: read in D1 until its person signs in again
   const s = await env.DB.prepare(`SELECT user_id FROM sessions WHERE token_hash = ?`).bind(h).first<{ user_id: string }>();
-  if (!s) return null;
-  await env.DB.prepare(`UPDATE sessions SET used_at = ? WHERE token_hash = ?`).bind(now(), h).run();
-  return { id: s.user_id, admin: false };
+  return s ? { id: s.user_id, admin: false } : null;
 }
 
 export const MAX_COVER = 2 * 1024 * 1024;
