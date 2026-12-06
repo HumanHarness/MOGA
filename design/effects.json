@@ -6,7 +6,7 @@
   "studio/features/call-chips.tsx": 1,
   "studio/features/camera.tsx": 2,
   "studio/features/chat-list.tsx": 3,
-  "studio/features/chat.tsx": 12,
+  "studio/features/chat.tsx": 9,
   "studio/features/compare.tsx": 5,
   "studio/features/context-ring.tsx": 1,
   "studio/features/crop-trim.tsx": 1,
