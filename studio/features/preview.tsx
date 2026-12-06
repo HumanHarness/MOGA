@@ -46,6 +46,8 @@ import { ExportButton } from './export';
 import { PreviewQuality } from './preview-quality-menu';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
+import { HistoryButton } from './history-popover';
+import { CheckCount } from './inbox';
 import { dragTime, PlayBar } from './preview-time';
 import { VisibilitySlot } from './visibility';
 import { CropFrame } from './crop-trim';
@@ -432,16 +434,19 @@ function CopyNote() {
 }
 
 function Toolbar() {
-  // the format is changed in Settings, what waits and what the checks found are counted in the 反馈与历史 panel's
-  // header: the preview's own header keeps the title and the tools at its right end, and export as an icon
+  // the format is changed in Settings: the preview's own header keeps the title and the tools at its right end (what
+  // the checks found, the history of what is in front, its source), and export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
       {/* the tabs are down the preview's side (tab-column.tsx): the header is the title and the tools at its right end */}
       <View class="flex-1" />
-      {/* how the preview draws while it plays: picked here, by the picture, and kept on this device */}
+      {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
       <If when={composition() && !still()}>
         <PreviewQuality />
+        <CheckCount />
       </If>
+      {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
+      <HistoryButton />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton

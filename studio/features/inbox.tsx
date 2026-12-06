@@ -1,13 +1,11 @@
-// What agents changed and no one has looked at yet: the rail's badge counts it, and History marks each such version
-// with its accept and reject. The panel's header counts what the checks found and names the version now.
-import { View } from 'nsh';
+// What agents changed and no one has looked at yet: the preview header's history button counts it, and History marks
+// each such version with its accept and reject. The preview header counts what the checks found.
 import { Chip } from '../ui/chip';
 import { server } from '../api';
 import { composition, lint } from '../store';
 import { beforeProject } from '../before-project';
 import { loadPending } from './review';
 import { locked } from './beta';
-import { SnapshotButton } from './history';
 import { t as tr } from 'nsh/i18n';
 import { scopeEffect } from '../scope';
 
@@ -20,9 +18,9 @@ scopeEffect(() => {
   void loadPending();
 });
 
-/** At the right of History's header: what the checks found in the composition on screen (an icon and a figure, the
- * words in the tooltip), and naming the version now. */
-export function HistoryCounts() {
+/** In the preview header: what the checks found in the composition on screen (an icon and a figure, the words in the
+ * tooltip). */
+export function CheckCount() {
   const checks = () => {
     const l = lint();
     if (!l) return null;
@@ -31,11 +29,8 @@ export function HistoryCounts() {
     return { n: 0, hint: tr('preview.checks_pass'), tone: 'good' as const, icon: 'shield-check' as const };
   };
   return (
-    <View class="flex-row items-center gap-(--space-2)">
-      <If when={composition() && checks()}>
-        <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />
-      </If>
-      <SnapshotButton />
-    </View>
+    <If when={composition() && checks()}>
+      <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />
+    </If>
   );
 }

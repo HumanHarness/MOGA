@@ -70,6 +70,7 @@
         "ops/placeholder.ts",
         "ops/library-sort.ts",
         "ops/history.ts",
+        "ops/element-history.ts",
         "ops/device.ts",
         "ops/revert.ts",
         "core/sequence.ts",

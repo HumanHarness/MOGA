@@ -79,6 +79,7 @@ import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, s
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
+import * as elementHistory from './element-history.ts';
 import { keepOf, reminder, trail } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
@@ -3735,7 +3736,7 @@ export const OPERATIONS: Operation[] = [
     name: 'history',
     fr: 'FR1',
     description:
-      'The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.',
+      "The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions; composition (with element: only those that changed that element, and for a component layer its component's code) only those that changed it. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.",
     input: {
       type: 'object',
       properties: {
@@ -3743,6 +3744,7 @@ export const OPERATIONS: Operation[] = [
         from: { type: 'string', description: 'With to: what changed over that stretch of commits' },
         to: { type: 'string', description: 'Default: now' },
         path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
+        ...elementHistory.LIST_INPUT,
         snapshots: { type: 'boolean', default: false },
         pending: { type: 'boolean', description: 'What agents changed that no one has looked at yet' },
         all: { type: 'boolean', description: 'With pending: batches already decided too' },
@@ -3753,12 +3755,7 @@ export const OPERATIONS: Operation[] = [
       if (i.pending) return OPS.pending_changes!.run(ctx, { limit: i.limit ?? 20, all: i.all });
       if (i.commit && i.path) return OPS.show!.run(ctx, { commit: i.commit, path: i.path });
       if (i.commit || i.from) return OPS.changes!.run(ctx, { commit: i.commit, from: i.from, to: i.to });
-      return history
-        .commits(ctx.project)
-        .reverse()
-        .filter((c) => (!i.path || c.changes.some((x) => x.path === i.path)) && (!i.snapshots || c.snapshot))
-        .slice(0, i.limit ?? 50)
-        .map(({ tree: _t, ...c }) => c);
+      return elementHistory.listed(ctx.project, i);
     },
   },
   {
@@ -4009,15 +4006,15 @@ export const OPERATIONS: Operation[] = [
     name: 'restore',
     fr: 'FR1',
     description:
-      'Go back to a version: the files become what they were in that commit (before=true: what they were just before it, undoing it and everything after, as going back to before a message). paths= only those files. Nothing is lost: the restore is a commit of its own, and restoring its parent undoes it.',
+      "Go back to a version: the files become what they were in that commit (before=true: what they were just before it, undoing it and everything after, as going back to before a message). paths= only those files. composition with element: only that element goes back (the rest of the project stays as it is now), with a component layer's code. Nothing is lost: the restore is a commit of its own, and restoring its parent undoes it.",
     mutates: true,
     input: {
       type: 'object',
       required: ['commit'],
-      properties: { commit: { type: 'string' }, before: { type: 'boolean', default: false }, paths: { type: 'array', items: { type: 'string' } } },
+      properties: elementHistory.RESTORE_INPUT,
     },
     positional: ['commit'],
-    run: (ctx, i) => history.restore(ctx.project, i.commit, { before: i.before, paths: i.paths }),
+    run: (ctx, i) => elementHistory.restoreIn(ctx.project, i),
   },
   {
     name: 'undo',
