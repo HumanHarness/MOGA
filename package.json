@@ -64,7 +64,7 @@
     "@modelcontextprotocol/sdk": "latest",
     "ai": "^5.0.295",
     "ajv": "^8.20.0",
-    "altcha-lib": "2.8.0",
+    "altcha-lib": "2.10.0",
     "effect": "4.1.7",
     "esbuild": "0.28.2",
     "fflate": "0.8.2",
