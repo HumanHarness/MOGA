@@ -46,7 +46,8 @@ const server = await preview({
   preview: { port: 0, host: '127.0.0.1' },
 });
 const base = server.resolvedUrls!.local[0]!;
-const browser = await chromium.launch();
+// CHROMIUM=<path> picks the browser (one Playwright did not install)
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 after(async () => {
   await browser.close();
   await server.close();

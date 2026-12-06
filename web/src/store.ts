@@ -8,6 +8,8 @@ import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
 import { addPrebuilt } from '../../ops/components.ts';
 import { log } from '../../core/log.ts';
+import { exclusiveDir } from '../../ops/history.ts';
+import { agreed, alone, hear, merge, merges, ownOnly, remember, tell } from './tabs.ts';
 
 /** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
 export const ROOT = '/moga';
@@ -160,7 +162,9 @@ async function take(root: FileSystemDirectoryHandle, rel: string, file: File): P
   // between leaves an empty one: no JSON file is empty, so one is a write that never finished, and is treated as never
   // written
   if (!file.size && rel.endsWith('.json')) return false;
-  put(`${ROOT}/${rel}`, new Uint8Array(await file.arrayBuffer()));
+  const data = new Uint8Array(await file.arrayBuffer());
+  put(`${ROOT}/${rel}`, data);
+  remember(`${ROOT}/${rel}`, data);
   return true;
 }
 
@@ -221,7 +225,11 @@ async function loadFolder(abs: string) {
 async function seed(root: FileSystemDirectoryHandle) {
   const name = language().startsWith('zh') ? '我的工程' : 'My project';
   put(`${PROJECT}/moga.json`, JSON.stringify({ name }, null, 2) + '\n');
-  for (const f of listFiles(PROJECT)) await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
+  for (const f of listFiles(PROJECT)) {
+    const data = fs.readFileSync(f) as Uint8Array;
+    await writeOpfs(root, f.slice(ROOT.length + 1), data);
+    remember(f, data);
+  }
 }
 
 function listFiles(dir: string): string[] {
@@ -252,7 +260,11 @@ let nextFlush: Promise<void> | null = null;
 export const TRIES = 3;
 /** Each file whose last write failed, with the failures in a row. */
 const failures = new Map<string, number>();
-async function flushOnce(): Promise<void> {
+function flushOnce(): Promise<void> {
+  // one tab's mirror at a time, so another tab's never lands in the middle of this one's (tabs.ts)
+  return alone(mirror);
+}
+async function mirror(): Promise<void> {
   // what is gone first, a folder before what was in it (it goes whole), then what is written: in the order they were
   // touched, a project's moga.json could go before its folder, and a tab ended between the two left a folder with
   // files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
@@ -269,23 +281,119 @@ async function flushOnce(): Promise<void> {
     for (const p of paths) failed(p, err);
     return;
   }
+  const told: string[] = [];
+  const mergedHere = new Map<string, Take>();
   for (const p of paths) {
     const files = !fs.existsSync(p) ? null : fs.statSync(p).isDirectory() ? listFiles(p) : [p];
     if (!files) {
       await removeOpfs(root, p.slice(ROOT.length + 1));
+      remember(p, null);
       failures.delete(p);
+      told.push(p);
       continue;
     }
     for (const f of files) {
       try {
-        await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
+        let data = fs.readFileSync(f) as Uint8Array;
+        // another tab wrote this file since this one last read it: this tab's changes go on top of that tab's
+        if (merges(f, data.length) && !ownOnly(f)) {
+          const theirs = await readOpfs(root, f.slice(ROOT.length + 1));
+          const was = agreed(f);
+          if (theirs !== null && was !== undefined && theirs !== was) {
+            const mine = new TextDecoder().decode(data);
+            const merged = merge(f, was, mine, theirs);
+            if (merged !== mine) mergedHere.set(f, { expect: mine, data: merged });
+            data = new TextEncoder().encode(merged);
+          }
+        }
+        await writeOpfs(root, f.slice(ROOT.length + 1), data);
+        // a merged file is agreed as this tab had it, until the merge is in memory too (below): a write made here
+        // meanwhile then still merges onto storage's
+        remember(f, mergedHere.has(f) ? new TextEncoder().encode(mergedHere.get(f)!.expect!) : data);
         failures.delete(f);
+        told.push(f);
       } catch (err) {
         failed(f, err);
       }
     }
   }
+  tell(told);
+  if (mergedHere.size) void intoMemory(mergedHere);
 }
+
+/** A file's text in browser storage, or null when it is not there. */
+async function readOpfs(root: FileSystemDirectoryHandle, rel: string): Promise<string | null> {
+  try {
+    const { dir, name } = await dirFor(root, rel, false);
+    return await (await (await dir.getFileHandle(name)).getFile()).text();
+  } catch {
+    return null;
+  }
+}
+
+/** What to put in memory at a path (null: remove it), and only if the file is still this text there (null: not there;
+ * undefined: if this tab has not written it since its last mirror). */
+type Take = { expect: string | null | undefined; data: string | Uint8Array | null };
+
+/** Writes into memory what another tab put in storage (or a merge with it), under the file's project's lock so no
+ * operation sees half of it, and only where the file is still as this tab had it: a write made meanwhile stays, and the
+ * next mirror merges it. */
+async function intoMemory(want: Map<string, Take>) {
+  const byProject = new Map<string, string[]>();
+  for (const abs of want.keys()) {
+    const folder = projectFolder(abs.slice(ROOT.length + 1));
+    const key = folder ? `${ROOT}/${folder}` : '';
+    byProject.set(key, [...(byProject.get(key) ?? []), abs]);
+  }
+  for (const [project, files] of byProject) {
+    const run = () => {
+      for (const abs of files) {
+        const { expect, data } = want.get(abs)!;
+        if (expect === undefined ? touched.has(abs) : (fs.existsSync(abs) ? (fs.readFileSync(abs, 'utf8') as string) : null) !== expect) continue;
+        if (data === null) fs.rmSync(abs, { recursive: true, force: true });
+        else put(abs, data);
+        // already in storage: nothing for this tab's own mirror to write back
+        touched.delete(abs);
+        remember(abs, data === null ? null : typeof data === 'string' ? new TextEncoder().encode(data) : data);
+      }
+    };
+    if (project && fs.existsSync(`${project}/moga.json`)) await exclusiveDir(project, run).catch(() => {});
+    else run();
+  }
+}
+
+// another tab wrote files to storage: taken into memory where this tab has not changed them since it last read them
+hear((paths) => {
+  void alone(async () => {
+    const root = await opfs();
+    const want = new Map<string, Take>();
+    for (const abs of paths) {
+      if (!abs.startsWith(ROOT + '/') || ownOnly(abs)) continue;
+      const rel = abs.slice(ROOT.length + 1);
+      const folder = projectFolder(rel);
+      // a project not read yet reads storage as it is when it is opened
+      if (folder && unloaded.has(`${ROOT}/${folder}`)) continue;
+      if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) continue;
+      let theirs: Uint8Array | null = null;
+      try {
+        const { dir, name } = await dirFor(root, rel, false);
+        theirs = new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
+      } catch {}
+      const was = agreed(abs);
+      if (was === undefined && !merges(abs, theirs?.length ?? 0)) {
+        // media: the other tab's, unless this tab wrote it since its last mirror
+        want.set(abs, { expect: undefined, data: theirs });
+        continue;
+      }
+      const mine = fs.existsSync(abs) ? (fs.readFileSync(abs, 'utf8') as string) : null;
+      // changed here since this tab last agreed with storage: left, and merged by this tab's next mirror
+      if (mine !== (was ?? null)) continue;
+      want.set(abs, { expect: mine, data: theirs && new TextDecoder().decode(theirs) });
+    }
+    return want;
+  }).then((want) => (want.size ? intoMemory(want) : undefined));
+});
+
 function failed(p: string, err: unknown) {
   const n = (failures.get(p) ?? 0) + 1;
   if (n >= TRIES) {
