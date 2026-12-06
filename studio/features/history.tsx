@@ -271,7 +271,10 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
                 <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                   {c.op !== 'start' && !why() ? namesOf(c) : ''}
                 </Text>
-                <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
+                <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {/* made on another device (live sync): which, so a change that just appeared says where it came from */}
+                  {c.synced && c.device ? `${c.device.name} · ${when(c.at)}` : when(c.at)}
+                </Text>
               </View>
               {/* what it applied to: the compositions it changed */}
               <Compositions c={c} />

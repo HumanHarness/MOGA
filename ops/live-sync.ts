@@ -163,9 +163,10 @@ function begin(dir: string, room: string): LiveSync {
       return { device: thisDevice(), commits: commits.map((c) => ({ op: c.op, message: c.message, author: c.author })) };
     },
     commit: (from) => {
-      // only a project that keeps a history records the change
-      if (!history.head(project)) return;
-      history.record(project, { ...commitOf(from), synced: true });
+      // a copy that has no history yet (one that just joined) starts it with the project as it came, so what changes
+      // from here on is recorded, with its device
+      if (!history.head(project)) history.checkpoint(project);
+      else history.record(project, { ...commitOf(from), synced: true });
       sent = history.head(project)!.id;
     },
     agreed: kept,
@@ -187,11 +188,12 @@ function begin(dir: string, room: string): LiveSync {
   running.set(dir, { sync, unwatch });
   return sync.start();
 }
-/** Files on their way, here or to the Hub from another device, said to the Studio at most once a second each. */
+/** Files on their way, here, or up to the Hub from here or another device, said to the Studio at most once a second
+ * each. */
 const told = new Map<string, number>();
 function mediaMoved(dir: string, s: SyncStatus) {
   const now = Date.now();
-  for (const file of [...Object.keys(s.incoming ?? {}), ...Object.keys(s.fetching ?? {})]) {
+  for (const file of [...Object.keys(s.incoming ?? {}), ...Object.keys(s.fetching ?? {}), ...(s.uploading ? [s.uploading.file] : [])]) {
     const key = `${dir}\0${file}`;
     if (now - (told.get(key) ?? 0) < 1000) continue;
     told.set(key, now);

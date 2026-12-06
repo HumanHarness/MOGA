@@ -104,17 +104,20 @@ export function mediaDownloadHeard(d: DownloadState) {
     },
   ]);
 }
-/** Live sync says a media file moved (on its way here or to the Hub from another device, or in): asked again. */
-export function mediaHeard(p: string) {
+/** Live sync says a media file moved (on its way here or to the Hub from another device, or in): asked again; true
+ * once it is in. */
+export function mediaHeard(p: string): Promise<boolean> {
   const w = here();
-  void op<MediaState[]>('media_state', { path: p })
+  return op<MediaState[]>('media_state', { path: p })
     .then((all) =>
       w.run(() => {
         merge(all);
-        if (all[0]?.phase === 'ready') arrived(all[0].path);
+        if (all[0]?.phase !== 'ready') return false;
+        arrived(all[0].path);
+        return true;
       }),
     )
-    .catch(() => {});
+    .catch(() => false);
 }
 /** A file came in: it plays, and the stage that waits on it draws again. */
 function arrived(p: string) {

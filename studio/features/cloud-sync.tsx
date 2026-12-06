@@ -27,7 +27,7 @@ type Live =
       dropped?: number;
       uploading?: { file: string; done: number; total: number };
       incoming?: Record<string, { done: number; total: number }>;
-      fetching?: string[];
+      fetching?: Record<string, { done: number; total: number }>;
       full?: string;
       error?: string;
     };
@@ -49,6 +49,8 @@ const busy = signal(false);
 const EVERY = 15_000;
 const SOON = 2_000;
 
+/** Asks now (live sync said a media file moved): the control bar shows it at once, then follows it. */
+export const cloudStatusNow = () => void load();
 const load = (w = here()) =>
   op<Status>('cloud_sync_status', {}, w).then(
     (s) => w.run(() => status.set(s)),
@@ -66,7 +68,9 @@ onScope((s) => {
     void load(s).then(() =>
       s.run(() => {
         const l = status()?.liveSync;
-        setTimeout(ask, status()?.syncing || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY);
+        // sooner while live sync moves a file, up or down, so its percentage moves
+        const moving = l && l.state !== 'off' && (l.uploading || Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length);
+        setTimeout(ask, status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY);
         // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
         if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
@@ -204,13 +208,13 @@ function short(s: Status, syncing: boolean): { label: string; icon: IconName; ba
     if (live.full) return { label: tr('cloud.status_full'), icon: 'cloud-alert', bad: true };
     const up = live.uploading;
     if (up) return { label: tr('cloud.status_uploading', { pct: Math.floor((100 * up.done) / Math.max(1, up.total)) }), icon: 'cloud-upload' };
-    const coming = Object.values(live.incoming ?? {});
+    // another device's file on its way up, then here: one percentage
+    const coming = [...Object.values(live.incoming ?? {}), ...Object.values(live.fetching ?? {})];
     if (coming.length) {
       const done = coming.reduce((n, c) => n + c.done, 0);
       const total = coming.reduce((n, c) => n + c.total, 0);
       return { label: tr('cloud.status_incoming', { pct: Math.floor((100 * done) / Math.max(1, total)) }), icon: 'cloud' };
     }
-    if (live.fetching?.length) return { label: tr('cloud.status_syncing'), icon: 'cloud' };
     if (live.state === 'connecting' || live.joining) return { label: tr('cloud.status_syncing'), icon: 'cloud' };
     return { label: tr('cloud.status_live'), icon: 'cloud-check' };
   }

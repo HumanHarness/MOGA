@@ -13,6 +13,7 @@ import { loadPending } from './review';
 import { reloadTokens } from './choices';
 import { downloadHeard, type DownloadState } from './imports';
 import { mediaDownloadHeard, mediaHeard } from './media-state';
+import { cloudStatusNow } from './cloud-sync';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -43,7 +44,10 @@ function changed(file: string) {
   const talk = /^chats\/([^/]+)\.json$/.exec(f);
   if (talk) return void chatChanged(talk[1]!);
   // a media file on its way (live sync): how far it has got, or in
-  if (f.startsWith('media/') && !f.endsWith('.json')) return mediaHeard(f);
+  if (f.startsWith('media/') && !f.endsWith('.json')) {
+    cloudStatusNow();
+    return void mediaHeard(f).then((now) => now && w.run(() => void Promise.all([refresh(), loadPending()])));
+  }
   clearTimeout(kept().wait);
   // and what agents changed waits for a look in the stack over the preview
   const pruned = kept().pruned;
