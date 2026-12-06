@@ -557,11 +557,17 @@ export type Issue = {
 /** JSON Schema of a component's props (components/<tag>/schema.json). */
 export type PropSchema = {
   type: 'number' | 'string' | 'boolean' | 'array';
+  /** The name a person sees for it in the Studio's params (镜头角度), in the project's language; the prop's name if unset. */
+  title?: string;
   description?: string;
   default?: unknown;
   enum?: string[];
   minimum?: number;
   maximum?: number;
+  /** A number's step in the Studio's params (0.1, 5). */
+  multipleOf?: number;
+  /** A number's unit, shown after it (°, px, s, %). */
+  'x-moga-unit'?: string;
   'x-m3e-animatable'?: boolean;
   'x-m3e-token'?: string;
   'x-m3e-text'?: boolean;

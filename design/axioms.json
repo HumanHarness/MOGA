@@ -42,6 +42,7 @@
         "core/labels.ts",
         "ops/labels.ts",
         "core/props.ts",
+        "core/params.ts",
         "core/grade.ts",
         "core/i18n.ts",
         "ops/project.ts",
