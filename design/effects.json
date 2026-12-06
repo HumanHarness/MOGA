@@ -5,6 +5,7 @@
   "studio/features/assets-folders.tsx": 2,
   "studio/features/assets-library.ts": 1,
   "studio/features/assets.tsx": 2,
+  "studio/features/bake-preview.ts": 1,
   "studio/features/beta.tsx": 1,
   "studio/features/call-chips.tsx": 1,
   "studio/features/camera.tsx": 2,
