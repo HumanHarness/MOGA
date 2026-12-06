@@ -15,7 +15,7 @@ Data is written by hand (`"Q1: 12, Q2: 18"`, `"Render: 12 > 41"` for before and 
 
 ```
 node scripts/official-package.ts data-motion [project…]     # pack out/packages/moga-data-motion-<v>.mogapkg, import it into each project
-node scripts/official-package.ts data-motion --publish      # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/official-package.ts data-motion --publish      # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render showcase --project examples/data-motion
 node cli/moga.ts ci --project examples/data-motion
 ```

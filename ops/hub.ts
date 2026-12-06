@@ -3,7 +3,7 @@
 // imported package is the project's own copy (packages.ts), so being offline only hides the online section.
 // The Hub is hub.trymoga.app, or MOGA_HUB_URL (a local copy while testing). Publishing needs an account: signing in
 // (WorkOS's device flow: a code confirmed in the browser with Google or GitHub) leaves a session token in the MOGA
-// home (hub.json), sent with every call; who calls go as (the person, or MOGA with MOGA_HUB_TOKEN) is ops/hub-session.ts.
+// home (hub.json), sent with every call; who calls go as (the person, or MOGA: a staff member acting for it) is ops/hub-session.ts.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +22,7 @@ import { openRemotePack } from './open-link.ts';
 import { addLater } from './media-later.ts';
 import type { MediaInfo } from './media-meta.ts';
 
-export { actAsMoga, actingAsMoga, adminAuthed, asMogaFor, authed, hubUrl, session, token, type HubUser } from './hub-session.ts';
+export { actAsMoga, actingAsMoga, adminAuthed, asMoga, asMogaFor, authed, HUB_AS, hubUrl, session, token, type HubAs, type HubUser } from './hub-session.ts';
 import { authed, hubUrl, saveSession, session, token, type HubUser } from './hub-session.ts';
 
 export type HubCard = {

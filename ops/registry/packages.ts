@@ -18,6 +18,7 @@ import { HOT_TAGS_OPERATION, PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './libr
 import { describedOf, tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
 import { HUB_REVIEW_OPERATIONS } from './hub-review.ts';
+import { AS, HUB_LISTING_OPERATIONS, HUB_YANK } from './hub-manage.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
 import { MEDIA_PACKAGE_OPERATIONS, packMediaFile, publishMediaPreviews } from './media-packages.ts';
 
@@ -378,7 +379,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.",
+      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in); as: moga publishes as MOGA (a person who runs the Hub), as a name under @moga/ does.",
     input: {
       type: 'object',
       required: ['version'],
@@ -416,11 +417,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           default: true,
           description: "A bundle: give each component and colour look in it a cover of its own, so the market's card for it shows it",
         },
+        as: AS,
       },
     },
     positional: ['tag', 'version'],
     run: (ctx, i) =>
-      hub.asMogaFor(i.name, async () => {
+      hub.asMoga(i.as, i.name, async () => {
         if (i.media) {
           if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
           const packed = packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
@@ -460,25 +462,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         };
       }),
   },
-  {
-    name: 'hub_yank',
-    writes: true,
-    destructive: true,
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in search kind package with filter {outdated: true}. Only its publisher can (hub_sign_in).',
-    input: {
-      type: 'object',
-      required: ['name', 'reason'],
-      properties: {
-        name: { type: 'string' },
-        reason: { type: 'string', minLength: 1 },
-      },
-    },
-    positional: ['name', 'reason'],
-    run: (_ctx, i) => hub.yank(i.name, i.reason),
-  },
+  HUB_YANK,
   {
     name: 'hub_sign_in',
     fr: 'FR1',
@@ -655,45 +639,48 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           default: true,
           description: 'New light and dark covers',
         },
+        as: AS,
       },
     },
     positional: ['name'],
-    run: async (ctx, i) => {
-      const pkg = await hub.info(i.name);
-      const bundle = pkg.kind === 'bundle';
-      const tag = i.tag ?? pkg.tag;
-      const folder = i.folder ?? pkg.folder ?? '';
-      const what = bundle ? `folder ${folder}` : tag;
-      if (pkg.version) {
-        const now = bundle
-          ? bundles.packFolder(ctx.project, folder, {
-              version: pkg.version,
-              name: i.name,
-            }).manifest.files
-          : packages.packComponent(ctx.project.dir, tag, {
-              version: pkg.version,
-              name: i.name,
-            }).manifest.files;
-        const was = (await hub.manifestOf(i.name, pkg.version)).files;
-        const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
-        if (same && !i.version) throw new Error(`${what} has not changed since ${i.name}@${pkg.version}`);
-      }
-      const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
-      const r = (await runOperation(
-        'hub_publish',
-        {
-          ...(bundle ? { folder } : { tag }),
-          version,
-          name: i.name,
-          title: pkg.title,
-          description: pkg.description,
-          license: pkg.license,
-          preview: i.preview,
-        },
-        ctx,
-      )) as Record<string, unknown>;
-      return { ...r, previous: pkg.version };
-    },
+    run: (ctx, i) =>
+      hub.asMoga(i.as, i.name, async () => {
+        const pkg = await hub.info(i.name);
+        const bundle = pkg.kind === 'bundle';
+        const tag = i.tag ?? pkg.tag;
+        const folder = i.folder ?? pkg.folder ?? '';
+        const what = bundle ? `folder ${folder}` : tag;
+        if (pkg.version) {
+          const now = bundle
+            ? bundles.packFolder(ctx.project, folder, {
+                version: pkg.version,
+                name: i.name,
+              }).manifest.files
+            : packages.packComponent(ctx.project.dir, tag, {
+                version: pkg.version,
+                name: i.name,
+              }).manifest.files;
+          const was = (await hub.manifestOf(i.name, pkg.version)).files;
+          const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
+          if (same && !i.version) throw new Error(`${what} has not changed since ${i.name}@${pkg.version}`);
+        }
+        const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
+        const r = (await runOperation(
+          'hub_publish',
+          {
+            ...(bundle ? { folder } : { tag }),
+            version,
+            name: i.name,
+            title: pkg.title,
+            description: pkg.description,
+            license: pkg.license,
+            preview: i.preview,
+            as: i.as,
+          },
+          ctx,
+        )) as Record<string, unknown>;
+        return { ...r, previous: pkg.version };
+      }),
   },
   {
     name: 'hub_cover',
@@ -711,12 +698,13 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           description: 'The picture itself, base64',
         },
         reset: { type: 'boolean', default: false },
+        as: AS,
       },
     },
     positional: ['name', 'image'],
     run: (ctx, i) => {
       if ([i.image, i.image_data, i.reset].filter(Boolean).length !== 1) throw new Error('give image, image_data or reset: true, one of them');
-      return hub.setCover(i.name, i.reset ? null : coverBytes(ctx, i));
+      return hub.asMoga(i.as, i.name, () => hub.setCover(i.name, i.reset ? null : coverBytes(ctx, i)));
     },
   },
   {
@@ -738,44 +726,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       return { type, size: bytes.length, data: bytes.toString('base64') };
     },
   },
-  {
-    name: 'hub_unlist',
-    fr: 'FR1',
-    description:
-      'Take one of your packages off MOGA Hub, every version at once: it leaves search and can no longer be downloaded, until hub_relist puts it back. Projects that imported it keep their copy. Needs hub_sign_in.',
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: { name: { type: 'string' } },
-    },
-    positional: ['name'],
-    run: (_ctx, i) => hub.setListed(i.name, false),
-  },
-  {
-    name: 'hub_relist',
-    fr: 'FR1',
-    description: 'Put a package you took off MOGA Hub (hub_unlist) back: it is in search and can be imported again. Needs hub_sign_in.',
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: { name: { type: 'string' } },
-    },
-    positional: ['name'],
-    run: (_ctx, i) => hub.setListed(i.name, true),
-  },
-  {
-    name: 'hub_delete',
-    fr: 'FR1',
-    description:
-      'Delete one of your packages from MOGA Hub for good: every version, its covers and its import counts. Projects that imported it keep their copy (it is theirs); the name becomes free for anyone. To hide it for a while instead, hub_unlist. Needs hub_sign_in.',
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: { name: { type: 'string' } },
-    },
-    positional: ['name'],
-    run: (_ctx, i) => hub.remove(i.name),
-  },
+  ...HUB_LISTING_OPERATIONS,
   // whole projects on the Hub: cloud saves and public projects
   ...CLOUD_OPERATIONS,
   // what is listed: publication requests and MOGA's review of them

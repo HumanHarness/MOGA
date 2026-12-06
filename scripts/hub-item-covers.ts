@@ -4,7 +4,7 @@
 // download is counted), imports it into a scratch project, makes the covers there and sends them to the Hub as MOGA.
 //
 //   node scripts/hub-item-covers.ts            lists what it would cover (nothing changes on the Hub)
-//   node scripts/hub-item-covers.ts --apply    makes and sends them (MOGA_HUB_TOKEN: the Hub's admin token)
+//   node scripts/hub-item-covers.ts --apply    makes and sends them as MOGA (a person who runs the Hub signed in)
 //
 // Run scripts/hub-items.ts first, so every version lists its items. Run it again any time: an item with a cover is
 // left as it is.
@@ -49,7 +49,7 @@ const exec = (args: string[]) => {
 if (import.meta.main) {
   const apply = process.argv.includes('--apply');
   const hub = await import('../ops/hub.ts');
-  if (process.env.MOGA_HUB_TOKEN) hub.actAsMoga();
+  if (apply) hub.actAsMoga();
   const rows = (JSON.parse(exec(['d1', 'execute', 'moga-hub', '--remote', '--json', '--command', BUNDLES])) as { results: CoverRow[] }[])[0].results;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-item-covers-pkg-'));
   let sent = 0;

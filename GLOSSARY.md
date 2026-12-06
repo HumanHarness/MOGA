@@ -114,6 +114,10 @@ _Avoid_: submission, moderation ticket
 A person MOGA marked trusted: what they publish is public at once, with no publication request, and MOGA can still take it down with a reason.
 _Avoid_: verified (a word for who someone is, not for what MOGA lets them do), whitelisted
 
+**Staff** (MOGA 管理员):
+A person who runs MOGA Hub: the role org-moga-admin in MOGA's own WorkOS organization. Signed in as themselves, they review uploads, trust people and set plans, and for any one action may act as MOGA (publish under @moga/, take a package down), which the Hub's audit trail records under their name.
+_Avoid_: admin token (MOGA's break-glass key, not a person), superuser, moderator
+
 **Auto sync**:
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
 _Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)
