@@ -11,9 +11,16 @@
 import { bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
 import { Footage } from './footage.ts';
+import { motionLevel } from './depth.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
+/** The size the preview's seconds are baked at: 1, or 0.5 at the preview's half resolution (drawn up to the stage's
+ * size). Set by the stage's load (runtime/host.ts). */
+let bakeScale = 1;
+export function setBakeScale(s: unknown) {
+  bakeScale = s === 0.5 ? 0.5 : 1;
+}
 // how often the stage looks again for seconds baked since (the Studio bakes while the preview is open)
 const LOOK_MS = 1000;
 
@@ -105,7 +112,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
       compiled = live ? { c, theme } : null;
       if (!live) return;
       fps = Math.round(c.meta.fps);
-      const key = bakeSegmentKeyer(c, theme);
+      const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale);
       keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
       await look();
     },

@@ -157,7 +157,24 @@ const MAX_STREAK = 300;
  * diagonal move every way at once. More samples the longer the streak (one every few px), and the filter covers only
  * the layer's box (w × h, 0 when unknown) and the streak's reach, so a long streak on many layers stays cheap.
  */
-export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): void {
+/**
+ * How the preview draws motion blur, set in the Studio's settings (studio/features/preview-quality.ts): full, as a render
+ * draws it; fast, no streak on a big layer (a whole shot, a panel), whose filter WebKit draws on the CPU (about 5 times
+ * the cost of a frame of the sample's heaviest stretch on an M3); off, none. A render is always full; a baked second
+ * is baked as the preview draws it (ops/registry/bake.ts). Set by the stage's load, or ?motion= on a page that bakes.
+ */
+export type MotionLevel = 'full' | 'fast' | 'off';
+export const MOTION_LEVELS: readonly MotionLevel[] = ['full', 'fast', 'off'];
+let motion: MotionLevel = 'full';
+export const motionLevel = () => motion;
+export function setMotionLevel(m: unknown) {
+  motion = MOTION_LEVELS.includes(m as MotionLevel) ? (m as MotionLevel) : 'full';
+}
+setMotionLevel(new URLSearchParams(globalThis.location?.search).get('motion'));
+
+/** Sets the streak on f; false where the preview draws none (fast, a big layer): the layer is left as it is. */
+export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): boolean {
+  if (motion === 'fast' && w * h > BIG) return false;
   // a big layer (a whole shot, a panel) is too costly to draw many times over: it gets one copy, a Gaussian stretched
   // along x and y, which is close enough on something that fills much of the frame
   const taps = w * h > BIG ? 1 : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
@@ -197,6 +214,7 @@ export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: num
   f.setAttribute('y', `${(-ry * 100).toFixed(1)}%`);
   f.setAttribute('width', `${((1 + 2 * rx) * 100).toFixed(1)}%`);
   f.setAttribute('height', `${((1 + 2 * ry) * 100).toFixed(1)}%`);
+  return true;
 }
 
 export function tilt(p: Record<string, any>, eye: number): string {

@@ -38,7 +38,7 @@ import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { seeded, settled } from './component-ctx.ts';
 import { own, componentError, loadComponents, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
-import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter } from './depth.ts';
+import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter, motionLevel } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
 import { unzoomed } from './text-zoom.ts';
 import { groundOf } from '../core/ground.ts';
@@ -539,8 +539,9 @@ type Theme = 'light' | 'dark';
     // directional blur (the layer averaged along its move, runtime/depth.ts streakFilter) on top of any blur it already has.
     let defs: SVGSVGElement | null = null;
     function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam, prev: Cam | null) {
-      const angle = prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
-      const [dx, dy] = streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height);
+      const angle = motionLevel() === 'off' ? 0 : prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
+      // a shutter of 0 (or the preview's motion blur off) draws no streak, a camera's move included
+      const [dx, dy] = angle ? streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height) : [0, 0];
       if (Math.hypot(dx, dy) < 1) return;
       defs ??= svgDefs(root);
       const id = `mb-${depth}-${l.id}`.replace(/[^\w-]/g, '_');
@@ -550,10 +551,8 @@ type Theme = 'light' | 'dark';
         f.id = id;
         defs.appendChild(f);
       }
-      // the box the streak's region is a fraction of: a text or other element sized by its content has no w and h, and
-      // a region sized for an unknown box (9 × 9 boxes) made each streaked letter cost a second on an iPad
-      streakFilter(f, dx, dy, Number(p.w) || e.offsetWidth, Number(p.h) || e.offsetHeight);
-      e.style.filter = `url(#${id}) ${e.style.filter}`.trim();
+      // the streak's region is a fraction of the box: a text sized by its content has no w and h (an unknown box cost a second a letter on an iPad)
+      if (streakFilter(f, dx, dy, Number(p.w) || e.offsetWidth, Number(p.h) || e.offsetHeight)) e.style.filter = `url(#${id}) ${e.style.filter}`.trim();
     }
 
     function paintFootage(e: LayerEl, p: Record<string, any>, lt: number) {

@@ -38,3 +38,11 @@ test('a baked second is named by its frames: an edit re-bakes only the seconds i
   assert.equal(b[0], a[0]);
   assert.notEqual(b[1], a[1]);
 });
+
+test('a second baked with less motion blur or at half size has a name of its own; full keeps the old name', () => {
+  const c = compile(doc(100), {});
+  const [full, fast, off] = ['full', 'fast', 'off'].map((m) => bakeSegmentKeyer(c, 'light', m)(0));
+  assert.equal(full, bakeSegmentKeyer(c, 'light')(0));
+  const half = bakeSegmentKeyer(c, 'light', 'full', 0.5)(0);
+  assert.equal(new Set([full, fast, off, half]).size, 4);
+});

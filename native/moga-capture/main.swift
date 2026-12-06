@@ -4,8 +4,10 @@
 // hidden or off every screen), and takeSnapshot reads each one back at the composition's full size. On an M3 four views
 // gave 100–130 frames a second of the sample's heaviest stretch, frame for frame the pixels of visible windows.
 //
-// Asked on stdin, one JSON line a request: {"id", "url" (the stage page), "width", "height", "frames": [n, …]}. A new
-// url loads every view again (another composition, theme, or version of it). Answers on stdout, in the order asked:
+// Asked on stdin, one JSON line a request: {"id", "url" (the stage page), "width", "height", "fit", "frames": [n, …]}.
+// A new url or size loads every view again (another composition, theme, or version of it). fit: the page is width ×
+// height and the stage, laid out at the composition's size, is scaled down whole to it (a smaller picture without
+// zooming the page, which keeps small text at WebKit's smallest size). Answers on stdout, in the order asked:
 // for each frame a 24-byte header ("MOGF", then id, frame, width, height and length as little-endian uint32) and its
 // pixels (RGBA, premultiplied, sRGB); then a header with frame 0xFFFFFFFE (done), or 0xFFFFFFFF and a UTF-8 message
 // (failed). Ends when stdin closes. MOGA_CAPTURE_VIEWS sets how many views paint at once (4).
@@ -36,6 +38,7 @@ final class View: NSObject, WKNavigationDelegate {
   let web: WKWebView
   let window: NSWindow
   var loaded: ((Bool) -> Void)?
+  var fit = false
 
   init(slot: Int) {
     web = WKWebView(frame: NSRect(x: 0, y: 0, width: 480, height: 270), configuration: WKWebViewConfiguration())
@@ -56,7 +59,8 @@ final class View: NSObject, WKNavigationDelegate {
     window.orderFrontRegardless()
   }
 
-  func load(_ url: URL, width: Double, height: Double, _ done: @escaping (Bool) -> Void) {
+  func load(_ url: URL, width: Double, height: Double, fit: Bool, _ done: @escaping (Bool) -> Void) {
+    self.fit = fit
     window.setContentSize(NSSize(width: width * zoom, height: height * zoom))
     loaded = done
     web.load(URLRequest(url: url))
@@ -68,8 +72,18 @@ final class View: NSObject, WKNavigationDelegate {
   }
   func webView(_ w: WKWebView, didFinish _: WKNavigation!) {
     w.callAsyncJavaScript(
-      "document.documentElement.classList.add('flat'); await window.ready; for (let i = 0; i < 600 && !window.FRAMES; i++) await new Promise((ok) => setTimeout(ok, 50)); return window.FRAMES || 0;",
-      arguments: [:], in: nil, in: .page
+      """
+      document.documentElement.classList.add('flat');
+      await window.ready;
+      for (let i = 0; i < 600 && !window.FRAMES; i++) await new Promise((ok) => setTimeout(ok, 50));
+      const stage = document.getElementById('stage');
+      if (fit && stage && window.MOGA?.compiled) {
+        stage.style.transformOrigin = '0 0';
+        stage.style.transform = `scale(${innerWidth / window.MOGA.compiled.meta.width})`;
+      }
+      return window.FRAMES || 0;
+      """,
+      arguments: ["fit": fit], in: nil, in: .page
     ) { r in
       if case .failure(let e) = r { log("stage not ready: \(e)") }
       if case .success(let v) = r, (v as? Int ?? 0) > 0 { self.finish(true) } else { self.finish(false) }
@@ -130,11 +144,12 @@ func nextRequest() {
   guard let s = r["url"] as? String, let url = URL(string: s), let width = (r["width"] as? NSNumber)?.doubleValue,
     let height = (r["height"] as? NSNumber)?.doubleValue, let frames = r["frames"] as? [Int]
   else { return failed(id, "bad request") }
+  let fit = r["fit"] as? Bool ?? false
   if let s = shown, s.url == url, s.width == width, s.height == height { return paint(id, frames, width) }
   shown = nil
   var left = views.count, ok = true
   for v in views {
-    v.load(url, width: width, height: height) { good in
+    v.load(url, width: width, height: height, fit: fit) { good in
       ok = ok && good
       left -= 1
       guard left == 0 else { return }

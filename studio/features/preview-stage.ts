@@ -21,6 +21,7 @@ import {
   tellError,
 } from '../store';
 import { layerSpan } from './layer-focus';
+import { bakeScale, previewMotion } from './preview-quality';
 import { looking, picksOf } from './feedback';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
@@ -424,7 +425,7 @@ export function load() {
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), ...l, seq };
+  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), bakeScale: bakeScale(), ...l, seq };
   if (!WEB) return send(msg);
   // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, with
   // its media inlined
@@ -448,6 +449,8 @@ scopeEffect(() => {
   asset();
   reference();
   lang();
+  previewMotion();
+  bakeScale();
   revision();
   ready.set(false);
   load();

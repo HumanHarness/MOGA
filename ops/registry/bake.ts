@@ -14,34 +14,38 @@ import { capture, stopCapture } from '../capture-mac.ts';
 import { bakeSeconds, bakeSegmentKeyer } from '../../core/bake-key.ts';
 import { S } from './inputs.ts';
 
-let encoder: string[] | null = null;
-/** The encoder's arguments: HEVC from VideoToolbox on a Mac (every Mac that runs the app decodes it in hardware; at a
- * given size it keeps more detail than H.264, bench/bake-mac/rate.ts; MOGA_BAKE_RATE sets its bitrate for measuring),
- * else x264 at CRF 12, which every desktop decodes. */
-function encodeArgs(): string[] {
-  if (!encoder) {
+let hevc: boolean | null = null;
+/** The encoder's arguments for frames of `pixels`: HEVC from VideoToolbox on a Mac (every Mac that runs the app decodes
+ * it in hardware; at a given size it keeps more detail than H.264, bench/bake-mac/rate.ts) at 12 Mb/s for 1080p, its
+ * bitrate following the pixel count (MOGA_BAKE_RATE sets it for measuring), else x264 at CRF 12, which every desktop
+ * decodes. */
+function encodeArgs(pixels: number): string[] {
+  if (hevc === null) {
     const list = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout ?? '';
-    encoder =
-      process.platform === 'darwin' && list.includes('hevc_videotoolbox')
-        ? ['-c:v', 'hevc_videotoolbox', '-b:v', process.env.MOGA_BAKE_RATE ?? '12M', '-tag:v', 'hvc1']
-        : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12'];
+    hevc = process.platform === 'darwin' && list.includes('hevc_videotoolbox');
   }
-  return encoder;
+  const rate = process.env.MOGA_BAKE_RATE ?? `${Math.max(1000, Math.round((12000 * pixels) / (1920 * 1080)))}k`;
+  return hevc ? ['-c:v', 'hevc_videotoolbox', '-b:v', rate, '-tag:v', 'hvc1'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12'];
 }
 
-/** Encodes a second's frames into one video at `out`, without holding up the server meanwhile: `input` says how they
- * come (ffmpeg's input arguments), `feed` writes them, waiting while ffmpeg is behind; `signal` ends ffmpeg. */
+/** Encodes a second's frames, of `pixels` each, into one video at `out`, without holding up the server meanwhile:
+ * `input` says how they come (ffmpeg's input arguments), `feed` writes them, waiting while ffmpeg is behind; `signal`
+ * ends ffmpeg. */
 function encode(
   input: string[],
+  pixels: number,
   fps: number,
   out: string,
   signal: AbortSignal | undefined,
   feed: (write: (b: Buffer) => Promise<void>) => Promise<void>,
 ): Promise<void> {
-  const args = ['-v', 'error', '-y', ...input, ...encodeArgs()];
+  const args = ['-v', 'error', '-y', ...input, ...encodeArgs(pixels)];
   args.push('-pix_fmt', 'yuv420p', '-g', String(fps), '-an', '-movflags', '+faststart', '-f', 'mp4', out);
   return new Promise((resolve, reject) => {
-    const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'], signal });
+    const ff = spawn('ffmpeg', args, {
+      stdio: ['pipe', 'ignore', 'pipe'],
+      signal,
+    });
     let err = '';
     ff.stderr.on('data', (d) => (err += d));
     ff.on('error', reject);
@@ -66,19 +70,37 @@ const versions = new WeakMap<object, number>();
 let version = 0;
 
 /** Bakes frames [from, to) of the stage with moga-capture (ops/capture-mac.ts) into `out`; false where it cannot run. */
-async function bakeCaptured(ctx: Context, c: Compiled, composition: string, theme: string, from: number, to: number, out: string): Promise<boolean> {
+async function bakeCaptured(
+  ctx: Context,
+  c: Compiled,
+  composition: string,
+  theme: string,
+  how: { motion: string; scale: number },
+  from: number,
+  to: number,
+  out: string,
+): Promise<boolean> {
   const cap = capture();
   if (!cap) return false;
-  const { width: W, height: H } = c.meta;
+  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
+  // small text at its smallest size); sizes even, as 4:2:0 needs
+  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
+  const [W, H] = [even(c.meta.width), even(c.meta.height)];
+  const motion = how.motion;
   const fps = Math.round(c.meta.fps);
   if (!versions.has(c)) versions.set(c, ++version);
-  const q = new URLSearchParams({ composition, theme, v: String(versions.get(c)) });
+  const q = new URLSearchParams({
+    composition,
+    theme,
+    motion,
+    v: String(versions.get(c)),
+  });
   const url = `${await ctx.renderer.stage()}/runtime/stage.html?${q}`;
   const frames = Array.from({ length: to - from }, (_, k) => from + k);
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
   try {
-    await encode(input, fps, out, ctx.signal, (write) =>
-      cap.frames(url, W, H, frames, (n, w, h, px) => {
+    await encode(input, W * H, fps, out, ctx.signal, (write) =>
+      cap.frames(url, W, H, how.scale !== 1, frames, (n, w, h, px) => {
         if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
         return write(px);
       }),
@@ -136,7 +158,22 @@ export const BAKE_OPERATIONS: Operation[] = [
       properties: {
         composition: S.composition,
         theme: S.theme,
-        seconds: { type: 'array', items: { type: 'integer', minimum: 0 }, description: 'Which seconds (0 is the first)' },
+        seconds: {
+          type: 'array',
+          items: { type: 'integer', minimum: 0 },
+          description: 'Which seconds (0 is the first)',
+        },
+        motion: {
+          type: 'string',
+          enum: ['full', 'fast', 'off'],
+          description:
+            "Motion blur as the preview draws it (full by default; fast leaves whole-frame layers unstreaked; off draws none). Only full bakes without the Mac's WebKit capture.",
+        },
+        scale: {
+          type: 'number',
+          enum: [1, 0.5],
+          description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
+        },
       },
     },
     positional: ['composition'],
@@ -145,13 +182,16 @@ export const BAKE_OPERATIONS: Operation[] = [
       const c = ctx.project.compiled({ composition: i.composition });
       const theme = i.theme ?? c.meta.theme ?? 'light';
       const fps = Math.round(c.meta.fps);
-      const segment = bakeSegmentKeyer(c, theme);
+      const motion: string = i.motion ?? 'full';
+      const scale: number = i.scale === 0.5 ? 0.5 : 1;
+      const segment = bakeSegmentKeyer(c, theme, motion, scale);
       const all = bakeSeconds(c);
       const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);
       const dir = path.join(ctx.outDir, 'baked');
       fs.mkdirSync(dir, { recursive: true });
       const touched = new Set<string>();
-      let baked = 0,
+      let skipped = 0,
+        baked = 0,
         kept = 0;
       try {
         for (const s of seconds) {
@@ -169,13 +209,25 @@ export const BAKE_OPERATIONS: Operation[] = [
             to = Math.min(c.frames, from + fps);
           const tmp = `${file}.${process.pid}.part`;
           try {
-            if (!(await bakeCaptured(ctx, c, i.composition, theme, from, to, tmp))) {
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale }, from, to, tmp))) {
+              // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
+              // seconds live
+              if (motion !== 'full' || scale !== 1) {
+                skipped++;
+                continue;
+              }
               // lossless frames (PNG) from the render's own pipeline and frame cache, then one encode
               const r = await ctx.renderer.run(
                 ctx.renderer.renderToCache(
                   { composition: i.composition },
                   {
-                    range: { fromFrame: from, toFrame: to, from: from / fps, to: to / fps, frames: to - from },
+                    range: {
+                      fromFrame: from,
+                      toFrame: to,
+                      from: from / fps,
+                      to: to / fps,
+                      frames: to - from,
+                    },
                     theme: i.theme,
                     scale: 1,
                     quality: 97,
@@ -185,7 +237,7 @@ export const BAKE_OPERATIONS: Operation[] = [
                 ),
                 ctx.signal,
               );
-              await encode(['-f', 'image2pipe', '-framerate', String(fps), '-i', '-'], fps, tmp, ctx.signal, async (write) => {
+              await encode(['-f', 'image2pipe', '-framerate', String(fps), '-i', '-'], c.meta.width * c.meta.height, fps, tmp, ctx.signal, async (write) => {
                 for (const f of r.files) await write(await fs.promises.readFile(f));
               });
             }
@@ -203,7 +255,17 @@ export const BAKE_OPERATIONS: Operation[] = [
         prune(dir, touched);
         writeIndex(dir);
       }
-      return { composition: i.composition, theme, seconds: seconds.length, baked, kept, ms: Date.now() - t0 };
+      return {
+        composition: i.composition,
+        theme,
+        motion,
+        scale,
+        seconds: seconds.length,
+        baked,
+        kept,
+        skipped,
+        ms: Date.now() - t0,
+      };
     },
   },
 ];
