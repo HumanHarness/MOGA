@@ -2,7 +2,7 @@
 // the front (studio/features/tabs-gone.ts; the Studio's closeTabsWhere and drop-gone.ts act on it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frontAfter, missing, shows, showsAny } from '../studio/features/tabs-gone.ts';
+import { frontAfter, missing, renamedTab, renamedTo, shows, showsAny } from '../studio/features/tabs-gone.ts';
 
 test('a deleted composition takes its own tab and the tabs of its elements, nothing else', () => {
   const g = { kind: 'composition', name: 'teaser' } as const;
@@ -55,4 +55,45 @@ test('the tab in front stays in front, else the next one left after it, else the
   assert.equal(frontAfter(5, 3, keep([3, 4])), 2); // it and all after it close: the last one left
   assert.equal(frontAfter(5, 0, keep([0, 2])), 0); // the first closes: old 1 comes to the front
   assert.equal(frontAfter(5, 3, keep([0, 1, 2, 3, 4])), -1); // none left
+});
+
+// a rename moves the file unchanged: the same content hash leaves one path and arrives at another in one commit
+const moved = (from: string, to: string, hash = 'h1') => ({
+  changes: [
+    { path: from, before: hash, after: null },
+    { path: to, before: null, after: hash },
+  ],
+});
+const has = (compositions: string[], assets: string[] = []) => ({ compositions: compositions.map((name) => ({ name })), assets });
+
+test('a renamed composition or asset is found under its new name, through later renames', () => {
+  const main = { kind: 'composition', name: 'main' } as const;
+  assert.equal(renamedTo(main, [moved('compositions/main.json', 'compositions/promo.json')], has(['promo'])), 'promo');
+  // newest first: main → promo, then promo → final
+  const chain = [moved('compositions/promo.json', 'compositions/final.json', 'h2'), moved('compositions/main.json', 'compositions/promo.json')];
+  assert.equal(renamedTo(main, chain, has(['final'])), 'final');
+  assert.equal(renamedTo({ kind: 'asset', name: 'old' }, [moved('assets/old.json', 'assets/new.json')], has([], ['new'])), 'new');
+});
+
+test('a deleted one is not renamed: no new file with its content, a new name gone again, or an older rename of the name', () => {
+  const main = { kind: 'composition', name: 'main' } as const;
+  const deleted = { changes: [{ path: 'compositions/main.json', before: 'h1', after: null }] };
+  assert.equal(renamedTo(main, [deleted], has(['other'])), undefined);
+  // a different composition written in the same change is not where it went
+  const other = { changes: [...deleted.changes, { path: 'compositions/promo.json', before: null, after: 'h9' }] };
+  assert.equal(renamedTo(main, [other], has(['promo'])), undefined);
+  assert.equal(renamedTo(main, [moved('compositions/main.json', 'compositions/promo.json')], has([])), undefined);
+  // renamed long ago, made again under the old name, then deleted: the last removal decides
+  assert.equal(renamedTo(main, [deleted, moved('compositions/main.json', 'compositions/x.json', 'h0')], has(['x'])), undefined);
+  assert.equal(renamedTo(main, [], has(['promo'])), undefined);
+});
+
+test('a rename points a composition tab and its element tabs at the new name, nothing else', () => {
+  assert.deepEqual(renamedTab({ kind: 'composition', name: 'main' }, 'composition', 'main', 'promo'), { kind: 'composition', name: 'promo' });
+  assert.deepEqual(renamedTab({ kind: 'doc', name: 'layer:main#s1#title' }, 'composition', 'main', 'promo'), { kind: 'doc', name: 'layer:promo#s1#title' });
+  const same = { kind: 'doc', name: 'layer:main-2#s1#title' };
+  assert.equal(renamedTab(same, 'composition', 'main', 'promo'), same);
+  const asset = { kind: 'asset', name: 'main' };
+  assert.equal(renamedTab(asset, 'composition', 'main', 'promo'), asset);
+  assert.deepEqual(renamedTab(asset, 'asset', 'main', 'promo'), { kind: 'asset', name: 'promo' });
 });
