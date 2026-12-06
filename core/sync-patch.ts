@@ -69,6 +69,8 @@ export function chunksOf(files: Files): Set<string> {
   return out;
 }
 
+const isEmpty = (v: unknown): v is unknown[] => Array.isArray(v) && !v.length;
+
 /** Whether every item is an object with an `id` of its own (none twice): then it is addressed by id. */
 function idArray(v: unknown): v is Record<string, unknown>[] {
   if (!Array.isArray(v) || !v.length) return false;
@@ -105,14 +107,15 @@ export function diff(file: string, a: unknown, b: unknown, path: Seg[] = []): Ch
     for (const k of Object.keys(b)) out.push(...diff(file, a[k], b[k], [...path, k]));
     return out;
   }
-  // an empty array on either side is one value: there are no items to address by id
-  if (idArray(a) && idArray(b)) {
+  // an empty array beside an id-keyed one is id-keyed too: two copies adding the first item to an empty list (a new
+  // scene's first layer) each add theirs, and clearing a list removes the items it had, not one added meanwhile
+  if ((idArray(a) || isEmpty(a)) && (idArray(b) || isEmpty(b))) {
     const out: Change[] = [];
-    const before = new Map(a.map((x) => [x.id as string, x]));
-    const after = b.map((x) => x.id as string);
+    const before = new Map((a as Record<string, unknown>[]).map((x) => [x.id as string, x]));
+    const after = (b as Record<string, unknown>[]).map((x) => x.id as string);
     const kept = new Set(after);
     for (const id of before.keys()) if (!kept.has(id)) out.push({ file, path: [...path, `#${id}`], del: true });
-    for (const x of b) {
+    for (const x of b as Record<string, unknown>[]) {
       const id = x.id as string;
       out.push(...(before.has(id) ? diff(file, before.get(id), x, [...path, `#${id}`]) : [{ file, path: [...path, `#${id}`], value: clone(x) }]));
     }
