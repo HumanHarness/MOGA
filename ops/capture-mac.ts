@@ -37,6 +37,14 @@ function program(): string | null {
   return (found = bin);
 }
 
+/** A view a performance core: WebKit draws the SVG filters of motion blur and depth of field on the CPU, a core a view.
+ * On an M3 (4 performance and 4 efficiency cores), 7 views baked 3 heavy seconds 10 % faster than 4, for 35 % more CPU
+ * time and 0.7 GB more memory: the efficiency cores do the same work slower. */
+function viewCount(): number {
+  const p = Number(spawnSync('sysctl', ['-n', 'hw.perflevel0.physicalcpu'], { encoding: 'utf8' }).stdout);
+  return Math.max(2, Math.min(8, p > 0 ? p : Math.floor(os.cpus().length / 2)));
+}
+
 type Asked = {
   /** A promise holds the next frames back until it settles (the encoder is behind). */
   onFrame: (n: number, w: number, h: number, px: Buffer) => void | Promise<unknown>;
@@ -57,9 +65,7 @@ class Capture {
   dead = false;
 
   constructor(bin: string) {
-    // a view a core but one: WebKit draws the SVG filters of motion blur and depth of field on the CPU, one core a view
-    // (measured on an M3: about 50 CPU-seconds for 3 heavy seconds of the sample, at 1, 2 or 4 views alike)
-    const views = process.env.MOGA_CAPTURE_VIEWS ?? String(Math.max(2, Math.min(8, os.cpus().length - 1)));
+    const views = process.env.MOGA_CAPTURE_VIEWS ?? String(viewCount());
     this.proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, MOGA_CAPTURE_VIEWS: views } });
     this.proc.stderr.on('data', () => {});
     this.proc.stdin.on('error', () => {});
