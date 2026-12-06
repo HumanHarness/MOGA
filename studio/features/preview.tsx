@@ -53,6 +53,7 @@ import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
+import { PickMode, picksAlone } from './pick-mode';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -186,6 +187,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
   // with Option (Alt) a click picks the one element alone, and again the one beneath it
   let alone = false;
   let adding = false;
+  let single = false; // 点击只选一个 with no key held: a click or a marquee picks anew (pick-mode.tsx)
   const box = computed(() => {
     const a = from(),
       b = to();
@@ -202,7 +204,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
-      if (!alone) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      if (!alone) return (single ? pickLayer : toggleLayer)(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
@@ -237,7 +239,8 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
-    adding = !alone;
+    single = !alone && picksAlone(e.modifiers);
+    adding = !alone && !single;
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
     trail.set(lassoing ? [[e.locationX, e.locationY]] : []);
@@ -770,6 +773,7 @@ export function PreviewPane() {
                     </If>
                     {/* what this tab hides or shows alone, in room already free; then the frame's tools at the row's right end (Segmented's self-start keeps it centred) */}
                     <VisibilitySlot />
+                    <PickMode />
                     <PickTool />
                   </View>
                 </View>

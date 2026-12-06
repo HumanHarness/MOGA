@@ -1,4 +1,4 @@
-// Several library rows at once: Shift or ⌘ click adds a row to what is picked, and the bar over the list cites them
+// Several library rows at once: ⌘/Ctrl click adds a row to what is picked (Shift picks a range: pick-mode.test.tsx), and the bar over the list cites them
 // all in the conversation or moves them into a folder together. Holding keys needs the headless host:
 // nsh test test/librarypick.test.tsx (no --target), against a freshly seeded demo.
 import { expect, open, test } from 'nsh/test';
@@ -21,9 +21,9 @@ test('pick several library rows', async () => {
   // one picked: its own move button, no bar
   expect(app.shows('id:move-composition-teaser')).toBe(true);
   expect(app.shows('id:picked-bar')).toBe(false);
-  await app.keyboard.down('shift');
+  await app.keyboard.down('mod');
   await app.press('id:item-asset-botCard');
-  await app.keyboard.up('shift');
+  await app.keyboard.up('mod');
   await app.waitFor('text:选了 2 个', { timeout: 3000 });
   expect(app.shows('id:move-composition-teaser')).toBe(false);
   // cite both: they wait in the composer as references

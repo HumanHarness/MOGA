@@ -5,7 +5,13 @@ import { cleanup, context, type ViewRef } from 'nsh';
 import { perScope } from '../scope';
 
 /** A pointer event as the guide makes it: where it is in the view that took it and in the window. */
-export type Point = { locationX: number; locationY: number; pageX: number; pageY: number; modifiers: { shift: boolean; platform: boolean } };
+export type Point = {
+  locationX: number;
+  locationY: number;
+  pageX: number;
+  pageY: number;
+  modifiers: { shift: boolean; platform: boolean; control?: boolean; alt?: boolean };
+};
 /** A view's own drag handlers (its responder's grant, move and release), so the guide's drag runs the same code. */
 export type Drag = { grant: (e: Point) => void; move: (e: Point) => void; release: (e: Point) => void };
 
