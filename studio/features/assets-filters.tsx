@@ -24,6 +24,7 @@ import {
   orderIcon,
   pressSort,
   scope,
+  onHub,
   setSort,
   setView,
   sort,
@@ -84,7 +85,7 @@ export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | unde
     >
       <View class="gap-(--space-4)" testID="library-filters">
         {/* online there are only components, and no folders: the kinds wait for this project or another */}
-        <If when={scope() !== 'online'}>
+        <If when={!onHub()}>
           <FilterSection title={tr('library.filter.kinds')} testID="kinds">
             {SHOWN.map((k) => (
               <Chip
@@ -98,7 +99,7 @@ export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | unde
             ))}
           </FilterSection>
         </If>
-        <If when={scope() !== 'online' && kinds().includes('asset')}>
+        <If when={!onHub() && kinds().includes('asset')}>
           <FilterSection title={tr('library.filter.media')} testID="media">
             {MEDIA_FILTERS.map((m) => (
               <Chip label={m.label} icon={m.icon} selected={media().includes(m.id)} onPress={() => toggleMedia(m.id)} testID={`media-${m.id}`} />
@@ -106,7 +107,7 @@ export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | unde
           </FilterSection>
         </If>
         {/* the tags people and the agent put on what this view holds: one narrows the list to what carries it */}
-        <If when={scope() !== 'online' && tagChoices().length}>
+        <If when={!onHub() && tagChoices().length}>
           <FilterSection title={tr('library.filter.tags')} testID="tags">
             {tagChoices().map((t) => (
               <Chip
@@ -125,7 +126,7 @@ export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | unde
           ))}
         </FilterSection>
         {/* the order: online, MOGA Hub ranks its own packages */}
-        <If when={scope() !== 'online'}>
+        <If when={!onHub()}>
           <FilterSection title={tr('library.filter.sort')} testID="sorts">
             {/* the sort that is on shows which way it runs; pressed again, it runs the other way */}
             {SORTS.map((x) => (
@@ -162,7 +163,7 @@ const orderHint = () => tr(order() === 'asc' ? 'library.sort.flip_to_desc' : 'li
 /** What the menu has on, under the search while the menu is shut: each a chip whose × takes it off. Nothing on, no row. */
 export function ActiveFilters(props: { toggle: (k: Kind) => void }) {
   const scoped_ = () => SCOPES.find((x) => x.id === scope() && x.id !== 'here');
-  const sorted = () => scope() !== 'online' && sort() !== 'default';
+  const sorted = () => !onHub() && sort() !== 'default';
   return (
     <If when={filtersOn() > 0 || sorted()}>
       <View class="flex-row flex-wrap gap-(--space-2)" testID="active-filters">
@@ -198,7 +199,7 @@ export function ActiveFilters(props: { toggle: (k: Kind) => void }) {
 /** Grid or list, as two icons at the right of the library's header (App.tsx gives it to the panel). */
 export function LibraryViewSwitch() {
   return (
-    <If when={scope() !== 'online'}>
+    <If when={!onHub()}>
       <View>
         <Segmented
           value={view()}

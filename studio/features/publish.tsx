@@ -17,6 +17,7 @@ import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { info, refresh, tell } from '../store';
 import { account, Avatar, contentsLine, CoverPicker, Labeled, requireSignIn, type ChosenCover } from './account';
+import { loadOrgs, myOrgs } from './orgs';
 import { descriptionOf, leftOutGroups, nameOf, publishable, type Picked as PickedRow } from './publish-pick';
 
 /** What is being published: a component (tag), library items picked (items) or a library folder (folder) as a bundle,
@@ -40,9 +41,14 @@ const pubTags = signal<string[]>([]);
 const pubTagDraft = signal('');
 /** Where it goes: the person's private space, or there with a request for MOGA to list it (hub/review.ts). */
 const pubVisibility = signal<'private' | 'request'>('private');
+/** Whose cloud space a new package goes to: '' one's own, else an organization of theirs (a next version stays where
+ * its package is). */
+const pubSpace = signal('');
 /** Starts the tags from what the package would carry by default. */
 function startTags(target: { tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole_project?: boolean }) {
   pubVisibility.set('private');
+  // whose space it may go to: one's organizations, read again (one joined since shows)
+  void loadOrgs();
   pubTags.set([]);
   pubTagDraft.set('');
   op<{ tags: string[]; description?: string }>('package_tags', target).then(
@@ -171,6 +177,7 @@ async function publish() {
       ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
       tags: pubTags(),
       ...(pubVisibility() === 'request' ? { request_public: true } : {}),
+      ...(pubSpace() ? { space: pubSpace() } : {}),
     });
     publishing.set(null);
     const where = r.visibility !== 'private' ? 'account.published' : r.review === 'pending' ? 'account.published_pending' : 'account.published_private';
@@ -316,6 +323,16 @@ export function PublishDialog() {
             testID="publish-cover"
           />
         </Labeled>
+        {(myOrgs() ?? []).length ? (
+          <Labeled label={tr('publish.space')}>
+            <Segmented
+              value={pubSpace()}
+              onChange={pubSpace.set}
+              items={[{ value: '', label: tr('cloud.space_mine') }, ...(myOrgs() ?? []).map((g) => ({ value: g.id, label: g.name }))]}
+              testID="publish-space"
+            />
+          </Labeled>
+        ) : null}
         <Labeled label={tr('account.visibility')}>
           <View class="gap-(--space-2)">
             <Segmented

@@ -12,13 +12,14 @@ import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Empty, Picture } from '../ui/surface';
-import { Icon } from '../ui/icon';
+import { Icon, type IconName } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
 import { bind, here } from '../scope';
 import { account, Avatar, loadAccount, requireSignIn } from './account';
+import { loadOrgs, myOrgs } from './orgs';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';
@@ -71,6 +72,10 @@ export type Online = {
   importing: Signal<string>;
   /** 我的: what the signed-in person published, instead of the search. */
   mine: Signal<boolean>;
+  /** With mine: whose space ('' one's own, else an organization of theirs, whose packages its members see). */
+  space: Signal<string>;
+  /** 云端: mine stays on, its chips only pick whose. */
+  keep: boolean;
   /** 我的收藏: the packages the signed-in person keeps, instead of the search. */
   favs: () => boolean;
   sort: () => HubSort;
@@ -116,7 +121,7 @@ async function searchOnline(o: Online, q: string, next = false) {
             .map((f) => f.package!),
         }
       : o.mine()
-        ? await op<{ packages: HubCard[] }>('hub_mine')
+        ? await op<{ packages: HubCard[] }>('hub_mine', o.space() ? { space: o.space() } : {})
         : await op<{ packages: HubCard[] }>('hub_search', {
             query: q.trim(),
             limit: o.limit,
@@ -279,20 +284,21 @@ export function Cover(props: { c: HubCard; radius: number }) {
 }
 
 /** The kinds of what a package holds, as chips, the way trymoga.app/market draws them: what it is (a bundle, a project,
- * a component), then each kind it holds with how many (5 个组件, 1 个技能) in that kind's colour; what has no colour of
- * its own (a project's media) follows as words. */
+ * a component) as its icon alone, then each kind it holds as its icon and how many, in that kind's colour; what has no
+ * colour of its own (a project's media, a media package's sounds) on a plain chip. The words (素材包, 5 个组件) are each
+ * chip's hint, read out and shown on hover, so a card's chips stay one short row in any language. */
 export function KindChips(props: { c: Pick<HubCard, 'kind' | 'contents'>; testID?: string }) {
   const c = props.c;
   const own = c.kind === 'media' ? null : ((c.kind ?? 'component') as PackageFilter);
   const held = Object.entries(c.contents ?? {}).filter((e): e is [Counted, number] => e[1] > 0 && (COUNTED as readonly string[]).includes(e[0]));
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-1)" testID={props.testID}>
-      {own ? <Chip label={filterLabel(own)} icon={kindIcon(own)} look={kindLabel(own)} size="sm" /> : null}
+      {own ? <Chip label="" hint={filterLabel(own)} icon={kindIcon(own)} look={kindLabel(own)} size="sm" /> : null}
       {held.map(([k, n]) =>
         hasLook(k) ? (
-          <Chip label={tr(`market.contents.${k}`, { n })} icon={kindIcon(k)} look={kindLabel(k)} size="sm" />
+          <Chip label={String(n)} hint={tr(`market.contents.${k}`, { n })} icon={kindIcon(k)} look={kindLabel(k)} size="sm" />
         ) : (
-          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr(`market.contents.${k}`, { n })}</Text>
+          <Chip label={String(n)} hint={tr(`market.contents.${k}`, { n })} icon={PLAIN_ICON[k]} tone="raised" size="sm" />
         ),
       )}
     </View>
@@ -301,6 +307,8 @@ export function KindChips(props: { c: Pick<HubCard, 'kind' | 'contents'>; testID
 /** What a package's contents are counted by (the Hub's `contents`), in the words the market has for each. */
 const COUNTED = ['composition', 'component', 'skill', 'rule', 'lut', 'token', 'image', 'video', 'audio', 'media'] as const;
 type Counted = (typeof COUNTED)[number];
+/** The icon of what is counted but has no colour of its own: a media package's sounds, a project's media. */
+const PLAIN_ICON: Partial<Record<Counted, IconName>> = { audio: 'audio-lines', media: 'image' };
 
 /** Who published it: MOGA's own say 官方, as on trymoga.app. */
 export const publisherName = (c: Pick<HubCard, 'publisher' | 'name'>) => (c.publisher?.name === 'MOGA' ? tr('market.official') : (c.publisher?.name ?? c.name));
@@ -398,9 +406,12 @@ const openAccount = () => {
 
 /** Who is signed in, or why one would sign in; and 我的, what they published. */
 function AccountBar(props: { o: Online; q: () => string }) {
-  const { mine } = props.o;
-  const show = (m: boolean) => {
+  const { mine, space } = props.o;
+  if (account() && myOrgs() === null) void loadOrgs();
+  const show = (on: boolean, s = '') => {
+    const m = on || props.o.keep;
     mine.set(m);
+    space.set(m ? s : '');
     props.o.found.set(null);
     void searchOnline(props.o, props.q());
   };
@@ -411,7 +422,17 @@ function AccountBar(props: { o: Online; q: () => string }) {
         <View class="flex-row items-center gap-(--space-2) px-(--space-1)" testID="account-bar">
           <Avatar user={account()} size={24} />
           <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{account()!.name}</Text>
-          <Chip label={tr('account.mine')} icon="user" selected={mine()} onPress={() => show(!mine())} testID="account-mine" />
+          <Chip label={tr('account.mine')} icon="user" selected={mine() && !space()} onPress={() => show(!(mine() && !space()))} testID="account-mine" />
+          {/* each organization's packages, private ones included, as its members see them */}
+          {(myOrgs() ?? []).map((g) => (
+            <Chip
+              label={g.name}
+              icon="users"
+              selected={mine() && space() === g.id}
+              onPress={() => show(space() !== g.id, g.id)}
+              testID={`account-org-${g.id}`}
+            />
+          ))}
           <IconButton icon="settings" label={tr('account.manage')} size="sm" onPress={openAccount} testID="account-manage" />
         </View>
       ) : (
@@ -426,6 +447,8 @@ function AccountBar(props: { o: Online; q: () => string }) {
 
 type OnlineProps = {
   q: () => string;
+  /** 云端: only what one published (or an organization of theirs), never the search */
+  mine?: boolean;
   sort?: () => HubSort;
   /** 我的收藏 instead of the search */
   favs?: () => boolean;
@@ -444,7 +467,9 @@ export function useOnline(props: OnlineProps): Online {
     found: signal<HubCard[] | null>(null),
     failed: signal(''),
     importing: signal(''),
-    mine: signal(false),
+    mine: signal(!!props.mine),
+    space: signal(''),
+    keep: !!props.mine,
     favs: () => props.favs?.() ?? false,
     sort: () => props.sort?.() ?? 'updated',
     kind: () => props.kind?.(),
@@ -515,7 +540,7 @@ export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
         )
       ) : (
         <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">
-          {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine()} />) : null}
+          {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine() && !o.space()} />) : null}
         </View>
       )}
       {/* the next page on its way, under the cards */}

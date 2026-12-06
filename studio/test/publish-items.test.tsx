@@ -1,5 +1,5 @@
 // Publishing a library item that is not a component, light and dark (features/assets-actions.ts, publish-pick.ts): a
-// project skill's menu offers 发布到素材市场…, signed out it asks to sign in, then the dialog starts from the skill (its
+// project skill's menu offers 上传到云端…, signed out it asks to sign in, then the dialog starts from the skill (its
 // name, title and description) and publishes it as a bundle of that one item; a picture whose name a package cannot
 // carry says why it stays. Several picked, and which kinds offer
 // it: publish-items-menu.test.tsx (holding Shift runs headless only). Against a running `moga serve --project <a copy of examples/components with
@@ -10,7 +10,7 @@ import { pickFilter } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-const PUBLISH = '发布到素材市场…';
+const PUBLISH = '上传到云端…';
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`publish a skill ${colorScheme}`, async () => {

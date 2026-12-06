@@ -37,11 +37,11 @@ export const fileUrl = (p: string) => `${base()}/${urlPath(p)}`;
 export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
-export async function op<T>(name: string, input: object = {}, s: Win = here()): Promise<T> {
+export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
   const t0 = Date.now();
   const at = base.of(s)();
   try {
-    const r = await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+    const r = await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal });
     const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
     if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself
@@ -50,7 +50,8 @@ export async function op<T>(name: string, input: object = {}, s: Win = here()): 
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
     // never reached MOGA (the server is down, the network failed) gets a reference here
-    noteError(`studio.op.${name}`, e, { ms: Date.now() - t0 });
+    // one the caller dropped on purpose is no failure
+    if (!signal?.aborted) noteError(`studio.op.${name}`, e, { ms: Date.now() - t0 });
     throw e;
   }
 }
@@ -338,6 +339,9 @@ export type Commit = {
   snapshot?: string;
   /** The feedback (note or mark ids) the agent said this change answers. */
   feedback?: string[];
+  /** The device it was made on, and whether live sync brought it from another device. */
+  device?: { id: string; name: string };
+  synced?: boolean;
 };
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */

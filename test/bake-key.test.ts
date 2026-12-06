@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../core/core.ts';
-import { bakeFrameKeyer } from '../core/bake-key.ts';
+import { bakeFrameKeyer, bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
 import type { Doc } from '../core/types.ts';
 
 const doc = (x: number) =>
@@ -27,4 +27,14 @@ test('the same document gives the same keys; an edit changes the frames it shows
   assert.equal(changed[0], 30);
   assert.equal(changed.length, 30);
   assert.ok(keys(doc(100), 'dark').every((x, n) => x !== k[n]));
+});
+
+test('a baked second is named by its frames: an edit re-bakes only the seconds it touched', () => {
+  const seg = (d: Doc) => Array.from({ length: bakeSeconds(compile(d, {})) }, (_, s) => bakeSegmentKeyer(compile(d, {}), 'light')(s));
+  const a = seg(doc(100));
+  assert.equal(a.length, 2);
+  assert.notEqual(a[0], a[1]);
+  const b = seg(doc(101));
+  assert.equal(b[0], a[0]);
+  assert.notEqual(b[1], a[1]);
 });

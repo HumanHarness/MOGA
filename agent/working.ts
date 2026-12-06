@@ -1,6 +1,7 @@
 // Turns in flight in this process, by project folder: the start screen marks the projects the AI is still working in,
 // and a project closed to be deleted or taken off the list stops them first (stopTurnsIn), as the stop button does.
 import path from 'node:path';
+import { turnEnded, turns as liveTurns } from '../ops/live-sync.ts';
 
 /** A turn at work: its project's folder, and how it is stopped (Chats.stop for its conversation). */
 export type Turn = { readonly dir: string; readonly stop?: () => void };
@@ -19,12 +20,16 @@ export function startWorking(dir: string, stop?: () => void): Turn {
 export function stopWorking(t: Turn) {
   turns.delete(t);
   for (const f of ended) f();
+  // live sync sends the conversation whole now that its turn is over
+  turnEnded(t.dir);
 }
 /** True while a chat turn runs in this project in this process (a window left for the start screen goes on with it). */
 export function workingIn(dir: string): boolean {
   const k = folderKey(dir);
   return [...turns].some((t) => t.dir === k);
 }
+liveTurns.running = (dir) => workingIn(dir);
+
 /** The folders of the projects a chat turn runs in, in this process. */
 export function workingFolders(): string[] {
   return [...new Set([...turns].map((t) => t.dir))];

@@ -1,4 +1,4 @@
-// The key of a baked preview frame (runtime/baked.ts, scripts/bake-heavy.ts): frame n of a composition, by what its
+// The key of a baked preview frame (runtime/baked.ts, ops/registry/bake.ts): frame n of a composition, by what its
 // groups paint there and the frames of the compositions nested in it that show (core/frame-keyer.ts), its tokens and
 // theme. An edit leaves every frame it does not touch with its key, so only the frames it changed are baked again and,
 // until they are, their stretch plays live. Worked out the same in Node and in the stage page, so it names no file
@@ -7,7 +7,7 @@
 import type { Compiled, CompiledGroup } from './types.ts';
 import { frameKeyer } from './frame-keyer.ts';
 
-// 1: per-frame keys; JPEGs from the render's frame cache at scale 1, quality 97 (scripts/bake-heavy.ts)
+// 1: per-frame keys (the frames of a segment are keyed one by one, then together: bakeSegmentKeyer)
 const BAKE_VERSION = 1;
 
 export function fingerprint(v: unknown): string {
@@ -37,3 +37,20 @@ export function bakeFrameKeyer(c: Compiled, theme: string): (n: number) => strin
     theme,
   });
 }
+
+// 1: a second of film per segment, H.264 4:2:0, one key frame (ops/registry/bake.ts)
+const SEGMENT_VERSION = 1;
+
+/** Baked segments: second s of the film is one video of its frames from s·fps (core/bake-key.ts keys each frame), named
+ * by the keys of all of them, so an edit re-bakes only the seconds it touched. */
+export function bakeSegmentKeyer(c: Compiled, theme: string): (s: number) => string {
+  const key = bakeFrameKeyer(c, theme);
+  const fps = Math.round(c.meta.fps);
+  return (s) => {
+    const keys: string[] = [];
+    for (let n = s * fps; n < Math.min(c.frames, (s + 1) * fps); n++) keys.push(key(n));
+    return fingerprint(['segment', SEGMENT_VERSION, keys]);
+  };
+}
+/** How many seconds (segments) the film has. */
+export const bakeSeconds = (c: Compiled) => Math.ceil(c.frames / Math.round(c.meta.fps));

@@ -1,18 +1,20 @@
 // How MOGA Hub counts downloads (hub/counts.ts, docs/decisions/hub.md#popularity): once per IP, package and UTC day,
-// the IP kept only as a salted hash for 2 days. Against the Worker in this process, as test/hub.test.ts runs it.
+// the IP kept only as a salted hash for 2 days, by the package's tally (hub/tally.ts). Against the Worker in this process, as test/hub.test.ts runs it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { dayOf, type Env } from '../hub/worker.ts';
-import { d1, r2, serve } from '../hub/local.ts';
+import { d1, r2, serve, tallies } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
+const tally = tallies(env);
+env.TALLIES = tally;
 const { server, pending, url: base } = await serve(env);
 process.env.MOGA_HUB_URL = base;
 process.env.MOGA_HUB_TOKEN = 'secret';
@@ -44,7 +46,7 @@ test('a download counts once per IP, package and UTC day; the IP is kept only as
   assert.deepEqual(await counts(), { imports: 1, days: { [day0]: 1 } }, 'the same IP again the same day is not another download');
   await from('203.0.113.2');
   assert.deepEqual(await counts(), { imports: 2, days: { [day0]: 2 } }, 'another IP is');
-  const kept = JSON.stringify((await env.DB.prepare(`SELECT * FROM download_visitors`).all()).results);
+  const kept = JSON.stringify(tally.all.get('once-a-day')!.visitors());
   assert.ok(!kept.includes('203.0.113'), 'no IP is kept as it is');
 
   const real = Date.now;
@@ -53,14 +55,17 @@ test('a download counts once per IP, package and UTC day; the IP is kept only as
     const day1 = dayOf();
     await from('203.0.113.1');
     assert.deepEqual(await counts(), { imports: 3, days: { [day0]: 2, [day1]: 1 } }, 'the same IP counts again the next day');
-    const salts = async () => (await env.DB.prepare(`SELECT day FROM download_salts ORDER BY day`).all<{ day: string }>()).results.map((r) => r.day);
+    const salts = async () => tally.all.get('once-a-day')!.days();
     assert.deepEqual(await salts(), [day0, day1], 'yesterday is kept');
     Date.now = () => real() + 3 * 86_400_000;
     await from('203.0.113.1');
     await Promise.all(pending);
     assert.deepEqual(await salts(), [dayOf()], 'older days go, salts and visitors with them');
-    const old = await env.DB.prepare(`SELECT count(*) AS n FROM download_visitors WHERE day < ?`).bind(dayOf(1)).first<{ n: number }>();
-    assert.equal(old!.n, 0);
+    const old = tally.all
+      .get('once-a-day')!
+      .visitors()
+      .filter((v) => (v as { day: string }).day < dayOf(1));
+    assert.equal(old.length, 0);
   } finally {
     Date.now = real;
   }

@@ -10,7 +10,7 @@ import { t as tr } from 'nsh/i18n';
 import { op, WEB, type ProjectEntry } from '../api';
 import { askFirst, askName } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
-import { info } from '../store';
+import { info, tellError } from '../store';
 import { here, scoped } from '../scope';
 import { openProject, windowOf } from '../windows';
 import { closeWindowsOn, isOpen } from './close-project';
@@ -169,9 +169,38 @@ export function exploreMenu(c: HubCard, open: () => unknown): MenuEntries {
 }
 
 /** One of the person's cloud projects: open it (its button's press), copy its folder where it is on this computer. */
-export function cloudMenu(p: { id: string; name: string; dir?: string }, open: () => unknown): MenuEntries {
+export function cloudMenu(
+  p: { id: string; name: string; dir?: string; space?: string },
+  open: () => unknown,
+  moved?: () => unknown,
+  spaces?: { me: string; orgs: { id: string; name: string; role: string }[] },
+): MenuEntries {
+  // another space it may go to: one's own, or an organization one is in; out of an organization only its admin takes it
+  const from = spaces?.orgs.find((o) => o.id === p.space);
+  const to = spaces
+    ? [
+        ...(p.space !== spaces.me && (!from || from.role !== 'member') ? [{ id: spaces.me, name: tr('cloud.my_space') }] : []),
+        ...spaces.orgs.filter((o) => o.id !== p.space && (!from || from.role !== 'member')),
+      ]
+    : [];
+  const move = (space: string) =>
+    void op('cloud_move', { id: p.id, space }).then(
+      () => moved?.(),
+      (e: Error) => tellError(e.message, e),
+    );
   return [
     { label: tr('cloud.open'), icon: 'folder-open', onSelect: () => void open(), testID: `cloud-menu-open-${p.id}` },
     !!p.dir && { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir!), testID: `cloud-menu-path-${p.id}` },
+    !!to.length && {
+      label: tr('cloud.move_to'),
+      icon: 'users',
+      submenu: to.map((s) => ({
+        label: s.name,
+        icon: s.id === spaces!.me ? ('user' as const) : ('users' as const),
+        onSelect: () => move(s.id),
+        testID: `cloud-menu-move-${p.id}-${s.id}`,
+      })),
+      testID: `cloud-menu-move-${p.id}`,
+    },
   ];
 }

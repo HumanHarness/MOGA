@@ -17,6 +17,10 @@ export type MediaState = {
   phase: MediaPhase;
   size: number;
   received?: number;
+  /** coming from another device (live sync): its bytes up to the Hub so far, and that device's name */
+  uploading?: { done: number; from?: string };
+  /** left in the cloud by live sync until played (the web version): brought when its tab opens */
+  cloud?: true;
   error?: string;
   preview: 'plays' | 'waits' | 'none';
 };
@@ -75,7 +79,12 @@ scopeEffect(() => {
   if (!p || !p.replace(/^\//, '').startsWith('media/')) return;
   const w = here();
   void op<MediaState[]>('media_state', { path: p })
-    .then((all) => w.run(() => merge(all)))
+    .then((all) => {
+      w.run(() => merge(all));
+      // one live sync left in the cloud comes now, its tab being open
+      const away = all.filter((s) => s.cloud);
+      if (away.length) void w.run(() => bring(away));
+    })
     .catch(() => {});
 });
 
@@ -94,6 +103,21 @@ export function mediaDownloadHeard(d: DownloadState) {
       preview: phase === 'failed' ? 'none' : 'waits',
     },
   ]);
+}
+/** Live sync says a media file moved (on its way here or to the Hub from another device, or in): asked again; true
+ * once it is in. */
+export function mediaHeard(p: string): Promise<boolean> {
+  const w = here();
+  return op<MediaState[]>('media_state', { path: p })
+    .then((all) =>
+      w.run(() => {
+        merge(all);
+        if (all[0]?.phase !== 'ready') return false;
+        arrived(all[0].path);
+        return true;
+      }),
+    )
+    .catch(() => false);
 }
 /** A file came in: it plays, and the stage that waits on it draws again. */
 function arrived(p: string) {

@@ -19,6 +19,7 @@ import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
+import { heard } from '../ops/live-sync.ts';
 
 export { listen };
 
@@ -136,12 +137,18 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
         downloadEvents.on('download', onDownload);
+        // and live sync's: a chat whose reply another device is making, a media file on its way (no write seen here)
+        const onHeard = (dir: string, file: string) => {
+          if (dir === mine) res.write(`data: ${JSON.stringify({ file })}\n\n`);
+        };
+        heard.add(onHeard);
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
         const end = () => {
           ends.delete(end);
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
+          heard.delete(onHeard);
           res.end();
         };
         ends.add(end);
@@ -154,7 +161,10 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         for await (const chunk of req) body += chunk;
         const name = u.pathname.slice('/api/ops/'.length);
         try {
-          const result = await registry.run(name, body ? JSON.parse(body) : {}, { ...ctx!, surface: 'http' });
+          // a caller that goes away (the Studio's background work giving way to playing) stops the operation's slow step
+          const gone = new AbortController();
+          res.on('close', () => res.writableFinished || gone.abort());
+          const result = await registry.run(name, body ? JSON.parse(body) : {}, { ...ctx!, surface: 'http', signal: gone.signal });
           // chat_send with stream: the reply as it is made, in the AI SDK's UI message stream protocol
           if (result instanceof UIStream) return pipeUIMessageStreamToResponse({ response: res, stream: result.stream });
           return json(res, 200, { ok: true, result });

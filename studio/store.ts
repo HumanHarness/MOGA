@@ -1,5 +1,5 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
-import { batch, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
+import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
 import { langTag, pickLanguage } from './languages';
@@ -125,7 +125,7 @@ export function tell(text: string, action?: Notice['action']) {
   noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
 }
 export { tellError } from './error-notice';
-export const mode = signal<'light' | 'dark'>('light');
+export const mode = computed<'light' | 'dark'>(() => (colorScheme() === 'dark' ? 'dark' : 'light'));
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with
 export const lang = signal<string | null>(null);
@@ -779,7 +779,7 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   await w.run(refresh);
 }
 // a turn started elsewhere (another window, the CLI) fills in on the server: read it until it is done
-function follow(id: string) {
+export function follow(id: string) {
   const w = here();
   const again = lookAgain();
   const tick = async () => {

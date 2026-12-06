@@ -72,17 +72,6 @@ export function openLayer(scene: string, layer: string) {
   const c = composition();
   if (c) openTab({ kind: 'doc', name: `layer:${c}#${scene}#${layer}` });
 }
-/** Whether this press is the second of a double click on the same thing (a responder has no click count of its own). */
-let lastPress = { on: '', at: 0 };
-/** How soon a second press makes a double click: quick enough that a second, separate click lets go of what the first
- * picked instead of opening it. */
-export const DOUBLE_MS = 350;
-export function secondPress(on: string) {
-  const now = Date.now();
-  const twice = lastPress.on === on && now - lastPress.at < DOUBLE_MS;
-  lastPress = twice ? { on: '', at: 0 } : { on, at: now };
-  return twice;
-}
 // element ids are unique in a composition, so an element is the same pick whichever scene the press named it in
 const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
 /** Whether an element can be picked in the tab in front: a layer's tab only its own element, any other tab what its

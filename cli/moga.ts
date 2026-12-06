@@ -6,6 +6,7 @@ import { ANY_PROJECT, clipsSettled, registry, OPS } from '../ops/registry.ts';
 import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
+import { asks, isLive, keepLive } from '../ops/live-sync.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
@@ -141,8 +142,21 @@ function serveStart(): string {
     base = `http://127.0.0.1:${port}`;
     ctx.renderer.baseUrl = base;
     openProject(ctx.project.dir);
-    // auto sync: this project and every other one opened here
-    keepSynced(() => [ctx.project.dir, ...served.ids().map((id) => projectById(id).dir)].filter((d) => fs.existsSync(path.join(d, 'moga.json'))));
+    const opened = () => [ctx.project.dir, ...served.ids().map((id) => projectById(id).dir)].filter((d) => fs.existsSync(path.join(d, 'moga.json')));
+    // live sync: the app is the one copy of each synced project on this computer; it hears every process's edits, and
+    // runs the messages other devices send to the chats started here (their Claude Code or Codex session is here)
+    const askers = new Map<string, Context>();
+    const askerOf = (dir: string): Context => {
+      const d = path.resolve(dir);
+      if (d === path.resolve(ctx.project.dir)) return ctx;
+      if (!askers.has(d)) askers.set(d, { ...createContext(d), surface: 'cli' as const });
+      return askers.get(d)!;
+    };
+    asks.run = async (dir, chat, input) => void (await registry.run('chat_send', { ...input, chat, queue: true }, askerOf(dir)));
+    asks.stop = (dir, chat) => void askerOf(dir).chats.stop(chat);
+    keepLive(opened);
+    // auto sync: this project and every other one opened here, unless it is live
+    keepSynced(() => opened().filter((d) => !isLive(d)));
     console.log(`MOGA → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
     return;
   }

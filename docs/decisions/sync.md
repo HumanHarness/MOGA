@@ -1,0 +1,198 @@
+# Live sync decisions
+
+Status: decided 2026-12-06, not built yet. It replaces [auto sync](hub.md#auto-sync-save-and-take-in-never-merge) once its first phase ships; until then auto sync stays as it is.
+
+A project with live sync on is one document that every copy of it edits at once: the desktop app, the browser, two tabs of one browser, a local agent working through `moga mcp`. A change made in one shows in the others within a fraction of a second, its media follows with a progress bar, and its chats are the same chats everywhere. The person never settles a sync conflict and never sees two copies of a project side by side.
+
+<a id="room"></a>
+
+## One room per project, and the room decides
+
+Each project with live sync on has one Cloudflare Durable Object, its **room**, on the Hub (`hub/room.ts`). Every copy keeps a WebSocket to it. A copy runs an operation as it always does, through `ops/registry.ts` on its own files; what the operation changed is then sent to the room as changes per property (`core/sync-patch.ts`): a property set or removed, a file made or removed, an item of an id-keyed array (a composition's scenes and layers, addressed by their `id`) added, removed or moved. The room applies the changes it receives one message at a time and sends what it applied to every copy. Each message raises the project's **revision** by one; a copy that sees a gap asks for the whole project again. A copy sends one message at a time and waits for the room's answer before the next, so a change is never sent twice and never lands after another copy's later one.
+
+A copy shows its own change at once and does not wait for the room. When the room's order differs, the copy takes the room's result. Two changes to the same property of the same element are decided by the room: the one it receives last wins, and every copy sees that at once. Changes to different elements or different properties never conflict.
+
+Why the room decides and not a CRDT: MOGA's edits are few and coarse. Most come from agents as whole operations, not from dragging a timeline frame by frame, and every operation is already a named, logged commit in the version history. Server order with last-writer-wins per property is what Figma does for the same reason. A CRDT (Yjs, Automerge) would make the document a CRDT structure instead of the JSON that is the truth ([document model](document-model.md)) and buys merging after long offline divergence, which [offline replay](#offline) settles another way.
+
+Why a Durable Object now: [auto sync](hub.md#auto-sync-save-and-take-in-never-merge) rejected a live connection because a plain Worker keeps no long-lived socket. A Durable Object does, and it serializes every change to one project in one place.
+
+Why the room applies changes and does not run operations: an operation reads the project, the MOGA home and the repo's files, and some need a browser, esbuild or `node:vm`; running the registry in a Worker means building the web version's in-memory file system there, compiling every schema ahead of time and leaving those operations out. Changes per property need none of that, and every copy already runs every operation. The room checks who sends a change, not what the change means: a copy is trusted with its owner's project as their own computer is.
+
+<a id="what"></a>
+
+## What syncs
+
+- **Through the room, live:** `moga.json`, compositions, assets, locales, components' source, taste, library filing, the version history, and chats (`chats/<id>.json`).
+- **Through the cloud save's chunks, with progress:** media (video, pictures, sound). See [media](#media).
+- **Never:** renders and everything under `out/`, the MOGA home, API keys.
+
+<a id="opt-in"></a>
+
+## Turned on per project, or for every project
+
+Live sync is off by default. Turning it on for a project (`live_sync`, Settings › 账号's "实时同步这个工程") saves it to the cloud first when it is not there yet, with progress, and its cloud project is its room: the room is named by the cloud project's id, so opening the project on another computer (`cloud_open`) and turning live sync on there joins the same room. A setting of the person's account (`set_cloud_sync` `live`, "所有工程都实时同步"), also off by default, turns it on for every project the app opens, with no click. A project turned off stays off (`rooms.json` keeps it as off). Projects with it on leave auto sync.
+
+Why both: a person who keeps everything in the cloud should not click for each new project, and one who keeps a client's project off the cloud should not have to give up sync for the rest.
+
+<a id="join"></a>
+
+## Joining: the room's project, or what changed since
+
+The room keeps the project as it is now, per file, in its own storage: that is always its newest snapshot, so a copy that joins never replays history. It also keeps its last 1,000 changes.
+
+A copy that opens the project says which revision it has, if any:
+
+- **Nothing** (a new device, a new tab): the room sends the whole project. Until it arrives the copy is _joining_: it shows "同步中" and takes no edits.
+- **Revision N, still among the last 1,000**: the room sends the changes after N, in order, in one message; changes broadcast meanwhile come behind them. A copy that has the project (the desktop app) shows its own copy at once; what the person changes meanwhile stays on disk and is sent once caught up, so it lands after.
+- **Further behind** (or a catch-up over 4 MB): the whole project, with this copy's own changes kept on top.
+
+_Changed 2026-12-06, replacing "the room writes a snapshot to R2 every 200 changes": once the room applies changes per property (#room) it holds the whole project at every revision, so a separate snapshot would only be a second copy of it._
+
+<a id="offline"></a>
+
+## Offline: replay, never merge, never two copies
+
+A copy that loses the room keeps editing; its changes queue in order. On reconnect, however long it was away, it catches up and then sends its queue. Each queued change is applied against the room's document as it is now: a property someone else set since is overwritten by this later change, and a change to an element that no longer exists is dropped. The person sees "N 处修改没能应用" when any were dropped; they stay in this copy's history and can be brought back.
+
+Why: replaying operations per property needs no merge of files, so there is never the auto-sync conflict that opens two copies side by side.
+
+<a id="undo"></a>
+
+## Undo is per copy
+
+Undo is itself a change and syncs like one. Each copy (each device, each tab) undoes only the changes made on it, its agents' included, never another device's. _Changed 2026-12-06, replacing "never an agent's": Cmd+Z taking back an agent's change that went wrong is what the person wants._
+
+How (`history.undo`): another device's change is recorded as a synced commit, which undo and redo pass over and which does not end this copy's redo. Taking back a change to a JSON document that another device changed since goes property by property (the change's own properties back to before it), so the other device's change stays; a file nobody else touched goes back whole, as before.
+
+Why: Cmd+Z undoing what someone did on another device would surprise the person; undoing what an agent just did here is often the point.
+
+<a id="devices"></a>
+
+## Every change says who made it, and on which device
+
+Each device has a lasting id and a name a person recognises ("MacBook-Pro", "Chrome · macOS"), kept in the MOGA home (`ops/device.ts`). Every commit in the version history records it beside its author. A copy sends, with each message, the commits it covers (author, operation, message) and its device. Each other copy records the change as one commit with that same author, operation and message, marked as synced and naming the device, so the history on every device says "the agent did this, on the Studio iMac", not "sync did this". A message covering commits by different authors keeps each commit's message and is recorded as one sync commit.
+
+Why: with one project open on several computers, "who changed this" is half an answer without "where". Undo per copy (#553) will use it too: a copy undoes only commits made on its own device.
+
+<a id="local-agents"></a>
+
+## On a computer: the app is the one copy, and hears every process
+
+On a computer, the app (`moga serve`) is the project's one copy in the room; a CLI command and an agent's MCP server only edit the files, as they always have. The app watches the project folder, so an edit from any process, an editor or `git checkout` included, is sent like the app's own. `live_sync` run from the command line only changes the setting (in the MOGA home), and the app picks it up within seconds. Two processes never both talk to the room for one folder.
+
+What the room and the app last agreed on is kept in the MOGA home (`sync/<room>.json`), so an edit made while the app was closed, by an agent or by hand, is found by comparing the files with it when the app opens, and sent on top of what other copies changed meanwhile.
+
+<a id="media"></a>
+
+## Media: the index syncs at once, the bytes follow
+
+A media file is two things: its entry in the media index (`library/media.json`: id, path, bytes, hash, what a person said about it) and its bytes. Elements name a file by its id (`media:<id>`), never its path. The entry syncs through the room like any document, per property, at once; the bytes go through the cloud save's 32 MB chunks in R2 (`hub/projects.ts`, `ops/cloud.ts`), addressed by their hash, never through the socket.
+
+- Adding a file sends its entry at once, with what was measured from it (type, duration, size, frame rate) and `upload: { device, state }`, so every copy lays out the timeline and shows a placeholder while the bytes are on their way. Edits that use the file (an agent's, a trim, a rename) sync at once too; they never wait for the upload.
+- Progress (`上传中 45%`, `下载中`) goes through the room as a passing message, not stored, at most every 2 seconds.
+- When the upload is whole the entry says so (`upload` removed, `hash` set); then other copies can fetch it.
+- The desktop app downloads every file at once, so the project folder is whole for the CLI, agents and export. The browser downloads a file when it plays or exports it, and keeps it (browser storage is small). Both go through `media-later.ts` and `download.ts`: the file is listed as coming, downloads resumed and checked against its hash, written beside its place and moved in whole, and `media_state` says where it stands.
+- An upload or download cut off resumes at the next chunk, after a lost connection or a restart.
+- A file deleted anywhere goes to MOGA's trash on each copy (`ops/trash.ts`), and is kept 30 days in the cloud outside the quota, since the history may still use it.
+- The quota is the space's, as its [plan](hub.md#plans) gives; a full space says so where the person added the file, on every copy. A plan also caps how many devices edit a project at once.
+
+**Built so far** (#554, #555). The room keeps a media file as where its bytes are, `{ $bytes: { size, sha256, chunks } }` (`core/sync-patch.ts`), replaced whole, never patched; the media index (`library/*.json`, `descriptions.json`) syncs as a document. A copy uploads a changed file's missing chunks first (`cloud.uploadFile`, so a cut upload resumes at the next chunk), passing its progress (and its device's name) to the other copies, and only then sends the file's change, so no copy ever hears of bytes it cannot fetch. The documents changed with it go ahead without waiting for the upload, so an edit never waits on a large file: meanwhile another copy names the file and shows it coming, "MacBook 上传中 n%" (`media_state`: coming, with uploading), then 下载中 n% while it fetches it. Another copy fetches the chunks (`cloud.fetchBytes`, resumed per chunk and checked whole), writes them beside the file and moves them in whole, then records the change; until then reading the file answers the room's pointer, so a file not yet here is never taken for one removed here, and that list outlives a restart. The Hub keeps what a room's files point at in the owner's space (`r:<project>`, `hub/space.ts`; `room_chunks`, migration 0013, before): counted in the owner's space, readable by the owner, and when no file points at a chunk any more, kept 30 days outside the quota, then swept. A full space refuses the upload; the copy says so in the control bar and in Settings, and tries again on its own. The web version, whose storage is small, sends its own media up but leaves another copy's in the cloud (a lazy copy: reading such a file answers the room's pointer, so it is never taken for deleted) and brings a file when the preview, a file's tab or an export asks for it (`fetch_media` with its path; recording no commit, since the project did not change). _Not yet_: MOGA's trash for a file deleted by another copy (it is removed; the cloud keeps it 30 days).
+
+<a id="media-cases"></a>
+
+### Media: every case
+
+A adds a 10 GB video and keeps working; B is another copy.
+
+| #   | What happens                                                      | What each copy does                                                                                                                                            |
+| --- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A adds the file                                                   | A: the file is in, the upload starts. B: the entry arrives at once with its duration and size; the library and the timeline show a placeholder, `A 上传中 n%`. |
+| 2   | A (or A's agent) edits with it: places it, trims it, keyframes it | The edits sync at once. B shows the element as a placeholder of the right length (the preview's `waits`).                                                      |
+| 3   | B edits with it before having it                                  | Allowed: edits are documents. What needs the bytes on B (look, render, export, a waveform) waits for the download or says the file is still coming.            |
+| 4   | A or B renames or moves it (`move_media`)                         | Only the entry's path changes. A copy that has the bytes moves its file; one that does not changes nothing else. References hold (by id).                      |
+| 5   | A or B sets what it is (use, loop, credit)                        | The entry's `info`, per property; no bytes move.                                                                                                               |
+| 6   | A deletes it before the upload ends (or undoes adding it)         | The upload stops, A keeps the bytes in its trash; the entry goes; on B the placeholder goes and elements that used it show it missing.                         |
+| 7   | B deletes it while A still uploads                                | The deletion reaches A: its upload stops and its file goes to MOGA's trash. Last change wins, as for any property.                                             |
+| 8   | A replaces its bytes (same id, a new export)                      | A new hash: A uploads it; B keeps showing the old file until the new one is whole, then swaps it in one move.                                                  |
+| 9   | A goes offline or quits mid-upload                                | The entry says the upload is paused, with A's name: `只在 A 上`. A resumes from the next chunk when back.                                                      |
+| 10  | A never comes back                                                | The entry stays `只在 A 上`; B can remove it or ask A. Nothing else waits for it.                                                                              |
+| 11  | B is a browser                                                    | Downloads it only when it plays or exports it, then keeps it.                                                                                                  |
+| 12  | A and B add the same file (same hash)                             | Two entries, one set of bytes: the second upload finds the chunks already there and sends nothing.                                                             |
+| 13  | A and B add different files at the same path                      | The copy whose entry reached the room second renames its own file (`clip-2.mp4`) and syncs the rename. Ids differ, so no reference is confused.                |
+| 14  | The space is full mid-upload                                      | The upload stops; every copy shows the entry as `空间不足`; A keeps its file.                                                                                  |
+| 15  | A download is corrupt                                             | The hash does not match: it is not moved into place and is fetched again.                                                                                      |
+| 16  | An element names a file whose entry is gone                       | Shown as missing (`media_state` `missing`), as today; the history can bring the entry back within 30 days.                                                     |
+
+<a id="media-states"></a>
+
+### Media: two state machines, each a closed set
+
+A media file's state is two machines that move independently, each a fixed set of states with only the steps below. In code each is a table of state and event to next state (as `ops/media-state.ts` already is, no state machine library); an event a state has no row for is refused and logged, and a test walks every pair.
+
+- **The cloud copy**, decided by the room and kept on the index entry, the same on every copy: 上传中 ⇄ 上传暂停 (A offline) → 已在云端 → 已删除 → 已清除 (30 days). Replacing the bytes goes back to 上传中 with the new hash and keeps the old version's bytes 30 days. Restoring goes back to where it was. Deleting stops the upload, and A keeps the bytes in its trash.
+- **This device's copy**, each copy's own, never synced: 没有 → 下载中 ⇄ 暂停 (offline, no space) → 就绪. A new version turns 就绪 into 过期 and stops a download of the old one. A finished download is put in place only if its hash is the version this copy knows of.
+
+What a person sees comes from the two: 就绪, A 上传中 n%, 等 A 上线, 下载中 n%, 空间不足, 已删除 (可恢复), 出错可重试.
+
+Checked with TLA+ (`docs/models/media-sync/`): B never shows a version other than the one the project names, and until 30 days after a delete the cloud or A still has the bytes. Throwing bytes away as soon as nothing names them, or showing a finished download without checking its version, breaks both.
+
+<a id="chats"></a>
+
+## Chats sync, and each chat has a home device
+
+Chats are part of the document and sync from the first phase of chats. Each chat records its **home device**, where its turns run:
+
+- A chat on Claude Code or Codex (the person's own CLI and subscription) runs on the computer that started it, since the engine's session it resumes lives on that computer (`~/.claude`, the Codex thread). Any other copy can read the chat and send a message: the room passes it to the home device, which runs the turn.
+- A chat on an API engine (DeepSeek and others) keeps no state outside the chat, so a turn runs on the copy the message was sent from; any online copy can carry on the chat.
+- API keys stay on each device and are never synced. A copy without a key asks for one, or passes the message to a copy that has one.
+- When the home device is offline, a message waits ("电脑离线，上线后执行"), and the person can carry on here with an API engine instead (switching engine from the chat's messages, as `agent/chat.ts` already does).
+- A chat runs one turn at a time. Messages sent from several copies wait in the order the room received them, shown as waiting everywhere.
+- A turn's text and tool calls stream through the room to every copy as they come, and are not stored as they stream. When the turn ends, its messages are written to `chats/<id>.json` as one change. A copy that reconnects mid-turn picks up the stream where it is.
+
+**Built so far** (#556, #557, #558): `chats/<id>.json` syncs as a document, its messages merged by id, and is held back while a turn runs in it on this computer (`agent/working.ts` tells live sync), so a turn reaches the other copies as one change when it ends; meanwhile its reply goes out as it grows, at most once a second, passed on by the room and not kept. Each new chat records its home device (`home`). A message to a Claude Code or Codex chat whose home is another device (`chat_send`) becomes an _ask_: the room keeps it until that device, joined, has run it (in the room's order, one at a time; `moga serve` runs it with `chat_send`), and every copy shows it waiting (`get_chat`), with "电脑离线，上线后执行" while the home device is not there. The home device says it is done only once the turn is in the room, so the conversation is there when the wait ends. A message sent here with an API engine runs here, with this device's key (keys stay in the MOGA home, never in a project); what this copy had asked the home device and still waits is taken back and carried into it. An API conversation's context (`chats/<id>.context`) stays where its turns ran. The open chat in the Studio follows another copy's turn as it grows (the event stream says the chat changed; the Studio reads it again with the turn so far), and stopping a turn from any copy stops it on its home device (the room passes `stop` on).
+
+<a id="kinds"></a>
+
+## What syncs and how it merges: one table
+
+Every file a project keeps is in one table (`ops/sync-kinds.ts`): its path pattern, how it is read, how two copies' changes to it merge, and what happens after a change lands. A new kind of file is one more row; a test walks a project and fails on any file no row names, so a feature cannot add a file that silently never syncs (a row may say `local`: renders, caches, the lock).
+
+| Files                                                     | Read as            | Merge                                                              |
+| --------------------------------------------------------- | ------------------ | ------------------------------------------------------------------ |
+| `moga.json`, `compositions/`, `assets/`, `locales/`       | JSON               | per property; arrays of objects with an `id` by id                 |
+| `TASTE.md`, `components/` source                          | text               | the whole file, last change wins (a merge of lines can come later) |
+| `library/media.json` and the rest of the library's filing | JSON               | per property, keyed by id; after a change, media transfers (above) |
+| `history/`                                                | an append-only log | lines are added, never changed (#549)                              |
+| `chats/`                                                  | JSON               | per property, messages by id (#556)                                |
+| `media/` bytes                                            | content-addressed  | not merged: replaced whole by hash (above)                         |
+| `out/`, `.build/`, `history/lock`                         | local              | never synced                                                       |
+
+The merge itself is one module (`core/sync-patch.ts`); the room and every copy run the same code, so they cannot disagree on a result.
+
+<a id="atomic"></a>
+
+## Atomic: one operation is one revision, and locks stay on one computer
+
+- **On one computer**, every write to a project goes through the project's lock (`history.exclusiveDir`, made to check its holder in #559). Live sync takes the same lock: it reads what an operation changed only after the operation let go of it, so it never reads a half-written file, and it writes what the room sent under it, as one commit in the history authored by the copy it came from, so a local operation never sees half of a remote change and the history never takes a remote change for an edit made outside MOGA.
+- **One operation, one message**: a copy sends an operation's changes when the operation ends, all in one message, not on a timer that could split it or join it to the next. The room applies a message as one revision, so no other copy's change lands in the middle of it.
+- **Across computers there is no lock.** The room is the one place changes are put in order (a Durable Object runs one message at a time). A lock held over the network would stop every copy whenever the one holding it went offline.
+- Inside a message, a change to something another copy removed meanwhile is dropped and the rest applies, the same on every copy.
+- **Not yet atomic, known**: two tabs of one browser share browser storage without a lock between them (with live sync on both end as the room has the project); an undo that changes several files writes them one by one. Both are #559's remaining gaps, not live sync's.
+- Claims (an assignment owning elements) are read from the chats, so they hold across copies once chats sync (#556).
+
+<a id="later"></a>
+
+## Later
+
+- **Several people on one project.** The room already applies changes from any number of copies and every change records who made it, so this is permissions (inviting, editing or reading), presence (who is here, what they selected, where an agent is working) and undo per person on top.
+- **A remote MCP server** (`/mcp` with OAuth, for the Claude and ChatGPT directories): one more copy of the project, in the room, with previews drawn by an open Studio tab when there is one. It waits for live sync.
+
+<a id="phases"></a>
+
+## Order of work
+
+1. The document live: room, revision, snapshot, join and catch-up, offline replay, undo per copy, turning it on per project, local agents and the file watcher.
+2. Media both ways.
+3. Chats and home devices.
+
+Enforced by: [changes per property](../../test/sync-patch.test.ts), [two copies and a room](../../test/live-sync.test.ts). Each later phase adds its tests here.

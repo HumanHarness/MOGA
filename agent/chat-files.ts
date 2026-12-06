@@ -8,8 +8,24 @@ import path from 'node:path';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
 
 /** How often a streaming turn saves its conversation: the whole of it each time, which grows with it, so not more than
- * once a second (the Studio follows a turn live, not from the file); the turn's end always saves. */
+ * once a second (the Studio follows a turn live, not from the file; another device, from it); the turn's end always saves. */
 export const SAVE_MS = 1000;
+
+/** A save at most once a SAVE_MS, whose last change within one is saved when it ends (another device following the
+ * turn through live sync reads it from the file); force saves now. */
+export function throttled(save: () => void): (force?: boolean) => void {
+  let last = 0;
+  let later: ReturnType<typeof setTimeout> | undefined;
+  const flush = (force = false) => {
+    const wait = SAVE_MS - (Date.now() - last);
+    if (!force && wait > 0) return void (later ??= setTimeout(() => flush(true), wait));
+    clearTimeout(later);
+    later = undefined;
+    last = Date.now();
+    save();
+  };
+  return flush;
+}
 
 export function writeWhole(file: string, text: string) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

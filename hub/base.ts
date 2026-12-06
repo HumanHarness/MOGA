@@ -29,14 +29,22 @@ export type Env = {
   READS?: Limiter;
   /** MOGA's own key: publishes as "moga" and may act on any package */
   HUB_ADMIN_TOKEN?: string;
+  /** WorkOS's API key: organizations, their members and invitations (orgs.ts); without it there are none */
+  WORKOS_API_KEY?: string;
   /** the WorkOS client (AuthKit) people sign in with */
   WORKOS_CLIENT_ID?: string;
   /** WorkOS's API (tests point it at a stand-in) */
   WORKOS_API?: string;
   /** esbuild, for live previews: esbuild-wasm on the edge (edge.ts), the npm package on this computer (local.ts) */
   BUILD?: Builder;
-  /** how many bytes a person may keep in the cloud unless users.quota says otherwise (default 1 GB) */
+  /** how many bytes a person may keep in the cloud unless users.quota says otherwise (default 5 GB) */
   HUB_QUOTA?: string;
+  /** live sync's rooms, one Durable Object per synced project (room.ts) */
+  ROOMS?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  /** the spaces whose storage the Hub counts, one Durable Object per person (later per organization) (space.ts) */
+  SPACES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  /** each package's tally of downloads and module loads, written to D1 once a minute (tally.ts) */
+  TALLIES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
 };
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 
@@ -55,20 +63,10 @@ export const hexBytes = async (b: Uint8Array) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>))].map((x) => x.toString(16).padStart(2, '0')).join('');
 export const hex = (s: string) => hexBytes(new TextEncoder().encode(s));
 
-export type Who = { id: string; admin: boolean };
-
-/** Who is asking: MOGA itself (its admin token), someone signed in (a session token), or nobody. */
-export async function whoIs(req: Request, env: Env): Promise<Who | null> {
-  const auth = req.headers.get('authorization') ?? '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  if (!token) return null;
-  if (env.HUB_ADMIN_TOKEN && token === env.HUB_ADMIN_TOKEN) return { id: 'moga', admin: true };
-  const h = await hex(token);
-  const s = await env.DB.prepare(`SELECT user_id FROM sessions WHERE token_hash = ?`).bind(h).first<{ user_id: string }>();
-  if (!s) return null;
-  await env.DB.prepare(`UPDATE sessions SET used_at = ? WHERE token_hash = ?`).bind(now(), h).run();
-  return { id: s.user_id, admin: false };
-}
+export type Role = 'owner' | 'admin' | 'member';
+/** Who is asking: their id, whether they are MOGA itself, and the organizations they belong to with their role in each
+ * (who.ts says who). */
+export type Who = { id: string; admin: boolean; orgs?: Record<string, Role> };
 
 export const MAX_COVER = 2 * 1024 * 1024;
 /** The picture's type from its first bytes: PNG, JPEG or WebP, or '' for anything else. */

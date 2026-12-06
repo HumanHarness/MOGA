@@ -20,6 +20,7 @@ import { checkMediaInfo, MEDIA_EXTENSIONS, MEDIA_FILE_TYPES, MEDIA_USES, mediaTy
 import { BUNDLE_KINDS, CHUNK, isMediaName, type PackageItem } from '../ops/package-format.ts';
 import { itemUrl } from './registry.ts';
 import { cors, fail, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
+import { may } from './who.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 
 /** A media item's type in SQL: as its manifest says, else from its name's extension (a bundle's media packed before
@@ -184,7 +185,7 @@ export async function setItemPreview(env: Env, req: Request, who: Who, p: NonNul
     .bind(p.hash)
     .first<{ name: string; version: string; items: string | null; owner: string | null }>();
   if (!v) return fail(404, `no package version ${p.hash}`);
-  if (v.owner !== who.id && !who.admin) return fail(403, `${v.name} belongs to someone else`);
+  if (!may(who, String(v.owner))) return fail(403, `${v.name} belongs to someone else`);
   const list = JSON.parse(v.items ?? '[]') as Item[];
   const it = list.find((x) => x.kind === p.kind && x.name === p.name);
   if (!it) return fail(404, `${v.name}@${v.version} has no ${p.kind} ${p.name}`);
@@ -342,7 +343,7 @@ export async function setItemInfo(env: Env, req: Request, who: Who, p: NonNullab
     .bind(p.hash)
     .first<{ name: string; version: string; items: string | null; owner: string | null }>();
   if (!v) return fail(404, `no package version ${p.hash}`);
-  if (v.owner !== who.id && !who.admin) return fail(403, `${v.name} belongs to someone else`);
+  if (!may(who, String(v.owner))) return fail(403, `${v.name} belongs to someone else`);
   const list = JSON.parse(v.items ?? '[]') as Item[];
   const it = list.find((x) => x.kind === 'media' && x.name === p.name);
   if (!it) return fail(404, `${v.name}@${v.version} has no media ${p.name}`);

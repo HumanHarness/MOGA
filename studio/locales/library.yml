@@ -1671,3 +1671,13 @@ library.describe.error:
   de: 'Beschreibung konnte nicht gespeichert werden: %{why}'
   fr: 'Impossible d’enregistrer la description : %{why}'
   pt: 'Não foi possível salvar a descrição: %{why}'
+library.scope.cloud:
+  en: 'Cloud'
+  zh: '云端'
+  zh-Hant: '雲端'
+  ja: 'クラウド'
+  ko: '클라우드'
+  es: 'Nube'
+  de: 'Cloud'
+  fr: 'Cloud'
+  pt: 'Nuvem'

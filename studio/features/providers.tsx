@@ -9,7 +9,7 @@ import { TextField } from '../ui/field';
 import { KeyField } from '../ui/key-field';
 import { Button } from '../ui/button';
 import { BrandIcon, brandOf, providerBrand, type Brand } from '../ui/brand';
-import { bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
+import { ADD, bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
 import { inApp, op, WEB } from '../api';
 import { Icon } from '../ui/icon';
 import { engines, loadAgentModels, uiLocale } from '../store';
@@ -91,13 +91,16 @@ function providerForm() {
           ? tr('providers.env_key', { env: row()!.env ?? '' })
           : tr('providers.key_kept')
         : tr('providers.key_paste');
-  const models = signal<ModelList | null>(null);
+  // the list read for a service; another service's is not this one's
+  const read_ = signal<{ id: string; list: ModelList } | null>(null);
+  const models = () => (read_()?.id === id() ? read_()!.list : null);
   const loading = signal(false);
   // the service's whole list, with the key typed (once it looks whole), else the saved one; the last asked wins
   let asked = 0;
   const read = async () => {
     const n = ++asked;
     const typed = key().trim();
+    const of = id();
     loading.set(true);
     try {
       const r = await op<ModelList>('list_models', {
@@ -105,7 +108,7 @@ function providerForm() {
         ...(typed.length >= 16 ? { key: typed } : {}),
         ...(id() === 'custom' ? { url: url().trim() } : {}),
       });
-      if (n === asked) models.set(r);
+      if (n === asked) read_.set({ id: of, list: r });
     } catch (e) {
       if (n === asked) status.set({ ok: false, text: (e as Error).message });
     } finally {
@@ -120,11 +123,6 @@ function providerForm() {
     providers();
     clearTimeout(wait);
     wait = setTimeout(() => void untracked(read), 400);
-  });
-  // another service's list is not this one's
-  effect(() => {
-    id();
-    untracked(() => models.set(null));
   });
   /** Under the model list: how many the service has, or that they are still being read. */
   const footer = (shown: number) =>
@@ -188,13 +186,14 @@ export function ProviderSettings() {
 
 /** A model a service offers, as the setup lists it: the model (none for a service that lists its own, such as one on
  * this computer), the service it comes through, and the maker it is grouped under. */
-type Offer = { provider: string; service: string; model: string | null; name?: string; brand: Brand | undefined; hasKey?: boolean };
+type Offer = { provider: string; service: string; model: string | null; name?: string; brand: Brand | undefined; hasKey?: boolean; add?: boolean };
 const SEP = '\u0001';
 
 /**
  * The model to start with and the service it comes through, in the same picker as the composer's model button: the
  * makers down the left (and the services on this computer or of one's own), the models of the one chosen on the right,
- * each saying which service it comes through.
+ * each saying which service it comes through. Only the services set up (a key kept, or the one chosen now) list their
+ * models, so a maker no service here serves is not on the rail; the rest wait under 添加服务, last.
  */
 export function OfferPicker(props: {
   provider: string;
@@ -211,9 +210,12 @@ export function OfferPicker(props: {
   /** Only this service's models (the setup's last step, once the service is picked): the button says the model alone. */
   only?: string;
 }) {
+  const setUp = (p: ProviderRow) => (p.hasKey && !p.local) || p.id === props.provider;
   const offers = computed<Offer[]>(() =>
     (providers()?.providers ?? []).flatMap((p): Offer[] => {
       if (props.only && p.id !== props.only) return [];
+      // a service not set up yet is offered to set up, not its models
+      if (!props.only && !setUp(p)) return [{ provider: p.id, service: p.label, model: null, brand: undefined, add: true }];
       const read: ModelInfo[] = props.live?.provider === p.id && props.live.models.length ? props.live.models : p.models.map((id) => ({ id }));
       // the model chosen stays in its service's list, listed there or not
       const kept = p.id === props.provider && props.model && !read.some((m) => m.id === props.model);
@@ -236,9 +238,9 @@ export function OfferPicker(props: {
     offers().map((o) => ({
       id: rowId(o),
       label: o.model === null ? o.service : o.name ? bareName(o.name) : bareModel(o.model),
-      family: o.model === null ? OTHER : (o.brand ?? OTHER),
+      family: o.add ? ADD : o.model === null ? OTHER : (o.brand ?? OTHER),
       brand: o.model ? o.brand : providerBrand(o.provider),
-      ...(o.model ? { service: o.service, serviceBrand: providerBrand(o.provider) } : {}),
+      ...(o.model ? { service: o.service, serviceBrand: providerBrand(o.provider), fav: `${o.provider}/${o.model}` } : {}),
       hasKey: o.hasKey,
       keywords: [o.service, o.model ?? ''],
     })),

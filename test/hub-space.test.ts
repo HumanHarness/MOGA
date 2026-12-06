@@ -1,0 +1,131 @@
+// A space (hub/space.ts): what a person keeps, counted once per content, kept as it comes and goes, and a quota that
+// refuses in the same step that takes room. Against SpaceCore over node:sqlite, as hub/local.ts runs it.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { d1, spaces } from '../hub/local.ts';
+import type { Env } from '../hub/worker.ts';
+import type { Answer, Ask } from '../hub/space.ts';
+
+const space = (name = 'user_ana', env: Partial<Env> = {}) => {
+  const s = spaces(env);
+  return async (a: Ask): Promise<Answer> =>
+    (await (await s.get(s.idFromName(name)).fetch(new Request('https://space/', { method: 'POST', body: JSON.stringify(a) }))).json()) as Answer;
+};
+const item = (hash: string, size: number) => ({ hash, size });
+
+test('a space never built asks to be built first', async () => {
+  const ask = space();
+  assert.deepEqual(await ask({ op: 'used' }), { used: 0, rebuild: true });
+  assert.equal((await ask({ op: 'reset', scopes: { 's:a': [item('h1', 10)] } })).used, 10);
+  assert.equal((await ask({ op: 'used' })).used, 10);
+});
+
+test('a content used by many scopes counts once, and goes when the last lets it go', async () => {
+  const ask = space();
+  await ask({ op: 'reset', scopes: {} });
+  await ask({ op: 'link', scope: 's:a', items: [item('h1', 10), item('h2', 5)] });
+  await ask({ op: 'link', scope: 'r:p', items: [item('h1', 10)] });
+  // the same link twice changes nothing
+  assert.equal((await ask({ op: 'link', scope: 'r:p', items: [item('h1', 10)] })).used, 15);
+  assert.equal((await ask({ op: 'unlink', scope: 's:a' })).used, 10, 'h1 is still used by the room');
+  assert.equal((await ask({ op: 'unlink', scope: 'r:p', hashes: ['h1'] })).used, 0);
+});
+
+test('a link that would go over the limit is refused and keeps nothing; dry only says what it adds', async () => {
+  const ask = space();
+  await ask({ op: 'reset', scopes: { 's:a': [item('h1', 60)] } });
+  assert.deepEqual(await ask({ op: 'link', scope: 's:b', items: [item('h1', 60), item('h2', 30)], limit: 100, dry: true }), { used: 60, ok: true, adds: 30 });
+  assert.equal((await ask({ op: 'used' })).used, 60, 'a dry link keeps nothing');
+  assert.deepEqual(await ask({ op: 'link', scope: 's:b', items: [item('h2', 30), item('h3', 20)], limit: 100 }), { used: 60, ok: false, adds: 50 });
+  assert.equal((await ask({ op: 'used' })).used, 60);
+  // what the space already holds adds nothing, so it is kept even when the space is full
+  assert.equal((await ask({ op: 'link', scope: 's:c', items: [item('h1', 60)], limit: 50 })).ok, true);
+});
+
+test('two saves racing for the last room: one is kept, the other refused', async () => {
+  const ask = space();
+  await ask({ op: 'reset', scopes: {} });
+  const [a, b] = await Promise.all([
+    ask({ op: 'link', scope: 's:a', items: [item('h1', 70)], limit: 100 }),
+    ask({ op: 'link', scope: 's:b', items: [item('h2', 70)], limit: 100 }),
+  ]);
+  assert.deepEqual([a.ok, b.ok].sort(), [false, true]);
+  assert.equal((await ask({ op: 'used' })).used, 70);
+});
+
+test('replace brings one kind of scope in line and leaves the others', async () => {
+  const ask = space();
+  await ask({ op: 'reset', scopes: { 's:a': [item('h1', 10)], 'v:p1': [item('pkg:p1', 3)] } });
+  assert.equal((await ask({ op: 'replace', prefix: 'v:', scopes: { 'v:p2': [item('pkg:p2', 4), item('h1', 10)] } })).used, 14);
+});
+
+test("a person's sessions are kept in their own space: kept, checked, ended", async () => {
+  const ask = space();
+  assert.equal((await ask({ op: 'session', hash: 'h' })).ok, false);
+  await ask({ op: 'login', hash: 'h' });
+  assert.equal((await ask({ op: 'session', hash: 'h' })).ok, true);
+  await ask({ op: 'logout', hash: 'h' });
+  assert.equal((await ask({ op: 'session', hash: 'h' })).ok, false);
+});
+
+// D1's count of the spaces holding each chunk, which the sweep reads instead of a row per chunk a save or a room uses
+const H = (n: number) => `sha256-${String(n).repeat(64).slice(0, 64)}`;
+async function counted() {
+  const DB = d1();
+  const t = new Date(0).toISOString();
+  for (const n of [1, 2, 3]) await DB.prepare(`INSERT INTO chunks (hash, size, created_at) VALUES (?, 10, ?)`).bind(H(n), t).run();
+  const spaces = async (n: number) =>
+    (await DB.prepare(`SELECT spaces, released_at FROM chunks WHERE hash = ?`).bind(H(n)).first<{ spaces: number; released_at: string | null }>())!;
+  return { DB, spaces };
+}
+
+test('D1 counts each space holding a chunk once, however many of its scopes use it, and marks when none does', async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  const bo = space('user_bo', { DB });
+  await ana({ op: 'reset', scopes: {} });
+  await bo({ op: 'reset', scopes: {} });
+  await ana({ op: 'link', scope: 's:a', items: [item(H(1), 10), item('pkg:x', 3)] });
+  await ana({ op: 'link', scope: 's:b', items: [item(H(1), 10)] });
+  await bo({ op: 'link', scope: 's:c', items: [item(H(1), 10)] });
+  assert.equal((await spaces(1)).spaces, 2);
+  await ana({ op: 'unlink', scope: 's:a' });
+  assert.equal((await spaces(1)).spaces, 2, 'still used by s:b');
+  await ana({ op: 'unlink', scope: 's:b' });
+  await bo({ op: 'unlink', scope: 's:c' });
+  assert.deepEqual([(await spaces(1)).spaces, !!(await spaces(1)).released_at], [0, true]);
+});
+
+test('a link refused over the quota leaves the count where it was', async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  await ana({ op: 'reset', scopes: {} });
+  assert.equal((await ana({ op: 'link', scope: 's:a', items: [item(H(2), 10)], limit: 5 })).ok, false);
+  assert.equal((await spaces(2)).spaces, 0);
+});
+
+test("a room's file let go is kept, readable, until it expires; one that comes back is in use again", async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  await ana({ op: 'reset', scopes: {} });
+  await ana({ op: 'link', scope: 'r:p', items: [item(H(3), 10)] });
+  assert.equal((await ana({ op: 'unlink', scope: 'r:p', hashes: [H(3)], keep: true })).used, 0, 'outside the quota');
+  assert.equal((await spaces(3)).spaces, 1, 'still held');
+  assert.equal((await ana({ op: 'reads', scopes: ['r:p'], project: 'p', hash: H(3) })).ok, true);
+  await ana({ op: 'link', scope: 'r:p', items: [item(H(3), 10)] });
+  await ana({ op: 'unlink', scope: 'r:p', hashes: [H(3)], keep: true });
+  await ana({ op: 'expire', before: new Date(Date.now() + 1000).toISOString() });
+  assert.equal((await spaces(3)).spaces, 0);
+  assert.equal((await ana({ op: 'reads', scopes: ['r:p'], project: 'p', hash: H(3) })).ok, false);
+});
+
+test('a space built from what D1 kept before counts what it holds, once', async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  const gone = [{ project: 'p', hash: H(2), at: new Date().toISOString() }];
+  await ana({ op: 'reset', scopes: { 's:a': [item(H(1), 10)] }, gone });
+  await ana({ op: 'reset', scopes: { 's:a': [item(H(1), 10)] }, gone });
+  assert.deepEqual([(await spaces(1)).spaces, (await spaces(2)).spaces], [1, 1]);
+  await ana({ op: 'reset', scopes: {} });
+  assert.deepEqual([(await spaces(1)).spaces, (await spaces(2)).spaces], [0, 0]);
+});

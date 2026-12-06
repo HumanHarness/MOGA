@@ -7,7 +7,7 @@
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
 import { SelectionToolbar } from './features/selection-toolbar';
-import { cleanup, colorScheme, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { cleanup, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
@@ -54,7 +54,8 @@ import {
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { grow, startPerf, watch } from './perf';
-import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
+import { bakeAsShown } from './features/bake-preview';
+import { error, info, launching, loadChats, loadProject, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
 import './launch';
@@ -393,7 +394,6 @@ async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
   void loadCamera();
-  effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
   const id = await Storage.getItem('moga.project').catch(() => null);
   // the released app starts its own MOGA when nothing answers (features/engine.ts): the first time it unpacks, so the
   // splash gives way to the lock's "Starting MOGA" while it does, and the project loads once MOGA answers
@@ -503,8 +503,9 @@ function App() {
                 {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
                 {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
                 <KeptPreview />
-                {/* Settings is a screen of its own over the panels, which stay as they were behind it */}
-                <If when={settingsOpen()}>
+                {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
+                    screen it is the start screen's own: features/home-settings.tsx) */}
+                <If when={settingsOpen() && !launching()}>
                   <SettingsScreen />
                 </If>
               </View>
@@ -653,6 +654,8 @@ focusScope(first);
 void start(first);
 
 startPerf();
+// the preview's seconds baked on this computer while it is quiet (studio/features/bake-preview.ts)
+bakeAsShown();
 // while files come in, the probe watches frames and the UI's redraws (the rail's ring among them)
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));
