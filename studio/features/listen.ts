@@ -10,6 +10,13 @@ export const sounding = signal<string | null>(null);
 export const heard = signal({ t: 0, d: NaN });
 
 let player: AudioPlayer | null = null;
+/** The listening volume (volume.tsx), which the player in hand plays at. */
+let level = 1;
+/** Sets how loud the sound in hand (and the next) plays, 0–1. */
+export function setListenVolume(v: number) {
+  level = v;
+  if (player) player.volume = v;
+}
 /** The sound in hand (playing, or paused at a place): its path, '' for none. */
 export const held = signal('');
 
@@ -20,7 +27,7 @@ function load(path: string) {
   player?.dispose();
   held.set(path);
   heard.set({ t: 0, d: NaN });
-  const p = new AudioPlayer(urlOf(path));
+  const p = new AudioPlayer(urlOf(path), { volume: level });
   p.on('load', ({ duration }) => heard.set({ t: heard().t, d: duration }));
   p.on('progress', ({ currentTime, duration }) => heard.set({ t: currentTime, d: duration }));
   p.on('end', () => {

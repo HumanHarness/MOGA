@@ -28,6 +28,7 @@ import { note, noteError } from '../log';
 import { stageTally, tick, watch, type StageSecond } from '../perf';
 import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
+import { heardVolume } from './volume';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
@@ -394,6 +395,10 @@ scopeEffect(() => {
   load();
 });
 scopeEffect(() => post({ type: 'theme', theme: mode() }));
+// how loud it is heard: the listening volume, told again to each new page once it has loaded
+scopeEffect(() => {
+  if (ready()) post({ type: 'volume', volume: heardVolume() });
+});
 scopeEffect(() => {
   if (ready()) post({ type: 'solo', ...looking() });
 });
