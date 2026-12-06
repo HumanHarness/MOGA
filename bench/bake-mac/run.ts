@@ -1,11 +1,13 @@
 // Bench (macOS): baking a stretch of film as video segments with the Mac's own hardware, end to end.
-//   1. capture: snap-many.swift paints the stretch in 1, 2, 4 and 8 WKWebViews at once; frames a second for each
+//   1. capture: snap-many.swift paints the stretch in several WKWebViews at once, in one process or one per process,
+//      waiting 2 animation frames before each snapshot or none; frames a second for each
 //   2. encode: the frames of the 4-view run as one-second-GOP segments with VideoToolbox (h264_videotoolbox,
 //      hevc_videotoolbox) at a few bitrates, and with libx264 4:4:4 as the reference; encode frames a second and size
 //   3. quality: PSNR of every encoded frame against the captured one (mean and worst)
 //   4. play: decoding each segment with VideoToolbox (frames a second), and the time to show one frame at 15 places
 //      (a scrub's seek)
-//   node bench/bake-mac/run.ts [--project examples/sample] [--composition moga-promo] [--from 42] [--to 46] [--views 1,2,4,8]
+//   node bench/bake-mac/run.ts [--project examples/sample] [--composition moga-promo] [--from 42] [--to 46] [--views 1,4]
+//     [--procs 1,2,4,8] [--settle 2,0] [--capture-only]
 // Needs ffmpeg with VideoToolbox (Homebrew's has it). Prints and writes out/bake-mac-<time>.json in the repo.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,7 +28,7 @@ const c = ctx.project.compiled({ composition });
 const { width: W, height: H, fps } = c.meta;
 const first = Math.round(Number(arg('from', '42')) * fps);
 const last = Math.round(Number(arg('to', '46')) * fps) - 1;
-const viewsList = arg('views', '1,2,4,8').split(',').map(Number);
+const viewsList = arg('views', '1,4').split(',').map(Number);
 const server = await listen(createStageHandler(ctx.project));
 const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?composition=${encodeURIComponent(composition)}`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-mac-'));
@@ -38,28 +40,85 @@ const result: Record<string, unknown> = {
 const ms = (t0: number) => Date.now() - t0;
 const ff = (args: string[]) => spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
 
-// 1. capture
+// 1. capture: several views in one process (they share its main thread), or one view per process
+const procs = arg('procs', '1,2,4,8').split(',').map(Number);
+const settles = arg('settle', '2,0').split(',').map(Number);
 const capture: unknown[] = [];
 let framesDir = '';
-for (const views of viewsList) {
-  const out = path.join(tmp, `v${views}`);
+/** How a run's frames compare with the first run's (2 animation frames waited, one view): identical frames and the
+ * largest difference of one channel; then the run's frames are deleted (each is 8 MB). */
+function against(out: string) {
+  if (!framesDir || out === framesDir) return {};
+  let same = 0,
+    worst = 0;
+  for (let k = first; k <= last; k++) {
+    const a = fs.readFileSync(path.join(framesDir, `${k}.rgba`)),
+      b = fs.readFileSync(path.join(out, `${k}.rgba`));
+    if (a.equals(b)) same++;
+    else
+      for (let i = 0; i < a.length; i += 4) worst = Math.max(worst, Math.abs(a[i]! - b[i]!), Math.abs(a[i + 1]! - b[i + 1]!), Math.abs(a[i + 2]! - b[i + 2]!));
+  }
+  fs.rmSync(out, { recursive: true, force: true });
+  return { identicalToFirst: `${same}/${last - first + 1}`, worstChannelDiff: worst };
+}
+type Summary = { frames: number; markerOk: number; startAt: number; endAt: number; fps: number };
+async function snap(views: number, out: string, offset: number, stride: number, settle: number): Promise<Summary> {
   // spawned, not spawnSync: the stage server the views load from runs in this process
   const child = spawn(
     'swift',
-    [path.join(import.meta.dirname, 'snap-many.swift'), url, String(W), String(H), String(views), String(first), String(last), out],
-    { stdio: ['ignore', 'pipe', 'inherit'] },
+    [
+      path.join(import.meta.dirname, 'snap-many.swift'),
+      url,
+      String(W),
+      String(H),
+      String(views),
+      String(first),
+      String(last),
+      out,
+      String(offset),
+      String(stride),
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, SETTLE_RAF: String(settle) } },
   );
   let stdout = '';
   child.stdout.on('data', (d: Buffer) => (stdout += d));
   await new Promise((ok) => child.on('exit', ok));
-  const r = { stdout };
-  const s = JSON.parse(r.stdout.trim().split('\n').at(-1)!);
-  capture.push(s);
-  console.log(`capture, ${views} views: ${s.fps.toFixed(1)} fps (${(s.fps / fps).toFixed(2)}× real time), markers ${s.markerOk}/${s.frames}`);
-  if (views === 4 || !framesDir) framesDir = out;
+  return JSON.parse(stdout.trim().split('\n').at(-1)!);
+}
+for (const settle of settles) {
+  for (const views of viewsList) {
+    const out = path.join(tmp, `v${views}-s${settle}`);
+    const s = await snap(views, out, 0, 1, settle);
+    if (!framesDir) framesDir = out;
+    const cmp = against(out);
+    capture.push({ mode: 'views in one process', settle, ...s, ...cmp });
+    console.log(
+      `capture, ${views} views in one process, settle ${settle}: ${s.fps.toFixed(1)} fps (${(s.fps / fps).toFixed(2)}× real time), markers ${s.markerOk}/${s.frames}`,
+      cmp,
+    );
+  }
+  for (const p of procs) {
+    const out = path.join(tmp, `p${p}-s${settle}`);
+    const all = await Promise.all(Array.from({ length: p }, (_, i) => snap(1, out, i, p, settle)));
+    const frames = all.reduce((a, s) => a + s.frames, 0);
+    const wall = Math.max(...all.map((s) => s.endAt)) - Math.min(...all.map((s) => s.startAt));
+    const s = { frames, markerOk: all.reduce((a, s) => a + s.markerOk, 0), fps: frames / (wall / 1000) };
+    const cmp = against(out);
+    capture.push({ mode: 'one view per process', processes: p, settle, ...s, ...cmp });
+    console.log(
+      `capture, ${p} processes, settle ${settle}: ${s.fps.toFixed(1)} fps (${(s.fps / fps).toFixed(2)}× real time), markers ${s.markerOk}/${s.frames}`,
+      cmp,
+    );
+  }
 }
 result.capture = capture;
 server.close();
+if (process.argv.includes('--capture-only')) {
+  fs.mkdirSync(path.join(REPO, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(REPO, 'out', `bake-mac-capture-${Date.now()}.json`), JSON.stringify(result, null, 2));
+  fs.rmSync(tmp, { recursive: true, force: true });
+  process.exit(0);
+}
 
 // the captured frames as one raw stream, in order
 const n = last - first + 1;

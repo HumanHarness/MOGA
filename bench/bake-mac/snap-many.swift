@@ -4,7 +4,7 @@
 // blocks), then written as raw RGBA to <out>/<n>.rgba. Each view sits in a small visible window (WebKit stops painting a
 // view that is hidden or covered). A 1 ms heartbeat on the main thread records how long it was held.
 //
-//   swift snap-many.swift <stage url> <width> <height> <views> <first> <last> <out dir>
+//   swift snap-many.swift <stage url> <width> <height> <views> <first> <last> <out dir> [<offset> <stride>]
 //
 // Prints one JSON line: wall time, frames, frames a second, marker matches, per-view paint and snapshot p50/p95.
 import Cocoa
@@ -22,6 +22,11 @@ let H = Double(a[3])!
 let views = Int(a[4])!
 let first = Int(a[5])!
 let last = Int(a[6])!
+// optional: this process paints only frames offset, offset + stride, … (several processes share a stretch)
+let offset = a.count > 8 ? Int(a[8]) ?? 0 : 0
+let stride0 = a.count > 9 ? Int(a[9]) ?? 1 : 1
+// SETTLE_RAF: animation frames waited after painting before the snapshot (2: as the first probe; 0: none)
+let settleRaf = Int(ProcessInfo.processInfo.environment["SETTLE_RAF"] ?? "2") ?? 2
 let outDir = URL(fileURLWithPath: a[7])
 try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
@@ -57,7 +62,7 @@ func finishAll() {
   let paint = allRows.compactMap { $0["paintMs"] as? Double }
   let snap = allRows.compactMap { $0["snapshotMs"] as? Double }
   let summary: [String: Any] = [
-    "views": views, "frames": frames, "wallMs": wall, "fps": Double(frames) / (wall / 1000),
+    "views": views, "frames": frames, "wallMs": wall, "startAt": started, "endAt": now(), "fps": Double(frames) / (wall / 1000),
     "markerOk": allRows.filter { ($0["ok"] as? Bool) == true }.count,
     "paintMs": ["p50": q(paint, 0.5), "p95": q(paint, 0.95)], "snapshotMs": ["p50": q(snap, 0.5), "p95": q(snap, 0.95)],
     "mainThreadGapMs": ["p50": q(gaps, 0.5), "p95": q(gaps, 0.95), "max": gaps.max() ?? 0, "over50": gaps.filter { $0 > 50 }.count],
@@ -77,14 +82,15 @@ final class Painter: NSObject, WKNavigationDelegate {
   static var waiting = 0
 
   init(index: Int) {
-    frames = Array(stride(from: first + index, through: last, by: views))
+    frames = Array(stride(from: first + offset + index * stride0, through: last, by: views * stride0))
     let cfg = WKWebViewConfiguration()
     cfg.userContentController.addUserScript(WKUserScript(source: markJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
     // laid out at the composition's size shown at a quarter, each in its own small window, side by side
     let k = 0.25
     web = WKWebView(frame: NSRect(x: 0, y: 0, width: W * k, height: H * k), configuration: cfg)
     web.pageZoom = k
-    let col = index % 4, row = index / 4
+    let slot = offset + index
+    let col = slot % 4, row = slot / 4
     window = NSWindow(
       contentRect: NSRect(x: 40 + Double(col) * (W * k + 10), y: 80 + Double(row) * (H * k + 40), width: W * k, height: H * k),
       styleMask: [.titled], backing: .buffered, defer: false)
@@ -125,10 +131,10 @@ final class Painter: NSObject, WKNavigationDelegate {
     let js = """
       await window.renderFrameIndex(n);
       window.__mark(n);
-      const settle = (window.SETTLE | 0) + 2;
+      const settle = settle0 > 0 ? (window.SETTLE | 0) + settle0 : 0;
       for (let i = 0; i < settle; i++) await new Promise((ok) => requestAnimationFrame(ok));
       """
-    web.callAsyncJavaScript(js, arguments: ["n": n], in: nil, in: .page) { r in
+    web.callAsyncJavaScript(js, arguments: ["n": n, "settle0": settleRaf], in: nil, in: .page) { r in
       if case .failure(let e) = r { log("frame \(n): \(e)") }
       let t1 = now()
       let c = WKSnapshotConfiguration()
