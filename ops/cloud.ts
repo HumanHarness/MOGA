@@ -340,11 +340,12 @@ export async function cloudProjects(space?: string): Promise<{ projects: (OwnCar
 }
 
 /** Moves this folder's cloud project to another space: the person's own (their id) or an organization of theirs. */
-export async function cloudMove(dir: string, space: string): Promise<OwnCard> {
+/** Moves the cloud project of dir (or the one named by id) to another space. */
+export async function cloudMove(dir: string, space: string, id?: string): Promise<OwnCard> {
   needAccount('moving a cloud project');
-  const s = loadState(path.resolve(dir));
-  if (!s) throw new Error('this project is not in the cloud yet: save it first (cloud_save)');
-  return call<OwnCard>(`/v1/projects/${encodeURIComponent(s.project)}/move`, {
+  const project = id ?? loadState(path.resolve(dir))?.project;
+  if (!project) throw new Error('this project is not in the cloud yet: save it first (cloud_save)');
+  return call<OwnCard>(`/v1/projects/${encodeURIComponent(project)}/move`, {
     method: 'POST',
     body: JSON.stringify({ space }),
     headers: { ...authed(), 'content-type': 'application/json' },

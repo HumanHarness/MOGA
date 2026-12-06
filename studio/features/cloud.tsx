@@ -18,7 +18,7 @@ import { op, WEB, type ProjectEntry } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
-import { loadOrgs, orgName } from './orgs';
+import { loadOrgs, myOrgs, openOrg, orgName } from './orgs';
 import { exportProject, packProject } from './projects';
 import { startPublishWhole } from './publish';
 import type { HubCard } from './online';
@@ -276,7 +276,10 @@ export function ProjectShelves(props: {
         >
           <View class="gap-(--space-1)">
             {mineShown().map((p) => (
-              <RightMenu items={() => (opening() ? [] : cloudMenu(p, () => openMine(p)))} testID={`cloud-menu-${p.id}`}>
+              <RightMenu
+                items={() => (opening() ? [] : cloudMenu(p, () => openMine(p), loadMine, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined))}
+                testID={`cloud-menu-${p.id}`}
+              >
                 <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`cloud-${p.id}`}>
                   <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
                     <Icon name="cloud" size={16} tone="muted-foreground" />
@@ -287,7 +290,9 @@ export function ProjectShelves(props: {
                       {p.dir ?? bytes(p.latestSize)}
                     </Text>
                   </View>
-                  {p.space && p.space !== account()?.id ? <Chip label={orgName(p.space) ?? p.space} icon="users" testID={`cloud-org-${p.id}`} /> : null}
+                  {p.space && p.space !== account()?.id ? (
+                    <Chip label={orgName(p.space) ?? p.space} icon="users" onPress={() => openOrg(p.space!)} testID={`cloud-org-${p.id}`} />
+                  ) : null}
                   {p.public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p.id}`} /> : null}
                   {opening() === p.id ? (
                     <View class="w-24">

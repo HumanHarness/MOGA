@@ -57,6 +57,8 @@ import { grow, startPerf, watch } from './perf';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
+import { orgPage } from './features/org-page-open';
+import { OrgScreen } from './features/org-page';
 import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
@@ -505,6 +507,10 @@ function App() {
                 {/* Settings is a screen of its own over the panels, which stay as they were behind it */}
                 <If when={settingsOpen()}>
                   <SettingsScreen />
+                </If>
+                {/* an organization's page, opened from Settings or a cloud project's organization */}
+                <If when={!!orgPage()}>
+                  <OrgScreen />
                 </If>
               </View>
             </>

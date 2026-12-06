@@ -1,21 +1,25 @@
-// Organizations in Settings → 账号 (docs/decisions/hub.md#organizations): a space several people share on MOGA Hub.
-// The list of one's organizations (hub_orgs), making one (hub_org_create), and the one opened under its row: its
-// members and their roles, inviting by email and taking an invitation back, removing someone, leaving, deleting.
+// Organizations (docs/decisions/hub.md#organizations): a space several people share on MOGA Hub. Settings → 账号 lists
+// one's organizations (hub_orgs) and makes one (hub_org_create); a row opens the organization's page (org-page.tsx),
+// whose members part is here: the members and their roles, inviting by email and taking an invitation back, removing
+// someone, leaving, deleting.
 // What a person may do follows their role: admins and the owner invite, remove and change roles; the owner hands it
 // on and deletes it.
 import { computed, signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
+import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { ListCard, ListRow } from '../ui/list';
 import { op } from '../api';
 import { tell, tellError } from '../store';
 import { size } from './imports';
+import { orgPage } from './org-page-open';
+import { settingsOpen } from './settings-open';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
 export type OrgCard = { id: string; name: string; role: OrgRole; seats: number; members: number; used: number; quota: number };
-type Org = {
+export type Org = {
   id: string;
   name: string;
   owner: string;
@@ -37,11 +41,12 @@ export const loadOrgs = () =>
 /** An organization's name by its id, for a project or package it owns. */
 export const orgName = (id: string | undefined) => myOrgs()?.find((o) => o.id === id)?.name;
 
-const open = signal<Org | null>(null);
+/** The organization whose page is showing, as hub_org read it (null: not read yet). */
+export const shown = signal<Org | null>(null);
 const newName = signal('');
 const email = signal('');
 const busy = signal('');
-const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
+export const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
 
 async function act<T>(key: string, run: () => Promise<T>, done?: (r: T) => string) {
   busy.set(key);
@@ -56,26 +61,34 @@ async function act<T>(key: string, run: () => Promise<T>, done?: (r: T) => strin
   }
 }
 
-const show = async (id: string) => {
+/** Opens an organization's page, over Settings or the start screen. */
+export const openOrg = (id: string) => {
+  settingsOpen.set(false);
+  orgPage.set(id);
+};
+/** Reads an organization again for its page. */
+export const readOrg = async (id: string) => {
   const o = await act(`open-${id}`, () => op<Org>('hub_org', { id }));
-  if (o) open.set(o);
+  if (o && orgPage() === id) shown.set(o);
 };
 const refresh = (o: Org | { left: string } | { deleted: true } | undefined) => {
-  if (o && 'members' in o) open.set(o);
-  else open.set(null);
+  if (o && 'members' in o) shown.set(o);
+  // left or deleted: its page has nothing to show
+  else {
+    shown.set(null);
+    orgPage.set(null);
+  }
   void loadOrgs();
 };
 
-function Detail(props: { o: Org; me: string | undefined }) {
+/** An organization's members and what one may do with them: its page's 成员. */
+export function OrgMembers(props: { o: Org; me: string | undefined }) {
   const o = () => props.o;
   const me = () => o().members.find((m) => m.id === props.me);
   const admin = () => me()?.role === 'owner' || me()?.role === 'admin';
   const roleName = (r: OrgRole) => tr(`orgs.role_${r}`);
   return (
-    <View class="gap-(--space-3) rounded-b-(--radius-lg) bg-surface-container-high p-(--space-3)" testID={`org-detail-${o().id}`}>
-      <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-        {tr('orgs.seats_line', { taken: o().taken, seats: o().seats, used: bytes(o().used), quota: bytes(o().quota) })}
-      </Text>
+    <View class="gap-(--space-3)" testID={`org-detail-${o().id}`}>
       <ListCard testID={`org-members-${o().id}`}>
         {o().members.map((m, k, all) => (
           <ListRow
@@ -84,7 +97,6 @@ function Detail(props: { o: Org; me: string | undefined }) {
             icon="user"
             headline={m.name}
             supporting={m.email ?? undefined}
-            fill="highest"
             testID={`org-member-${m.id}`}
             chips={<Chip label={roleName(m.role)} icon={m.role === 'member' ? 'user' : 'key-round'} testID={`org-role-${m.id}`} />}
             trailing={
@@ -129,7 +141,6 @@ function Detail(props: { o: Org; me: string | undefined }) {
             headline={i.email}
             supporting={tr('orgs.invited')}
             dim
-            fill="highest"
             testID={`org-invitation-${i.email}`}
             trailing={
               admin() ? (
@@ -232,13 +243,11 @@ export function OrgsSection(props: { me: string | undefined; Row: (p: { title: s
                     used: bytes(c.used),
                     quota: bytes(c.quota),
                   })}
-                  selected={open()?.id === c.id}
-                  joined={open()?.id === c.id}
                   fill="highest"
-                  onPress={() => (open()?.id === c.id ? open.set(null) : void show(c.id))}
+                  trailing={<Icon name="chevron-right" size={20} tone="muted-foreground" />}
+                  onPress={() => openOrg(c.id)}
                   testID={`org-${c.id}`}
                 />
-                {open()?.id === c.id ? <Detail o={open()!} me={props.me} /> : null}
               </View>
             ))}
           </View>
@@ -262,8 +271,8 @@ export function OrgsSection(props: { me: string | undefined; Row: (p: { title: s
               ).then((o) => {
                 if (!o) return;
                 newName.set('');
-                open.set(o);
                 void loadOrgs();
+                openOrg(o.id);
               })
             }
             testID="org-create"

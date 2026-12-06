@@ -696,7 +696,8 @@ export async function setProfile(o: { name?: string; avatar?: Uint8Array | null 
 }
 
 /** What the signed-in person published, with imports and the projects that imported each. */
-export const myPackages = () => call<{ packages: HubCard[] }>('/v1/me/packages', { headers: authed() });
+export const myPackages = (space?: string) =>
+  call<{ packages: HubCard[] }>(`/v1/me/packages${space ? `?space=${encodeURIComponent(space)}` : ''}`, { headers: authed() });
 
 export type HubFavorite = {
   name: string;

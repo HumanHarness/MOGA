@@ -124,8 +124,12 @@ export const ORG_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       "Move this project's cloud project to another space: an organization of yours (org_…, hub_orgs), whose members then open, save and live-sync it, or back to your own (your user id, hub_me). Its files are counted in that space instead; refused when they would leave it over its quota. Taking a project out of an organization needs its admin.",
-    input: { type: 'object', required: ['space'], properties: { space: { type: 'string' } } },
+    input: {
+      type: 'object',
+      required: ['space'],
+      properties: { space: { type: 'string' }, id: { type: 'string', description: "A cloud project's id (cloud_projects), instead of this project's" } },
+    },
     positional: ['space'],
-    run: (ctx, i) => cloudMove(ctx.project.dir, i.space),
+    run: (ctx, i) => cloudMove(ctx.project.dir, i.space, i.id),
   },
 ];

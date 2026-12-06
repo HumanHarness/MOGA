@@ -570,10 +570,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_mine',
     fr: 'FR1',
     description:
-      'What you published on MOGA Hub, newest first, each with imports (downloads, once per IP a day), module_loads (loads as ES modules from web pages) and projects (how many different projects imported it). Needs hub_sign_in.',
-    input: { type: 'object', properties: {} },
-    run: async (ctx) => {
-      const r = await hub.myPackages();
+      'What you published on MOGA Hub, newest first, each with imports (downloads, once per IP a day), module_loads (loads as ES modules from web pages) and projects (how many different projects imported it). space: an organization of yours (hub_orgs), for its packages instead. Needs hub_sign_in.',
+    input: { type: 'object', properties: { space: { type: 'string', description: 'An organization of yours (org_...)' } } },
+    run: async (ctx, i) => {
+      const r = await hub.myPackages(i.space);
       // local: this project has the component under its tag, so hub_update can publish its next version from here
       const here = new Set(folders(ctx.project));
       return {
