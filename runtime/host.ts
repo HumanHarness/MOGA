@@ -13,6 +13,8 @@
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
+//   → { type: "volume", volume }                             how loud its sounds are heard, 0–1 (0: muted), at once;
+//                                                            the app's listening volume, never in a render
 //   → { type: "hit", t, region: { x, y, w, h }, to?, path? } ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
 //                                                            the layers the region picks at t (touched; whole, for one the
 //                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
@@ -40,7 +42,7 @@
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
-import { handSoundTo } from './sound.ts';
+import { handSoundTo, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
@@ -87,6 +89,8 @@ type Msg = {
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
   seq?: number;
   tokens?: any;
+  /** volume: how loud the sounds are heard, 0–1. */
+  volume?: number;
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 /** The name web/src/stage.ts gives the stage frames it makes. */
@@ -423,6 +427,7 @@ function playVideo(from: number) {
 }
 
 async function handle(m: Msg) {
+  if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src, m.seq);
   if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
   if (video && m.type === 'pause') {

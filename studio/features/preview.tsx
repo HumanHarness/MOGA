@@ -51,6 +51,7 @@ import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
+import { PlayOptions } from './play-options';
 import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -77,7 +78,6 @@ import {
   stageHtml,
   stageSrc,
   trace,
-  looping,
   type Picked,
 } from './preview-stage';
 const regionNow = scoped<Record<string, Region>>({});
@@ -771,14 +771,8 @@ export function PreviewPane() {
                       testID="play"
                     />
                     <Clock jump={jump()} onJump={jump.set} />
-                    {/* off: playing stops at the end; on: it starts again from the beginning */}
-                    <IconButton
-                      icon="repeat"
-                      label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
-                      variant={looping() ? 'tonal' : 'standard'}
-                      onPress={() => looping.set(!looping())}
-                      testID="loop"
-                    />
+                    {/* looping, and how loud it is heard here (never what is exported) */}
+                    <PlayOptions />
                     {/* the compositions that use this one: up a level, to the element that shows it (in an element's own tab, the composition holding it) */}
                     <If when={composition()}>
                       <UsedIn />

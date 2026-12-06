@@ -4,6 +4,7 @@
 // silent there while a sound in the library played. The app's own AudioContext is let run by the person's first tap
 // or key here (`unlock`), and the stage hands it the sounds when it plays (runtime/host.ts "sound"), each a voice on
 // the stage's clock, which it keeps (runtime/sound.ts). The desktop's stage plays its own sound and never hands any.
+// Either way they go out through the listening volume (volume.tsx): here one gain, in the stage its own.
 
 /** As runtime/sound.ts Voice: a sound on the play clock (seconds since it started at the playhead). */
 type Voice = { url: string; start: number; skip: number; len?: number; fade: [number, number][]; gain: [number, number][] };
@@ -12,6 +13,9 @@ export type SoundMsg = { voices?: Voice[]; at?: number; stop?: boolean };
 let audio: AudioContext | null = null;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 let playing: AudioBufferSourceNode[] = [];
+/** The listening volume's gain, between the voices and the speakers, and its level (0–1). */
+let out: GainNode | null = null;
+let level = 1;
 /** Counts the hand-offs, so one stopped while its files were loading never starts. */
 let gen = 0;
 
@@ -30,6 +34,21 @@ function unlock() {
 }
 
 if (can()) for (const e of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(e, unlock, { capture: true, passive: true });
+
+/** Sets how loud the handed sounds are heard (0 mutes them), at once, those playing included. */
+export function setHandedVolume(v: number) {
+  level = v;
+  out?.gain.setTargetAtTime(level, out.context.currentTime, 0.015);
+}
+
+function outOf(ctx: AudioContext) {
+  if (!out) {
+    out = ctx.createGain();
+    out.gain.value = level;
+    out.connect(ctx.destination);
+  }
+  return out;
+}
 
 /** A stage's "sound" message: plays its voices, in step with its clock, or stops them. */
 export function onStageSound(m: SoundMsg) {
@@ -51,7 +70,7 @@ export function onStageSound(m: SoundMsg) {
     const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
     const clock = ctx.currentTime - (Date.now() - at) / 1000 - late;
     m.voices!.forEach((v, i) => {
-      const src = bufs[i] && sing(ctx, v, bufs[i], clock);
+      const src = bufs[i] && sing(ctx, v, bufs[i], clock, outOf(ctx));
       if (src) playing.push(src);
     });
   });
@@ -77,8 +96,8 @@ function load(ctx: AudioContext, url: string) {
 }
 
 /** runtime/sound.ts sing (the Studio takes nothing from the stage's code): plays a voice whose play clock started at
- * `clock` (this context's time), from where it is now. */
-function sing(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, clock: number): AudioBufferSourceNode | null {
+ * `clock` (this context's time), from where it is now, out through `out`. */
+function sing(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, clock: number, out: AudioNode): AudioBufferSourceNode | null {
   const late = Math.max(0, ctx.currentTime - (clock + v.start));
   const skip = v.skip + late;
   const len = Math.min((v.len ?? Infinity) - late, buf.duration - skip);
@@ -93,7 +112,7 @@ function sing(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, clock: number):
     for (const [t, l] of points) if (clock + t > from) g.gain.linearRampToValueAtTime(l, clock + t);
     node = node.connect(g);
   }
-  node.connect(ctx.destination);
+  node.connect(out);
   src.start(from, skip, len);
   return src;
 }
