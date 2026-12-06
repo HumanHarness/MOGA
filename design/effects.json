@@ -26,6 +26,7 @@
   "studio/features/online.tsx": 2,
   "studio/features/palette-results.tsx": 2,
   "studio/features/palette.tsx": 6,
+  "studio/features/phone.tsx": 1,
   "studio/features/plugins.tsx": 1,
   "studio/features/preview.tsx": 1,
   "studio/features/providers.tsx": 2,
