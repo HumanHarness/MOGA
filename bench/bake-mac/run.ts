@@ -21,7 +21,9 @@ const arg = (k: string, d: string) => {
   const i = process.argv.indexOf(`--${k}`);
   return i > 0 ? process.argv[i + 1]! : d;
 };
-const project = path.resolve(REPO, arg('project', 'examples/sample'));
+// a copy: opening a project may bring its files up to date, and the bench never changes the repo
+const project = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-mac-project-'));
+fs.cpSync(path.resolve(REPO, arg('project', 'examples/sample')), project, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
 const composition = arg('composition', 'moga-promo');
 const ctx = createContext(project);
 const c = ctx.project.compiled({ composition });

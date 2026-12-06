@@ -119,3 +119,72 @@ It is its own thing beside the pick (`subject` in `studio/features/feedback.ts`)
 Costs: a comment meant for two elements on the frame is made by picking them first (a click each); 批注 no longer gathers them.
 
 Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, and no element at the root).
+
+## 8. Baked frames: the whole film, made ahead on the device, heaviest and nearest first
+
+<a id="baked-frames"></a>
+_Proposed 2026-12-06; supersedes #490's draft (lossless zstd frames). Measured on a MacBook Air M3 and in the cloud
+(no GPU), on `moga-promo` 42–46 s (240 frames, 1080p60) and five stress stretches (`scripts/stress-project.ts`)._
+
+**Need.** The preview plays a film at its own frame rate (60 for a 1080p60 film), on the device, after the first time
+everywhere, without the Studio's own UI ever waiting. Baking is never shipped in a project: each device makes its own,
+in its own cache, when it is quiet (`studio/background.ts`), and drops it when an edit changes a frame's key.
+
+**Order.** Every frame of the film is baked in the end. What goes first:
+
+1. frames just ahead of the playhead that this device cannot paint live at the film's rate (a frame that took longer
+   than 1000 / fps ms when it was last painted here);
+2. the other stretches it cannot paint live, nearest the playhead first;
+3. everything else, outward from the playhead, until the film is done.
+
+**Store: hardware video segments.** One HEVC (H.264 where HEVC is missing) segment per second of film, 4:2:0, one GOP,
+about 10–20 Mbit/s, encoded and decoded by the platform (VideoToolbox, Media Foundation, WebCodecs). Measured:
+
+| per 1080p frame, worst frame against the captured one | size     | worst PSNR | encode  | decode   |
+| ----------------------------------------------------- | -------- | ---------- | ------- | -------- |
+| zstd-1 bands, lossless (WeftCut's L2)                 | 37–1956K | lossless   | 4–25 ms | 11–17 ms |
+| JPEG q97 4:2:0 (#531's)                               | 58–581K  | 31.6 dB    |         | 10–47 ms |
+| HEVC 4:2:0 20 Mbit/s, VideoToolbox (M3)               | 26K      | 47.3 dB    | 170 fps | 240 fps  |
+| HEVC 4:2:0 10 Mbit/s, VideoToolbox (M3)               | 15K      | 45.3 dB    | 162 fps | 240 fps  |
+
+- A frame's picture is "visually lossless" (decided 2026-12-06 on side-by-side crops): 4:2:0 is accepted, though
+  saturated edges measure 41–42 dB and a 4K test pattern 31 dB. VideoToolbox on the M3 cannot encode 4:4:4 (its rext
+  profile gives 4:2:2 10-bit, no better here).
+- The whole 94 s film is about 85–150 MB, against 550–600 MB as JPEG or zstd.
+- Jumping to any frame in the app's process (AVFoundation, a fresh decode from the keyframe): 20 ms p50, 27 ms p95.
+  A player that keeps its decoder steps on without decoding again; to be measured in the real component.
+- JPEG 4:2:0 at q97 misses 45 dB on colourful detail (41.4 dB on a depth-of-field wall); #531's frames move to the
+  segments.
+
+**Capture (desktop): WKWebView, one per helper process, no waiting for the screen.** Each frame is painted with
+`renderFrameIndex(n)`, proved by a marker row and read back with `takeSnapshot` at full size (no screenshot):
+
+| capture on a MacBook Air M3 | waiting 2 animation frames | not waiting |
+| --------------------------- | -------------------------- | ----------- |
+| 1 view                      | 28 fps                     | 62 fps      |
+| 4 views in one process      | 59 fps                     | 98 fps      |
+| 4 processes, one view each  | 104 fps                    | **119 fps** |
+| 8 processes                 | 109 fps                    | 105 fps     |
+
+Not waiting gives the same pixels (240 of 240 frames identical, largest channel difference 0). Views in one process
+share its main thread (held up to 210 ms with four), so each view gets a process of its own; four is the M3's best.
+The pipeline is about 2× real time end to end (the capture is the bottleneck): the sample's 94 s in under a minute.
+The views must stay on screen (WebKit stops painting a covered view): small windows now, an occlusion switch to come.
+Windows (WebView2 with Windows.Graphics.Capture) is not measured yet.
+
+**The iPad (web).** No capture runs in the page (it would hold the UI), and WebKit has no HTML-in-Canvas yet, so the
+iPad paints live (decision of 2026-12-05: drop frames, never crash) and plays baked segments only where a desktop made
+them. Its WebKit plays 1080p60 HEVC and H.264 segments at 60 fps in Playwright's iPad profile (0 dropped frames).
+
+**Key.** A frame's key is `bakeFrameKeyer` (`core/bake-key.ts`, the render cache's `frameKeyer`); a segment is valid
+while every frame in it keeps its key, so an edit re-bakes only the seconds it touched.
+
+**Cache.** Files in the project's cache directory, beside the render cache; least recently used out, down to 90 % of a
+budget (10 % of the disk, 4–64 GiB); the open composition's current segments go last.
+
+**The module.** One owner per platform runs the queue (current > ahead > background): `want(range, priority)`,
+`show(n)`, `pause()`. On the desktop it is a helper process the app starts (the capture processes, the encoder, the
+files), and a native component laid over the stage shows the decoded frame (nsh native components, no JavaScript on the
+way). The stage only asks `show(n)` before it paints and hides the picture on any live draw.
+
+Benches: `bench/bake-mac/run.ts` (capture modes, encode, PSNR, decode, seek; macOS), `scripts/stress-project.ts`.
