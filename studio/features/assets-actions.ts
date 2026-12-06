@@ -11,6 +11,7 @@ import { afterYes } from '../ui/ask';
 import { RENAMED, renameItem } from './rename-item';
 import { copy } from './copy';
 import { dropGone } from './drop-gone';
+import { missingFiles, openMissing, refetch, relink } from './missing';
 import type { Gone } from './tabs-gone';
 import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
@@ -68,6 +69,8 @@ export function openComing(j: { path?: string }) {
 }
 export function open(r: Row) {
   if (r.project) return void importRow(r);
+  // a file that is not there opens the list of missing files, at it
+  if (r.missing) return openMissing(r.missing.src);
   if (!opens(r)) return cite(r);
   if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
@@ -134,7 +137,12 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   const rows = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [r];
   const many = rows.length > 1;
   const out: (MenuEntry | false)[] = [];
-  if (!many && opens(r)) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
+  const lost = !many && r.missing ? missingFiles().find((m) => m.src === r.missing!.src) : undefined;
+  if (lost) {
+    out.push({ label: tr('missing.relink'), icon: 'link', onSelect: () => void relink(lost), testID: `menu-relink-${r.name}` });
+    if (lost.from) out.push({ label: tr('missing.refetch'), icon: 'download', onSelect: () => void refetch(lost), testID: `menu-refetch-${r.name}` });
+  }
+  if (!many && opens(r) && !r.missing) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
     out.push({
