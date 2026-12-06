@@ -23,16 +23,17 @@ VARIABLES
   shadow,   \* per copy: the room's value as this copy last heard it (LiveSync.shadow)
   local,    \* per copy: the value on this copy's disk
   waiting,  \* per copy: a change sent, its answer not heard yet (LiveSync.waiting)
+  sent,     \* per copy: the value that change carries (LiveSync.sent)
   edits, drops
 
-vars == <<files, rev, waits, up, down, joined, shadow, local, waiting, edits, drops>>
+vars == <<files, rev, waits, up, down, joined, shadow, local, waiting, sent, edits, drops>>
 
 Init ==
   /\ files = 0 /\ rev = 0 /\ waits = <<>>
   /\ up = [c \in Copies |-> <<>>] /\ down = [c \in Copies |-> <<>>]
   /\ joined = [c \in Copies |-> TRUE]
   /\ shadow = [c \in Copies |-> 0] /\ local = [c \in Copies |-> 0]
-  /\ waiting = [c \in Copies |-> FALSE]
+  /\ waiting = [c \in Copies |-> FALSE] /\ sent = [c \in Copies |-> 0]
   /\ edits = 0 /\ drops = 0
 
 Applied(r, v, by) == [t |-> "applied", rev |-> r, v |-> v, by |-> by]
@@ -45,13 +46,13 @@ Broadcast(m) == [c \in Copies |-> IF joined[c] THEN Append(down[c], m) ELSE down
 Edit(c, v) ==
   /\ edits < MaxEdits /\ v # local[c]
   /\ local' = [local EXCEPT ![c] = v] /\ edits' = edits + 1
-  /\ UNCHANGED <<files, rev, waits, up, down, joined, shadow, waiting, drops>>
+  /\ UNCHANGED <<files, rev, waits, up, down, joined, shadow, waiting, sent, drops>>
 
 \* LiveSync.flush: what differs from the shadow, one change at a time
 Flush(c) ==
   /\ joined[c] /\ ~waiting[c] /\ local[c] # shadow[c]
   /\ up' = [up EXCEPT ![c] = Append(@, local[c])]
-  /\ waiting' = [waiting EXCEPT ![c] = TRUE]
+  /\ waiting' = [waiting EXCEPT ![c] = TRUE] /\ sent' = [sent EXCEPT ![c] = local[c]]
   /\ UNCHANGED <<files, rev, waits, down, joined, shadow, local, edits, drops>>
 
 \* RoomCore "change", start to end
@@ -62,7 +63,7 @@ Take(c) ==
        /\ files' = v
        /\ rev' = rev + 1
        /\ down' = Broadcast(Applied(rev + 1, v, c))
-  /\ UNCHANGED <<waits, joined, shadow, local, waiting, edits, drops>>
+  /\ UNCHANGED <<waits, joined, shadow, local, waiting, sent, edits, drops>>
 
 \* RoomCore "change" with media, before: the files change, then bytes() is awaited
 TakeMedia(c) ==
@@ -71,7 +72,7 @@ TakeMedia(c) ==
        /\ up' = [up EXCEPT ![c] = Tail(@)]
        /\ files' = v
        /\ waits' = Append(waits, [v |-> v, by |-> c])
-  /\ UNCHANGED <<rev, down, joined, shadow, local, waiting, edits, drops>>
+  /\ UNCHANGED <<rev, down, joined, shadow, local, waiting, sent, edits, drops>>
 
 \* ... and bytes() answers: the revision, the broadcast
 Number(i) ==
@@ -80,7 +81,7 @@ Number(i) ==
        /\ rev' = rev + 1
        /\ down' = Broadcast(Applied(rev + 1, w.v, w.by))
        /\ waits' = [j \in 1..Len(waits) - 1 |-> IF j < i THEN waits[j] ELSE waits[j + 1]]
-  /\ UNCHANGED <<files, up, joined, shadow, local, waiting, edits, drops>>
+  /\ UNCHANGED <<files, up, joined, shadow, local, waiting, sent, edits, drops>>
 
 \* LiveSync.receive: "applied" (applyRemote) and "state"
 Hear(c) ==
@@ -88,10 +89,13 @@ Hear(c) ==
   /\ LET m == Head(down[c]) IN
        /\ down' = [down EXCEPT ![c] = Tail(@)]
        /\ shadow' = [shadow EXCEPT ![c] = m.v]
-       \* what this copy changed and has not heard back stays on top (its own change answered is already on disk)
-       /\ local' = [local EXCEPT ![c] = IF local[c] # shadow[c] THEN local[c] ELSE m.v]
+       \* what this copy changed since its change on its way was sent (an undo of it, too) stays on top, and so does
+       \* that change until the room answers it; "state" measures from the shadow (the change may or may not be in it)
+       /\ LET pending == m.t = "applied" /\ waiting[c] /\ m.by # c
+               base == IF m.t = "applied" /\ waiting[c] THEN sent[c] ELSE shadow[c]
+           IN local' = [local EXCEPT ![c] = IF local[c] # base \/ pending THEN local[c] ELSE m.v]
        /\ waiting' = [waiting EXCEPT ![c] = IF m.t = "state" \/ m.by = c THEN FALSE ELSE @]
-  /\ UNCHANGED <<files, rev, waits, up, joined, edits, drops>>
+  /\ UNCHANGED <<files, rev, waits, up, joined, sent, edits, drops>>
 
 \* the network drops a copy's socket: what was on its way either way is lost
 Drop(c) ==
@@ -99,14 +103,14 @@ Drop(c) ==
   /\ joined' = [joined EXCEPT ![c] = FALSE]
   /\ up' = [up EXCEPT ![c] = <<>>] /\ down' = [down EXCEPT ![c] = <<>>]
   /\ drops' = drops + 1
-  /\ UNCHANGED <<files, rev, waits, shadow, local, waiting, edits>>
+  /\ UNCHANGED <<files, rev, waits, shadow, local, waiting, sent, edits>>
 
 \* the copy is back: hello, and the room sends its project (RoomCore.join, "state")
 Back(c) ==
   /\ ~joined[c]
   /\ joined' = [joined EXCEPT ![c] = TRUE]
   /\ down' = [down EXCEPT ![c] = <<State(rev, files)>>]
-  /\ UNCHANGED <<files, rev, waits, up, shadow, local, waiting, edits, drops>>
+  /\ UNCHANGED <<files, rev, waits, up, shadow, local, waiting, sent, edits, drops>>
 
 Next ==
   \/ \E c \in Copies, v \in Values : Edit(c, v)
