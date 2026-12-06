@@ -44,6 +44,7 @@ import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { PreviewQuality } from './preview-quality-menu';
+import { BufferNote } from './bake-bar';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
@@ -690,6 +691,7 @@ export function PreviewPane() {
       <Toolbar />
       <CopyNote />
       <MediaNote />
+      <BufferNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>
