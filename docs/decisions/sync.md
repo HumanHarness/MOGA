@@ -56,6 +56,23 @@ A copy that loses the room keeps editing; its changes queue in order. On reconne
 
 Why: replaying operations per property needs no merge of files, so there is never the auto-sync conflict that opens two copies side by side.
 
+<a id="reconnect"></a>
+
+## Reconnect: the room says whether it applied the change on its way
+
+A copy sends one change at a time and waits for the room's answer. When the socket drops in between, the room may or may not have applied that change, and the copy used to forget it on the hello's answer: it measured what changed here from the room's files alone. So an undo of the change made in that window was overwritten by it, a change the room had applied was sent again over a later change from another copy, and a message still on its way on the dropped socket could land after the copy had moved on.
+
+Now:
+
+- **A copy has an id for as long as it runs and numbers its changes.** Its hello says both (`copy`, `seq`: the last number it gave). The room names the copy by its id, not by its socket, unless someone else signed in with that id.
+- **The room keeps, per copy id, the last number it applied** (`s:<id>` in the room's storage, written in the same write as the change), so it outlasts the room's restarts. An id not heard of for 30 days is let go.
+- **The hello's answer (`state` or `catchup`) says that number (`last`).** Then the room fences every number up to the hello's `seq`. A change with a number at or below the fence is ignored: a resend, or a message still on its way on a socket the copy gave up.
+- **The copy's link is one state machine** (`ops/live-copy.ts` `Link`: connecting, catching, idle, uploading, sending, offline, error, with the moves allowed from each in `LINK`). A change on its way when the socket drops is _unsure_ until the answer comes. If it was applied, it is in what the room sent, and what changed here is measured from the room's files with it (an undo of it counts as a change). If not, it never will be, and what is still on disk is measured again and sent.
+- **Mixed versions.** A copy from before sends no id: the room names it by its socket and keeps no number, as before. A room from before ignores the id and answers without `last`: the new copy measures from the room's files alone, as before. Neither side breaks; the protection holds only when both are new.
+- **Not covered: a copy that quits with a change on its way.** The id and number live only in memory, so a restarted app is a new copy that measures from its kept shadow, as before.
+
+Checked for every order in a small model (`formal/sync/Room.tla`): `Reconnect.cfg`, the code before, breaks `Once` (and `Kept`, checked alone). `Room.cfg`, the code, keeps `Agree`, `Kept`, `Once` and `Knows`. The real code is tested in `test/live-sync-order.test.ts`: a drop before the room applied the change, a drop after it applied it but before the answer arrived (with an undo, a later change from another copy, and a room restart), and a resend.
+
 <a id="undo"></a>
 
 ## Undo is per copy

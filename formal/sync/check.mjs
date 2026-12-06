@@ -7,11 +7,15 @@ const here = path.dirname(new URL(import.meta.url).pathname);
 
 /** What each config gives on the code as it is at the sync commit (see .agents/skills/verify-live-sync). */
 const EXPECT = {
-  // the code: the room answers one message at a time (RoomCore.receive, Room.webSocketMessage); three copies, any
-  // order of edits, sends, answers, a dropped socket and its hello: every copy ends agreeing with the room
+  // the code: the room answers one message at a time (RoomCore.receive, Room.webSocketMessage), copies have ids and
+  // number their changes, the room keeps the last number per id; three copies, any order of edits, sends, answers, a
+  // dropped socket (what it carried may still arrive) and its hello: every copy ends agreeing with the room (Agree), no
+  // change made here is overwritten nor kept once applied (Kept), none is applied twice (Once)
   Room: 'pass',
   // before: a change with media took its revision after awaiting bytes(), and a later change could go first
   Before: 'Agree violated',
+  // before: a copy was named by its socket, and a dropped socket's change on its way was forgotten on hello
+  Reconnect: 'Kept or Once violated',
 };
 
 check(here, 'Room', EXPECT);

@@ -105,6 +105,7 @@
         "ops/cloud-sync.ts",
         "ops/live-sync.ts",
         "ops/live-copy.ts",
+        "ops/live-link.ts",
         "ops/sync-kinds.ts",
         "core/sync-patch.ts",
         "ops/download.ts",
