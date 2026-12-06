@@ -3,16 +3,16 @@
 // segment named by the keys of its frames (core/bake-key.ts), so an edit re-bakes only the seconds it touched; they live
 // in out/baked/, the project's cache, never in what it shares. out/baked/index.json lists the segments there are.
 // On a Mac the encoder is VideoToolbox (the media engine, not the CPU); elsewhere x264. Part of the operation registry.
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
-import type { Operation } from "../operation.ts";
-import type { Context } from "../context.ts";
-import type { Compiled } from "../../core/types.ts";
-import { capture, stopCapture } from "../capture-mac.ts";
-import { bakeSeconds, bakeSegmentKeyer } from "../../core/bake-key.ts";
-import { S } from "./inputs.ts";
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import type { Operation } from '../operation.ts';
+import type { Context } from '../context.ts';
+import type { Compiled } from '../../core/types.ts';
+import { capture, stopCapture } from '../capture-mac.ts';
+import { bakeSeconds, bakeSegmentKeyer } from '../../core/bake-key.ts';
+import { S } from './inputs.ts';
 
 let hevc: boolean | null = null;
 /** The encoder's arguments for frames of `pixels`: HEVC from VideoToolbox on a Mac (every Mac that runs the app decodes
@@ -21,17 +21,11 @@ let hevc: boolean | null = null;
  * decodes. */
 function encodeArgs(pixels: number): string[] {
   if (hevc === null) {
-    const list =
-      spawnSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" })
-        .stdout ?? "";
-    hevc = process.platform === "darwin" && list.includes("hevc_videotoolbox");
+    const list = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout ?? '';
+    hevc = process.platform === 'darwin' && list.includes('hevc_videotoolbox');
   }
-  const rate =
-    process.env.MOGA_BAKE_RATE ??
-    `${Math.max(1000, Math.round((12000 * pixels) / (1920 * 1080)))}k`;
-  return hevc
-    ? ["-c:v", "hevc_videotoolbox", "-b:v", rate, "-tag:v", "hvc1"]
-    : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "12"];
+  const rate = process.env.MOGA_BAKE_RATE ?? `${Math.max(1000, Math.round((12000 * pixels) / (1920 * 1080)))}k`;
+  return hevc ? ['-c:v', 'hevc_videotoolbox', '-b:v', rate, '-tag:v', 'hvc1'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12'];
 }
 
 /** Encodes a second's frames, of `pixels` each, into one video at `out`, without holding up the server meanwhile:
@@ -45,37 +39,21 @@ function encode(
   signal: AbortSignal | undefined,
   feed: (write: (b: Buffer) => Promise<void>) => Promise<void>,
 ): Promise<void> {
-  const args = ["-v", "error", "-y", ...input, ...encodeArgs(pixels)];
-  args.push(
-    "-pix_fmt",
-    "yuv420p",
-    "-g",
-    String(fps),
-    "-an",
-    "-movflags",
-    "+faststart",
-    "-f",
-    "mp4",
-    out,
-  );
+  const args = ['-v', 'error', '-y', ...input, ...encodeArgs(pixels)];
+  args.push('-pix_fmt', 'yuv420p', '-g', String(fps), '-an', '-movflags', '+faststart', '-f', 'mp4', out);
   return new Promise((resolve, reject) => {
-    const ff = spawn("ffmpeg", args, {
-      stdio: ["pipe", "ignore", "pipe"],
+    const ff = spawn('ffmpeg', args, {
+      stdio: ['pipe', 'ignore', 'pipe'],
       signal,
     });
-    let err = "";
-    ff.stderr.on("data", (d) => (err += d));
-    ff.on("error", reject);
-    ff.on("close", (code) =>
-      code === 0
-        ? resolve()
-        : reject(new Error(err.trim().split("\n").at(-1) || `exit ${code}`)),
-    );
+    let err = '';
+    ff.stderr.on('data', (d) => (err += d));
+    ff.on('error', reject);
+    ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`))));
     // EPIPE when ffmpeg ends early: its exit says why
-    ff.stdin.on("error", () => {});
+    ff.stdin.on('error', () => {});
     const write = async (b: Buffer) => {
-      if (!ff.stdin.write(b))
-        await new Promise((r) => ff.stdin.once("drain", r));
+      if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r));
     };
     feed(write).then(
       () => ff.stdin.end(),
@@ -119,23 +97,11 @@ async function bakeCaptured(
   });
   const url = `${await ctx.renderer.stage()}/runtime/stage.html?${q}`;
   const frames = Array.from({ length: to - from }, (_, k) => from + k);
-  const input = [
-    "-f",
-    "rawvideo",
-    "-pix_fmt",
-    "rgba",
-    "-s",
-    `${W}x${H}`,
-    "-framerate",
-    String(fps),
-    "-i",
-    "-",
-  ];
+  const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
   try {
     await encode(input, W * H, fps, out, ctx.signal, (write) =>
       cap.frames(url, W, H, how.scale !== 1, frames, (n, w, h, px) => {
-        if (w !== W || h !== H)
-          throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
+        if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
         return write(px);
       }),
     );
@@ -156,7 +122,7 @@ const BUDGET = 1 << 30;
 export function prune(dir: string, keep: Set<string>, budget = BUDGET) {
   const all = fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith(".mp4"))
+    .filter((f) => f.endsWith('.mp4'))
     .map((f) => ({ f, ...fs.statSync(path.join(dir, f)) }))
     .sort((a, b) => a.mtimeMs - b.mtimeMs);
   let total = all.reduce((n, x) => n + x.size, 0);
@@ -172,62 +138,56 @@ export function prune(dir: string, keep: Set<string>, budget = BUDGET) {
 function writeIndex(dir: string) {
   const segments = fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith(".mp4"))
+    .filter((f) => f.endsWith('.mp4'))
     .map((f) => f.slice(0, -4))
     .sort();
-  fs.writeFileSync(
-    path.join(dir, "index.json"),
-    JSON.stringify({ version: 3, segments }) + "\n",
-  );
+  fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify({ version: 3, segments }) + '\n');
 }
 
 export const BAKE_OPERATIONS: Operation[] = [
   {
-    name: "bake",
+    name: 'bake',
     writes: true,
     idempotent: true,
-    fr: "FR4",
+    fr: 'FR4',
     description:
-      "Bake seconds of a composition for the preview: each second rendered frame-exact and kept as a video in out/baked/ that the preview plays instead of painting. Seconds already baked as the composition is now are kept. Without seconds, the whole film.",
+      'Bake seconds of a composition for the preview: each second rendered frame-exact and kept as a video in out/baked/ that the preview plays instead of painting. Seconds already baked as the composition is now are kept. Without seconds, the whole film.',
     input: {
-      type: "object",
-      required: ["composition"],
+      type: 'object',
+      required: ['composition'],
       properties: {
         composition: S.composition,
         theme: S.theme,
         seconds: {
-          type: "array",
-          items: { type: "integer", minimum: 0 },
-          description: "Which seconds (0 is the first)",
+          type: 'array',
+          items: { type: 'integer', minimum: 0 },
+          description: 'Which seconds (0 is the first)',
         },
         motion: {
-          type: "string",
-          enum: ["full", "fast", "off"],
+          type: 'string',
+          enum: ['full', 'fast', 'off'],
           description:
             "Motion blur as the preview draws it (full by default; fast leaves whole-frame layers unstreaked; off draws none). Only full bakes without the Mac's WebKit capture.",
         },
         scale: {
-          type: "number",
+          type: 'number',
           enum: [1, 0.5],
-          description:
-            "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
+          description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
       },
     },
-    positional: ["composition"],
+    positional: ['composition'],
     run: async (ctx, i) => {
       const t0 = Date.now();
       const c = ctx.project.compiled({ composition: i.composition });
-      const theme = i.theme ?? c.meta.theme ?? "light";
+      const theme = i.theme ?? c.meta.theme ?? 'light';
       const fps = Math.round(c.meta.fps);
-      const motion: string = i.motion ?? "full";
+      const motion: string = i.motion ?? 'full';
       const scale: number = i.scale === 0.5 ? 0.5 : 1;
       const segment = bakeSegmentKeyer(c, theme, motion, scale);
       const all = bakeSeconds(c);
-      const seconds: number[] = (
-        i.seconds ?? Array.from({ length: all }, (_, s) => s)
-      ).filter((s: number) => s < all);
-      const dir = path.join(ctx.outDir, "baked");
+      const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);
+      const dir = path.join(ctx.outDir, 'baked');
       fs.mkdirSync(dir, { recursive: true });
       const touched = new Set<string>();
       let skipped = 0,
@@ -249,21 +209,10 @@ export const BAKE_OPERATIONS: Operation[] = [
             to = Math.min(c.frames, from + fps);
           const tmp = `${file}.${process.pid}.part`;
           try {
-            if (
-              !(await bakeCaptured(
-                ctx,
-                c,
-                i.composition,
-                theme,
-                { motion, scale },
-                from,
-                to,
-                tmp,
-              ))
-            ) {
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale }, from, to, tmp))) {
               // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
               // seconds live
-              if (motion !== "full" || scale !== 1) {
+              if (motion !== 'full' || scale !== 1) {
                 skipped++;
                 continue;
               }
@@ -288,24 +237,14 @@ export const BAKE_OPERATIONS: Operation[] = [
                 ),
                 ctx.signal,
               );
-              await encode(
-                ["-f", "image2pipe", "-framerate", String(fps), "-i", "-"],
-                c.meta.width * c.meta.height,
-                fps,
-                tmp,
-                ctx.signal,
-                async (write) => {
-                  for (const f of r.files)
-                    await write(await fs.promises.readFile(f));
-                },
-              );
+              await encode(['-f', 'image2pipe', '-framerate', String(fps), '-i', '-'], c.meta.width * c.meta.height, fps, tmp, ctx.signal, async (write) => {
+                for (const f of r.files) await write(await fs.promises.readFile(f));
+              });
             }
           } catch (e) {
             fs.rmSync(tmp, { force: true });
             if (ctx.signal?.aborted) throw e;
-            throw new Error(
-              `bake: could not bake second ${s}: ${(e as Error).message}`,
-            );
+            throw new Error(`bake: could not bake second ${s}: ${(e as Error).message}`);
           }
           fs.renameSync(tmp, file);
           touched.add(path.basename(file));
