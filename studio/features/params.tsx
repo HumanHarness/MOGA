@@ -101,10 +101,6 @@ export const lookOf = (p: Params, name: string): Label => {
 /** The values that have keyframes, in the list's order. */
 export const keyed = (p: Params) => p.params.filter((x) => x.stops?.length);
 
-/** How the column's part lists the values: each value with its keyframes (attrs), or each keyframe with the values it
- * sets (keys). Kept on this device. */
-export type ParamsMode = 'attrs' | 'keys';
-export const paramsMode = signal<ParamsMode>('attrs');
 /** The value whose keyframes the play bar shows alone (its chip pressed); none: the row follows the value whose
  * keyframe is nearest the playhead. */
 export const keyFilter = signal<string | null>(null);
@@ -112,18 +108,16 @@ export const keyFilter = signal<string | null>(null);
 export const snapping = signal(true);
 /** The curve area under the play bar is open (curve-area.tsx). Kept on this device, closed at first. */
 export const curvesOpen = signal(false);
-const save = () => void Storage.setItem('moga.params', JSON.stringify({ mode: paramsMode(), snap: snapping(), curves: curvesOpen() })).catch(() => {});
+const save = () => void Storage.setItem('moga.params', JSON.stringify({ snap: snapping(), curves: curvesOpen() })).catch(() => {});
 void Storage.getItem('moga.params')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { mode?: string; snap?: boolean; curves?: boolean };
-    paramsMode.set(s.mode === 'keys' ? 'keys' : 'attrs');
+    const s = JSON.parse(v) as { snap?: boolean; curves?: boolean };
     snapping.set(s.snap !== false);
     curvesOpen.set(s.curves === true);
   })
   .catch(() => {});
-export function setParamsView(s: { mode?: ParamsMode; snap?: boolean; curves?: boolean }) {
-  if (s.mode) paramsMode.set(s.mode);
+export function setParamsView(s: { snap?: boolean; curves?: boolean }) {
   if (s.snap !== undefined) snapping.set(s.snap);
   if (s.curves !== undefined) curvesOpen.set(s.curves);
   save();

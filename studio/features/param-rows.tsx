@@ -1,11 +1,10 @@
 // The tab column's part for an element's own tab, under its tabs (where a composition's tab lists its elements): the
-// values it tunes (params.tsx), folded to its heading on a press, in one of two ways the person switches between.
-// 属性 (attrs): every value, those with keyframes and those without. A value with keyframes sets its keyframe at the
-// playhead (a new one where there is none); unfolded, it lists its keyframes, each a press away, with the curve into it.
-// A value without keyframes just sets where it rests (a colour changed, nothing moving), or its diamond starts keyframes
-// at the playhead. 关键帧 (keys): the keyframes A, B, C, each with how many values it sets; the one at the playhead
-// unfolds to those values, the others folded under it, where a value set adds it to that keyframe. Over both, a chip for
-// all and one per value with keyframes, in its colour: the play bar shows that value's keyframes alone.
+// values it tunes (params.tsx), folded to its heading on a press: every value, those with keyframes and those without.
+// A value with keyframes sets its keyframe at the playhead (a new one where there is none); unfolded, it lists its
+// keyframes, each a press away, with the curve into it. A value without keyframes just sets where it rests (a colour
+// changed, nothing moving), or its diamond starts keyframes at the playhead. Over them, a chip for all and one per value
+// with keyframes, in its colour: the play bar shows every keyframe, or that value's alone, and a press on one there
+// takes the playhead to it.
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -20,7 +19,6 @@ import { PARAM_LOOK } from '../ui/param-look';
 import { NumberField, Slider } from '../ui/scrub';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
-import { Segmented } from '../ui/tabs';
 import { colorOf, tokenList, tokenTitle } from './choices';
 import { seek } from './feedback';
 import { layerFocus } from './layer-focus';
@@ -36,9 +34,7 @@ import {
   lookOf,
   momentOf,
   params,
-  paramsMode,
   setParam,
-  setParamsView,
   shown,
   stopHere,
   type Param,
@@ -84,14 +80,13 @@ const EASES: { value: string; ease: unknown }[] = [
 const flat = (e: unknown) => JSON.stringify(e && typeof e === 'object' && 'bezier' in e ? (e as { bezier: unknown }).bezier : (e ?? [0.2, 0, 0, 1]));
 const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === flat(e))?.value ?? 'custom';
 
-/** One value's control, as its kind has it. `adds`: a value set adds a keyframe at the playhead. `id`: its test ids'
- * start (param-<name>). */
-export function Control(props: { p: Params; x: Param; composition: string; adds?: boolean; id?: string }) {
+/** One value's control, as its kind has it. `id`: its test ids' start (param-<name>). */
+export function Control(props: { p: Params; x: Param; composition: string; id?: string }) {
   const x = () => props.x;
   const v = () => shown(props.p, x());
   const id = () => props.id ?? `param-${x().name}`;
   const label = () => x().label;
-  const set = (n: unknown) => setParam(x(), n, { key: props.adds });
+  const set = (n: unknown) => setParam(x(), n);
   if (x().type === 'number') {
     const ranged = () => x().min !== undefined && x().max !== undefined;
     const num = () => Number(v()) || 0;
@@ -188,8 +183,8 @@ function StopLine(props: { p: Params; x: Param; s: Stop; first: boolean }) {
 }
 
 /** One value: its colour, name (and unit), how many keyframes it has (a press unfolds them), its keyframe diamond, and
- * its control under them. `adds`: a value set adds a keyframe at the playhead. */
-function ParamRow(props: { p: Params; x: Param; composition: string; adds?: boolean }) {
+ * its control under them. */
+function ParamRow(props: { p: Params; x: Param; composition: string }) {
   const x = () => props.x;
   const open = signal(false);
   const atKey = () => !!stopHere(props.p, x());
@@ -231,7 +226,7 @@ function ParamRow(props: { p: Params; x: Param; composition: string; adds?: bool
           />
         </If>
       </View>
-      <Control p={props.p} x={x()} composition={props.composition} adds={props.adds} />
+      <Control p={props.p} x={x()} composition={props.composition} />
       <If when={open() && n() > 0}>
         <View class="gap-(--space-1) pt-(--space-1)" testID={`param-stops-${x().name}`}>
           {x().stops!.map((s, i) => (
@@ -268,81 +263,6 @@ function Filters(props: { p: Params }) {
           testID={`param-filter-${x.name}`}
         />
       ))}
-    </View>
-  );
-}
-
-/** 关键帧: each keyframe (of the picked value, or any), its letter, moment, how many values it sets and their colours;
- * the one at the playhead unfolds to those values, the rest under a fold where a value set adds it here too. Off every
- * keyframe, the values are under that fold, and setting one adds a keyframe at the playhead. */
-function Moments(props: { p: Params; composition: string }) {
-  const more = signal(false);
-  const at = () => keyHere();
-  const rows = computed(() => {
-    const k = at() >= 0 ? props.p.keys[at()] : undefined;
-    const on = props.p.params.filter((x) => k && x.name in k.values);
-    return { on, off: props.p.params.filter((x) => x.keyable && !on.includes(x)) };
-  });
-  const shownKeys = () => props.p.keys.map((k, i) => ({ k, i })).filter(({ k }) => !filtered() || filtered()! in k.values);
-  return (
-    <View class="gap-(--space-1)">
-      {shownKeys().map(({ k, i }) => (
-        <Press
-          onPress={() => seek(props.p.start + k.t)}
-          selected={at() === i}
-          class={`h-9 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) ${at() === i ? 'bg-tertiary-container' : 'hover:bg-accent'}`}
-          style={{ cursor: POINTER }}
-          accessibilityLabel={tr('preview.params_key', { name: keyName(i), time: stamp(k.t) })}
-          testID={`param-key-${keyName(i)}`}
-        >
-          <Text
-            class={`w-4 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium ${at() === i ? 'text-on-tertiary-container' : 'text-foreground'}`}
-          >
-            {keyName(i)}
-          </Text>
-          <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{stamp(k.t)}</Text>
-          <View class="flex-row gap-(--space-1)">
-            {Object.keys(k.values).map((n) => (
-              <View class={`h-2 w-2 rounded-(--radius-full) ${PARAM_LOOK[lookOf(props.p, n)].solid}`} />
-            ))}
-          </View>
-          <View
-            class="h-5 min-w-5 items-center justify-center rounded-(--radius-full) bg-surface-container-highest px-(--space-1)"
-            tooltip={<Hint>{tr('preview.params_count', { n: Object.keys(k.values).length })}</Hint>}
-          >
-            <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground">
-              {String(Object.keys(k.values).length)}
-            </Text>
-          </View>
-        </Press>
-      ))}
-      <If when={at() < 0}>
-        <Text class="tabular-nums px-(--space-3) py-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {tr('preview.params_between', { time: stamp(momentOf(props.p)) })}
-        </Text>
-      </If>
-      <View class="gap-(--space-1)" testID="param-key-rows">
-        {rows().on.map((x) => (
-          <ParamRow p={props.p} x={x} composition={props.composition} />
-        ))}
-      </View>
-      <If when={rows().off.length > 0}>
-        <Press
-          onPress={() => more.set(!more())}
-          class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent"
-          testID="param-key-more"
-        >
-          <Icon name={more() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-          <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
-            {tr('preview.params_other', { n: rows().off.length })}
-          </Text>
-        </Press>
-        <If when={more()}>
-          {rows().off.map((x) => (
-            <ParamRow p={props.p} x={x} composition={props.composition} adds />
-          ))}
-        </If>
-      </If>
     </View>
   );
 }
@@ -387,29 +307,13 @@ function Rows() {
   tokenList(comp());
   return (
     <View class="min-h-0 flex-1 gap-(--space-2)">
-      <View class="px-(--space-2)">
-        <Segmented
-          value={paramsMode()}
-          items={[
-            { value: 'attrs', label: tr('preview.params_by_attr') },
-            { value: 'keys', label: tr('preview.params_by_key') },
-          ]}
-          onChange={(mode) => setParamsView({ mode })}
-          testID="param-mode"
-        />
-      </View>
       <If when={p().keys.length > 0}>
         <Filters p={p()} />
       </If>
       <Scroll class="flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
-        <If when={paramsMode() === 'keys'}>
-          <Moments p={p()} composition={comp()} />
-        </If>
-        <If when={paramsMode() === 'attrs'}>
-          {p().params.map((x) => (
-            <ParamRow p={p()} x={x} composition={comp()} />
-          ))}
-        </If>
+        {p().params.map((x) => (
+          <ParamRow p={p()} x={x} composition={comp()} />
+        ))}
       </Scroll>
     </View>
   );
