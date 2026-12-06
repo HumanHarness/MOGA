@@ -2,6 +2,7 @@
 // a person who runs the Hub (hub_me staff), signed in as themselves, lists the queue, approves or rejects with a reason,
 // and marks people trusted. Part of the operation registry (DP6): registry/packages.ts lists these after the Hub and cloud operations.
 import type { Operation } from '../operation.ts';
+import * as billing from '../hub-billing.ts';
 import * as review from '../hub-review.ts';
 
 const IDS = {
@@ -136,5 +137,33 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
       for (const k of ['plan', 'until', 'trial', 'seats', 'grants'] as const) if (i[k] !== undefined) set[k] = i[k];
       return review.plan(i.user, Object.keys(set).length ? set : undefined);
     },
+  },
+  {
+    name: 'hub_test_checkout',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Start a Waffo Pancake Test Mode checkout session for your personal MOGA Hub plan (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD). Bound server-side to your signed-in Hub account with no Pancake trial (MOGA grants its own 14-day Plus trial). Test-only: fails on Hubs without test billing enabled. Check current status with hub_me. Needs hub_sign_in.',
+    input: {
+      type: 'object',
+      required: ['plan', 'interval'],
+      properties: {
+        plan: { type: 'string', enum: ['plus', 'pro', 'studio'] },
+        interval: { type: 'string', enum: ['monthly', 'yearly'] },
+        success_url: { type: 'string', description: 'Optional absolute https:// redirect URL after payment' },
+        dark_mode: { type: 'boolean', description: 'Show the hosted checkout page in dark mode' },
+        language: { type: 'string', description: 'Optional checkout UI language (e.g. en, zh-Hans, ja-JP)' },
+      },
+    },
+    positional: ['plan', 'interval'],
+    run: (_ctx, i) =>
+      billing.testCheckout({
+        plan: i.plan,
+        interval: i.interval,
+        success_url: i.success_url,
+        dark_mode: i.dark_mode,
+        language: i.language,
+      }),
   },
 ];

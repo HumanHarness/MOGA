@@ -583,7 +583,7 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
           </View>
         )}
       </Row>
-      <PlanSection Row={Row} plan={() => account()?.plan} />
+      <PlanSection Row={Row} plan={() => account()?.plan} onRefresh={() => void loadAccount()} />
       {account() ? <OrgsSection me={account()?.id} Row={Row} /> : null}
       {account() ? (
         <Row title={tr('account.manage_title')} body={tr('account.manage_body')}>

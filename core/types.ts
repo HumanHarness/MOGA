@@ -630,5 +630,22 @@ export type PreviewHint = {
 };
 export type Components = Record<string, ComponentSchema>;
 
+/** A person's Test Mode billing state on MOGA Hub (hub/billing.ts). */
+export type HubBilling = {
+  mode: 'test';
+  status: 'active' | 'canceling' | 'past_due' | 'canceled';
+  plan: 'plus' | 'pro' | 'studio';
+  interval: 'monthly' | 'yearly';
+  period_end: string | null;
+  canceled_at: string | null;
+};
 /** What a person pays for on MOGA Hub now (hub/plans.ts): plus while the trial lasts (trial: when it ends). */
-export type HubPlan = { plan: 'free' | 'plus' | 'pro' | 'studio'; trial: string | null; until: string | null; quota: number; devices: number };
+export type HubPlan = {
+  plan: 'free' | 'plus' | 'pro' | 'studio';
+  trial: string | null;
+  until: string | null;
+  quota: number;
+  devices: number;
+  billing?: HubBilling;
+  test_checkout?: true;
+};

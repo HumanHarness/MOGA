@@ -50,6 +50,28 @@ export type Env = {
   SPACES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
   /** each package's tally of downloads and module loads, written to D1 once a minute (tally.ts) */
   TALLIES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  /** Waffo Pancake Test Mode billing (billing.ts): enabled only when WAFFO_TEST_MODE is "1" or "true". */
+  WAFFO_TEST_MODE?: string;
+  /** Waffo Pancake API base URL (default https://api.waffo.ai; tests point it at a stand-in). */
+  WAFFO_TEST_API?: string;
+  /** Waffo Test Mode merchant id (MER_…). */
+  WAFFO_TEST_MERCHANT_ID?: string;
+  /** Waffo Test Mode API Key private key PEM (RSA-SHA256). */
+  WAFFO_TEST_PRIVATE_KEY?: string;
+  /** Waffo Test Mode store id (STO_…) that owns the six test subscription products. */
+  WAFFO_TEST_STORE_ID?: string;
+  /** Waffo Test Mode webhook verification public key PEM (RSA-SHA256). */
+  WAFFO_TEST_WEBHOOK_PUBLIC_KEY?: string;
+  /** JSON object mapping plus_monthly, plus_yearly, pro_monthly, pro_yearly, studio_monthly, studio_yearly to PROD_… ids. */
+  WAFFO_TEST_PRODUCTS?: string;
+  WAFFO_TEST_PRODUCT_PLUS_MONTHLY?: string;
+  WAFFO_TEST_PRODUCT_PLUS_YEARLY?: string;
+  WAFFO_TEST_PRODUCT_PRO_MONTHLY?: string;
+  WAFFO_TEST_PRODUCT_PRO_YEARLY?: string;
+  WAFFO_TEST_PRODUCT_STUDIO_MONTHLY?: string;
+  WAFFO_TEST_PRODUCT_STUDIO_YEARLY?: string;
+  /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
+  WAFFO_TEST_ALLOW_USERS?: string;
 };
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 

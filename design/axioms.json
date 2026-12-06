@@ -98,6 +98,7 @@
         "ops/project-package.ts",
         "ops/package-format.ts",
         "ops/hub.ts",
+        "ops/hub-billing.ts",
         "ops/hub-covers.ts",
         "ops/hub-session.ts",
         "ops/hub-review.ts",
