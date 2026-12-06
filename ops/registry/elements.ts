@@ -10,6 +10,7 @@ import { propsGuide } from '../../core/props.ts';
 import { easedStop, elementParams, movedStop, paramSegments, segmentsOf, splitStop, withStop, withoutStop, type Stop } from '../../core/params.ts';
 import { mixValue } from '../../core/core.ts';
 import { runScript } from '../script.ts';
+import { focusValue, paramTarget } from './param-target.ts';
 import { operation, type In, type Operation } from '../operation.ts';
 
 export const ELEMENT_OPERATIONS: Operation[] = [
@@ -297,26 +298,20 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     name: 'element_params',
     fr: 'FR1',
     description:
-      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment. Any other kind of element has none.',
+      'The values a person tunes on an element, in groups: where it sits (transform: x, y, w, h, scale, rotate, tiltX, tiltY, z), how it shows (look: opacity, blur, and the clip box clipX, clipY, clipW, clipH, clipR, one control in the Studio, each keyframed on its own), then its type\'s own (text: color, fontSize, letterSpacing, fontWeight, text, font, align, wrap; shape: draw, drawStart, fill, stroke, strokeWidth, radius, d, shadow; image, video: radius, fill, stroke, strokeWidth, src, fit, shadow, a video\'s rate; a nested composition: radius, rate, fit, shadow; html: radius, src; adjustment: opacity and its grade), a code element\'s params (group code) and a component\'s schema props (group component). A sound has only volume; a camera ("@camera", "<nested composition>@camera") x, y, zoom, z, roll, lens, focus (a depth, or "@<element>" to follow it) and aperture; a composition of elements (a group) none. Each value: name (what set_param takes), prop (what edit_elements sets and keyframes: "x", "param:<name>", "attr:<name>"), label and labelKey (the Studio\'s word for it), group, type (number, color, boolean, text, choice or focus), min, max, step, unit, options, its resting value, keyable (text, a font, a source, a fit and other values that change at once are set, never keyframed), common (shown without unfolding), compound ("clip"), presets (motion presets that move it, which are not keyframes); a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment.',
     input: {
       type: 'object',
       required: ['composition', 'element'],
       properties: {
         composition: S.composition,
-        element: { type: 'string', description: 'The element id or name' },
+        element: { type: 'string', description: 'The element id or name; "@camera" or "<nested composition>@camera" for a camera' },
         t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: answer each value there too (now)" },
       },
     },
     run: (ctx, i) => {
-      const doc = ctx.project.get('compositions', i.composition) as Doc;
-      const id = MG.elementNames(doc).get(i.element) ?? i.element;
-      const c = ctx.project.compiled({ composition: i.composition });
-      const l = MG.layerOf(c, id);
-      if (!l) throw new Error(`element "${i.element}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
-      const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
-      const schema = tag ? ctx.project.components()[tag] : undefined;
+      const { id, kind, layer: l, c, tag, schema } = paramTarget(ctx, i.composition, i.element);
       const fps = c.meta.fps;
-      const { params, keys } = elementParams(l, schema, fps, c.tokens);
+      const { params, keys } = elementParams(l, schema, fps, c.tokens, kind);
       const now =
         typeof i.t === 'number' && params.length
           ? ((p) => Object.fromEntries(params.map((x) => [x.name, p[x.prop] ?? x.value])))(MG.layerProps(l, i.t, c))
@@ -324,7 +319,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       return {
         element: id,
         ...(l.name !== undefined ? { name: l.name } : {}),
-        type: l.type,
+        type: kind,
         ...(tag ? { tag } : {}),
         start: +l.start.toFixed(3),
         end: +l.end.toFixed(3),
@@ -340,15 +335,15 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2] or "linear", which span the time from the keyframe before; a spring token or a spring by feel { bounce, dur }, which lands when it settles; a named curve such as "outCubic"; or an ease token of the project\'s); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve); ts with ease sets the same curve into several of its keyframes at once, one change. Only the named values\' keyframes change.',
+      'Set one of the values a person tunes on an element (element_params lists them: any element\'s transform, look and own values, a code element\'s params, a component\'s props, a sound\'s volume, a camera\'s as "@camera"), by its name. Without t, where it rests (its prop: "x", "param:<name>", "attr:<name>"). A camera\'s focus is a depth or "@<element>". With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2] or "linear", which span the time from the keyframe before; a spring token or a spring by feel { bounce, dur }, which lands when it settles; a named curve such as "outCubic"; or an ease token of the project\'s); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve); ts with ease sets the same curve into several of its keyframes at once, one change. Only the named values\' keyframes change.',
     mutates: true,
     input: {
       type: 'object',
       required: ['composition', 'element'],
       properties: {
         composition: S.composition,
-        element: { type: 'string', description: 'The element id or name' },
-        name: { type: 'string', description: 'The value by the name its page or component reads it (element_params name)' },
+        element: { type: 'string', description: 'The element id or name; "@camera" or "<nested composition>@camera" for a camera' },
+        name: { type: 'string', description: 'The value by its element_params name: a prop ("x", "fontSize"), or the name a page or component reads it by' },
         names: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With t and to: several values, their keyframes at t moved together' },
         value: { description: 'Its value: a number, a colour (a token like "{md.sys.color.primary}" or #hex), true or false, a text or one of its options' },
         t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: set the keyframe there" },
@@ -377,25 +372,21 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         throw new Error('ts is for easing several keyframes: give ease alone');
       if (edits && typeof i.t !== 'number' && !i.ts) throw new Error('remove, to, ease and split take t: the moment of the keyframe');
       if (i.split && i.value !== undefined) throw new Error('split takes no value: the keyframe holds the value already at t');
-      const raw = ctx.project.get('compositions', i.composition) as Doc;
-      const id = MG.elementNames(raw).get(i.element) ?? i.element;
-      const c = ctx.project.compiled({ composition: i.composition });
-      const l = MG.layerOf(c, id);
-      if (!l) throw new Error(`element "${i.element}" not found (elements: ${MG.elementIds(raw).slice(0, 30).join(', ')})`);
-      const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
-      const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, c.meta.fps, c.tokens);
+      const { id, kind, layer: l, c, schema } = paramTarget(ctx, i.composition, i.element);
+      const { params } = elementParams(l, schema, c.meta.fps, c.tokens, kind);
       const fps = c.meta.fps;
       const ps = names.map((n) => {
-        const p = params.find((x) => x.name === n);
+        const p = params.find((x) => x.name === n) ?? params.find((x) => x.prop === n);
         if (!p)
           throw new Error(
             params.length
               ? `"${id}" has no value "${n}" (it has ${params.map((x) => x.name).join(', ')})`
-              : `"${id}" has no values to tune: only a code element's params and a component's props have them`,
+              : `"${id}" has no values to tune: a composition of elements has none of its own; set its elements' or its camera's ("${id}@camera")`,
           );
         if (p.type === 'choice' && i.value !== undefined && !p.options?.includes(String(i.value))) throw new Error(`"${n}" is one of ${p.options?.join(', ')}`);
         return p;
       });
+      const value = ps[0]?.type === 'focus' ? focusValue(ctx.project.get('compositions', i.composition) as Doc, i.value) : i.value;
       return mutateComposition(ctx, i.composition, (d) => {
         const el = elementOf(d, id);
         for (const p of ps) {
@@ -406,7 +397,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
             continue;
           }
           if (typeof i.t !== 'number' || !p.keyable) {
-            if (i.value !== undefined) el.props = { ...el.props, [p.prop]: i.value };
+            if (value !== undefined) el.props = { ...el.props, [p.prop]: value };
             continue;
           }
           const here = () => MG.layerProps(l, i.t, c)[p.prop] ?? p.value;
@@ -419,7 +410,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
                 ? movedStop(stops, i.t, i.to, fps)
                 : i.ease !== undefined && i.value === undefined
                   ? easedStop(stops, i.t, i.ease, fps)
-                  : ((s) => (i.ease !== undefined ? easedStop(s, i.t, i.ease, fps) : s))(withStop(stops, i.t, i.value, fps));
+                  : ((s) => (i.ease !== undefined ? easedStop(s, i.t, i.ease, fps) : s))(withStop(stops, i.t, value, fps));
           el.anim = [...(el.anim ?? []).filter((g) => g.prop !== p.prop), ...paramSegments(p.prop, next)];
         }
         if (!el.anim?.length) delete el.anim;

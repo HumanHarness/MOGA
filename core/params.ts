@@ -1,20 +1,29 @@
-// The values a person tunes on a code element or a component, whatever declares them (a code element's params, a
-// component's schema.json), as one list of five kinds: number, color, boolean, text, choice. And their keyframes read
-// back as stops ({ t, v, ease }, what edit_elements' keyframes take), with the moments any of them has a stop at: the
-// keyframes A, B, C a person steps through. Nothing new is stored: the stops are the element's anim segments.
+// The values a person tunes on an element, whatever declares them: every element's built-in values by its type
+// (core/param-catalog.ts: where it sits, how it shows, its type's own; a camera's; a sound's volume), a code element's
+// params, a component's schema.json. One list in groups, each value one of six kinds: number, color, boolean, text,
+// choice, focus. And their keyframes read back as stops ({ t, v, ease }, what edit_elements' keyframes take), with the
+// moments any of them has a stop at: the keyframes A, B, C a person steps through. Nothing new is stored: the stops
+// are the element's anim segments.
 import { easeSpec } from './core.ts';
+import { builtInGroups, labelKey, type BuiltIn, type ParamGroup, type ValueKind } from './param-catalog.ts';
 import type { CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
 
-export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
+export type { ParamGroup } from './param-catalog.ts';
+export type ParamType = ValueKind;
+/** The kinds a code element's params and a component's props come in (focus is a camera's alone). */
 export const PARAM_TYPES: ParamType[] = ['number', 'color', 'boolean', 'text', 'choice'];
 
-/** One value a person tunes: the name the page or component reads it by, the prop that holds it ("param:<name>" on a
- * code element, "attr:<name>" on a component), what a person calls it, its kind and range, its resting value, and
- * whether a keyframe can move it. */
+/** One value a person tunes: the name it is set by (a built-in prop's own name; a code element's or component's
+ * value by the name its page or component reads it), the prop that holds it ("x", "param:<name>" on a code element,
+ * "attr:<name>" on a component), what a person calls it (labelKey: the Studio's word for it, in every language), its
+ * group, its kind and range, its resting value, whether a keyframe can move it, whether it shows without unfolding
+ * (common: the rest fold under 另外 N 个值 unless keyed), and the one control it is drawn in with others (compound). */
 export type Param = {
   name: string;
   prop: string;
   label: string;
+  labelKey?: string;
+  group: ParamGroup;
   type: ParamType;
   min?: number;
   max?: number;
@@ -24,6 +33,8 @@ export type Param = {
   description?: string;
   value: unknown;
   keyable: boolean;
+  common: boolean;
+  compound?: 'clip';
 };
 
 /** A stop of a prop's keyframes: at t (seconds from the element's start) it is v, eased into from the stop before. */
@@ -74,39 +85,76 @@ function componentParam(name: string, s: PropSchema & Record<string, unknown>, p
     step: num('multipleOf') ?? num('x-moga-step'),
     unit: typeof s['x-moga-unit'] === 'string' ? (s['x-moga-unit'] as string) : undefined,
     options: type === 'choice' ? s.enum : undefined,
+    group: 'component',
     description: s.description,
     value,
     keyable: !!s['x-m3e-animatable'],
+    common: true,
   });
 }
 
 const clean = (p: Param): Param => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Param;
 
-/** The values a person tunes on an element: a code element's declared params, a component's schema props (by the
- * schema's order), none for any other kind. */
-export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>): Param[] {
-  if (type === 'code') {
-    const declared = (props.params ?? {}) as Record<string, CodeParam>;
-    return Object.entries(declared).map(([name, d]) => {
-      const kind = (PARAM_TYPES as string[]).includes(String(d.type)) ? (d.type as ParamType) : 'number';
-      return clean({
-        name,
-        prop: `param:${name}`,
-        label: d.label || name,
-        type: kind,
-        min: d.min,
-        max: d.max,
-        step: d.step,
-        unit: d.unit,
-        options: kind === 'choice' ? d.options : undefined,
-        value: props[`param:${name}`] ?? d.default,
-        keyable: kind === 'number' || kind === 'color',
-      });
+/** A built-in value as a param: its prop's value on the element, else where it rests. */
+const builtIn = (group: ParamGroup, b: BuiltIn, props: Record<string, unknown>): Param =>
+  clean({
+    name: b.prop,
+    prop: b.prop,
+    label: b.label,
+    labelKey: labelKey(group, b.prop),
+    group,
+    type: b.type,
+    min: b.min,
+    max: b.max,
+    step: b.step,
+    unit: b.unit,
+    options: b.options,
+    value: props[b.prop] ?? b.rest,
+    keyable: b.keyable,
+    common: !!b.common,
+    compound: b.compound,
+  });
+
+/** A code element's declared params. */
+function codeParams(props: Record<string, unknown>): Param[] {
+  const declared = (props.params ?? {}) as Record<string, CodeParam>;
+  return Object.entries(declared).map(([name, d]) => {
+    const kind = (PARAM_TYPES as string[]).includes(String(d.type)) ? (d.type as ParamType) : 'number';
+    return clean({
+      name,
+      prop: `param:${name}`,
+      label: d.label || name,
+      group: 'code',
+      type: kind,
+      min: d.min,
+      max: d.max,
+      step: d.step,
+      unit: d.unit,
+      options: kind === 'choice' ? d.options : undefined,
+      value: props[`param:${name}`] ?? d.default,
+      keyable: kind === 'number' || kind === 'color',
+      common: true,
     });
-  }
-  if (type === 'component' && schema)
-    return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
-  return [];
+  });
+}
+
+/**
+ * The values a person tunes on an element, by its kind (its type; "camera" for a camera, "group" for a composition of
+ * elements, which has none): where it sits, how it shows, its type's own (core/param-catalog.ts), then a code
+ * element's declared params or a component's schema props (by the schema's order). A param or attr named as a
+ * built-in prop keeps its name, and that built-in is left out, so every name is one value.
+ */
+export function paramsOf(kind: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>): Param[] {
+  const own =
+    kind === 'code'
+      ? codeParams(props)
+      : kind === 'component' && schema
+        ? Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? [])
+        : [];
+  const taken = new Set(own.map((p) => p.name));
+  const has = (b: BuiltIn) => !b.needs || b.needs.some((k) => props[k] !== undefined);
+  const built = builtInGroups(kind).flatMap(([group, list]) => list.filter((b) => has(b) && !taken.has(b.prop)).map((b) => builtIn(group, b, props)));
+  return [...built, ...own];
 }
 
 /** A segment's ease as a stop says it: a bezier as its four numbers, anything else as written. */
@@ -184,15 +232,32 @@ export const paramSegments = (prop: string, stops: Stop[]): Segment[] =>
 /** A param's stops without the one at a moment. */
 export const withoutStop = (stops: Stop[], t: number, fps: number): Stop[] => stops.filter((s) => Math.round(s.t * fps) !== Math.round(t * fps));
 
-/** The params of a compiled element and its keyframes: each param with its stops, and the moments they make. */
-export function elementParams(layer: CompiledLayer, schema: Pick<ComponentSchema, 'properties'> | undefined, fps: number, tokens: Tokens) {
-  const params = paramsOf(layer.type, layer.props as Record<string, unknown>, schema);
+/**
+ * The params of a compiled element and its keyframes: each param with its stops, and the moments they make. The stops
+ * are its own keyframes (what set_param and edit_elements' keyframes write); a value a motion preset moves says which
+ * (presets), since a preset's moves are not keyframes to edit. kind: the element's type, or "camera" for a camera.
+ */
+export function elementParams(
+  layer: CompiledLayer,
+  schema: Pick<ComponentSchema, 'properties'> | undefined,
+  fps: number,
+  tokens: Tokens,
+  kind: string = layer.type,
+) {
+  const params = paramsOf(kind, layer.props as Record<string, unknown>, schema);
   const stops: Record<string, Stop[]> = {};
+  const presets: Record<string, string[]> = {};
   for (const p of params) {
-    const segs = layer.anim.filter((g) => g.prop === p.prop);
-    if (segs.length) stops[p.name] = stopsOf(segs, p.value, fps, tokens);
+    const mine = layer.anim.filter((g) => g.prop === p.prop);
+    const keyed = mine.filter((g) => !g.preset);
+    if (keyed.length) stops[p.name] = stopsOf(keyed, p.value, fps, tokens);
+    const by = [...new Set(mine.flatMap((g) => (g.preset ? [g.preset] : [])))];
+    if (by.length) presets[p.name] = by;
   }
-  return { params: params.map((p) => (stops[p.name] ? { ...p, stops: stops[p.name] } : p)), keys: keysOf(stops, fps) };
+  return {
+    params: params.map((p) => ({ ...p, ...(stops[p.name] ? { stops: stops[p.name] } : {}), ...(presets[p.name] ? { presets: presets[p.name] } : {}) })),
+    keys: keysOf(stops, fps),
+  };
 }
 
 /** The default ease into a stop that names none: the standard spatial spring. */

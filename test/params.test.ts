@@ -24,7 +24,7 @@ const PARAMS = {
 };
 
 test("a code element's params and a component's props are one list of five kinds", () => {
-  const code = paramsOf('code', { params: PARAMS, 'param:angle': 45 });
+  const code = paramsOf('code', { params: PARAMS, 'param:angle': 45 }).filter((p) => p.group === 'code');
   assert.deepEqual(
     code.map((p) => [p.name, p.prop, p.label, p.type, p.value, p.keyable]),
     [
@@ -44,7 +44,7 @@ test("a code element's params and a component's props are one list of five kinds
       items: { type: 'array' as const, default: [] },
     },
   };
-  const comp = paramsOf('component', { attrs: { progress: 0.2 }, 'attr:kind': 'card' }, schema);
+  const comp = paramsOf('component', { attrs: { progress: 0.2 }, 'attr:kind': 'card' }, schema).filter((p) => p.group === 'component');
   assert.deepEqual(
     comp.map((p) => [p.name, p.prop, p.label, p.type, p.value, p.keyable]),
     [
@@ -55,7 +55,7 @@ test("a code element's params and a component's props are one list of five kinds
     ],
   );
   assert.equal(comp[0]!.step, 0.01);
-  assert.deepEqual(paramsOf('text', { text: 'x' }), []);
+  assert.deepEqual(paramsOf('group', {}), []);
 });
 
 test('stops read back from the segments they write, and the moments they make', () => {
@@ -85,7 +85,11 @@ test('element_params lists the values and their keyframes; set_param sets one wh
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('new_composition', { name: 'c' });
   await run('add_code', { composition: 'c', id: 'cube', html: '<script>window.seek = () => {}</script>', params: PARAMS });
-  const at = (input: Record<string, unknown> = {}) => run('element_params', { composition: 'c', element: 'cube', ...input });
+  // the code element's own params (its transform and look come first, tested below)
+  const at = async (input: Record<string, unknown> = {}) => {
+    const a = await run('element_params', { composition: 'c', element: 'cube', ...input });
+    return { ...a, params: a.params.filter((p: any) => p.group === 'code') };
+  };
 
   const before = await at();
   assert.deepEqual(
@@ -256,7 +260,7 @@ test('set_param split adds a keyframe at a moment with the motion unchanged', as
   await run('set_param', { composition: 'c', element: 'cube', name: 'angle', t: 0.8, split: true });
   const after = await run('element_params', { composition: 'c', element: 'cube' });
   assert.deepEqual(
-    after.params[0].stops.map((s: any) => s.t),
+    after.params.find((p: any) => p.name === 'angle').stops.map((s: any) => s.t),
     [0, 0.8, 2],
   );
   const again = await Promise.all(ts.map(now));
