@@ -6,6 +6,8 @@
 // entries the history holds, and `test.stage-size`, the size the stage is told to draw the element with at 2.5 s: the
 // value last tuned on it (the `tune` the Studio sent the stage last, on its own or with a load; runtime/props.ts draws
 // it, test/value-tune.test.ts), else the document's keyframe there; then `test.probe`, counted up once both are written.
+// F10 writes the same element with a baked angle of 600 keyframes, one every 4 frames (params-sync.test.tsx), and F11
+// deletes that.
 import { keymap, Storage } from 'nsh';
 import { op } from '../api';
 import { st } from '../features/preview-stage';
@@ -106,8 +108,33 @@ async function stageSize(): Promise<unknown> {
   return p.params.find((x) => x.name === 'size')?.stops?.find((s) => Math.abs(s.t - 2.5) < 1e-3)?.v;
 }
 
+/** The same element with its angle baked: a keyframe every 4 frames, 600 of them over 80 s. */
+const BAKED = {
+  ...DEMO,
+  meta: { ...DEMO.meta, duration: 80 },
+  elements: [
+    {
+      ...DEMO.elements[0]!,
+      end: 80,
+      anim: Array.from({ length: 599 }, (_, i) => ({
+        prop: 'param:angle',
+        from: (i * 7) % 360,
+        to: ((i + 1) * 7) % 360,
+        at: +((i * 4) / 30).toFixed(4),
+        dur: +(4 / 30).toFixed(4),
+        ease: 'linear',
+      })),
+    },
+  ],
+};
+
 keymap.bind(
   {
+    f10: () =>
+      void op('put_composition', { name: 'params-baked', composition: BAKED })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-baked##spinner' })),
+    f11: () => void op('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
     f6: () =>
       void op('put_composition', { name: 'params-demo', composition: DEMO })
         .then(() => loadProject())

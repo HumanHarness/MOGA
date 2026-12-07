@@ -7,7 +7,7 @@ import { MG } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { propsGuide } from '../../core/props.ts';
-import { easedStop, elementParams, movedStop, paramSegments, segmentsOf, splitStop, withStop, withoutStop, type Stop } from '../../core/params.ts';
+import { easedStop, elementParams, movedStop, paramSegments, paramTokens, segmentsOf, splitStop, withStop, withoutStop, type Stop } from '../../core/params.ts';
 import { mixValue } from '../../core/core.ts';
 import { runScript } from '../script.ts';
 import { operation, type In, type Operation } from '../operation.ts';
@@ -297,7 +297,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     name: 'element_params',
     fr: 'FR1',
     description:
-      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment. Any other kind of element has none.',
+      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment; stops: false leaves the stops and keys out. theme and tokens (those the stops name) let a caller work out the values between keyframes itself. Any other kind of element has none.',
     input: {
       type: 'object',
       required: ['composition', 'element'],
@@ -305,6 +305,10 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         composition: S.composition,
         element: { type: 'string', description: 'The element id or name' },
         t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: answer each value there too (now)" },
+        stops: {
+          type: 'boolean',
+          description: 'false: leave out every stop and the keys (with t, just each value there: a small answer for a long baked path)',
+        },
       },
     },
     run: (ctx, i) => {
@@ -321,6 +325,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         typeof i.t === 'number' && params.length
           ? ((p) => Object.fromEntries(params.map((x) => [x.name, p[x.prop] ?? x.value])))(MG.layerProps(l, i.t, c))
           : undefined;
+      const slim = i.stops === false;
       return {
         element: id,
         ...(l.name !== undefined ? { name: l.name } : {}),
@@ -329,8 +334,9 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         start: +l.start.toFixed(3),
         end: +l.end.toFixed(3),
         fps,
-        params,
-        keys,
+        theme: c.meta.theme,
+        params: slim ? params.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'stops'))) : params,
+        ...(slim ? {} : { keys, tokens: paramTokens(params, c.tokens) }),
         ...(now ? { now } : {}),
       };
     },

@@ -5,7 +5,7 @@
 // changed, nothing moving), or its diamond starts keyframes at the playhead. Over them, a chip for all and one per value
 // with keyframes, in its colour: the play bar shows every keyframe, or that value's alone, and a press on one there
 // takes the playhead to it.
-import { computed, Scroll, signal, Text, View } from 'nsh';
+import { computed, List, Scroll, signal, Text, View, type ListRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { stamp } from '../store';
@@ -185,6 +185,77 @@ function StopLine(props: { p: Params; x: Param; s: Stop; first: boolean }) {
   );
 }
 
+/** A value's keyframes listed one by one, all made: a hand-set handful. */
+function ShortStops(props: { p: Params; x: Param }) {
+  return (
+    <View class="gap-(--space-1) pt-(--space-1)" testID={`param-stops-${props.x.name}`}>
+      {props.x.stops!.map((s, i) => (
+        <StopLine p={props.p} x={props.x} s={s} first={i === 0} />
+      ))}
+    </View>
+  );
+}
+
+/** Past this many keyframes (a baked path), a value's list makes only the rows near its window. */
+export const LONG = 200;
+/** A keyframe row's height (h-8) and the gap under it, for the rows not laid out yet. */
+const STOP_ROW = 34;
+/** How tall a long list's window is: about nine rows. */
+const LONG_HEIGHT = 9 * STOP_ROW;
+
+/** The keyframe the playhead is on, or the last one before it (the first before them all). */
+export function stopAtPlayhead(stops: readonly Stop[], frame: number, fps: number) {
+  let lo = 0,
+    hi = stops.length - 1,
+    i = 0;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    if (frameOf(stops[m]!.t, fps) <= frame) {
+      i = m;
+      lo = m + 1;
+    } else hi = m - 1;
+  }
+  return i;
+}
+
+/** A baked path's keyframes: a window of its own that makes only the rows near it (nsh's List), opened at the
+ * playhead's keyframe, with a press back to it after scrolling away. */
+function LongStops(props: { p: Params; x: Param }) {
+  let list: ListRef | undefined;
+  const at = () => stopAtPlayhead(props.x.stops!, frameOf(momentOf(props.p), props.p.fps), props.p.fps);
+  return (
+    <View class="gap-(--space-1) pt-(--space-1)">
+      <View class="h-8 flex-row items-center gap-(--space-2) pl-(--space-2)">
+        <Text class="min-w-0 flex-1 truncate tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
+          {tr('preview.params_keys', { n: props.x.stops!.length })}
+        </Text>
+        <IconButton
+          icon="focus"
+          size="sm"
+          label={tr('preview.params_stops_here')}
+          onPress={() => list?.scrollToIndex({ index: at(), viewPosition: 0.5, animated: true })}
+          testID={`param-stops-here-${props.x.name}`}
+        />
+      </View>
+      <List
+        ref={(r: ListRef) => (list = r)}
+        each={props.x.stops!}
+        keyExtractor={(s: Stop) => String(frameOf(s.t, props.p.fps))}
+        estimatedItemSize={STOP_ROW}
+        initialScrollIndex={at()}
+        contentClass="gap-(--space-1)"
+        style={{ height: LONG_HEIGHT }}
+        testID={`param-stops-${props.x.name}`}
+      >
+        {(s: () => Stop, i: () => number) => (
+          // a recycled cell given another keyframe makes its row again, so what a row keeps is its own keyframe's
+          <Each of={[s()]}>{(k: () => Stop) => <StopLine p={props.p} x={props.x} s={k()} first={i() === 0} />}</Each>
+        )}
+      </List>
+    </View>
+  );
+}
+
 /** One value: its colour, name (and unit), how many keyframes it has (a press unfolds them), its keyframe diamond, and
  * its control under them. */
 function ParamRow(props: { p: Params; x: Param; composition: string }) {
@@ -231,11 +302,9 @@ function ParamRow(props: { p: Params; x: Param; composition: string }) {
       </View>
       <Control p={props.p} x={x()} composition={props.composition} />
       <If when={open() && n() > 0}>
-        <View class="gap-(--space-1) pt-(--space-1)" testID={`param-stops-${x().name}`}>
-          {x().stops!.map((s, i) => (
-            <StopLine p={props.p} x={x()} s={s} first={i === 0} />
-          ))}
-        </View>
+        <If when={n() > LONG} else={<ShortStops p={props.p} x={x()} />}>
+          <LongStops p={props.p} x={x()} />
+        </If>
       </If>
     </View>
   );

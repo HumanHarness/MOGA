@@ -4,13 +4,16 @@
 // name), and so does each of its keyframes. The moments any of them has a keyframe at are the keyframes
 // A, B, C. A value set lands where it rests, or, for one that has keyframes, on its keyframe at the playhead (a new one
 // where there is none; set_param), so the agent and the person edit the same keyframes.
-import { signal, Storage } from 'nsh';
+import { signal, Storage, untracked } from 'nsh';
 import { op } from '../api';
-import { here, scopedComputed } from '../scope';
+import { here, perScope, scoped, scopedComputed } from '../scope';
 import { playhead, playing, revision, tell } from '../store';
 import { LABELS, type Label } from '../ui/labels';
+import type { Tokens } from '../../core/types.ts';
 import { layerFocus } from './layer-focus';
+import { nowOf } from './param-now';
 import { keyRow, paramLooks } from './param-looks';
+import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
 export type Stop = { t: number; v: unknown; ease?: unknown };
@@ -40,45 +43,96 @@ export type Params = {
   params: Param[];
   keys: { t: number; values: Record<string, unknown> }[];
   now?: Record<string, unknown>;
+  /** The composition's theme and the tokens the stops name: what the values between keyframes are worked out in. */
+  theme?: string;
+  tokens?: Tokens;
 };
 
 /** Counts the values set here: what was asked for before one is asked for again (the file's change follows). */
 const mine = signal(0);
-const asked = new Map<string, ReturnType<typeof signal<Params | null>>>();
-/** element_params for an element (at a moment), asked once per key and kept for the last few. */
-function ask(key: string, input: { composition: string; element: string; t?: number }): Params | null {
-  let s = asked.get(key);
-  if (!s) {
-    const got = signal<Params | null>(null);
-    s = got;
-    asked.set(key, got);
-    if (asked.size > 48) asked.delete(asked.keys().next().value!);
-    void op<Params>('element_params', input)
-      .then((a) => got.set(a))
-      .catch(() => undefined);
-  }
-  return s() ?? null;
-}
-const keyOf = (f: { composition: string; layer: string }, n = mine()) => `${f.composition}#${f.layer}#${revision()}#${n}`;
 
-/** The element in front's values and keyframes: its tab's element, asked again when its composition changes. The last
- * answer stays while the next one comes. */
-export const params = scopedComputed<Params | null>((prev) => {
-  const f = layerFocus();
-  if (!f) return null;
-  const a = ask(keyOf(f), { composition: f.composition, element: f.layer });
-  return a ?? (prev && prev.element === f.layer ? prev : null);
+/** The element in front, at the document's version: what the sync is aimed at (params-sync.ts). */
+const wanted = scopedComputed<Want | null>(
+  () => {
+    const f = layerFocus();
+    return f ? { composition: f.composition, element: f.layer, version: `${revision()}#${mine()}` } : null;
+  },
+  { equals: (a, b) => a === b || (!!a && !!b && a.composition === b.composition && a.element === b.element && a.version === b.version) },
+);
+
+/** One window's sync of its element's values: the state (params-sync.ts), the number the next request carries, and
+ * who waits for the answer in flight. */
+type Holder = { st: ParamsSync<Params>; seq: number; waiting: (() => void)[] };
+const holder = perScope((): Holder => ({ st: IDLE, seq: 0, waiting: [] }));
+/** Counts what the sync heard (an answer or a failure that moved it), so what reads it reads it again. */
+const heard = scoped(0);
+
+/** A move the sync made on what it heard: kept, and whoever waited for the answer let go once none is in flight. */
+function settle(h: Holder, st: ParamsSync<Params>) {
+  if (st === h.st) return; // an answer for an element or version since left behind
+  h.st = st;
+  if (seqOf(st) === undefined) for (const go of h.waiting.splice(0)) go();
+  heard.update((n) => n + 1);
+}
+/** Aims the sync at what is wanted; a state that waits for a new number sends its one request (the element's stops,
+ * no moment: the values at the playhead are worked out here). */
+function drive(w: Want | null): ParamsSync<Params> {
+  const h = holder();
+  const next = aim(h.st, w, h.seq + 1);
+  if (sends(h.st, next) && (next.s === 'loading' || next.s === 'refreshing')) {
+    const { seq, want } = next;
+    h.seq = seq;
+    const win = here();
+    void op<Params>('element_params', { composition: want.composition, element: want.element }, win).then(
+      (a) => win.run(() => settle(h, answer(h.st, seq, a))),
+      (e: Error) => win.run(() => settle(h, fail(h.st, seq, e?.message ?? String(e)))),
+    );
+  }
+  if (seqOf(next) === undefined) for (const go of h.waiting.splice(0)) go();
+  h.st = next;
+  return next;
+}
+/** The sync of the element in front's values (params-sync.ts): idle, loading, ready, refreshing or error. */
+export const paramsSync = scopedComputed<ParamsSync<Params>>(() => {
+  heard();
+  const w = wanted();
+  return untracked(() => drive(w));
 });
+/** Resolves once no answer is in flight for the element in front (what was set here is shown). */
+function settled(): Promise<void> {
+  const h = holder();
+  paramsSync();
+  return seqOf(h.st) === undefined ? Promise.resolve() : new Promise((go) => h.waiting.push(go));
+}
+
+/** The element in front's values and keyframes: its tab's element, asked again when the document changes. The last
+ * answer stays while the next one comes. */
+export const params = scopedComputed<Params | null>(() => dataOf(paramsSync()) ?? null);
 
 export const frameOf = (t: number, fps: number) => Math.round(t * fps);
 /** The playhead, as a moment of the element (seconds from its start, on a whole frame). */
 export const momentOf = (p: Params) => Math.max(0, frameOf(playhead() - p.start, p.fps)) / p.fps;
+/** The playhead's frame in the element: what the values at the playhead follow (a move within a frame changes nothing). */
+const nowFrame = scopedComputed(() => {
+  const p = params();
+  return p ? frameOf(momentOf(p), p.fps) : 0;
+});
 /** The keyframe the playhead stands on, by its place in time (-1: between them). */
 export const keyHere = scopedComputed(() => {
   const p = params();
   if (!p) return -1;
-  const f = frameOf(momentOf(p), p.fps);
-  return p.keys.findIndex((k) => frameOf(k.t, p.fps) === f);
+  const f = nowFrame();
+  // the keys are in time order: halved, so a baked path costs a scrub what a handful does
+  let lo = 0,
+    hi = p.keys.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    const g = frameOf(p.keys[m]!.t, p.fps);
+    if (g === f) return m;
+    if (g < f) lo = m + 1;
+    else hi = m - 1;
+  }
+  return -1;
 });
 /** A keyframe's letter: A, B, C… (after Z, its number). */
 export const keyName = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
@@ -162,14 +216,16 @@ export function snapTo(t: number, reach: number, skip?: number): number {
   return best;
 }
 
-/** Each keyframed value at the playhead between keyframes (asked while it stands still; the last answer while it plays). */
+const samplers = new WeakMap<Params, (lt: number) => Record<string, unknown>>();
+/** Each keyframed value at the playhead between keyframes, worked out here from the stops (param-now.ts): a scrub asks
+ * for nothing. While playing it holds the last (the rows do not redraw every frame). */
 const now = scopedComputed<Record<string, unknown> | null>((prev) => {
   const p = params();
-  const f = layerFocus();
-  if (!p || !f || !p.keys.length) return null;
+  if (!p || !p.keys.length) return null;
   if (playing()) return prev ?? null;
-  const fr = frameOf(momentOf(p), p.fps);
-  return ask(`${keyOf(f)}@${fr}`, { composition: f.composition, element: f.layer, t: fr / p.fps })?.now ?? prev ?? null;
+  let at = samplers.get(p);
+  if (!at) samplers.set(p, (at = nowOf(p.params, p.tokens ?? {}, p.theme ?? 'light')));
+  return at(nowFrame() / p.fps);
 });
 
 /** What is being set and not yet answered (or tuned in a keyframe's open value, key-edit.ts): shown at once, by the
@@ -182,7 +238,22 @@ export const undraft = (name: string) => {
 };
 
 /** A value's stop at the playhead, if it has one there. */
-export const stopHere = (p: Params, x: Param) => x.stops?.find((s) => frameOf(s.t, p.fps) === frameOf(momentOf(p), p.fps));
+export function stopHere(p: Params, x: Param): Stop | undefined {
+  const stops = x.stops;
+  if (!stops?.length) return undefined;
+  const f = frameOf(momentOf(p), p.fps);
+  // in time order: halved, not walked (a baked path has thousands)
+  let lo = 0,
+    hi = stops.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    const g = frameOf(stops[m]!.t, p.fps);
+    if (g === f) return stops[m];
+    if (g < f) lo = m + 1;
+    else hi = m - 1;
+  }
+  return undefined;
+}
 /** A value as the rows show it: being set, its keyframe here, where it is at the playhead, or where it rests. */
 export function shown(p: Params, x: Param): unknown {
   const d = draft();
@@ -193,21 +264,23 @@ export function shown(p: Params, x: Param): unknown {
 
 /** The element a change is made on: its composition and id. */
 export type Target = { composition: string; layer: string };
-/** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (in
- * under the next count, so nothing shows the old value in between). `name` is the value drawn as being set meanwhile.
- * Resolves true once written and read again, false when it failed (said). */
+/** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (a
+ * new version of the values here, so nothing shows the old value in between). `name` is the value drawn as being set
+ * meanwhile. Resolves true once written and read again, false when it failed (said). */
 function change(input: Record<string, unknown>, name: string, v?: unknown, f: Target | null = layerFocus()): Promise<boolean> {
   if (!f) return Promise.resolve(false);
   const w = here();
   if (v !== undefined) draft.set({ ...draft(), [name]: v });
   const at = { composition: f.composition, element: f.layer };
   return op('set_param', { ...at, ...input }, w)
-    .then(() => op<Params>('element_params', at, w))
-    .then((a) =>
+    .then(() =>
       w.run(() => {
-        const n = mine() + 1;
-        asked.set(keyOf(f, n), signal<Params | null>(a));
-        mine.set(n);
+        mine.set(mine() + 1);
+        return settled();
+      }),
+    )
+    .then(() =>
+      w.run(() => {
         undraft(name);
         return true;
       }),
