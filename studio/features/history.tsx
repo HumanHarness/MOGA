@@ -121,7 +121,7 @@ export const against = () => !!activeTab()?.compare?.against;
  * composition or element as it is. A filled pill, the bar's one, so the way out is found at once; not the bad colour,
  * since leaving changes nothing. */
 export function ExitCompare() {
-  return <Button label={tr('history.diff_close')} icon="x" size="sm" onPress={endDiff} testID="diff-close" />;
+  return <Button label={tr('history.diff_close')} icon="x" size="md" onPress={endDiff} testID="diff-close" />;
 }
 
 /** At the end of the compare bar, with the history row's icons and a word each: the version looked at taken back (only
@@ -137,7 +137,7 @@ export function RevertButton() {
           accessibilityLabel={tr('history.revert')}
           icon="undo-2"
           variant="tonal"
-          size="sm"
+          size="md"
           onPress={() => {
             const v = c()!;
             void (waitsFor(v) ? decideVersion(v, 'rollback') : revertChange(v, null));
@@ -151,7 +151,7 @@ export function RevertButton() {
           accessibilityLabel={tr('history.restore')}
           icon="rotate-ccw-clock"
           variant="tonal"
-          size="sm"
+          size="md"
           onPress={() => {
             const from = target()!.from;
             const s = scopeInFront();

@@ -43,8 +43,11 @@ export function PreviewTools(props: { on: boolean }) {
             <PickTool />
           </View>
         </If>
-        {/* in compare mode, in their place: what the frames show (the whole frame, the element alone, an asset alone) */}
-        <CompareScope />
+        {/* in compare mode, in their place: what the frames show (the whole frame, the element alone, an asset alone), in a
+        row of its own like the switches, so it sits on the header's middle line */}
+        <View class="flex-row items-center">
+          <CompareScope />
+        </View>
       </View>
       <If when={props.on && !fits()}>
         <Popover

@@ -526,6 +526,7 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
   const lookChip = (l: 'wipe' | 'onion') => (
     <Chip
       label={tr(`compare.${l}`)}
+      size="md"
       icon={l === 'wipe' ? 'git-compare' : 'layers'}
       selected={look() === l}
       count={look() === l ? `${Math.round(split() * 100)}%` : undefined}
@@ -547,18 +548,18 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
   );
   return (
     <If when={comparing() && target()}>
-      <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="compare-bar">
+      <View class="flex-row flex-wrap items-center gap-(--space-2) pb-(--space-3)" testID="compare-bar">
         {props.start}
-        <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
+        <Chip label={tr('compare.side')} size="md" icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
         {lookChip('wipe')}
         {lookChip('onion')}
         <If when={look() === 'side'}>
-          <Chip label={tr('compare.marks')} icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
+          <Chip label={tr('compare.marks')} size="md" icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
         </If>
         <IconButton
           icon={labels() ? 'captions' : 'captions-off'}
           label={tr('compare.labels')}
-          size="sm"
+          size="md"
           selected={labels()}
           onPress={toggleLabels}
           testID="compare-labels"
@@ -570,6 +571,7 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
         <If when={moved(unit())}>
           <Chip
             label={tr('compare.align_enter')}
+            size="md"
             icon="clock"
             selected={align() === 'element'}
             onPress={() => {
@@ -587,6 +589,7 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
         <If when={whole() && shifted()}>
           <Chip
             label={tr('compare.align_span')}
+            size="md"
             icon="clock"
             selected={align() === 'span'}
             onPress={() => {
@@ -605,6 +608,7 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
           {touched().map((c) => (
             <Chip
               label={c}
+              size="md"
               icon={compositionIcon(c)}
               ink={LOOK[compositionLabel(c)].ink}
               selected={target()?.composition === c}
