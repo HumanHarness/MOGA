@@ -675,7 +675,9 @@ async function handle(m: Msg) {
 // a right click on the preview shows MOGA's menus or none, never the web view's own (Reload, Inspect…)
 quietMenu(window);
 
-handSoundTo((m) => reply({ type: 'sound', ...m }));
+// a handed file's blob: URL is this frame's own (blob:null/…), which the app cannot fetch: it gets the file's path
+const handedPath = (u: string) => [...files].find(([, url]) => url === u)?.[0] ?? u;
+handSoundTo((m) => reply({ type: 'sound', ...('voices' in m ? { ...m, voices: m.voices.map((v) => ({ ...v, url: handedPath(v.url) })) } : m) }));
 addEventListener('message', (e) => {
   if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
   let m: Msg;
