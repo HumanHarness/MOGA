@@ -19,12 +19,24 @@ import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { ask as cachedAsk } from '../query';
 import { mode, tell, tellError } from '../store';
-import { OrgsSection } from './orgs';
-import { PlanSection, type HubPlan } from './plan';
+import { type HubPlan } from './plan';
+import { Identity } from './identity';
 import { avatarInitials, safeDisplayName } from './home-account';
 
-export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan };
-type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
+export type HubUser = {
+  id: string;
+  name: string;
+  email?: string;
+  avatar?: string;
+  plan?: HubPlan;
+};
+type SignIn = {
+  device_code: string;
+  user_code: string;
+  verification_uri_complete: string;
+  interval: number;
+  expires_in: number;
+};
 
 /** Who is signed in (null: nobody; undefined: not asked yet). */
 export const account = signal<HubUser | null | undefined>(undefined);
@@ -70,7 +82,11 @@ async function beginSignIn() {
       if (r.user) {
         account.set(r.user);
         signInOpen.set(false);
-        tell(tr('account.signed_in', { name: safeDisplayName(r.user) ?? tr('launcher.account') }));
+        tell(
+          tr('account.signed_in', {
+            name: safeDisplayName(r.user) ?? tr('launcher.account'),
+          }),
+        );
         const next = then;
         then = null;
         next?.();
@@ -104,7 +120,14 @@ export function Labeled(props: { label: string; children: JSX.Element }) {
 }
 
 /** A person's picture, or their initials in a circle (or a user icon when no safe name is available). */
-export function Avatar(props: { user?: { name?: string | null; email?: string | null; avatar?: string | null } | null; size?: number }) {
+export function Avatar(props: {
+  user?: {
+    name?: string | null;
+    email?: string | null;
+    avatar?: string | null;
+  } | null;
+  size?: number;
+}) {
   const size = () => props.size ?? 24;
   const initials = () => {
     const raw = props.user?.name?.trim() ?? '';
@@ -231,7 +254,10 @@ export function CoverPicker(props: {
     props.onChoose(c);
   };
   const choose = async () => {
-    const [img] = await Picker.pickImages({ maxDimension: 1920, quality: 0.9 }).catch(() => []);
+    const [img] = await Picker.pickImages({
+      maxDimension: 1920,
+      quality: 0.9,
+    }).catch(() => []);
     if (img?.file) take(new Uint8Array(await img.file.arrayBuffer()));
   };
   const pasteClipboard = async () => {
@@ -377,7 +403,11 @@ async function saveCover(reset: boolean) {
   try {
     await op('hub_cover', reset ? { name: c.name, reset: true } : { name: c.name, image_data: newCover()!.data });
     covering.set(null);
-    tell(tr(reset ? 'account.cover_reset_done' : 'account.cover_saved', { name: c.name }));
+    tell(
+      tr(reset ? 'account.cover_reset_done' : 'account.cover_saved', {
+        name: c.name,
+      }),
+    );
     await loadMine();
   } catch (e) {
     coverError.set((e as Error).message);
@@ -393,7 +423,10 @@ export const loadMine = () =>
   );
 
 async function choosePicture() {
-  const [img] = await Picker.pickImages({ maxDimension: 256, quality: 0.9 }).catch(() => []);
+  const [img] = await Picker.pickImages({
+    maxDimension: 256,
+    quality: 0.9,
+  }).catch(() => []);
   if (!img?.file) return;
   const bytes = new Uint8Array(await img.file.arrayBuffer());
   let bin = '';
@@ -471,7 +504,9 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
             ) : null}
             {c.local ? null : (
               <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {tr('account.no_local', { tag: c.kind === 'bundle' ? (c.folder ?? c.name) : c.tag })}
+                {tr('account.no_local', {
+                  tag: c.kind === 'bundle' ? (c.folder ?? c.name) : c.tag,
+                })}
               </Text>
             )}
           </View>
@@ -485,7 +520,14 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
               label={busy() === c.name ? tr('account.updating') : tr('account.update')}
               size="sm"
               disabled={!!busy()}
-              onPress={() => void act(c, 'hub_update', (r) => tr('account.updated', { name: c.name, version: String(r.version) }))}
+              onPress={() =>
+                void act(c, 'hub_update', (r) =>
+                  tr('account.updated', {
+                    name: c.name,
+                    version: String(r.version),
+                  }),
+                )
+              }
               testID={`my-update-${c.name}`}
             />
           ) : null}
@@ -506,7 +548,13 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
             label={off ? tr('account.relist') : tr('account.unlist')}
             size="sm"
             disabled={!!busy()}
-            onPress={() => void act(c, off ? 'hub_relist' : 'hub_unlist', () => tr(off ? 'account.relisted_now' : 'account.unlisted_now', { name: c.name }))}
+            onPress={() =>
+              void act(c, off ? 'hub_relist' : 'hub_unlist', () =>
+                tr(off ? 'account.relisted_now' : 'account.unlisted_now', {
+                  name: c.name,
+                }),
+              )
+            }
             testID={`my-${off ? 'relist' : 'unlist'}-${c.name}`}
           />
           <IconButton
@@ -525,7 +573,7 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
 }
 
 /** Settings → 账号. */
-export function AccountPage(props: { Row: (p: { title: string; body?: string; children?: JSX.Element }) => JSX.Element }) {
+export function AccountPage(props: { Row: (p: { title: string; body?: string; children?: JSX.Element }) => JSX.Element; go: (to: 'org' | 'billing') => void }) {
   const Row = props.Row;
   if (account() === undefined) void loadAccount();
   // the page follows signing in and out while it is open
@@ -593,8 +641,7 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
           </View>
         )}
       </Row>
-      <PlanSection Row={Row} plan={() => account()?.plan} onRefresh={() => void loadAccount()} />
-      {account() ? <OrgsSection me={account()?.id} Row={Row} /> : null}
+      {account() ? <Identity Row={Row} plan={() => account()?.plan} go={props.go} /> : null}
       {account() ? (
         <Row title={tr('account.manage_title')} body={tr('account.manage_body')}>
           {myError() ? (
@@ -655,7 +702,9 @@ function DeleteDialog() {
     <Dialog
       open={!!deleting()}
       onOpenChange={({ open }) => !open && deleting.set(null)}
-      accessibilityLabel={tr('account.delete_title', { name: deleting()?.name ?? '' })}
+      accessibilityLabel={tr('account.delete_title', {
+        name: deleting()?.name ?? '',
+      })}
       style={dialogBox(440)}
       class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
