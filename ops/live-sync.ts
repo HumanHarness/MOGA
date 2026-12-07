@@ -11,7 +11,7 @@ import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { hubUrl, token } from './hub.ts';
 import { bindingOf, cloudSave, deleteCloudProject, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
-import { Project, type ShareView } from './project.ts';
+import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
@@ -189,6 +189,17 @@ export function refusedHere(dir: string): { why: string; read: boolean } | null 
   const s = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.status();
   if (s?.read) return { why: s.read, read: true };
   return isDevicesFull(s?.error) ? { why: s!.error!, read: false } : null;
+}
+
+/** Why nothing in a project may change now, or null: the one answer the agent, the CLI and the Studio go by
+ * (docs/decisions/sync.md#project-link). A public link's view changes nothing (notes: false); a device its room made a
+ * reader (past the plan's devices, or an organization that may not edit now) takes notes only; a device turned away
+ * changes nothing. A local, left or leaving folder may change: its edits stay on this computer. */
+export function readOnlyWhy(dir: string): { why: string; notes: boolean } | null {
+  const v = viewOf(dir);
+  if (v) return { why: viewOnly(v)!, notes: false };
+  const r = refusedHere(dir);
+  return r ? { why: r.why, notes: r.read } : null;
 }
 
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;

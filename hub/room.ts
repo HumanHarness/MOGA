@@ -613,6 +613,21 @@ export class Room {
         ).has(a.device)
       )
         this.demote(ws, a, limit!);
+      // and a reader edits again once the plan has room for it (an organization paid again after it was suspended)
+      else if (
+        a.read &&
+        deviceRoom(
+          this.editing()
+            .filter((o) => !o.read && o.ws !== ws)
+            .map((o) => o.device),
+          a.device,
+          limit,
+        )
+      ) {
+        a.read = false;
+        ws.serializeAttachment(a);
+        ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
+      }
     }
     // a reader's change keeps only its notes; asks to a chat run edits on another device, so a reader sends none
     if (a.read && m.t === 'change' && Array.isArray(m.changes)) m = { ...m, changes: m.changes.filter((c) => isNoteFile(c.file)) };
