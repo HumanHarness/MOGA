@@ -114,6 +114,7 @@
         "ops/live-link.ts",
         "ops/sync-kinds.ts",
         "core/sync-patch.ts",
+        "core/machine.ts",
         "ops/download.ts",
         "ops/media-later.ts",
         "ops/media-state.ts",

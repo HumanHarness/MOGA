@@ -13,6 +13,7 @@
 // here); not applied, it can never be, and what changed here is measured from the room's files alone (it is sent again
 // if still on disk). A room from before (no `last`) leaves it as before: measured from the room's files alone.
 import type { Change } from '../core/sync-patch.ts';
+import { machine } from '../core/machine.ts';
 
 /** What the Studio shows of the link. */
 export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
@@ -48,9 +49,10 @@ export const flightOf = (l: Link): Flight | undefined => (l.s === 'uploading' ||
 export const unsureOf = (l: Link): Flight | undefined =>
   l.s === 'sending' || l.s === 'catching' ? l.flight : l.s === 'connecting' || l.s === 'offline' ? l.unsure : undefined;
 
+const machineOf = machine('live sync: the link', LINK);
 /** The link's next state; a move not in LINK is a bug. */
 export function move(from: Link, to: Link): Link {
-  if (!LINK[from.s].includes(to.s)) throw new Error(`live sync: the link cannot go from ${from.s} to ${to.s}`);
+  machineOf.move(from.s, to.s);
   return to;
 }
 

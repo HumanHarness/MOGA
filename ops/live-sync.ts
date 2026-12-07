@@ -5,7 +5,7 @@
 // device. One copy, what it says to its room and how it merges, is ops/live-copy.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Ask, Device, Origin } from '../core/sync-patch.ts';
+import { isDevicesFull, type Ask, type Device, type Origin } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
 import { hubUrl, token } from './hub.ts';
 import { bindingOf, cloudSave, fetchBytes, fetchFile, uploadFile, type Progress } from './cloud.ts';
@@ -133,7 +133,26 @@ export const host: { on: boolean; media: boolean | 'lazy' } = { on: false, media
  * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
 export const heard = new Set<(dir: string, file: string) => void>();
 
-const running = new Map<string, { sync: LiveSync; unwatch: () => void }>();
+const running = new Map<string, { sync: LiveSync; unwatch: () => void; at: number }>();
+
+/** How often a copy says it is still here (hub/room.ts answers without waking): a copy silent for 90 s gives its
+ * device's place back, so a tab that crashed does not hold it. */
+const PING_MS = 30_000;
+/** How soon a copy turned away for the plan's device limit asks again (a device may have closed the project since). */
+const AGAIN_MS = 60_000;
+function pinging(ws: WebSocket): Socket {
+  const timer = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), PING_MS);
+  (timer as { unref?: () => void }).unref?.();
+  ws.addEventListener('close', () => clearInterval(timer));
+  return ws as unknown as Socket;
+}
+
+/** Why nothing in a project may change now: its room turned this device away, the plan's devices all editing it.
+ * Edits made here meanwhile would be another version of the project; it joins again by itself. null when it may. */
+export function refusedHere(dir: string): string | null {
+  const error = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.status().error;
+  return isDevicesFull(error) ? error! : null;
+}
 
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;
 
@@ -160,7 +179,7 @@ function begin(dir: string, room: string): LiveSync {
   const sync = new LiveSync(dir, room, {
     token,
     ...(view ? { share: view.token } : {}),
-    connect: () => new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room)) as unknown as Socket,
+    connect: () => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room))),
     media: host.media
       ? {
           upload: (abs, rel, f, progress) => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }).then(() => {}),
@@ -208,7 +227,7 @@ function begin(dir: string, room: string): LiveSync {
     onState: (s) => mediaMoved(dir, s),
   });
   const unwatch = writes.watch(dir, (abs) => sync.noteWrite(abs));
-  running.set(dir, { sync, unwatch });
+  running.set(dir, { sync, unwatch, at: Date.now() });
   return sync.start();
 }
 /** Files on their way, here, or up to the Hub from here or another device, said to the Studio at most once a second
@@ -309,8 +328,11 @@ export const isLive = (dir: string) => !!roomOf(dir);
 export function resumeLiveSync(dir: string) {
   if (!host.on) return;
   const room = roomOf(dir);
+  const r = running.get(dir);
+  // turned away for the plan's device limit: asked again now and then, a device may have closed it since
+  const again = !!r && isDevicesFull(r.sync.status().error) && Date.now() - r.at > AGAIN_MS;
   // a viewer needs no account: its link is its key
-  if (room && running.get(dir)?.sync.room !== room && (token() || viewOf(dir))) begin(dir, room);
+  if (room && (r?.sync.room !== room || again) && (token() || viewOf(dir))) begin(dir, room);
 }
 
 /** Keeps the host's projects in sync as they come and go (a project saved to the cloud from the CLI, signing in): every
