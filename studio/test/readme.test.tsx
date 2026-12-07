@@ -267,6 +267,11 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:toolbar-bad');
         await app.type('id:toolbar-draft', L.feedback);
         await shot(app, 'feedback', lang, scheme, 3000);
+        // dragging the stretch's end took the playhead to before the button pops in (6.23 s): back to where it is drawn,
+        // or the button alone is a black frame
+        await app.clear('id:clock');
+        await app.type('id:clock', String(SEEDED.cta));
+        await app.submit('id:clock');
         await app.press('id:toolbar-focus');
         await shot(app, 'solo', lang, scheme, 1200);
         await app.press('id:toolbar-focus');
