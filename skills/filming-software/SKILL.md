@@ -22,7 +22,7 @@ transition. Captures are pictures in the project (`import_file`; a site the pers
 pictures). Words people may change or translate go in text elements over the code element. MOGA renders
 frame by frame already: skip any capture or encode loop below and use `look { composition, t: [...] }`
 for the contact sheets, `render { quality: "draft", scale: 0.5 }` for the preview and one `render` for
-the film, then measure the file it wrote. Sound is the `sound` guide's (an original score with `reelcue`).
+the film, then measure the file it wrote. Sound is the `sound` guide's.
 
 Every frame must pass as a photo: build it with `photographing-software` and device geometry
 from `device-frames` (read both: `lookup { ref: ["skill:photographing-software", "skill:device-frames"] }`).

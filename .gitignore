@@ -14,4 +14,3 @@ web/stage.html
 web/.studio/
 # @moga/footage renders its clips when it packs (scripts/official-package.ts renders); too large for Git
 examples/footage/media/
-__pycache__/

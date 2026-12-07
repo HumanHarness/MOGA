@@ -94,14 +94,8 @@ test('extract-taste is a guide, and {skill_dir} in a skill names its own folder 
   assert.match(s.body, /## 7\. Write into MOGA/);
 });
 
-test('reelcue and filming-software are guides that run from their own folders; their companions are skills', () => {
+test('filming-software is a guide; its companions are skills it reads', () => {
   const all = ctxRef.chats.skills();
-  const reelcue = all.find((x: any) => x.name === 'reelcue');
-  assert.equal(reelcue.kind, 'guide');
-  const dir = path.join(REPO, 'skills', 'reelcue');
-  assert.ok(reelcue.body.includes(`${dir}/requirements.txt`) && !reelcue.body.includes('{skill_dir}'));
-  for (const f of ['cue.py', 'arrange.py', 'video_analyzer.py', 'kit_catalog.json.gz']) assert.ok(fs.existsSync(path.join(dir, 'scripts', f)), f);
-  assert.match(reelcue.body, /## In MOGA/);
   assert.equal(all.find((x: any) => x.name === 'filming-software').kind, 'guide');
   for (const n of ['photographing-software', 'device-frames']) {
     const s = all.find((x: any) => x.name === n);
