@@ -73,3 +73,9 @@ In the Studio, a picked composition element gets a crop switch on the selection 
 Why: agents made a full-frame code element or composition for a small part (an icon, a badge's loop) because the default box is the frame, and could not reuse one composition for two different parts of it. A part made at its own size renders, exports and nests at that size (`render` of a 40×40 composition writes a 40×40 video), and a crop lets one picture serve several places instead of copies of it.
 
 Enforced by: `test/crop-render.test.ts` (a crop shows only its region, pixel for pixel; a crop outside the picture is `composition/crop` and the default box is the crop's size; a 40×40 composition renders and stills at 40×40), `test/format.test.ts` (`fitNested`), `test/crop-fit.test.ts` (the Studio's copy gives the renderer's answer).
+
+## 7. A board is a composition that says it is no film
+
+<a id="boards"></a>
+
+A storyboard, a contact sheet or a board of variants is an ordinary composition: shots nested as composition elements with `loop: true`, laid out side by side on a large frame, so they play together and a director reviews the whole look at once. We did not add a new kind of document for it. What differs is only the check: the rules that judge a film's cuts, pacing and 1080p reading report false problems on a board (a loop wrapping reads as a handoff, labels on a 4K sheet as too small). The composition opts out with `meta.allow.film`, a reason a reviewer reads, as a layer opts out of a rule with `allow`; `FILM_ONLY` in `core/lint.ts` names the rules it leaves out, and every other check (tokens, components, media, code, nested compositions) stays. An empty reason opts out of nothing.
