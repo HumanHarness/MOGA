@@ -11,6 +11,7 @@ import { runOperation, type Operation } from '../operation.ts';
 import { Project as ProjectDir } from '../project.ts';
 import * as projects from '../projects.ts';
 import { toTrash } from '../trash.ts';
+import { sendCover } from '../cloud.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
 
 const CLOSE = {
@@ -45,7 +46,7 @@ export const project_cover: Operation = {
   idempotent: true,
   fr: 'FR1',
   description:
-    "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover): a still of composition (default main, else the first) at t (default 40% of the way through), in light and dark, or only theme. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns the composition, the time and the files.",
+    "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover): a still of composition (default main, else the first) at t (default 40% of the way through), in light and dark, or only theme. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns the composition, the time and the files; cloud: true when the project is in the cloud and its card there took the new light picture.",
   input: {
     type: 'object',
     properties: {
@@ -73,7 +74,9 @@ export const project_cover: Operation = {
       fs.copyFileSync(path.join(ctx.project.dir, still!.file), path.join(ctx.project.dir, to));
       cover[theme] = to;
     }
-    return { composition, t, cover };
+    // a project in the cloud: its card there shows the new picture too (offline, it goes with the next save)
+    const cloud = await sendCover(ctx.project.dir).catch(() => false);
+    return { composition, t, cover, ...(cloud ? { cloud } : {}) };
   },
 };
 

@@ -15,7 +15,7 @@ import { outPath } from '../file-url';
 import { info, mode } from '../store';
 import { here } from '../scope';
 import { account } from './account';
-import { bytes } from './cloud';
+import { bytes, mine } from './cloud';
 import { openCloud } from './cloud-link';
 import { myOrgs } from './org-data';
 import { cloudMenu, launchNote, projectMenu } from './launch-menus';
@@ -46,6 +46,10 @@ const fresh = signal<Record<string, { cover: NonNullable<ProjectEntry['cover']>;
 export const freshCover = (id: string, cover: NonNullable<ProjectEntry['cover']>) => fresh.set({ ...fresh(), [id]: { cover, at: Date.now() } });
 
 /** The project's cover in the theme on screen (the other theme's when it has only that one), from the server. */
+/** A cloud project's picture on the Hub (sent with its saves: ops/cloud.ts sendCover): a folder in the cloud that has
+ * no cover of its own yet shows the one another computer sent. */
+const cloudCover = (id: string | undefined) => (id ? ((mine()?.projects ?? []).find((c) => c.id === id)?.cover ?? '') : '');
+
 export function coverUrl(p: Pick<ProjectEntry, 'id' | 'cover'>): string {
   const f = fresh()[p.id];
   const c = f?.cover ?? p.cover;
@@ -57,11 +61,11 @@ export function coverUrl(p: Pick<ProjectEntry, 'id' | 'cover'>): string {
 const placeOf = (p: ProjectEntry) => (p.folder ? folderName(p.folder) : folderName(p.dir.replace(/[\\/][^\\/]+[\\/]?$/, '')));
 
 /** A card's cover box: the picture, or the kind's mark on a quiet fill, with what is on top of it. */
-function CoverBox(props: { src: string; icon: 'clapperboard' | 'folder' | 'cloud'; children?: JSX.Element }) {
+function CoverBox(props: { src: string; icon: 'clapperboard' | 'folder' | 'cloud'; children?: JSX.Element; testID?: string }) {
   return (
     <View class="items-center justify-center overflow-hidden bg-surface-container-high" style={{ aspectRatio: 16 / 9, borderRadius: COVER_RADIUS }}>
       {props.src ? (
-        <Picture src={props.src} class="absolute inset-0 h-full w-full object-cover" />
+        <Picture src={props.src} class="absolute inset-0 h-full w-full object-cover" testID={props.testID} />
       ) : (
         <Icon name={props.icon} size={24} tone="muted-foreground" />
       )}
@@ -111,7 +115,7 @@ export function ProjectCard(props: { p: Row<ProjectEntry>; width: number }) {
         testID={`launch-project-${p.id}`}
       >
         <View onLongPress={opener.hold} class={`gap-(--space-2) ${p.missing ? 'opacity-60' : ''}`} testID="launch-project-hold">
-          <CoverBox src={coverUrl(p)} icon={isSample(p.name) ? 'clapperboard' : 'folder'}>
+          <CoverBox src={coverUrl(p) || cloudCover(p.cloud)} icon={isSample(p.name) ? 'clapperboard' : 'folder'}>
             {busy() || done() ? <Badge done={done()} testID={`launch-${busy() ? 'working' : 'done'}-${p.id}`} /> : null}
           </CoverBox>
           <View class="gap-(--space-0) px-(--space-1)">
@@ -166,7 +170,7 @@ function CloudCard(props: { p: Extract<Row<ProjectEntry>, { remote: object }>; w
         testID={`launch-cloud-${c.id}`}
       >
         <View onLongPress={opener.hold} class="gap-(--space-2)">
-          <CoverBox src="" icon="cloud">
+          <CoverBox src={c.cover ?? ''} icon="cloud" testID="launch-cloud-cover">
             {fetchingCloud() === c.id ? (
               <View class="absolute bottom-(--space-3) left-(--space-3) right-(--space-3)" testID={`launch-cloud-opening-${c.id}`}>
                 <LinearProgress />
