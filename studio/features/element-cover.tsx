@@ -1,84 +1,109 @@
-// An element's picture in the palette: the frame of its composition it is drawn in (at the playhead when it is on screen
-// now, else 40 % into its stretch), with its box outlined when it is on the frame the preview shows (the stage's drawn
-// answer). Frames are asked for once per composition, time and theme and kept.
-import { signal, token, View } from 'nsh';
-import { op, outUrl } from '../api';
-import { mode, composition as front, timeline } from '../store';
+// What an element found by the palette looks like as a picture: cut from a frame of its composition, as the selection
+// toolbar's cards cut it (nearby.tsx), at the moment it opens on (half a second into its stretch, or the playhead's
+// time for one on screen now), fitted into the
+// card's picture box with what is around it showing. The frame, the element's box on it and the composition's size are
+// asked for once per element and theme and kept; until they are in, or when the element is not drawn then, the card
+// shows its kind's icon (or the whole frame when only its box is missing).
+import { View, type JSX } from 'nsh';
+import { op, outUrl, type Region } from '../api';
+import { mode } from '../store';
 import { here, perScope, scoped } from '../scope';
-import { Picture } from '../ui/surface';
-import { Icon, type IconName, type Tone } from '../ui/icon';
+import { ask, CutPicture } from './library-cover';
 import { PICTURE_RADIUS } from './library-tile';
-import { drawn } from './preview-stage';
-/** An element as the search finds it (palette-results.tsx El). */
-type El = { composition: string; id: string; time?: string; at?: number };
 
-const frames = scoped<Record<string, string>>({});
-const boxes = scoped<Record<string, { x: number; y: number; w: number; h: number }>>({});
+/** An element as the search operation finds it: its composition, its id, the nested composition it is in, and its
+ * stretch on the composition's clock ("5.333–8s"); `at`, the playhead's time for one on screen now. */
+export type FoundElement = {
+  composition: string;
+  id: string;
+  in?: string;
+  time?: string;
+  /** The playhead's time, for one on screen now. */
+  at?: number;
+};
+type Shot = { url: string; box?: Region; w: number; h: number };
+
+/** How far into its stretch the picture is taken: where the palette opens it (open-element.ts). */
+const LAND_S = 0.5;
+/** The moment to draw it at: half a second into its stretch, or its middle when that is shorter. */
+export function momentOf(time?: string): number {
+  const m = time?.match(/^(-?[\d.]+)\s*[–-]\s*(-?[\d.]+)/);
+  if (!m) return 0;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return +Math.min(a + LAND_S, (a + b) / 2).toFixed(3);
+}
+
+/** When to draw it: the playhead's time for one on screen now, else momentOf its stretch. */
+export const whenOf = (e: FoundElement) => e.at ?? momentOf(e.time);
+
+/** The key an element's picture is kept under (wantSoon takes it). */
+export const elementFrameKey = (e: FoundElement) => `element:${e.composition}#${e.in ?? ''}#${e.id}@${whenOf(e)}:${mode()}`;
+const shots = scoped<Record<string, Shot | null>>({});
 const asked = perScope(() => new Set<string>());
 
-/** When to show it: the playhead's time for what is on screen, else 40 % into its stretch. */
-export function timeOf(el: El): number {
-  if (el.at !== undefined) return el.at;
-  const m = /([\d.]+)\s*[–-]\s*([\d.]+)/.exec(el.time ?? '');
-  return m ? +(+m[1]! + (+m[2]! - +m[1]!) * 0.4).toFixed(2) : 1;
-}
-export function elFrame(el: El): string {
-  const w = here();
-  const t = timeOf(el);
-  const k = `${el.composition}@${t}:${mode()}`;
-  const got = frames()[k];
-  if (got !== undefined || asked().has(k)) return got ?? '';
+/** An element's frame and box (asked for the first time this is read; undefined until it is in, null when it has none). */
+export function shotOf(e: FoundElement): Shot | null | undefined {
+  const k = elementFrameKey(e);
+  const got = shots()[k];
+  if (got !== undefined || asked().has(k)) return got;
   asked().add(k);
-  const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
-  void op<{ file: string }[]>('still', { composition: el.composition, theme: mode(), t: [t], cover: true })
-    .then((x) => keep(x[0]?.file))
-    .catch(() => keep());
-  return '';
-}
-/** Its box on the frame shown, as a share of the frame (only for the composition in front, on screen now). */
-export function elBox(el: El): { x: number; y: number; w: number; h: number } | null {
-  if (el.at === undefined || el.composition !== front()) return null;
-  const k = `${el.composition}#${el.id}@${el.at}`;
-  const got = boxes()[k];
-  if (got) return got;
   const w = here();
-  if (!asked().has(k)) {
-    asked().add(k);
-    void drawn().then((all) =>
-      w.run(() => {
-        const tl = timeline();
-        const d = all.find((x) => x.element === el.id);
-        if (d && tl) boxes.set({ ...boxes(), [k]: { x: d.box.x / tl.width, y: d.box.y / tl.height, w: d.box.w / tl.width, h: d.box.h / tl.height } });
-      }),
-    );
-  }
-  return null;
+  const theme = mode();
+  const t = whenOf(e);
+  const keep = (s: Shot | null) => w.run(() => shots.set({ ...shots(), [k]: s }));
+  ask(k, () =>
+    Promise.all([
+      op<{ width: number; height: number }>('timeline', { composition: e.composition }, w),
+      op<{ elements: { element: string; in?: string; box: Region }[] }>('elements_at', { composition: e.composition, t }, w).catch(() => ({ elements: [] })),
+      op<{ file: string }[]>('still', { composition: e.composition, theme, t: [t] }, w),
+    ])
+      .then(([tl, at, still]) => {
+        const on = at.elements.filter((x) => x.element === e.id);
+        const box = (on.find((x) => !e.in || x.in === e.in) ?? on[0])?.box;
+        keep(
+          still[0]
+            ? {
+                url: outUrl(still[0].file),
+                w: tl.width,
+                h: tl.height,
+                ...(box ? { box } : {}),
+              }
+            : null,
+        );
+      })
+      .catch(() => keep(null)),
+  );
+  return undefined;
 }
 
-export function ElementCover(props: { el: El; shown: boolean; icon: IconName; tone: Tone; big?: boolean }) {
-  const src = () => (props.shown ? elFrame(props.el) : '');
-  const b = () => (props.shown ? elBox(props.el) : null);
-  const size = signal({ w: 0, h: 0 });
+/** The element's picture filling its box once `shown`, else `fallback`. */
+export function ElementPicture(props: { el: FoundElement; shown: boolean; fallback: JSX.Element; testID?: string }) {
+  const shot = () => (props.shown ? shotOf(props.el) : undefined);
   return (
-    <View
-      class="items-center justify-center overflow-hidden bg-surface-container-lowest"
-      style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
-      onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
-    >
-      {src() ? <Picture src={src()} class="absolute inset-0 h-full w-full object-cover" /> : <Icon name={props.icon} size={24} tone={props.tone} />}
-      {src() && b() ? (
-        <View
-          class="absolute rounded-(--radius-xs)"
-          style={{
-            borderWidth: 2,
-            borderColor: token('primary'),
-            left: b()!.x * size().w - 2,
-            top: b()!.y * size().h - 2,
-            width: b()!.w * size().w + 4,
-            height: b()!.h * size().h + 4,
-          }}
-        />
-      ) : null}
+    <View class="absolute inset-0 items-center justify-center">
+      {shot() ? (
+        <CutPicture url={shot()!.url} box={shot()!.box ?? { x: 0, y: 0, w: shot()!.w, h: shot()!.h }} frame={shot()!} testID={props.testID} />
+      ) : (
+        props.fallback
+      )}
+    </View>
+  );
+}
+
+/** A card's 16:9 picture box for an element (the palette's grid). */
+export function ElementCover(props: { el: FoundElement; shown: boolean; fallback: JSX.Element; testID?: string }) {
+  return (
+    <View class="items-center justify-center overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
+      <ElementPicture {...props} />
+    </View>
+  );
+}
+
+/** An element's small picture at the end of its row (the palette's list), 56 × 40 as a library row's. */
+export function ElementThumb(props: { el: FoundElement; shown: boolean; fallback: JSX.Element; testID?: string }) {
+  return (
+    <View class="h-10 w-14 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-surface-container-lowest">
+      <ElementPicture {...props} />
     </View>
   );
 }

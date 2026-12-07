@@ -1,21 +1,104 @@
 // What a library item looks like as a picture, wherever it is shown (the library's cards and rows, the palette's):
 // a picture's own file, a frame of a composition, an asset or a video, a project component drawn on its own, a token set's colours, a token's value, or else
-// its kind's icon. Frames are asked for once per item and kept for every view that shows it.
-import { Text, View } from 'nsh';
+// its kind's icon. Frames are asked for once per item and kept for every view that shows it. An asset that draws less
+// than the frame (a button, a label) is cut to what it draws and shown enlarged, as an element is (element-cover.tsx).
+import { Image, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { Chip } from '../ui/chip';
-import { base, op, fileUrl, outUrl, WEB } from '../api';
+import { base, op, fileUrl, outUrl, viewable, WEB, type Region } from '../api';
 import { mode } from '../store';
-import { later } from '../background';
+import { later, rushWhile } from '../background';
 import { here, perScope, scoped } from '../scope';
 import { iconOf, inkOf, keyOf, type Row } from './assets-library';
 import { PICTURE_RADIUS } from './library-tile';
 
 /** Frames asked for once per row and kept: its URL, '' when it has none. */
 const frames = scoped<Record<string, string>>({});
+/** What an asset draws on its frame, when that is less than the frame: its box and the frame's size. */
+type Cut = { box: Region; w: number; h: number };
+const cuts = scoped<Record<string, Cut>>({});
+/** An asset is cut to what it draws only when that leaves out at least this share of the frame's area. */
+const CUT_BELOW = 0.6;
+
+/** The box around every element of an asset drawn at a moment, or none when they fill most of the frame. */
+export function cutOfAsset(boxes: Region[], frame: { w: number; h: number }): Region | null {
+  if (!boxes.length) return null;
+  const x = Math.max(0, Math.min(...boxes.map((b) => b.x)));
+  const y = Math.max(0, Math.min(...boxes.map((b) => b.y)));
+  const box = {
+    x,
+    y,
+    w: Math.min(frame.w, Math.max(...boxes.map((b) => b.x + b.w))) - x,
+    h: Math.min(frame.h, Math.max(...boxes.map((b) => b.y + b.h))) - y,
+  };
+  return box.w > 0 && box.h > 0 && box.w * box.h < CUT_BELOW * frame.w * frame.h ? box : null;
+}
+
+/** The share of the picture box what is cut fills at most, so what is around it shows. */
+const FILL = 0.8;
+/** Where the frame sits in a `box` sized picture box so `el` is fitted and centred: never larger than the still's own
+ * pixels (so it stays sharp), never smaller than the whole frame fitted (something as big as the frame shows the frame). */
+export function fitOf(el: Region, frame: { w: number; h: number }, box: { w: number; h: number }) {
+  const k = Math.min((box.w * FILL) / Math.max(1, el.w), (box.h * FILL) / Math.max(1, el.h), 1);
+  const s = Math.max(k, Math.min(box.w / frame.w, box.h / frame.h));
+  return {
+    position: 'absolute' as const,
+    width: frame.w * s,
+    height: frame.h * s,
+    left: (box.w - el.w * s) / 2 - el.x * s,
+    top: (box.h - el.h * s) / 2 - el.y * s,
+  };
+}
+
+/** A frame filling its picture box with `box` (a part of it) fitted and centred. */
+export function CutPicture(props: { url: string; box: Region; frame: { w: number; h: number }; testID?: string }) {
+  const size = signal<{ w: number; h: number } | null>(null);
+  return (
+    <View class="absolute inset-0" onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}>
+      {size() ? <Image src={viewable(props.url)} style={fitOf(props.box, props.frame, size()!)} testID={props.testID} /> : null}
+    </View>
+  );
+}
 const asked = perScope(() => new Set<string>());
+
+// ---- what a person is looking at now goes first
+/** The pictures on screen in the palette, by the key their frame is kept under (several cards may show one): they go
+ * ahead of every other piece of background work but a bake that play waits on, and start without waiting for the
+ * Studio to be quiet. */
+const soon = perScope(() => new Map<string, number>());
+/** Above a bake ahead of the playhead (5000 and less: bake-preview.ts), under one that play waits on (10000 less). */
+export const SOON = 9000;
+/** Whether a frame kept under `k` is wanted on screen now. */
+export const isSoon = (k: string) => (soon().get(k) ?? 0) > 0;
+/** Marks the frame kept under `k` as on screen until the returned function is called. */
+export function wantSoon(k: string): () => void {
+  const m = soon();
+  m.set(k, (m.get(k) ?? 0) + 1);
+  return () => {
+    const n = (m.get(k) ?? 1) - 1;
+    if (n > 0) m.set(k, n);
+    else m.delete(k);
+  };
+}
+/** A picture wanted on screen whose frame is not in yet: background work starts at once. */
+const pending = perScope(() => new Set<string>());
+rushWhile(() => [...pending()].some((k) => isSoon(k)));
+/** Asks for a frame kept under `k` when the Studio is quiet, or first and at once while it is wanted on screen. */
+export function ask(k: string, run: () => Promise<unknown>) {
+  const w = here();
+  const p = pending();
+  p.add(k);
+  later({
+    priority: () => (!w.closed && w.run(() => isSoon(k)) ? SOON : 0),
+    run: () => run().finally(() => p.delete(k)),
+  });
+}
+
+/** The key a row's frame is kept under: its picture in the Studio's own light or dark, as the preview shows it. */
+export const frameKey = (r: Row) => (r.kind === 'reference' ? keyOf(r) : `${keyOf(r)}:${mode()}`);
+
 /** A row's picture: its own file, or a frame of it (asked for the first time this is read, '' until it is in). */
 export function frameOf(r: Row): string {
   const w = here();
@@ -26,27 +109,55 @@ export function frameOf(r: Row): string {
   if (r.kind === 'reference' && WEB && !r.project) return `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}`;
   // a composition or asset in the Studio's own light or dark, as the preview shows it
   const theme = r.kind === 'reference' ? undefined : mode();
-  const k = theme ? `${keyOf(r)}:${theme}` : keyOf(r);
+  const k = frameKey(r);
   const got = frames()[k];
   if (got !== undefined || r.project || asked().has(k)) return got ?? '';
   if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference' && r.kind !== 'component') return '';
   asked().add(k);
   // rendered frames live under out/, which the server hands out as /files/
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
-  const ask = () =>
+  const run = () =>
     (r.kind === 'reference'
       ? op<{ file: string }>('reference_frame', { reference: r.name, t })
       : r.kind === 'component'
         ? // a component on its own, as its x-moga-preview shows it, cut to what it draws: the middle of three
           // frames, where an entrance has landed and an exit has not begun
-          op<{ frames: { file: string }[] }>('preview_component', { tag: r.name, theme, frames: 3, trim: true }).then((x) => x.frames[1] ?? x.frames[0])
-        : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t], cover: true }).then((x) => x[0])
+          op<{ frames: { file: string }[] }>('preview_component', {
+            tag: r.name,
+            theme,
+            frames: 3,
+            trim: true,
+          }).then((x) => x.frames[1] ?? x.frames[0])
+        : r.kind === 'asset'
+          ? // what it draws then, to cut it out when it is small on its frame
+            Promise.all([
+              op<{ file: string }[]>('still', { asset: r.name, theme, t: [t], cover: true }),
+              op<{ elements: { box: Region }[] }>('elements_at', { asset: r.name, t }).catch(() => ({ elements: [] })),
+              op<{ width: number; height: number }>('timeline', { asset: r.name }).catch(() => null),
+            ]).then(([x, at, tl]) => {
+              const frame = tl ? { w: tl.width, h: tl.height } : null;
+              const box =
+                frame &&
+                cutOfAsset(
+                  at.elements.map((e) => e.box),
+                  frame,
+                );
+              if (box && frame && x[0]) w.run(() => cuts.set({ ...cuts(), [k]: { box, ...frame } }));
+              return x[0];
+            })
+          : op<{ file: string }[]>('still', {
+              [r.kind]: r.name,
+              theme,
+              t: [t],
+              cover: true,
+            }).then((x) => x[0])
     )
       .then((f) => keep(f?.file))
       .catch(() => keep());
   // one at a time and only while the Studio is quiet: each frame is a whole stage loaded in the same page, and drawing
-  // them while the film played took its first seconds on an iPad from 24 to 10 frames a second
-  later({ run: ask });
+  // them while the film played took its first seconds on an iPad from 24 to 10 frames a second. One on screen in the
+  // palette goes first (ask)
+  ask(k, run);
   return '';
 }
 
@@ -79,6 +190,9 @@ export function CoverContent(props: { r: Row }) {
         >
           {r.type === 'fontFamily' ? 'Aa' : (r.value ?? '')}
         </Text>
+      ) : frameOf(r) && cuts()[frameKey(r)] ? (
+        // an asset smaller than its frame: what it draws, enlarged
+        <CutPicture url={frameOf(r)} box={cuts()[frameKey(r)]!.box} frame={cuts()[frameKey(r)]!} testID={`cover-${r.kind}-${r.name}`} />
       ) : frameOf(r) || r.placeholder ? (
         // a video's frame still being made: its blurred placeholder stands in meanwhile
         <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" testID={`cover-${r.kind}-${r.name}`} />
