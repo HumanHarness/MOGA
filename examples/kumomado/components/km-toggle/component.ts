@@ -46,7 +46,7 @@ export default class KmToggle extends HTMLElement {
       this.card,
     );
   }
-  renderAt(t: number, p: Props, ctx: Ctx) {
+  renderAt(t: number, p: Props, _ctx: Ctx) {
     const rows = p.rows ?? [];
     if (!this.card || this.rows.length !== rows.length) this.build(rows.length);
     text(this.head!, p.title ?? '');

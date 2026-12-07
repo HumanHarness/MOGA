@@ -32,7 +32,7 @@ export default class KmFeatures extends HTMLElement {
       this.list,
     );
   }
-  renderAt(t: number, p: Props, ctx: Ctx) {
+  renderAt(t: number, p: Props, _ctx: Ctx) {
     const items = p.items ?? [];
     if (!this.list || this.lines.length !== items.length) this.build(items.length);
     text(this.kick!, p.kicker ?? '');

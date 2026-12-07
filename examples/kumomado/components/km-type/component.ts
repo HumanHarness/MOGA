@@ -74,7 +74,7 @@ export default class KmType extends HTMLElement {
     this.p = { wrap, pill, plus, line, words, caret, trail, send, halo, spans: [], key: '' };
   }
 
-  renderAt(t: number, p: Props, ctx: Ctx) {
+  renderAt(t: number, p: Props, _ctx: Ctx) {
     if (!this.p) this.build();
     const P = this.p!;
     const px = p.size;
@@ -184,7 +184,10 @@ function chunks(s: string, a0: number, a1: number): { text: string; from: number
     const acc = inAcc(i);
     if (cjk(cs[i]) && !punct(cs[i])) {
       let k = 0;
-      while (i < cs.length && k < 2 && cjk(cs[i]) && !punct(cs[i]) && inAcc(i) === acc) (i++, k++);
+      while (i < cs.length && k < 2 && cjk(cs[i]) && !punct(cs[i]) && inAcc(i) === acc) {
+        i++;
+        k++;
+      }
     } else {
       while (i < cs.length && !/\s/.test(cs[i]) && !(cjk(cs[i]) && !punct(cs[i])) && inAcc(i) === acc) i++;
     }

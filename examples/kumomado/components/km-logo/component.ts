@@ -30,7 +30,7 @@ export default class KmLogo extends HTMLElement {
     );
     this.p = { row, mark, name, caret, sub };
   }
-  renderAt(t: number, p: Props, ctx: Ctx) {
+  renderAt(t: number, p: Props, _ctx: Ctx) {
     if (!this.p) this.build();
     const P = this.p!;
     const s = p.size;
