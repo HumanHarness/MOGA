@@ -27,7 +27,7 @@ import {
 } from '../core/core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
-import { Footage, clipSrc, drawFrame } from './footage.ts';
+import { Footage, SERVED, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { loadFonts } from './fonts-load.ts';
 import { params, propsOf, tune } from './props.ts';
@@ -554,7 +554,7 @@ type Theme = 'light' | 'dark';
       const fps = C.meta.fps;
       const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
       // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
-      if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
+      if (/^(data|blob):/.test(String(p.src)) || !SERVED) return paintClip(e, p, t, fps);
       const img = e.firstElementChild as HTMLImageElement;
       const clip = clipSrc(String(p.src));
       const n = Math.floor(t * fps + 1e-6);

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
@@ -104,6 +105,7 @@ async function bakeCaptured(
   from: number,
   to: number,
   out: string,
+  told: (done: number) => void = () => {},
 ): Promise<boolean> {
   const cap = capture();
   if (!cap) return false;
@@ -115,6 +117,7 @@ async function bakeCaptured(
     await encode(input, W * H, fps, out, ctx.signal, (write) =>
       cap.frames(url, W, H, how.scale !== 1, frames, how.views, (n, w, h, px) => {
         if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
+        told(n - from + 1);
         return write(px);
       }),
     );
@@ -125,6 +128,23 @@ async function bakeCaptured(
     stopCapture();
     return false;
   }
+}
+
+/** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
+ * the share of its frames done, a few times a second. */
+export type BakeProgress = { project: string; composition: string; second: number; share: number };
+export const bakeEvents = new EventEmitter();
+/** Tells the Studio how far second `second` got, at most every PROGRESS_MS and always at its end. */
+const PROGRESS_MS = 100;
+function progressOf(ctx: Context, composition: string, second: number, frames: number) {
+  let last = 0;
+  return (done: number) => {
+    const now = Date.now();
+    if (done < frames && now - last < PROGRESS_MS) return;
+    last = now;
+    const e: BakeProgress = { project: path.resolve(ctx.project.dir), composition, second, share: Math.min(1, done / Math.max(1, frames)) };
+    bakeEvents.emit('bake', e);
+  };
 }
 
 /** How much out/baked/ may hold unless told (the Studio's Settings): about an hour of 1080p60 film at the encoder's
@@ -233,8 +253,9 @@ export const BAKE_OPERATIONS: Operation[] = [
           const from = s * fps,
             to = Math.min(c.frames, from + fps);
           const tmp = `${file}.${process.pid}.part`;
+          const told = progressOf(ctx, i.composition, s, to - from);
           try {
-            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale, views: i.views }, from, to, tmp))) {
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale, views: i.views }, from, to, tmp, told))) {
               // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
               // seconds live
               if (motion !== 'full' || scale !== 1) {
@@ -258,12 +279,20 @@ export const BAKE_OPERATIONS: Operation[] = [
                     quality: 97,
                     workers: os.cpus().length >= 8 ? 4 : 2,
                     alpha: true,
+                    // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
+                    onFrame: (done) => told(Math.floor(done * 0.9)),
                   },
                 ),
                 ctx.signal,
               );
               await encode(['-f', 'image2pipe', '-framerate', String(fps), '-i', '-'], c.meta.width * c.meta.height, fps, tmp, ctx.signal, async (write) => {
-                for (const f of r.files) await write(await fs.promises.readFile(f));
+                let k = 0;
+                const n = r.files.length,
+                  drawn = Math.floor(n * 0.9);
+                for (const f of r.files) {
+                  await write(await fs.promises.readFile(f));
+                  told(drawn + Math.floor((++k * (n - drawn)) / n));
+                }
               });
             }
           } catch (e) {

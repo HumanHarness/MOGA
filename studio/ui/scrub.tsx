@@ -160,6 +160,8 @@ function glider(value: () => number, on: () => boolean, max: () => number, width
 
 /** A buffered stretch's fill: the track's own tone moved toward the foreground (darker in light, lighter in dark). */
 const BUFFERED = 'bg-foreground/20';
+/** What is being made ready while it waits to play (a bake, then play), over the buffered tone: the primary colour, lighter. */
+const MAKING = 'bg-primary/45';
 
 export function Slider(
   props: Scrub & {
@@ -175,6 +177,9 @@ export function Slider(
     /** Stretches ready to play ahead of the handle (a film's baked seconds), drawn on the unplayed track a tone nearer
      * the foreground, as a video player draws what it has buffered; under the played part they do not show. */
     buffered?: { from: number; to: number }[];
+    /** Stretches being made ready while the handle waits (what a bake, then play has baked so far, growing frame by
+     * frame), drawn ahead of the handle in a lighter primary colour over the buffered tone; not while playing. */
+    making?: { from: number; to: number }[];
     testID?: string;
     handleTestID?: string;
     /** The value is advancing by itself, one unit a second (a film playing): the handle and track glide there on every
@@ -289,6 +294,20 @@ export function Slider(
                   style={{ left: l, width: w, pointerEvents: 'none' }}
                   testID={props.testID ? `${props.testID}-buffered` : undefined}
                 />
+              ) : null;
+            })}
+            {(props.making ?? []).map((r) => {
+              const l = Math.max(x(r.from), x(props.value) + gap);
+              const w = Math.min(x(r.to), width()) - l;
+              return w >= 1 ? (
+                // on the track's own tone, so it is one colour over the buffered tone and the bare track alike
+                <View
+                  class={`absolute ${lg ? 'h-4' : 'h-2'} overflow-hidden rounded-(--radius-xs) bg-surface-container-highest`}
+                  style={{ left: l, width: w, pointerEvents: 'none' }}
+                  testID={props.testID ? `${props.testID}-making` : undefined}
+                >
+                  <View class={`absolute inset-0 ${MAKING}`} />
+                </View>
               ) : null;
             })}
             {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}

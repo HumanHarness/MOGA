@@ -22,6 +22,13 @@ export const bakeFirst = scoped<BakeFirst | null>(null);
 /** Playing what bake, then play baked (bake-buffer.ts playingBaked). */
 export const bakePlayed = scoped(false);
 
+/** How far the second baking now is, as the bake op tells it frame by frame (the project's events, live.ts). */
+export type BakeProgress = { composition: string; second: number; share: number };
+export const bakeProgress = scoped<BakeProgress | null>(null);
+export function heardBake(e: BakeProgress) {
+  bakeProgress.set({ composition: e.composition, second: e.second, share: e.share });
+}
+
 /** The baked stretches of a composition (seconds, joined where they meet), for the play bar. */
 export function bakedRanges(v: BakeView, name: string): { from: number; to: number }[] {
   if (!name || !v.key.startsWith(`${name}|`)) return [];

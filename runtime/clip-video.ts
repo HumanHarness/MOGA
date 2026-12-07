@@ -28,6 +28,9 @@ export function clipPainter(push: (p: Promise<void>) => void) {
     }
     v.style.objectFit = String(p.fit || 'cover');
     const src = String(p.src);
+    // a clip the web version could not hand in (its file is not in this tab): the page has no server to ask, and the
+    // layer stays empty
+    if (!/^(data|blob):/.test(src)) return;
     if (!clips.has(src)) clips.set(src, src.startsWith('blob:') ? Promise.resolve(src) : fetch(src).then(async (r) => URL.createObjectURL(await r.blob())));
     const el = v;
     push(
