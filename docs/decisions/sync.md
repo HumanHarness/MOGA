@@ -211,6 +211,12 @@ Deleting a cloud project (`cloud_delete`, the rail's cloud panel) is a state mac
 
 Deleting it again, or the daily cron (`resumeDeletions`, deletions marked more than 10 minutes ago), carries on one that stopped half way. A copy told `deleted` keeps its folder as a project of its own computer: it forgets the room and its binding (`ops/live-sync.ts` leftCloud), clears each media file's `upload` entry (over quota or kept off a cloud it no longer has), joins no more, and the app says so once.
 
+<a id="project-link"></a>
+
+### A folder's link to the cloud is one state machine
+
+Each project folder is in one of six states (`ops/project-link.ts`, table `PROJECT_LINK`): `local`, `joining` (turning sync on: the first save and the join), `live`, `viewing` (opened from a public link), `leaving` (its cloud project being deleted from this computer) and `left` (its room said it was deleted, here or on another computer). `local`, `live` and `viewing` are what the folder's files already say (`roomOf`); `leaving` and `left` are kept in the MOGA home (`sync/links.json`), so a restart in the middle of either still knows. A folder `left` joins no room again and the app says so once, across restarts, until `live_sync_seen` makes it `local`; a viewer that is `left` drops its link and is a project of its own. `cloud_delete` moves every folder here that syncs the project to `leaving` while the Hub deletes it, then `local`; when the Hub refuses, they are `live` again, and one cut off (`leaving` more than 10 minutes) is `live` again too, so deleting again carries the Hub's deletion on. A failed first save leaves `joining` for `local`.
+
 Why in this order: each guard closes a case the model finds without it (`formal/delete`, `pnpm verify:delete`). Without the mark, a copy joins again after the purge and links a file after the space let go, or is still in the room when the row goes; without the turn, a message that read the project before the purge links its file after the unlink (the quota it returned is charged again, to a project nobody can delete); without the fence, a hello to the deleted project's room takes it over and fills its storage again; without the purge, the copies stay connected and the Durable Object keeps the project for good.
 
 <a id="chats"></a>
