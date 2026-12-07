@@ -4,6 +4,7 @@
 // answer per pair, so a file is never half synced without saying why: bytes only on another device show as
 // "only on A" with the reason, and "missing" is left for a file nothing knows the bytes of. A move a table has no row
 // for is a bug: it is refused (`move` throws), as live sync's link is (ops/live-link.ts).
+import { machine, type Table } from '../core/machine.ts';
 
 /** The cloud copy. local: kept off the cloud on purpose; over-quota: refused for want of space (it tries again when
  * there is room); paused: its device is away mid-upload. */
@@ -12,7 +13,7 @@ export type CloudState = 'local' | 'uploading' | 'paused' | 'over-quota' | 'in-c
  * project names; failed: its last download failed (tried again when asked). */
 export type DeviceState = 'none' | 'downloading' | 'paused' | 'failed' | 'ready' | 'proxy' | 'stale';
 
-export const CLOUD: Record<CloudState, CloudState[]> = {
+export const CLOUD: Table<CloudState> = {
   // a person chooses to upload it after all
   local: ['uploading', 'over-quota', 'deleted'],
   // whole (in-cloud); its device went away (paused); its reservation lapsed and the next was refused (over-quota)
@@ -27,7 +28,7 @@ export const CLOUD: Record<CloudState, CloudState[]> = {
   purged: [],
 };
 
-export const DEVICE: Record<DeviceState, DeviceState[]> = {
+export const DEVICE: Table<DeviceState> = {
   none: ['downloading', 'proxy', 'ready'],
   downloading: ['ready', 'paused', 'failed', 'none'],
   paused: ['downloading', 'none'],
@@ -38,10 +39,17 @@ export const DEVICE: Record<DeviceState, DeviceState[]> = {
   stale: ['downloading', 'none'],
 };
 
-/** The next state; a move the table does not allow is a bug, and throws. */
-export function move<S extends string>(table: Record<S, S[]>, what: string, from: S, to: S): S {
-  if (from === to || table[from].includes(to)) return to;
-  throw new Error(`media: ${what} cannot go from ${from} to ${to}`);
+const cloudMachine = machine('media: the cloud copy', CLOUD);
+const deviceMachine = machine("media: this device's copy", DEVICE);
+/** The cloud copy's next state (of the file `what`); a move CLOUD does not have throws. */
+export function moveCloud(what: string, from: CloudState, to: CloudState): CloudState {
+  if (from !== to) cloudMachine.move(from, to, what);
+  return to;
+}
+/** This device's copy's next state; a move DEVICE does not have throws. */
+export function moveDevice(what: string, from: DeviceState, to: DeviceState): DeviceState {
+  if (from !== to) deviceMachine.move(from, to, what);
+  return to;
 }
 
 export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'elsewhere' | 'missing';

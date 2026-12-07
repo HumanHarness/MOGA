@@ -83,6 +83,7 @@ import { curvePresetRoute } from './curve-presets.ts';
 import { itemOut, itemPreview, itemPreviewPath, items, mediaFile, mediaFilePath, mediaInfoPath, refreshedItems, setItemInfo, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
+import { shareRoute } from './shares.ts';
 import { session } from './space.ts';
 import { signedInAdmin, type WorkosUser } from './workos.ts';
 import { orgRoute, planOf } from './orgs.ts';
@@ -650,6 +651,8 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       (await feedbackRoute(req, env, u)) ??
       (await curvePresetRoute(req, env, u)) ??
       (await coverRoute(req, env, u)) ??
+      // public links (before orgs and projects, which answer 404 to paths of theirs they do not know)
+      (await shareRoute(req, env, ctx, u)) ??
       (await orgRoute(req, env, u)) ??
       (await reviewRoute(req, env, u)) ??
       (await projectRoute(req, env, ctx, u)) ??

@@ -9,7 +9,7 @@
 //   add-ons   storage for a while (bytes until when), stacked on a space's plan. When one ends, what is over the quota
 //             stays, readable and deletable, but nothing new is kept there (space.ts refuses a link over the quota):
 //             never deleted by the Hub.
-import { fail, governs, json, type Env } from './base.ts';
+import { fail, governs, json, type Env, type Who } from './base.ts';
 import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.ts';
 import { orgAsk, planAsk, type OrgProfile, type PlanRecord, type TestSubscriptionRecord } from './space.ts';
 import { whoIs } from './who.ts';
@@ -89,6 +89,20 @@ export async function planOf(env: Env, user: string) {
   });
 }
 
+/** How many bytes a person (or an organization) may keep; null: no limit (MOGA itself). */
+export async function quotaOf(env: Env, who: Who): Promise<number | null> {
+  if (who.admin) return null;
+  if (ORG_ID.test(who.id)) {
+    const o = (await orgAsk(env, who.id, { op: 'org' })).org;
+    return o ? orgQuota(o) : 0;
+  }
+  const r = await env.DB.prepare(`SELECT quota FROM users WHERE id = ?`).bind(who.id).first<{ quota: number | null }>();
+  // MOGA's own setting for this person, else this Hub's (tests), else their plan's
+  return r?.quota ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
+}
+
+export const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
+
 /** On how many devices at once a space's projects may be edited (live sync); null: no limit (MOGA's own). */
 export async function devicesOf(env: Env, owner: string): Promise<number | null> {
   if (owner === 'moga' || !env.SPACES) return null;
@@ -102,6 +116,27 @@ export async function devicesOf(env: Env, owner: string): Promise<number | null>
 /** Whether one more device may join a room: those editing now (their ids, this one's left out) under the limit. */
 export const deviceRoom = (others: (string | null)[], mine: string | null, limit: number | null) =>
   limit === null || new Set(others.filter((d) => d !== mine)).size < limit;
+
+/** How long a copy may say nothing (not even its ping, every 30 s) before the room takes it for gone: a tab that crashed
+ * or a laptop that slept leaves its socket open, and would keep its device's place for good. */
+export const SILENT_MS = 90_000;
+/** Whether a copy still holds its device's place: heard from (a message or a ping) within SILENT_MS. */
+export const alive = (seen: number, now = Date.now()) => now - seen <= SILENT_MS;
+
+/** The devices past a plan's limit, once it came down (a downgrade, an organization's seats cut): those that joined last
+ * go, the first `limit` devices to join stay. null: no limit. */
+export function pastLimit(editing: { device: string | null; joined: number }[], limit: number | null): Set<string | null> {
+  if (limit === null) return new Set();
+  // a device joined when its first copy did
+  const first = new Map<string | null, number>();
+  for (const e of editing) first.set(e.device, Math.min(first.get(e.device) ?? Infinity, e.joined));
+  return new Set(
+    [...first]
+      .sort((a, b) => a[1] - b[1])
+      .slice(limit)
+      .map(([d]) => d),
+  );
+}
 
 /** PUT /v1/admin/plans/<user id or org id> (MOGA and HUB_ADMINS only): a person's { plan, until, trial, grants } or an
  * organization's { plan, seats, grants }, as billing will set them; GET reads it as it stands. null for any other request. */

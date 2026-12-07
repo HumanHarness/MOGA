@@ -29,11 +29,15 @@ Why the room applies changes and does not run operations: an operation reads the
 
 <a id="opt-in"></a>
 
-## Turned on per project, or for every project
+## Every cloud project is live, with no switch
 
-Live sync is off by default. Turning it on for a project (`live_sync`, Settings › 账号's "实时同步这个工程") saves it to the cloud first when it is not there yet, with progress, and its cloud project is its room: the room is named by the cloud project's id, so opening the project on another computer (`cloud_open`) and turning live sync on there joins the same room. A setting of the person's account (`set_cloud_sync` `live`, "所有工程都实时同步"), also off by default, turns it on for every project the app opens, with no click. A project turned off stays off (`rooms.json` keeps it as off). Projects with it on leave auto sync.
+Every cloud project is live-synced, as a Figma file is: a project saved to the cloud, or opened from it (`cloud_open`), syncs through its room from then on, and its cloud project is its room, so opening it on another computer joins the same room. There is no switch to turn it off and no account setting for every project. A project never saved to the cloud stays on this computer only and is never synced; that is how a person keeps a client's project off the cloud. `live_sync { on: true }` puts a project in the cloud (saved first, with progress) and `room` joins another copy's room; `on: false` is refused for a cloud project.
 
-Why both: a person who keeps everything in the cloud should not click for each new project, and one who keeps a client's project off the cloud should not have to give up sync for the rest.
+How many devices edit a project at once is its owner's plan's ([plans](hub.md#plans)): Free edits on one device at a time, the paid plans on several. A device is a MOGA home (`ops/device.ts`): the desktop app and the agents working through its own `moga mcp` are one device, a browser is another, and an agent signed in to the account on another machine is another.
+
+Why always on: the room is the one place that can hold a project to one editing device, keep two copies from ever diverging, and show a [public link](hub.md#public-shares) the project as it is now; a switch would leave projects that have none of that, and a conflict to settle where a room would have none. Why it costs little: a room exists only once a copy connects, and it hibernates between messages (Cloudflare bills its time only while it runs), so an idle cloud project costs its storage alone.
+
+_Changed 2026-12-07, replacing "live sync is off by default, turned on per project or for every project": a switch per project and an account setting (`set_cloud_sync live`) are gone, and a project turned off before is live again once it is open in the app._
 
 <a id="join"></a>
 
@@ -183,7 +187,7 @@ What was wrong before: the documents went ahead and the bytes stayed behind, ref
 - **A copy is dropped only when the cloud has it whole.** The browser's cache (least recently used, within half of `navigator.storage.estimate()`, after asking `persist()`) and a desktop's "free up space" drop a copy only while every chunk of the version the room names is in the cloud and linked. A file only here is never dropped; on the web it is listed as `只在这个浏览器里` until it is up.
 - **The web version reads media from browser storage, not memory.** Bytes stay in OPFS; the service worker answers `/media/` with byte ranges from the stored `File`; mediabunny reads a `BlobSource`; the preview names files by URL, never as data: URLs.
 
-Two machines, each a table (`ops/media-machine.ts`, each a `Record<state, next states[]>` whose `move` logs and refuses a move with no row, as `LINK` in `ops/live-link.ts`): the cloud copy (`local`, `uploading`, `paused`, `over-quota`, `in-cloud`, `deleted`, `purged`) on the entry, and this device's copy (`none`, `downloading`, `paused`, `failed`, `ready`, `proxy`, `stale`), its own. What a person sees is one answer per pair (`shown`): bytes only on another device show as `elsewhere`, "only on A" with why; `missing` is left for a file nothing knows the bytes of.
+Two machines, each a table (`ops/media-machine.ts`, each a table run by `machine()` in `core/machine.ts`, which throws on a move with no row, as `LINK` in `ops/live-link.ts`): the cloud copy (`local`, `uploading`, `paused`, `over-quota`, `in-cloud`, `deleted`, `purged`) on the entry, and this device's copy (`none`, `downloading`, `paused`, `failed`, `ready`, `proxy`, `stale`), its own. What a person sees is one answer per pair (`shown`): bytes only on another device show as `elsewhere`, "only on A" with why; `missing` is left for a file nothing knows the bytes of.
 
 **Built so far**: the model; the reservation (`POST /v1/projects/<id>/reserve` before `uploadFile`, op `reserve` in `hub/space.ts` kept as scope `u:<project>:<sha256>`, `holds` letting its chunks in when the space is full, `settle` when the room links the file, lapsed by the daily cron after `RESERVE_MS`; a reserved chunk gets its D1 row at size 0 so the sweep leaves it and `chunks/missing` still lists it). Then, in order: the two tables and the refusal on the entry; the web version's media from browser storage; proxies.
 

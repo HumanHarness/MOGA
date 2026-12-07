@@ -760,7 +760,20 @@ export function ChatPane() {
           {/* over an on-screen keyboard it stands on the keyboard's top edge: the room it leaves under it is counted in
               the overlay, so the list's last message and 回到底部 rise with it (ui/keyboard-lift.ts) */}
           <View class="absolute inset-x-0 bottom-0" style={{ paddingBottom: keyboard.lift() }} onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
-            <Composer />
+            {/* a project opened from a public link is there to view: nothing to ask of it (public-share.tsx) */}
+            <If
+              when={!info()?.view}
+              else={
+                <Text
+                  class="p-(--space-4) text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+                  testID="composer-view-only"
+                >
+                  {tr('public.view_chat')}
+                </Text>
+              }
+            >
+              <Composer />
+            </If>
           </View>
         </View>
       </If>

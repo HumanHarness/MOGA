@@ -8,9 +8,10 @@ import { whoIs } from './who.ts';
 export const actorOf = (who: Who) => who.by ?? who.id;
 
 /** Records one action by MOGA or by someone who runs the Hub; anyone else's own actions are not audited. It runs after
- * the action is done, so a record that cannot be written (a Hub deployed before migration 0015) is logged, not failed. */
-export async function audit(env: Env, who: Who, action: string, target: string, detail?: Record<string, unknown>) {
-  if (!governs(who)) return;
+ * the action is done, so a record that cannot be written (a Hub deployed before migration 0015) is logged, not failed.
+ * `everyone` records anyone's action too: what opens a project to the public (shares.ts) is always kept. */
+export async function audit(env: Env, who: Who, action: string, target: string, detail?: Record<string, unknown>, everyone = false) {
+  if (!everyone && !governs(who)) return;
   await env.DB.prepare(`INSERT INTO audit (at, actor, as_moga, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)`)
     .bind(now(), actorOf(who), who.admin ? 1 : 0, action, target, detail ? JSON.stringify(detail) : null)
     .run()

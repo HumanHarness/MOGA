@@ -362,7 +362,7 @@ export const projectInfo = info;
 export const openTuning = { atOnce: 48, upAtOnce: 8, budget: 256 * 1024 * 1024 };
 /** Runs work on every item, at most n at a time and, past the first, at most `budget` of their sizes at once (a few
  * large files do not all sit in memory together); the first failure stops what has not started and is thrown. */
-async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void>, size: (x: T) => number = () => 0, budget = Infinity) {
+export async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void>, size: (x: T) => number = () => 0, budget = Infinity) {
   let next = 0;
   let failed: unknown = null;
   let held = 0;
@@ -391,7 +391,7 @@ async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void
 /** Downloads one file of a snapshot, chunk by chunk, and checks it whole. */
 /** A file of a snapshot, its chunks one after another; onBytes hears each new byte of them as it comes (a large file
  * moves a bar while it downloads, not only once it is in). */
-async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void }): Promise<Uint8Array> {
+export async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void }): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   for (const c of f.chunks) {
     let seen = 0;
@@ -401,7 +401,7 @@ async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progr
       seen = Math.max(seen, d.received);
     };
     parts.push(
-      await download(`${hubUrl()}/v1/chunks/${c}?project=${project}`, {
+      await download(`${hubUrl()}/v1/chunks/${c}?${project.startsWith('share=') ? project : `project=${project}`}`, {
         label: rel,
         headers: authed(),
         sha256: c,
@@ -454,14 +454,14 @@ export async function uploadFile(abs: string, rel: string, f: ManifestFile, o: P
 export const fetchBytes = (project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void } = {}) =>
   fetchFile(project, rel, f, o);
 
-function writeInto(dir: string, rel: string, bytes: Uint8Array) {
+export function writeInto(dir: string, rel: string, bytes: Uint8Array) {
   const f = path.join(dir, ...rel.split('/'));
   if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep)) throw new Error(`${rel} is outside the project`);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, bytes);
 }
 
-const freeDir = (name: string) => {
+export const freeDir = (name: string) => {
   const base = name.replace(/[\\/:*?"<>|]/g, '-') || 'project';
   const root = path.join(home(), 'projects');
   let d = path.join(root, base);

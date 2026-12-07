@@ -3,7 +3,7 @@
 // "missing" while some device has its bytes, and never a proxy in a film.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOUD, DEVICE, move, shown, type CloudState, type DeviceState } from '../ops/media-machine.ts';
+import { CLOUD, DEVICE, moveCloud, moveDevice, shown, type CloudState, type DeviceState } from '../ops/media-machine.ts';
 
 const clouds = Object.keys(CLOUD) as CloudState[];
 const devices = Object.keys(DEVICE) as DeviceState[];
@@ -16,14 +16,14 @@ test('the tables are closed: every move names a state of the same machine', () =
 test('a move in the table is taken, staying put is allowed, and a move with no row is refused', () => {
   for (const from of clouds) {
     for (const to of clouds) {
-      if (from === to || CLOUD[from].includes(to)) assert.equal(move(CLOUD, 'clip.mp4', from, to), to);
-      else assert.throws(() => move(CLOUD, 'clip.mp4', from, to), /cannot go from/);
+      if (from === to || CLOUD[from].includes(to)) assert.equal(moveCloud('clip.mp4', from, to), to);
+      else assert.throws(() => moveCloud('clip.mp4', from, to), /cannot go from/);
     }
   }
   for (const from of devices) {
     for (const to of devices) {
-      if (from === to || DEVICE[from].includes(to)) assert.equal(move(DEVICE, 'clip.mp4', from, to), to);
-      else assert.throws(() => move(DEVICE, 'clip.mp4', from, to), /cannot go from/);
+      if (from === to || DEVICE[from].includes(to)) assert.equal(moveDevice('clip.mp4', from, to), to);
+      else assert.throws(() => moveDevice('clip.mp4', from, to), /cannot go from/);
     }
   }
 });

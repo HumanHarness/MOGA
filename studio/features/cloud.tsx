@@ -24,6 +24,7 @@ import { loadOrgs, myOrgs } from './orgs';
 import { inSpace, loadSpacePackages, SpacePackages, SpaceSwitch, spaceLine } from './cloud-space';
 import { exportProject, packProject } from './projects';
 import { startPublishWhole } from './publish';
+import { sharePublicly } from './public-share';
 import type { HubCard } from './online';
 import { OFFICIAL_SAMPLES, officialSample } from './sample';
 import { RightMenu } from '../ui/menu';
@@ -72,8 +73,10 @@ export function ProjectMenu() {
           disabled: WEB,
         },
         { value: 'market', title: tr('publish.project_menu'), icon: 'store' },
+        // a read-only link to the cloud project, anyone opens it (public-share.tsx)
+        { value: 'public', title: tr('public.menu'), icon: 'globe' },
       ]}
-      onChange={(v) => (v === 'pack' ? void packProject() : v === 'folder' ? void exportProject() : startPublishWhole())}
+      onChange={(v) => (v === 'pack' ? void packProject() : v === 'folder' ? void exportProject() : v === 'public' ? sharePublicly() : startPublishWhole())}
       wide
       testID="project-menu"
     />

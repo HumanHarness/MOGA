@@ -38,6 +38,8 @@ export type ToRoom =
   | {
       t: 'hello';
       token?: string;
+      /** a public link's token (hub/shares.ts): follow the project read-only, as anyone holding the link may */
+      share?: string;
       rev?: number;
       device?: Device;
       copy?: string;
@@ -84,7 +86,13 @@ export type FromRoom =
   | { t: 'turn'; by: string; chat: string; messages: unknown[] }
   | { t: 'done'; id: string }
   | { t: 'stop'; chat: string }
-  | { t: 'error'; error: string };
+  | { t: 'error'; error: string; code?: 'devices' };
+
+/** What a room says to a device one past its plan's limit (hub/room.ts), and how a copy knows it was that (ops/live-sync.ts
+ * keeps the project read-only then, and asks again). */
+export const devicesFull = (limit: number) =>
+  `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows: close it on one (this one joins again by itself), or upgrade (Plus edits on 3)`;
+export const isDevicesFull = (error: string | undefined) => !!error && /^this project is open on \d+ devices? at once/.test(error);
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 

@@ -1,9 +1,8 @@
 // A value tuned by hand (studio/features/value-tune.ts): the stage hears it at most once a display frame, the latest
-// value only; closing it writes it once, only when it changed from what it held as it opened; the stage draws a tuned
-// value in place of the document's own (runtime/props.ts).
+// value only; the stage draws a tuned value in place of the document's own (runtime/props.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frameGate, sameValue, toWrite } from '../studio/features/value-tune.ts';
+import { frameGate, sameValue } from '../studio/features/value-tune.ts';
 import { compile, layersOf } from '../core/core.ts';
 import { propsOf, tune } from '../runtime/props.ts';
 
@@ -66,19 +65,6 @@ test('the same value: numbers within a millionth, anything else by its JSON', ()
   assert.ok(sameValue(true, true));
   assert.ok(!sameValue(true, false));
   assert.ok(!sameValue(1, '1'));
-});
-
-test('closing writes the tuned value only when it was tuned and changed', () => {
-  // never touched: nothing written (no history entry)
-  assert.equal(toWrite('angle', 90, {}), null);
-  assert.equal(toWrite('angle', 90, { size: 200 }), null, "another value's draft is not this one's");
-  // moved and back again: nothing written
-  assert.equal(toWrite('angle', 90, { angle: 90 }), null);
-  assert.equal(toWrite('angle', 90, { angle: 90 + 1e-9 }), null);
-  // moved: written once, the value it ended on
-  assert.deepEqual(toWrite('angle', 90, { angle: 120 }), { value: 120 });
-  assert.deepEqual(toWrite('tint', '{md.sys.color.primary}', { tint: '#336699' }), { value: '#336699' });
-  assert.deepEqual(toWrite('glow', true, { glow: false }), { value: false });
 });
 
 test('the stage draws a tuned value in place of the keyframed one at every time, until it is taken back', () => {

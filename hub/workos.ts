@@ -15,9 +15,34 @@ export async function workos<T>(env: Env, path: string, init: RequestInit = {}):
     headers: { authorization: `Bearer ${env.WORKOS_API_KEY}`, 'content-type': 'application/json', ...(init.headers as Record<string, string>) },
   });
   const text = await r.text();
-  const b = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  if (!r.ok) throw new Error(`WorkOS: ${String(b.message ?? b.error_description ?? b.error ?? r.status)}`);
+  // a DELETE answers 202 with a plain-text body ("Accepted"), not JSON: reading it as JSON failed every organization
+  // deleted (E-C280) after WorkOS had already deleted it
+  let b: Record<string, unknown> = {};
+  try {
+    b = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    b = { message: text.slice(0, 200) };
+  }
+  if (!r.ok) throw new WorkosError(r.status, `WorkOS: ${String(b.message ?? b.error_description ?? b.error ?? r.status)}`);
   return b as T;
+}
+
+/** A refusal from WorkOS, with its status: a 404 on a DELETE means it is gone already. */
+export class WorkosError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Deletes at WorkOS what may be gone already (a step done before, by an earlier try): a 404 is done. */
+export async function workosGone(env: Env, path: string): Promise<void> {
+  try {
+    await workos(env, path, { method: 'DELETE' });
+  } catch (e) {
+    if (!(e instanceof WorkosError && e.status === 404)) throw e;
+  }
 }
 
 /** Who runs MOGA Hub besides its token: a person with the role ADMIN_ROLE in the WorkOS organization HUB_ADMIN_ORG

@@ -67,6 +67,7 @@ test/hub-counts.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-review.test.ts
+test/hub-shares.test.ts
 test/hub-space.test.ts
 test/hub-tags.test.ts
 test/hub-thumbs.test.ts
@@ -90,6 +91,7 @@ test/live-delete-tabs.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync.test.ts
+test/live-view.test.ts
 test/locales.test.ts
 test/log.test.ts
 test/m3e-shape.test.ts
@@ -137,6 +139,7 @@ test/search-words.test.ts
 test/send-keys.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
+test/state-tables.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tabs-gone.test.ts

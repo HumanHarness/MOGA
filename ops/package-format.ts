@@ -255,6 +255,35 @@ export function projectPathKept(rel: string): boolean {
   return true;
 }
 
+/** What a public link may show besides the work itself (hub/shares.ts), each left out unless its owner ticks it. */
+export const SHARE_PARTS = ['chats', 'history', 'documents', 'feedback'] as const;
+export type SharePart = (typeof SHARE_PARTS)[number];
+/** Which part of a project a file is, as a public link sees it: the work (always shown), a part its owner may tick, or
+ * null for what is never shown (renders, golden frames, anything hidden, half-written or made on one computer). */
+export function sharePartOf(rel: string): 'work' | SharePart | null {
+  const s = rel.split('/');
+  const name = s.at(-1)!;
+  if (s.some((x) => x.startsWith('.') || x === 'node_modules') || /\.(part|lock)$/.test(name) || /^(Thumbs\.db|desktop\.ini)$/.test(name)) return null;
+  if (s[0] === 'out' || s[0] === 'golden') return null;
+  if (s[0] === 'chats') return 'chats';
+  if (s[0] === 'history') return 'history';
+  if (s[0] === 'documents') return 'documents';
+  if (s[0] === 'library' && !projectPathKept(rel)) return 'feedback';
+  return 'work';
+}
+
+const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
+/** moga.json as others may read it: without the paths of its owner's computer (linked codebases, references outside it). */
+export function portableConfigOf(c: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...c };
+  delete out.codebases;
+  if (Array.isArray(out.references)) {
+    out.references = (out.references as unknown[]).filter((r) => typeof r === 'string' && !ABSOLUTE.test(r));
+    if (!(out.references as string[]).length) delete out.references;
+  }
+  return out;
+}
+
 export type Manifest = {
   format: 1;
   kind: 'component';
