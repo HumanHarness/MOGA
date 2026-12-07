@@ -16,7 +16,7 @@ export default class KmPic extends HTMLElement {
           'style',
           '',
           BASE('km-pic') +
-            'km-pic .im { position: absolute; inset: 0; width: 100%; height: 100%; display: block; box-shadow: 0 40px 90px -30px rgba(0,0,0,.9); }',
+            'km-pic .im { position: absolute; inset: 0; width: 100%; height: 100%; display: block; box-shadow: 0 0 0 1px #e3e4ec, 0 18px 40px -18px rgba(30,30,60,.18); }',
         ),
         this.img as unknown as HTMLElement,
       );

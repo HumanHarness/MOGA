@@ -28,19 +28,19 @@ export default class KmToggle extends HTMLElement {
         '',
         BASE('km-toggle') +
           `
-        km-toggle .card { position: absolute; inset: 0; border-radius: 28px; background: ${C.card}; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 40px 90px -30px rgba(0,0,0,.9);
+        km-toggle .card { position: absolute; inset: 0; border-radius: 28px; background: ${C.card}; box-shadow: 0 0 0 1.5px #e3e4ec, 0 18px 40px -18px rgba(30,30,60,.16);
           padding: 26px 30px; display: flex; flex-direction: column; justify-content: center; }
         km-toggle .head { font-size: 26px; font-weight: 700; color: ${C.mute}; margin-bottom: 14px; }
         km-toggle .row { display: flex; align-items: center; gap: 18px; padding: 18px 0; border-top: 1px solid ${C.line}; }
         km-toggle .row:first-of-type { border-top: 0; }
-        km-toggle .ic { width: 52px; height: 52px; border-radius: 14px; background: ${C.card2}; flex: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+        km-toggle .ic { width: 52px; height: 52px; border-radius: 14px; background: ${C.card2}; flex: none;  }
         km-toggle .txt { flex: 1; }
         km-toggle .l1 { display: flex; align-items: center; gap: 12px; }
         km-toggle .name { font-size: 30px; font-weight: 700; }
         km-toggle .tag { font-size: 24px; font-weight: 700; color: ${C.green}; }
         km-toggle .sub { font-size: 24px; margin-top: 4px; }
         km-toggle .sw { position: relative; width: 84px; height: 50px; border-radius: 25px; flex: none; }
-        km-toggle .knob { position: absolute; top: 4px; left: 4px; width: 42px; height: 42px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+        km-toggle .knob { position: absolute; top: 4px; left: 4px; width: 42px; height: 42px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.18); }
       `,
       ),
       this.card,
@@ -56,7 +56,7 @@ export default class KmToggle extends HTMLElement {
       const k = clamp(spring(t - a, 0.45, 0.15), 0, 1.08);
       const on = t >= a;
       set(r.knob, 'transform', `translateX(${mix(0, 34, k).toFixed(1)}px)`);
-      set(r.sw, 'background', on ? C.green : '#3a3a40');
+      set(r.sw, 'background', on ? C.green : '#e3e4ec');
       text(r.sub, on ? p.on : p.off);
       set(r.sub, 'color', on ? C.ink : C.mute);
       set(r.tag, 'opacity', clamp((t - a - 0.1) / 0.2).toFixed(3));

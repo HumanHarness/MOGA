@@ -1,0 +1,9 @@
+{
+  "title": "Flat cloud",
+  "description": "A flat one-colour cloud filling its box: no outline, no shading.",
+  "properties": {
+    "fill": { "type": "string", "default": "#ffffff", "description": "its colour" },
+    "shape": { "type": "number", "default": 0, "description": "which of three cloud shapes (0, 1, 2)" }
+  },
+  "x-moga-preview": { "attrs": { "fill": "#e4e6f6", "shape": 1 }, "dur": 1 }
+}

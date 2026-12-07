@@ -19,6 +19,7 @@ type Props = {
   sendAt: number;
   color: string;
   beat: number;
+  mode: string;
 };
 
 export default class KmType extends HTMLElement {
@@ -63,7 +64,7 @@ export default class KmType extends HTMLElement {
         km-type .w { display: inline-block; white-space: pre; will-change: transform, filter, opacity; }
         km-type .grad { background-image: ${GRAD}; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; color: transparent; }
         km-type .caret { position: absolute; top: 0.11em; left: 0; width: 0.075em; height: 1.08em; border-radius: 0.04em; background: ${C.purple2}; }
-        km-type .trail { position: absolute; top: 0.08em; height: 1.14em; left: 0; background: linear-gradient(90deg, rgba(155,130,255,0) 0%, rgba(155,130,255,0.22) 100%); border-radius: 0.08em; }
+        km-type .trail { position: absolute; top: 0.08em; height: 1.14em; left: 0; background: linear-gradient(90deg, rgba(109,71,254,0) 0%, rgba(109,71,254,0.12) 100%); border-radius: 0.08em; }
         km-type .plus { display: inline-flex; align-items: center; justify-content: center; overflow: hidden; color: ${C.mute}; font-weight: 400; flex: none; }
         km-type .send { position: relative; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: ${C.purple}; flex: none; overflow: visible; }
         km-type .send svg { width: 55%; height: 55%; position: relative; }
@@ -114,6 +115,16 @@ export default class KmType extends HTMLElement {
         accR = l + w;
       }
       const t0 = p.at + (p.beat > 0 ? s.i * p.beat : s.from * each);
+      if (p.mode === 'rise') {
+        // the calm way: the line is laid out whole from the start and each word just rises into its place and
+        // fades up, on its beat; no blur, no caret, nothing slides
+        const r = out(clamp((t - t0) / 0.5), 3);
+        width += w;
+        set(s.e, 'opacity', r.toFixed(3));
+        set(s.e, 'filter', 'none');
+        set(s.e, 'transform', r < 1 ? `translateY(${((1 - r) * 0.28).toFixed(3)}em)` : 'none');
+        continue;
+      }
       const k = clamp((t - t0) / ENT);
       const e3 = out(k, 3);
       width += w * out(clamp((t - t0) / 0.42), 3);
@@ -128,7 +139,7 @@ export default class KmType extends HTMLElement {
         set(s.e, 'background-position', `${accL - s.e.offsetLeft}px 0`);
       }
     // the trailing space of the last word is not part of the line
-    set(P.line, 'width', `${Math.max(1, width - trailingSpace(P.spans, t, p.at, each, px, p.beat)).toFixed(1)}px`);
+    set(P.line, 'width', `${Math.max(1, width - (p.mode === 'rise' ? 0 : trailingSpace(P.spans, t, p.at, each, px, p.beat))).toFixed(1)}px`);
     const n = P.spans.length;
     const typedTo = n ? (p.beat > 0 ? p.at + (n - 1) * p.beat + 0.2 : p.at + (P.spans[n - 1].from + P.spans[n - 1].n) * each) : p.at;
     const on = p.caret && t >= p.caretFrom && t < p.caretTo && caretOn(t, p.at, typedTo);
@@ -145,11 +156,11 @@ export default class KmType extends HTMLElement {
     const icon = px * 1.55;
     set(P.pill, 'padding', `${(px * 0.55 * k).toFixed(1)}px ${(px * 0.6 * k).toFixed(1)}px`);
     set(P.pill, 'gap', `${(px * 0.5 * k).toFixed(1)}px`);
-    set(P.pill, 'background', `rgba(28,28,34,${(0.92 * k).toFixed(3)})`);
+    set(P.pill, 'background', `rgba(255,255,255,${k.toFixed(3)})`);
     set(
       P.pill,
       'box-shadow',
-      k > 0 ? `0 0 0 1px rgba(255,255,255,${(0.09 * k).toFixed(3)}), 0 ${20 * k}px ${60 * k}px -20px rgba(109,71,254,${(0.55 * k).toFixed(3)})` : 'none',
+      k > 0 ? `0 0 0 1.5px rgba(227,228,236,${k.toFixed(3)}), 0 ${16 * k}px ${40 * k}px -18px rgba(30,30,60,${(0.18 * k).toFixed(3)})` : 'none',
     );
     set(P.plus, 'width', `${(icon * 0.7 * k).toFixed(1)}px`);
     set(P.plus, 'font-size', `${(px * 1.15).toFixed(1)}px`);

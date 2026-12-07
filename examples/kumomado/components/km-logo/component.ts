@@ -20,7 +20,7 @@ export default class KmLogo extends HTMLElement {
           `
         km-logo .box { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
         km-logo .row { display: flex; align-items: center; white-space: nowrap; }
-        km-logo .mark { flex: none; filter: drop-shadow(0 18px 40px rgba(109,71,254,.45)); }
+        km-logo .mark { flex: none;  }
         km-logo .nm { display: inline-flex; align-items: center; font-weight: 700; letter-spacing: -0.02em; }
         km-logo .caret { display: inline-block; width: 0.07em; height: 1em; margin-left: 0.06em; border-radius: 0.04em; background: ${C.purple2}; }
         km-logo .sub { color: ${C.mute}; font-weight: 500; white-space: nowrap; }

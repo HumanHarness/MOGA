@@ -20,7 +20,7 @@ export default class KmMini extends HTMLElement {
         BASE('km-mini') +
           `
         km-mini .win { position: absolute; inset: 0; border-radius: 16px; overflow: hidden; background: #fff; display: flex; flex-direction: column;
-          box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 30px 60px -20px rgba(0,0,0,.8), 0 0 60px -10px rgba(109,71,254,.45); transform-origin: 50% 100%; }
+          box-shadow: 0 0 0 1.5px #e3e4ec, 0 16px 36px -16px rgba(30,30,60,.18); transform-origin: 50% 100%; }
         km-mini .bar { flex: none; height: 44px; background: #ececef; display: flex; align-items: center; gap: 7px; padding: 0 12px; }
         km-mini .l { width: 11px; height: 11px; border-radius: 50%; display: block; flex: none; }
         km-mini .r { background: #ff5f57; } km-mini .y { background: #febc2e; } km-mini .g { background: #28c840; }

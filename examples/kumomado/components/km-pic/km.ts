@@ -1,5 +1,5 @@
 // Shared by every kumomado component (each folder keeps its own copy so it builds alone; keep the copies the same).
-// Colours and type follow kumomado.com: a black ground, white words, the purple #6D47FE and its lighter tints.
+// Colours: v5 is flat motion graphics on a clean white sky: ink words, white cards, kumomado's purple #6D47FE.
 export type Ctx = {
   width: number;
   height: number;
@@ -12,15 +12,15 @@ export type Ctx = {
 };
 
 export const C = {
-  ground: '#000000',
-  card: '#1c1c22',
-  card2: '#26262c',
-  line: '#2e2e36',
-  ink: '#f5f5f7',
+  ground: '#f7f8fd',
+  card: '#ffffff',
+  card2: '#f1f2f7',
+  line: '#e3e4ec',
+  ink: '#0b0b0f',
   mute: '#8e8e93',
-  dim: '#44444c',
+  dim: '#c7c7cc',
   purple: '#6d47fe',
-  purple2: '#9b82ff',
+  purple2: '#8a6cff',
   purple3: '#c9bbff',
   green: '#30d158',
   orange: '#ff9f0a',
@@ -32,7 +32,7 @@ export const C = {
   blue: '#0a84ff',
 };
 export const FONT = "'Google Sans Flex Variable', 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC', system-ui, sans-serif";
-export const GRAD = `linear-gradient(100deg, ${C.purple2} 0%, ${C.purple3} 55%, #e6dfff 100%)`;
+export const GRAD = `linear-gradient(${C.purple}, ${C.purple})`;
 
 export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const mix = (a: number, b: number, k: number) => a + (b - a) * k;

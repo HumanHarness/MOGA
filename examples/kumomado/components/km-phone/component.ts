@@ -186,7 +186,7 @@ export default class KmPhone extends HTMLElement {
       const need = i === 0 && p.b >= 0 && t >= p.b && !(p.c >= 0 && t >= p.c);
       const nk = need ? clamp(spring(t - p.b, 0.5, 0.3), 0, 1.15) : 0;
       set(r['need' + i], 'transform', `scale(${nk.toFixed(3)})`);
-      set(r['card' + i], 'box-shadow', need ? `0 0 0 3px ${C.orange}` : '0 0 0 1px rgba(255,255,255,.06)');
+      set(r['card' + i], 'box-shadow', need ? `0 0 0 3px ${C.orange}` : '0 0 0 1px #e3e4ec');
       const signed = p.c >= 0 && t >= p.c + i * 0.15;
       set(r['dot' + i], 'background', signed ? C.green : C.dim);
       set(r['dot' + i], 'box-shadow', signed ? `0 0 ${(8 + 6 * Math.max(0, 1 - (t - p.c - i * 0.15) / 0.5)).toFixed(1)}px ${C.green}` : 'none');
@@ -243,9 +243,9 @@ export default class KmPhone extends HTMLElement {
 
 const CSS = `
   km-phone .phone { position: absolute; left: 0; top: 0; width: ${PW}px; height: ${PH}px; transform-origin: 0 0; border-radius: 68px;
-    background: linear-gradient(145deg, #3a3a42, #121216 40%, #2a2a30); padding: 12px;
-    box-shadow: 0 0 0 1.5px #4a4a52, 0 60px 120px -30px rgba(0,0,0,.9), 0 0 120px -10px rgba(109,71,254,.35); }
-  km-phone .screen { position: relative; width: 100%; height: 100%; border-radius: 56px; overflow: hidden; background: #0b0b0f; color: ${C.ink}; }
+    background: #111114; padding: 12px;
+    box-shadow: 0 30px 60px -30px rgba(30,30,60,.25); }
+  km-phone .screen { position: relative; width: 100%; height: 100%; border-radius: 56px; overflow: hidden; background: #f2f2f7; color: ${C.ink}; }
   km-phone .screen.light { background: #fff; color: ${C.paperInk}; }
   km-phone .island { position: absolute; left: 50%; top: 11px; width: 118px; height: 34px; margin-left: -59px; border-radius: 20px; background: #000; }
   km-phone .status { display: flex; justify-content: space-between; padding: 17px 34px 0 40px; height: 54px; font-size: 21px; font-weight: 600; }
@@ -254,7 +254,7 @@ const CSS = `
   km-phone .b1 { height: 6px; } km-phone .b2 { height: 9px; } km-phone .b3 { height: 12px; }
   km-phone .sig .bat { width: 24px; height: 12px; border-radius: 3.5px; margin-left: 5px; }
   km-phone .addr { margin: 4px 14px 0; height: 40px; border-radius: 12px; background: #f2f2f7; color: #3a3a3c; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 21px; font-weight: 500; }
-  km-phone .addr.dark { background: #1c1c22; color: ${C.mute}; }
+  km-phone .addr.dark { background: #ffffff; color: ${C.mute}; }
   km-phone .lock { width: 11px; height: 9px; border-radius: 2px; background: currentColor; position: relative; top: 2px; }
   km-phone .lock::before { content: ''; position: absolute; left: 2px; top: -6px; width: 7px; height: 8px; border: 2px solid currentColor; border-bottom: 0; border-radius: 5px 5px 0 0; box-sizing: border-box; }
   /* vnc */
@@ -275,7 +275,7 @@ const CSS = `
   km-phone .hint { position: absolute; left: 0; right: 0; bottom: 70px; text-align: center; font-size: 22px; font-weight: 600; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
   /* home */
   km-phone .top { display: flex; justify-content: space-between; align-items: center; padding: 6px 24px 0; }
-  km-phone .plus { color: ${C.purple2}; font-size: 30px; font-weight: 300; }
+  km-phone .plus { color: ${C.purple}; font-size: 30px; font-weight: 300; }
   km-phone .avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #ff9f6b, #ff5e7a); }
   km-phone .h1 { text-align: center; font-size: 30px; font-weight: 700; margin: 4px 0 16px; }
   km-phone .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 0 18px; }
@@ -298,11 +298,11 @@ const CSS = `
   km-phone .askp { color: ${C.mute}; font-size: 21px; }
   km-phone .askb { width: 38px; height: 38px; border-radius: 50%; background: ${C.purple}; }
   km-phone .note { position: absolute; left: 12px; right: 12px; top: 54px; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 26px;
-    background: rgba(44,44,52,.92); box-shadow: 0 20px 50px -10px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.08); }
+    background: #ffffff; box-shadow: 0 14px 34px -12px rgba(30,30,60,.25), 0 0 0 1px #e3e4ec; }
   km-phone .nicon { width: 44px; height: 44px; flex: none; }
   km-phone .ntext { flex: 1; }
   km-phone .nt { font-size: 21px; font-weight: 700; }
-  km-phone .nb { font-size: 21px; color: #c7c7cc; margin-top: 2px; }
+  km-phone .nb { font-size: 21px; color: #6e6e73; margin-top: 2px; }
   km-phone .now { align-self: flex-start; font-size: 21px; color: ${C.mute}; }
   /* login */
   km-phone .page { padding: 26px 30px 0; }
