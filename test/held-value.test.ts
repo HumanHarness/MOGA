@@ -3,7 +3,7 @@
 // value over a newer hold, one value held at a time, and every move in the HELD table.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HELD, holder, type Adapter } from '../studio/features/held-value.ts';
+import { cancelHeld, HELD, holder, type Adapter } from '../studio/features/held-value.ts';
 
 /** A value whose writes and stage loads are answered by hand. */
 function value(key: string, doc: unknown) {
@@ -165,4 +165,27 @@ test('commit or cancel of a value not held is no move', () => {
   void h.commit('size');
   h.cancel('size');
   assert.deepEqual(said, []);
+});
+
+test('the project turning read-only lets go of every value held, in every window, writing nothing; a write on its way goes on', async () => {
+  const one = holder();
+  const two = holder();
+  const size = value('size', 10);
+  const x = value('x', 0);
+  const y = value('y', 5);
+  one.hold(size.adapter(), 12);
+  two.hold(x.adapter(), 3);
+  two.commit('x');
+  two.hold(y.adapter(), 7);
+  cancelHeld();
+  assert.equal(size.drawn, 10);
+  assert.equal(y.drawn, 5);
+  assert.equal(one.state('size'), 'idle');
+  assert.equal(two.state('y'), 'idle');
+  assert.deepEqual([size.writes.length, y.writes.length], [0, 0]);
+  // x was let go before: its write still goes, and the server answers it
+  assert.equal(two.state('x'), 'writing');
+  x.writes[0].done(false);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(x.drawn, 0);
 });

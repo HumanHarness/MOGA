@@ -12,6 +12,7 @@ import { launching, tell, tellError } from '../store';
 import { here, onScope, scoped } from '../scope';
 import { account } from './account';
 import { when } from './history';
+import { cancelHeld } from './held-value';
 
 type Last = { state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error'; at: string; theirs?: string; error?: string };
 type Live =
@@ -24,6 +25,8 @@ type Live =
       joining?: true;
       dropped?: number;
       over?: { n: number; by: string[]; mine: boolean };
+      /** past the plan's limit or the organization unpaid: this copy is a reader and changes nothing (ops/live-options.ts) */
+      read?: string;
       uploading?: { file: string; done: number; total: number };
       incoming?: Record<string, { done: number; total: number; name?: string }>;
       fetching?: Record<string, { done: number; total: number }>;
@@ -89,6 +92,7 @@ onScope((s) => {
   let dropped = 0;
   let gone = '';
   let over = 0;
+  let reader = false;
   const ask = () => {
     if (s.closed) return;
     // not on the start screen, nor before it is known whether it shows (null): it asks about the project
@@ -99,6 +103,11 @@ onScope((s) => {
         // sooner while live sync moves a file, up or down, so its percentage moves
         const moving = l && l.state !== 'off' && (l.uploading || Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length);
         setTimeout(ask, status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY);
+        // this copy became a reader (past the plan's limit, the organization unpaid): a value held now is let go, not
+        // written into a project that may not change (docs/decisions/studio.md#held-values)
+        const read = !!(l && l.state !== 'off' && l.read);
+        if (read && !reader) cancelHeld();
+        reader = read;
         // its cloud project deleted (here or on another device): said once; the project stays on this computer
         if (l?.state === 'off' && l.deleted && l.deleted !== gone) {
           gone = l.deleted;
