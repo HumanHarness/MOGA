@@ -22,62 +22,80 @@ after(async () => {
   server.close();
 });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html`);
+const stage = `http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html`;
 
-async function load() {
-  await page.evaluate(() => {
-    (window as any).TOTAL = undefined;
-    postMessage(JSON.stringify({ type: 'load', composition: 'showcase' }), '*');
+// The tests share the page, one after another. A test that runs out of time is not stopped by node:test: it went on
+// loading and painting while the next one compared its frames, which then differed (#628). So every step on the page
+// waits for the one before it, whichever test asked, and a test whose time is up asks for none.
+type T = { signal: AbortSignal };
+let last: Promise<unknown> = Promise.resolve();
+function step<R>(t: T, fn: () => Promise<R>): Promise<R> {
+  const run = last
+    .catch(() => {})
+    .then(() => {
+      t.signal.throwIfAborted();
+      return fn();
+    });
+  last = run;
+  return run;
+}
+const load = (t: T) =>
+  step(t, async () => {
+    await page.evaluate(() => {
+      (window as any).TOTAL = undefined;
+      postMessage(JSON.stringify({ type: 'load', composition: 'showcase' }), '*');
+    });
+    await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 60_000 });
   });
-  await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 60_000 });
-}
-async function frame(t: number) {
-  await page.evaluate((t) => (window as any).renderFrame(t), t);
-  return PNG.sync.read(await page.screenshot());
-}
+const frame = (t: T, at: number) =>
+  step(t, async () => {
+    await page.evaluate((x) => (window as any).renderFrame(x), at);
+    return PNG.sync.read(await page.screenshot());
+  });
 const diff = (a: PNG, b: PNG) => pixelmatch(a.data, b.data, null, a.width, a.height, { threshold: 0 });
 // mark the 3D device each nested composition shows, to tell afterwards whether it is the same element
 // (those of elements off screen now too, which the stage keeps out of the page: runtime/window-dom.ts)
-const mark = () =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('[data-own]'), ...[...((globalThis as any).mogaParked ?? [])].flatMap((p: Element) => [p, ...p.querySelectorAll('*')])]
-      .filter((e) => e.matches('[data-own]'))
-      .forEach((e, k) => ((e as any).__mark = k + 1)),
+const mark = (t: T) =>
+  step(t, () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[data-own]'), ...[...((globalThis as any).mogaParked ?? [])].flatMap((p: Element) => [p, ...p.querySelectorAll('*')])]
+        .filter((e) => e.matches('[data-own]'))
+        .forEach((e, k) => ((e as any).__mark = k + 1)),
+    ),
   );
-const marked = () => page.evaluate(() => [...document.querySelectorAll('device-3d,[data-own*="device-3d"]')].map((e) => (e as any).__mark ?? 0));
+const marked = (t: T) =>
+  step(t, () => page.evaluate(() => [...document.querySelectorAll('device-3d,[data-own*="device-3d"]')].map((e) => (e as any).__mark ?? 0)));
 
-test('window.TOTAL comes once a load has painted, so the first frame asked for after it is that frame', async () => {
+test('window.TOTAL comes once a load has painted, so the first frame asked for after it is that frame', async (t) => {
   // a new page: its load paints the start while the 3D device's screen picture decodes
-  await page.goto(page.url());
-  await load();
-  await page.evaluate(() => (window as any).renderFrame(10));
-  const first = PNG.sync.read(await page.screenshot());
-  await page.evaluate(() => (window as any).renderFrame(10));
-  assert.equal(diff(first, PNG.sync.read(await page.screenshot())), 0);
+  await step(t, () => page.goto(stage));
+  await load(t);
+  const first = await frame(t, 10);
+  assert.equal(diff(first, await frame(t, 10)), 0);
 });
 
-test('a load of the same composition keeps its components and paints what a fresh one paints', async () => {
-  await load();
-  const fresh = [await frame(3), await frame(10)];
-  await mark();
-  await load();
+test('a load of the same composition keeps its components and paints what a fresh one paints', async (t) => {
+  await load(t);
+  const fresh = [await frame(t, 3), await frame(t, 10)];
+  await mark(t);
+  await load(t);
   assert.ok(
-    (await marked()).every((m) => m > 0),
+    (await marked(t)).every((m) => m > 0),
     'the devices were kept',
   );
-  const again = [await frame(3), await frame(10)];
+  const again = [await frame(t, 3), await frame(t, 10)];
   assert.equal(diff(fresh[0], again[0]), 0, 'the laptop at 3 s');
   assert.equal(diff(fresh[1], again[1]), 0, 'the phone at 10 s');
 });
 
-test('a component whose code changed is built again', async () => {
-  await load();
-  await mark();
+test('a component whose code changed is built again', async (t) => {
+  await load(t);
+  await mark(t);
   const src = path.join(dir, 'components/device-3d/component.ts');
   fs.appendFileSync(src, "\nconsole.debug('edited');\n");
-  await load();
+  await load(t);
   assert.ok(
-    (await marked()).every((m) => m === 0),
+    (await marked(t)).every((m) => m === 0),
     'new devices',
   );
 });
