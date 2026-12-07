@@ -86,7 +86,8 @@ export type FromRoom =
   | { t: 'turn'; by: string; chat: string; messages: unknown[] }
   | { t: 'done'; id: string }
   | { t: 'stop'; chat: string }
-  | { t: 'error'; error: string };
+  /** `code: 'devices'`: the project is edited on as many devices at once as its plan allows; this one may try again */
+  | { t: 'error'; error: string; code?: 'devices' };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 

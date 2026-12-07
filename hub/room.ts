@@ -490,7 +490,7 @@ export class Room {
         a.who = null;
         ws.serializeAttachment(a);
         const error = `this project is being edited on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows; close it on one, or upgrade (Plus edits on 3)`;
-        return ws.send(JSON.stringify({ t: 'error', error, code: 'devices' } as FromRoom));
+        return ws.send(JSON.stringify({ t: 'error', error, code: 'devices' } satisfies FromRoom));
       }
       ws.serializeAttachment(a);
     }

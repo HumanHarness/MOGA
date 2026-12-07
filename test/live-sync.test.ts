@@ -163,6 +163,48 @@ test('the first copy starts the room; a copy that joins becomes its project', as
   two.stop();
 });
 
+test('a copy the room turns away for its device limit says why, asks again a while later, and joins once let in', async () => {
+  const room = memoryRoom();
+  const one = new LiveSync(project({ 'moga.json': { name: 'P' }, 'compositions/main.json': comp }), 'room-0021', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+  });
+  one.start();
+  await settle();
+  // the room is full for the first two tries (hub/room.ts: deviceRoom), then a device leaves
+  let tries = 0;
+  const full = 'this project is being edited on 1 device at once, as many as its plan allows';
+  const refusing = (): Socket => {
+    const s: Socket = {
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      close: () => setTimeout(() => s.onclose?.(), 0),
+      send: () => deliver(s, { t: 'error', error: full, code: 'devices' }),
+    };
+    setTimeout(() => s.onopen?.(), 0);
+    return s;
+  };
+  const states: string[] = [];
+  const two = new LiveSync(project({ 'moga.json': { name: 'empty' } }), 'room-0021', {
+    token: () => 'good',
+    connect: () => (++tries <= 2 ? refusing() : room.connect('good')),
+    gather: 0,
+    refusedMs: 20,
+    onState: (st) => states.push(st.error ? `${st.state}: ${st.error}` : st.state),
+  });
+  two.start();
+  await until(() => two.status().state === 'live');
+  assert.equal(tries, 3);
+  assert.ok(states.includes(`error: ${full}`), states.join(' / '));
+  assert.equal(two.status().error, undefined);
+  assert.deepEqual(read(two.dir, 'compositions/main.json'), comp);
+  one.stop();
+  two.stop();
+});
+
 test('a change in one copy shows in the other, and back', async () => {
   const { one, two } = await pair();
   const c = structuredClone(comp);
