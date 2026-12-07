@@ -12,7 +12,7 @@ import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { POINTER } from '../ui/cursors';
-import { composition, timeline } from '../store';
+import { composition } from '../store';
 import { hovered, drawn } from './preview-stage';
 import { checked, confirmPick, cancelPick, isChecked, pickReq, searchHi, searchItems, searchMove, searchQuery, searchSetHi, toggleChecked } from './palette';
 import { iconOfEntry, inkOfEntry, type Entry } from './palette-results';
@@ -130,7 +130,7 @@ function Rows(props: { refs: ViewRef[] }) {
     </>
   );
 }
-function Tray(props: { compact?: boolean }) {
+function Tray() {
   return (
     <View class="flex-row items-center gap-(--space-2)" testID="pick-tray">
       <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-(--space-1)">
