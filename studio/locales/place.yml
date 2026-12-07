@@ -1,0 +1,83 @@
+# The Studio's words for project links (features/place.ts): an address that opens a project at a tab or a change. Keys name what a text is for; edit every language together.
+_version: 2
+
+place.not_here:
+  en: 'That project is not on this computer'
+  zh: '这个工程不在这台电脑上'
+  zh-Hant: '這個專案不在這台電腦上'
+  ja: 'このプロジェクトはこのパソコンにありません'
+  ko: '이 프로젝트는 이 컴퓨터에 없습니다'
+  es: 'Ese proyecto no está en este ordenador'
+  de: 'Dieses Projekt ist nicht auf diesem Computer'
+  fr: "Ce projet n'est pas sur cet ordinateur"
+  pt: 'Esse projeto não está neste computador'
+place.tab_gone:
+  en: 'The link names %{name}, which this project no longer has'
+  zh: '链接里的 %{name} 已不在这个工程里'
+  zh-Hant: '連結裡的 %{name} 已不在這個專案裡'
+  ja: 'リンクの %{name} はこのプロジェクトにもうありません'
+  ko: '링크의 %{name}은(는) 이 프로젝트에 더 이상 없습니다'
+  es: 'El enlace nombra %{name}, que este proyecto ya no tiene'
+  de: 'Der Link nennt %{name}, das dieses Projekt nicht mehr hat'
+  fr: "Le lien nomme %{name}, que ce projet n'a plus"
+  pt: 'O link indica %{name}, que este projeto já não tem'
+place.diff_title:
+  en: 'Linked change'
+  zh: '链接里的改动'
+  zh-Hant: '連結裡的改動'
+  ja: 'リンクの変更'
+  ko: '링크된 변경'
+  es: 'Cambio enlazado'
+  de: 'Verlinkte Änderung'
+  fr: 'Modification liée'
+  pt: 'Alteração do link'
+place.version_gone:
+  en: 'The version in the link is not in this project'
+  zh: '链接里的版本不在这个工程里'
+  zh-Hant: '連結裡的版本不在這個專案裡'
+  ja: 'リンクのバージョンはこのプロジェクトにありません'
+  ko: '링크의 버전이 이 프로젝트에 없습니다'
+  es: 'La versión del enlace no está en este proyecto'
+  de: 'Die Version aus dem Link ist nicht in diesem Projekt'
+  fr: "La version du lien n'est pas dans ce projet"
+  pt: 'A versão do link não está neste projeto'
+place.open_desktop:
+  en: 'Open this in the MOGA app? You can keep going here.'
+  zh: '要在 MOGA 桌面版中打开吗？也可以继续在网页中使用。'
+  zh-Hant: '要在 MOGA 桌面版中打開嗎？也可以繼續在網頁中使用。'
+  ja: 'MOGA アプリで開きますか？このままブラウザで続けることもできます。'
+  ko: 'MOGA 앱에서 열까요? 여기서 계속할 수도 있습니다.'
+  es: '¿Abrirlo en la app de MOGA? También puedes seguir aquí.'
+  de: 'In der MOGA-App öffnen? Du kannst auch hier weitermachen.'
+  fr: "L'ouvrir dans l'app MOGA ? Vous pouvez aussi continuer ici."
+  pt: 'Abrir no app MOGA? Você também pode continuar aqui.'
+place.open_desktop_action:
+  en: 'Open in app'
+  zh: '在桌面版打开'
+  zh-Hant: '在桌面版打開'
+  ja: 'アプリで開く'
+  ko: '앱에서 열기'
+  es: 'Abrir en la app'
+  de: 'In der App öffnen'
+  fr: "Ouvrir dans l'app"
+  pt: 'Abrir no app'
+place.no_desktop:
+  en: 'The MOGA app did not open. Is it installed?'
+  zh: 'MOGA 桌面版没有打开，装好了吗？'
+  zh-Hant: 'MOGA 桌面版沒有打開，裝好了嗎？'
+  ja: 'MOGA アプリが開きませんでした。インストールされていますか？'
+  ko: 'MOGA 앱이 열리지 않았습니다. 설치되어 있나요?'
+  es: 'La app de MOGA no se abrió. ¿Está instalada?'
+  de: 'Die MOGA-App hat sich nicht geöffnet. Ist sie installiert?'
+  fr: "L'app MOGA ne s'est pas ouverte. Est-elle installée ?"
+  pt: 'O app MOGA não abriu. Ele está instalado?'
+place.get_desktop:
+  en: 'Download'
+  zh: '下载'
+  zh-Hant: '下載'
+  ja: 'ダウンロード'
+  ko: '다운로드'
+  es: 'Descargar'
+  de: 'Herunterladen'
+  fr: 'Télécharger'
+  pt: 'Baixar'
