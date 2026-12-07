@@ -6,7 +6,7 @@
 //   B  in place over the words, as today's list, but a list with pictures beside a large picture of the highlighted one;
 //      the words after @ are the search, typed where the person is already typing
 //   C  a column beside the frame: the highlighted element is outlined on the live preview, so the frame is the picture
-import { cleanup, effect, keymap, Scroll, Text, untracked, View, type ViewRef } from 'nsh';
+import { cleanup, keymap, Scroll, Text, View, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
@@ -95,9 +95,9 @@ const groupName = (g: string) =>
   ({ now: '画面里', open: '打开的标签', recent: '最近打开', element: '元素', composition: '合成', asset: '素材', skill: '技能', rule: '规则' })[g] ?? g;
 
 /** A row: check, picture, name and where. Pressed, it is checked; hovered, it is highlighted. */
-function Row(props: { e: Entry; i: number; hi: boolean; refs?: ViewRef[] }) {
+function Row(props: { e: Entry; i: number; hi: boolean; refs?: ViewRef[]; onHover?: () => void }) {
   return (
-    <View ref={(r: ViewRef) => props.refs && (props.refs[props.i] = r)} onMouseEnter={() => searchSetHi(props.i)}>
+    <View ref={(r: ViewRef) => props.refs && (props.refs[props.i] = r)} onMouseEnter={() => (searchSetHi(props.i), props.onHover?.())}>
       <Press
         onPress={() => toggleChecked(props.e)}
         selected={props.hi}
@@ -116,14 +116,14 @@ function Row(props: { e: Entry; i: number; hi: boolean; refs?: ViewRef[] }) {
     </View>
   );
 }
-function Rows(props: { refs: ViewRef[] }) {
+function Rows(props: { refs: ViewRef[]; onHover?: () => void }) {
   const items = () => searchItems();
   return (
     <>
       {items().map((it, i) => (
         <>
           {it.group !== items()[i - 1]?.group ? <GroupHead title={groupName(it.group)} /> : null}
-          <Row e={it.entry} i={i} hi={i === searchHi()} refs={props.refs} />
+          <Row e={it.entry} i={i} hi={i === searchHi()} refs={props.refs} onHover={props.onHover} />
         </>
       ))}
       {!items().length ? <Text class="p-(--space-4) text-center text-muted-foreground">没有找到「{searchQuery()()}」</Text> : null}
@@ -203,15 +203,31 @@ export function PickInline() {
 }
 
 // ---- C: a column beside the frame; the highlighted element is outlined on the live preview
+/** The highlighted element, outlined on the frame as a row of the element list outlines it on hover. */
+function outlineHi() {
+  const el = searchItems()[searchHi()]?.entry.el;
+  if (!el || el.composition !== composition()) return hovered.set(null);
+  void drawn().then((all) => {
+    const d = all.find((x) => x.element === el.id);
+    hovered.set(d ? { layer: el.id, box: d.box } : null);
+  });
+}
 export function PickBeside() {
+  return (
+    <If when={pickReq()?.variant === 'C'}>
+      <Beside />
+    </If>
+  );
+}
+function Beside() {
   const refs: ViewRef[] = [];
   const move = (k: 'up' | 'down') => {
     searchMove(k);
     refs[searchHi()]?.reveal({ vertical: 'nearest' });
+    outlineHi();
   };
-  effect(() => {
-    if (pickReq()?.variant !== 'C') return;
-    return keymap.bind(
+  cleanup(
+    keymap.bind(
       {
         up: () => move('up'),
         down: () => move('down'),
@@ -220,40 +236,38 @@ export function PickBeside() {
         escape: cancelPick,
       },
       { when: 'always', overFocused: true },
-    );
-  });
-  // the highlighted element, outlined on the frame as a row of the element list outlines it on hover
-  effect(() => {
-    const e = searchItems()[searchHi()]?.entry;
-    const el = pickReq()?.variant === 'C' ? e?.el : undefined;
-    if (!el || el.composition !== composition()) return untracked(() => hovered.set(null));
-    void drawn().then((all) => {
-      const d = all.find((x) => x.element === el.id);
-      hovered.set(d ? { layer: el.id, box: d.box } : null);
-    });
-  });
+    ),
+  );
   cleanup(() => hovered.set(null));
+  setTimeout(outlineHi, 400);
   const q = searchQuery();
   return (
-    <If when={pickReq()?.variant === 'C'}>
-      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
-        <View
-          class="absolute gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high p-(--space-4) shadow-lg"
-          style={{ left: 96, top: 64, bottom: 24, width: 384 }}
-          testID="pick-beside"
-        >
-          <View class="flex-row items-center gap-(--space-2)">
-            <Icon name="at-sign" size={18} tone="primary" />
-            <Text class="flex-1 text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">提及到批注</Text>
-            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">高亮的元素在画面上描边</Text>
-          </View>
-          <TextField value={q()} onChange={q.set} autoFocus icon="search" label="搜索要提及的" placeholder="元素、合成、素材…" testID="pick-input" />
-          <Scroll class="flex-1">
-            <Rows refs={refs} />
-          </Scroll>
-          <Tray />
+    <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
+      <View
+        class="absolute gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high p-(--space-4) shadow-lg"
+        style={{ left: 96, top: 64, bottom: 24, width: 384 }}
+        testID="pick-beside"
+      >
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name="at-sign" size={18} tone="primary" />
+          <Text class="flex-1 text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">提及到批注</Text>
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">高亮的元素在画面上描边</Text>
         </View>
+        <TextField
+          value={q()}
+          onChange={(v) => (q.set(v), setTimeout(outlineHi, 300))}
+          autoFocus
+          large
+          icon="search"
+          label="搜索要提及的"
+          placeholder="元素、合成、素材…"
+          testID="pick-input"
+        />
+        <Scroll class="flex-1">
+          <Rows refs={refs} onHover={outlineHi} />
+        </Scroll>
+        <Tray />
       </View>
-    </If>
+    </View>
   );
 }

@@ -8,7 +8,8 @@ import { Picture } from '../ui/surface';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { PICTURE_RADIUS } from './library-tile';
 import { drawn } from './preview-stage';
-import type { El } from './palette-results';
+/** An element as the search finds it (palette-results.tsx El). */
+type El = { composition: string; id: string; time?: string; at?: number };
 
 const frames = scoped<Record<string, string>>({});
 const boxes = scoped<Record<string, { x: number; y: number; w: number; h: number }>>({});

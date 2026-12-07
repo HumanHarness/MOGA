@@ -3,7 +3,7 @@
 // mentionOptions, the ones that name a thing); a row picked puts @name in the words, and the note keeps what it named
 // (`mentions`, kind:id), so an agent reading it over MCP knows which other element or stretch the person pointed at
 // ("like @s2-stage's entrance").
-import { cleanup, computed, effect, keymap, signal, Text, untracked, View, type InputRef, type Signal } from 'nsh';
+import { cleanup, computed, keymap, signal, Text, untracked, View, type InputRef, type Signal } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import type { Ref } from '../api';
 import { composition } from '../store';
@@ -80,39 +80,33 @@ export function mentionField(text: Signal<string>, send: () => void) {
   const dismissed = signal<number | null>(null);
   const choices = computed(() => (protoVariant() === 'now' && at() && dismissed() !== at()!.from ? mentionChoices(at()!.query) : []));
   // PROTOTYPE: an @ typed opens the search (A: the palette, C: beside the frame, B: in place, searching the words after
-  // @ as they are typed); what it gives back goes in as @name @name
-  effect(() => {
-    const v = protoVariant();
-    const a = at();
-    if (v === 'now' || !a || dismissed() === a.from || untracked(pickReq)) return;
+  // @ as they are typed); what it gives back goes in as @name @name. Called from the field's change.
+  const proto = (v: string, c: number) => {
+    const variant = untracked(protoVariant);
+    const a = atQuery(v, c);
+    const req = untracked(pickReq);
+    // B searches what is typed after @; the @ gone (deleted, or a space typed), the search goes
+    if (req?.variant === 'B') return a ? searchQuery().set(a.query) : cancelPick();
+    if (variant === 'now' || !a || untracked(dismissed) === a.from || req) return;
     const from = a.from;
-    untracked(() => {
-      searchQuery().set(v === 'B' ? a.query : '');
-      pickReq.set({
-        variant: v,
-        done: (es) => {
-          const now = untracked(at) ?? { from, query: '' };
-          if (!es.length) return dismissed.set(from);
-          const next = insertMentions(untracked(text), untracked(caret), now, es);
-          text.set(next.text);
-          caret.set(next.caret);
-          setTimeout(() => (field?.focus(), field?.setSelection(next.caret)), 60);
-        },
-        cancel: () => {
-          dismissed.set(from);
-          setTimeout(() => field?.focus(), 60);
-        },
-      });
-      if (v === 'A') paletteOpen.set(true);
+    searchQuery().set(variant === 'B' ? a.query : '');
+    pickReq.set({
+      variant,
+      done: (es) => {
+        const now = untracked(at) ?? { from, query: '' };
+        if (!es.length) return dismissed.set(from);
+        const next = insertMentions(untracked(text), untracked(caret), now, es);
+        text.set(next.text);
+        caret.set(next.caret);
+        setTimeout(() => (field?.focus(), field?.setSelection(next.caret)), 60);
+      },
+      cancel: () => {
+        dismissed.set(from);
+        setTimeout(() => field?.focus(), 60);
+      },
     });
-  });
-  // B searches what is typed after @; the @ gone (deleted, or a space typed), the search goes
-  effect(() => {
-    if (untracked(pickReq)?.variant !== 'B') return;
-    const a = at();
-    if (!a) return untracked(cancelPick);
-    untracked(() => searchQuery().set(a.query));
-  });
+    if (variant === 'A') paletteOpen.set(true);
+  };
   // the highlighted row, in the list it was moved in: a new list starts at its best match
   const moved = signal<{ list: Option[]; i: number }>({ list: [], i: 0 });
   const hi = () => (moved().list === choices() ? moved().i : 0);
@@ -151,6 +145,10 @@ export function mentionField(text: Signal<string>, send: () => void) {
       if (untracked(pickReq)?.variant === 'B' && v === `${was.slice(0, c)}\n${was.slice(c)}`)
         return confirmPick(untracked(searchItems)[untracked(searchHi)]?.entry);
       text.set(v);
+      // where the caret lands after this change (typing moves it by what was added)
+      const c2 = Math.max(0, Math.min(v.length, c + v.length - was.length));
+      caret.set(c2);
+      proto(v, c2);
     },
   };
 }
