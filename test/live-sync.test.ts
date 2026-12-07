@@ -308,6 +308,52 @@ test('offline edits replay on the project as it is now; one to an element delete
   two.stop();
 });
 
+test('an offline edit over a newer value another device set meanwhile wins, both devices are told, and either puts the other back', async () => {
+  const room = memoryRoom();
+  const as = (id: string, name: string) => {
+    const device = { id, name };
+    return { device, origin: () => ({ device, commits: [] }), token: () => 'good', connect: () => room.connect('good'), gather: 0 };
+  };
+  const one = new LiveSync(project({ 'moga.json': { name: 'P' }, 'compositions/main.json': comp }), 'room-0001', as('d1', 'Laptop'));
+  one.start();
+  await settle();
+  const two = new LiveSync(project({ 'moga.json': { name: 'empty' } }), 'room-0001', as('d2', 'Desk'));
+  two.start();
+  await settle();
+  room.drop();
+  await settle();
+  one.stop();
+  // away, one moves a; meanwhile the other, online, moves a too and later, and changes b
+  const mine = structuredClone(comp);
+  mine.scenes[0]!.layers[0]!.props.x = 50;
+  write(one, 'compositions/main.json', mine);
+  await new Promise((r) => setTimeout(r, 1300));
+  await settle();
+  const theirs = structuredClone(comp);
+  theirs.scenes[0]!.layers[0]!.props.x = 70;
+  theirs.scenes[0]!.layers[1]!.props.x = 80;
+  write(two, 'compositions/main.json', theirs);
+  await settle();
+  one.start();
+  await settle();
+  const xs = (s: LiveSync) => read(s.dir, 'compositions/main.json').scenes[0].layers.map((l: { props: { x: number } }) => l.props.x);
+  // the later change wins, as before: a is one's; b, which one did not touch, is two's
+  for (const s of [one, two]) assert.deepEqual(xs(s), [50, 80]);
+  assert.deepEqual(one.status().over, { n: 1, by: ['Desk'], mine: false });
+  assert.deepEqual(two.status().over, { n: 1, by: ['Laptop'], mine: true });
+  // the device whose value it was puts it back: an edit there, which syncs like any other
+  const back = two.overBack();
+  assert.deepEqual(back, [{ file: 'compositions/main.json', path: ['scenes', '#s1', 'layers', '#a', 'props', 'x'], value: 70 }]);
+  const now = read(two.dir, 'compositions/main.json');
+  now.scenes[0].layers[0].props.x = 70;
+  write(two, 'compositions/main.json', now);
+  await settle();
+  for (const s of [one, two]) assert.deepEqual(xs(s), [70, 80]);
+  assert.equal(two.status().over, undefined);
+  one.stop();
+  two.stop();
+});
+
 test('a file changed outside MOGA (an editor, git) is sent, and what the room wrote here is not sent back', async () => {
   const { one, two } = await pair();
   const stop = [await watching(one), await watching(two)];

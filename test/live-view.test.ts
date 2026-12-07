@@ -15,7 +15,17 @@ const settle = async () => {
 
 test('a viewer joins with the link, takes the room whole, follows its changes and sends nothing', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-view-'));
-  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'Old' }));
+  const view = {
+    hub: 'https://hub.example',
+    token: 'sh_abcdefghijklmnopqrstuv',
+    project: 'pjroom0001',
+    name: 'Launch',
+    include: [],
+    allow_copy: false,
+    allow_download: false,
+  };
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'Old', view }));
+  const config = () => JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'));
   const said: Record<string, unknown>[] = [];
   let socket: Socket | null = null;
   const tell = (m: FromRoom) => socket!.onmessage?.({ data: JSON.stringify(m) });
@@ -37,10 +47,15 @@ test('a viewer joins with the link, takes the room whole, follows its changes an
   tell({ t: 'state', you: 'v1', rev: 3, keys: true, files: { 'moga.json': { name: 'Launch' }, 'compositions/main.json': { layers: [] } } } as FromRoom);
   await settle();
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'compositions/main.json'), 'utf8')), { layers: [] });
+  // the room's moga.json has no `view`: this computer's mark that the copy is a view stays, so it stays read-only
+  assert.deepEqual(config(), { name: 'Launch', view });
 
   tell({ t: 'applied', rev: 4, by: 'owner', seq: 0, changes: [{ file: 'compositions/main.json', path: ['layers'], value: [{ id: 'a' }] }] } as FromRoom);
   await settle();
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'compositions/main.json'), 'utf8')), { layers: [{ id: 'a' }] });
+  tell({ t: 'applied', rev: 5, by: 'owner', seq: 1, changes: [{ file: 'moga.json', path: ['name'], value: 'Launch 2' }] } as FromRoom);
+  await settle();
+  assert.deepEqual(config(), { name: 'Launch 2', view });
 
   // a write here (it cannot happen through MOGA, which refuses changes in a view) is never sent
   fs.writeFileSync(path.join(dir, 'compositions/main.json'), JSON.stringify({ layers: [{ id: 'mine' }] }));

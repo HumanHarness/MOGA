@@ -19,7 +19,7 @@ import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
 import { bind, here } from '../scope';
 import { account, Avatar, loadAccount, requireSignIn } from './account';
-import { loadOrgs, myOrgs } from './orgs';
+import { loadOrgs, myOrgs } from './org-data';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';

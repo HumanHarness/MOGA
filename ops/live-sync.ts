@@ -5,15 +5,16 @@
 // device. One copy, what it says to its room and how it merges, is ops/live-copy.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isDevicesFull, type Ask, type Device, type Origin } from '../core/sync-patch.ts';
+import { applyAll, formatFile, isDevicesFull, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
+import { setUpload, type MediaUpload } from './media-ids.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudSave, fetchBytes, fetchFile, uploadFile, type Progress } from './cloud.ts';
+import { bindingOf, cloudSave, fetchBytes, fetchFile, reserveFile, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
 import { Project, type ShareView } from './project.ts';
 import * as history from './history.ts';
-import { atomicWrites } from './write-atomic.ts';
-import { LiveSync, type Agreed, type Socket, type SyncStatus } from './live-copy.ts';
+import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
+import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 
 export { LiveSync, type Agreed, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
 
@@ -135,6 +136,31 @@ export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
  * agent's MCP server only edits the files, which the app's watcher sends. One copy per folder, never two. media: how it
  * moves media files: all of them (the app), or 'lazy' (the web version, whose storage is small: it sends its own and
  * fetches another device's when it plays or exports it, liveBring). */
+/** How a live-synced copy moves media through the Hub (sync.md#media): room in the space first, then the chunks; a
+ * file that does not fit says so on its entry through `say` (sync.md#media-quota), cleared once it fits. */
+export function hubMedia(room: string, say: (rel: string, upload: MediaUpload | null) => Promise<void>, lazy = false, share?: string): MediaMover {
+  return {
+    upload: (abs, rel, f, progress) =>
+      reserveFile(room, f)
+        .then(
+          () => say(rel, null),
+          (e: Error & { full?: { need?: number } }) => {
+            if (e.full) void say(rel, { device: thisDevice().name, state: 'over-quota', ...(e.full.need ? { need: e.full.need } : {}) });
+            throw e;
+          },
+        )
+        .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }))
+        .then(() => {}),
+    fetch: (rel, f, progress) => {
+      let done = 0;
+      const onBytes = (n: number) => progress?.((done += n));
+      // a shared view reads by its link's token, not the person's own access to the room
+      return share ? fetchFile(`share=${share}`, rel, f, { onBytes }) : fetchBytes(room, rel, f, { onBytes });
+    },
+    lazy,
+  };
+}
+
 export const host: { on: boolean; media: boolean | 'lazy' } = { on: false, media: true };
 
 /** Who hears that what a file shows changed in a project (by its resolved folder) without the Studio seeing a write: a
@@ -184,21 +210,15 @@ function begin(dir: string, room: string): LiveSync {
   const kept = view ? null : readAgreed(room);
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
+  /** Writes why a file is only here on its entry, as an operation would (under the project's lock), and sends it. */
+  const say = async (rel: string, upload: MediaUpload | null) => {
+    if (await history.exclusiveAfter(dir, () => setUpload(dir, rel, upload))) sync.noteWrite(path.join(dir, 'library', 'media.json'));
+  };
   const sync = new LiveSync(dir, room, {
     token,
     ...(view ? { share: view.token } : {}),
     connect: () => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room))),
-    media: host.media
-      ? {
-          upload: (abs, rel, f, progress) => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }).then(() => {}),
-          fetch: (rel, f, progress) => {
-            let done = 0;
-            const onBytes = (n: number) => progress?.((done += n));
-            return view ? fetchFile(`share=${view.token}`, rel, f, { onBytes }) : fetchBytes(room, rel, f, { onBytes });
-          },
-          lazy: host.media === 'lazy',
-        }
-      : undefined,
+    media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token) : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
     holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
     device: thisDevice(),
@@ -327,6 +347,21 @@ export function roomOf(dir: string): string | null {
 export function liveSyncStatus(dir: string): SyncStatus | { state: 'off' } {
   const room = roomOf(dir);
   return running.get(dir)?.sync.status() ?? (room ? { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 } : { state: 'off' });
+}
+
+/** Puts back the values overwritten on reconnect (sync.md#offline): the other device's that this copy's offline edits
+ * overwrote, or this device's that another copy's overwrote. Written here as an edit, so they sync like one. */
+export function restoreOverwritten(dir: string): { files: string[] } {
+  const back = running.get(dir)?.sync.overBack() ?? [];
+  const files: Files = {};
+  for (const f of new Set(back.map((c) => c.file))) {
+    try {
+      files[f] = parseFile(f, fs.readFileSync(path.join(dir, f), 'utf8'));
+    } catch {}
+  }
+  applyAll(files, back);
+  for (const [f, v] of Object.entries(files)) writeFileAtomic(path.join(dir, f), formatFile(f, v));
+  return { files: Object.keys(files) };
 }
 
 /** Whether a project is live-synced: every cloud project is (auto sync leaves it alone). */
