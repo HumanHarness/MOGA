@@ -1,0 +1,21 @@
+# Organizations: paid by the seat, opened once paid
+
+## Sub-features
+
+- `hub_org_create` (pending until paid; with `pay`, the checkout that opens it), `hub_org_checkout` (pay, renew, change seats), `hub_org_cancel`, `hub_org_delete` (cancels a renewing subscription first), `hub_orgs` / `hub_org` (`state`, `billing`). Limits: 3 owned, 1 unpaid; unpaid for 7 days, deleted.
+- A person's own plan: `hub_test_checkout { plan, interval | months }`, `hub_test_change`, `hub_test_cancel`, `hub_test_portal`.
+- States and what each allows: `hub/org-life.ts`, [lifecycle](../../../../docs/decisions/hub.md#lifecycle); `pnpm verify:billing` model-checks the table.
+
+## How to get to it (user POV)
+
+Settings › 账号 › 组织: a row per organization with its state (待付款, 已暂停); opened, its state in words (扣费失败, 即将到期), and for its owner 为组织付费 (按月/按年自动续订 or 单次 1/3/12 个月, 席位, 付款), or its seats (改为 N 个席位), 取消续订 and 付款方式 while a subscription runs, or 续费 and more seats while a prepaid period does.
+
+## Driving it with verify-moga
+
+`test/hub-org-billing.test.ts` drives the whole money path against stand-ins for WorkOS and Waffo (signed webhooks). For the Studio, run a Hub on this computer with a WorkOS stand-in that keeps organizations (as `test/hub-org-billing.test.ts` does), sign a person in by writing `hub.json` into the run's `MOGA_HOME`, make three organizations (one paid with `PUT /v1/admin/plans/<org>`, one set past_due in its space, one left pending), then `moga serve` with that home and `MOGA_HUB_URL`, and `cd studio && nsh test --target web test/org-billing-shots.test.tsx` (light and dark, each state).
+
+## Gotchas
+
+- Test Mode only: payments go to Waffo Pancake's Test Mode store; never a live key. Migration 0020 must be applied before the webhook can bind an organization's checkout.
+- `hub/local.ts`'s `fakeWorkos` only signs in; it keeps no organizations.
+- Whether Waffo takes a plan change to the same product (a seat change on a subscription) is still to be tried on its Test Mode.
