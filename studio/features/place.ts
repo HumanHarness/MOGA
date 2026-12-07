@@ -30,7 +30,12 @@ export function placeNow(): Place {
     local,
     tab: t && (t.kind === 'composition' || t.kind === 'asset' || t.kind === 'reference') ? { kind: t.kind, name: t.name } : undefined,
     // a version against the one before it is named by the version alone, as an agent's link names it
-    diff: c && !c.chat && c.to ? (versions().some((v) => v.id === c.to && v.parent === c.from) ? { to: c.to } : { from: c.from || undefined, to: c.to }) : undefined,
+    diff:
+      c && !c.chat && c.to
+        ? versions().some((v) => v.id === c.to && v.parent === c.from)
+          ? { to: c.to }
+          : { from: c.from || undefined, to: c.to }
+        : undefined,
   };
 }
 
