@@ -1,7 +1,8 @@
 // The preview header's switches that are set now and then, not every minute: how a click on the frame picks
 // (pick-mode.tsx) and what a drag on it draws, a box or a lasso (preview-pick.tsx). Where the header has room they sit
 // in it as icons, at the right before its other tools; where it has not (a narrow preview, an iPad's), they fold into
-// one settings button whose panel shows them in words. The play row under the frame keeps only what plays.
+// one settings button whose panel shows them in words. In compare mode what the compare frames show takes their
+// place (compare.tsx CompareScope). The play row under the frame keeps only what plays.
 import { signal, Text, View, type JSX } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -9,6 +10,7 @@ import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { PickMode, pickMode } from './pick-mode';
 import { PickTool, pickTool } from './preview-pick';
+import { CompareScope } from './compare';
 
 /** How wide the two switches are in the header, side by side (two icon segments each, and the gap between), with a
  * little air: they show inline only when the header's free space holds them. */
@@ -41,6 +43,8 @@ export function PreviewTools(props: { on: boolean }) {
             <PickTool />
           </View>
         </If>
+        {/* in compare mode, in their place: what the frames show (the whole frame, the element alone, an asset alone) */}
+        <CompareScope />
       </View>
       <If when={props.on && !fits()}>
         <Popover

@@ -30,7 +30,7 @@ import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { BakeCount, BakePlayButton } from './bake-play';
 import { PreviewQuality } from './preview-quality-menu';
-import { CompareBar, CompareScope, CompareStage, compareFrame, comparing } from './compare';
+import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { ExitCompare, RevertButton } from './history';
 import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
@@ -453,8 +453,6 @@ function Toolbar() {
       <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
       <PreviewTools on={!!composition() && !still() && !comparing()} />
-      {/* in compare mode, in their place: what the frames show (the whole frame, the element alone, an asset alone) */}
-      <CompareScope />
       {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
       <If when={composition() && !still()}>
         <PreviewQuality />
