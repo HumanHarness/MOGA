@@ -8,9 +8,9 @@ import path from 'node:path';
 import type { Ask, Device, Origin } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudSave, fetchBytes, uploadFile, type Progress } from './cloud.ts';
+import { bindingOf, cloudSave, fetchBytes, fetchFile, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf } from './projects.ts';
-import { Project } from './project.ts';
+import { Project, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites } from './write-atomic.ts';
 import { LiveSync, type Agreed, type Socket, type SyncStatus } from './live-copy.ts';
@@ -137,23 +137,37 @@ const running = new Map<string, { sync: LiveSync; unwatch: () => void }>();
 
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;
 
+/** The public link a project was opened from (cloud-share.ts shareOpen): it follows that link's room as a viewer. */
+function viewOf(dir: string): ShareView | null {
+  try {
+    return (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { view?: ShareView }).view ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function begin(dir: string, room: string): LiveSync {
   end(dir);
   let saving: ReturnType<typeof setTimeout> | null = null;
   let last: Agreed | null = null;
   const project = new Project(dir);
-  const kept = readAgreed(room);
+  // a viewer keeps nothing agreed (its owner's copy on this computer may share the room): it takes the room whole on
+  // joining, and sends nothing (live-copy.ts share)
+  const view = viewOf(dir);
+  const kept = view ? null : readAgreed(room);
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
   const sync = new LiveSync(dir, room, {
     token,
-    connect: () => new WebSocket(roomUrl(room)) as unknown as Socket,
+    ...(view ? { share: view.token } : {}),
+    connect: () => new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room)) as unknown as Socket,
     media: host.media
       ? {
           upload: (abs, rel, f, progress) => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }).then(() => {}),
           fetch: (rel, f, progress) => {
             let done = 0;
-            return fetchBytes(room, rel, f, { onBytes: (n) => progress?.((done += n)) });
+            const onBytes = (n: number) => progress?.((done += n));
+            return view ? fetchFile(`share=${view.token}`, rel, f, { onBytes }) : fetchBytes(room, rel, f, { onBytes });
           },
           lazy: host.media === 'lazy',
         }
@@ -179,6 +193,7 @@ function begin(dir: string, room: string): LiveSync {
     },
     agreed: kept,
     onAgreed: (a) => {
+      if (view) return;
       last = a;
       saving ??= setTimeout(() => {
         saving = null;
@@ -274,10 +289,11 @@ export async function setLiveSync(
   return (live?.sync.room === name ? live.sync : begin(dir, name)).status();
 }
 
-/** The room a project syncs with: the one it joined, else its own cloud project's; null for a project never in the cloud. */
+/** The room a project syncs with: the one it joined, else its own cloud project's, else the one the public link it was
+ * opened from shows; null for a project never in the cloud. */
 export function roomOf(dir: string): string | null {
   const r = rooms()[idOf(dir)];
-  return (r || bindingOf(dir)?.project) ?? null;
+  return (r || bindingOf(dir)?.project || viewOf(dir)?.project) ?? null;
 }
 
 /** How a project's live sync is doing; off when it is not synced. */
@@ -293,7 +309,8 @@ export const isLive = (dir: string) => !!roomOf(dir);
 export function resumeLiveSync(dir: string) {
   if (!host.on) return;
   const room = roomOf(dir);
-  if (room && running.get(dir)?.sync.room !== room && token()) begin(dir, room);
+  // a viewer needs no account: its link is its key
+  if (room && running.get(dir)?.sync.room !== room && (token() || viewOf(dir))) begin(dir, room);
 }
 
 /** Keeps the host's projects in sync as they come and go (a project saved to the cloud from the CLI, signing in): every

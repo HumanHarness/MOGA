@@ -36,9 +36,9 @@ import { layerFocus } from './layer-focus';
 import { samplerOf, tokenMap } from './curve-maths';
 import { addGhost, closeValue, focusMoved, focusedKey, ghost, pressKey } from './key-edit';
 import { KeyPopover } from './key-popover';
-import { tune, untune } from './preview-stage';
+import { cancelStop, dropStop, holdStop, type KeyDrag } from './held-keys';
 import { DRAG_PX, keyDrag, lookAt, momentOnFrame, momentsIn, pressedMoment, rowKey, type RowKey, type RowLook } from './param-looks';
-import { filtered, frameOf, lookOf, marks, moveStop, params, rowFollowing, rowPlanned, setParamsView, shown as valueOf, snapping, snapTo } from './params';
+import { filtered, frameOf, lookOf, marks, params, rowFollowing, rowPlanned, setParamsView, shown as valueOf, snapping, snapTo } from './params';
 
 /** How near (px) a dragged moment has to come to a keyframe to be caught by it. */
 export const SNAP_PX = 8;
@@ -119,6 +119,14 @@ export function KeyRow(props: { from: number; to: number }) {
 
   let x0 = 0;
   let moved = false;
+  /** The keyframe held, for the holder: the element's values as its drag started. */
+  let held: KeyDrag | null = null;
+  const keyOf = (d: { name: string; t: number }, p: KeyDrag['p']) => (held ??= { p, name: d.name, t: d.t });
+  /** Where the keyframe is drawn on the row while it is held. */
+  const show = (to: number | null) => {
+    const d = drag();
+    if (d && to !== null) drag.set({ ...d, to });
+  };
   /** What a press at x takes: the nearest moment drawn within reach, and how it is drawn there. */
   const hitAt = (lx: number) => {
     const i = pressedMoment(plan(), lx, x, HIT / 2);
@@ -135,6 +143,7 @@ export function KeyRow(props: { from: number; to: number }) {
     const k = keyAt(h.i);
     x0 = inContent(e).pageX;
     moved = false;
+    held = null;
     draggable = k.mine && h.look === 'diamond';
     playing.set(false);
     pressedMine = k.mine;
@@ -163,19 +172,16 @@ export function KeyRow(props: { from: number; to: number }) {
     const dx = inContent(e).pageX - x0;
     // under DRAG_PX it is still a press
     if (!moved && Math.abs(dx) < DRAG_PX) return;
-    if (!moved) closeValue(); // held/write: once, the value left open before this drag is written as the drag starts
+    // the value left open before this drag is written as the drag starts
+    if (!moved) closeValue();
     moved = true;
     const per = span() / Math.max(1, width());
     const raw = d.t + dx * per;
     const caught = snapping() && Math.abs(raw - playhead()) <= SNAP_PX * per ? playhead() : snapTo(raw, SNAP_PX * per, d.t);
     const val = p.params.find((v) => v.name === d.name);
     const ts = val?.stops?.map((s) => p.start + s.t) ?? [];
-    const to = keyDrag(ts, d.t, caught, p.fps, p.start, p.end);
-    drag.set({ ...d, to });
-    playhead.set(to);
-    // the stage shows the keyframe where it is held: its value at the playhead, before anything is written
-    const held = val?.stops?.find((s) => frameOf(p.start + s.t, p.fps) === frameOf(d.t, p.fps));
-    if (val && held) tune(p.element, val.prop, held.v);
+    // the playhead follows the keyframe, and the stage shows its value there, before anything is written
+    holdStop(keyOf(d, p), keyDrag(ts, d.t, caught, p.fps, p.start, p.end), show);
   };
   const release = () => {
     const d = drag();
@@ -186,10 +192,10 @@ export function KeyRow(props: { from: number; to: number }) {
     // playhead there
     if (!moved) return pressedMine && filtered() ? pressKey(d.name, d.t) : seek(d.t);
     if (frameOf(d.to, p.fps) === frameOf(d.t, p.fps)) {
-      untune();
+      cancelStop(keyOf(d, p), show);
       return seek(d.t);
     }
-    untune(moveStop(d.name, d.t - p.start, d.to - p.start));
+    void dropStop(keyOf(d, p), show);
     seek(d.to);
     if (filtered()) focusMoved(d.name, d.to);
   };
@@ -197,7 +203,8 @@ export function KeyRow(props: { from: number; to: number }) {
     const d = drag();
     drag.set(null);
     if (!d || !moved) return;
-    untune();
+    const p = params();
+    if (p) cancelStop(keyOf(d, p), show);
     seek(d.t);
   };
   const hover = (lx: number) => {
