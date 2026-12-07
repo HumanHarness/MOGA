@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>B 谁在 + 在哪</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:"PingFang SC","Noto Sans SC",system-ui,sans-serif}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; background: {{c.bg}}">
+<img src="{{shot}}" alt="MOGA Studio 当前界面截图" style="position: absolute; inset: 0; width: 1440px; height: 900px">
+<button aria-label="在这个工程上的人和 Agent" onClick="{{toggle}}" style="position: absolute; left: 960px; top: 16px; height: 34px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 6px; border: 0; border-radius: 17px; background: {{c.chip}}; color: {{c.ink}}">
+<span style="display: flex">
+<sc-for list="{{people}}" as="p" hint-placeholder-count="3">
+<span style="width: 26px; height: 26px; margin-right: -6px; border-radius: {{p.radius}}; background: {{p.color}}; color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px {{c.chip}}">{{p.mark}}</span>
+</sc-for>
+</span>
+<span style="margin-left: 8px; font-size: 13px">3</span>
+</button>
+<div style="position: absolute; left: 776px; top: 284px; width: 184px; height: 38px; border: 2px solid #c8601c; border-radius: 4px"></div>
+<span style="position: absolute; left: 776px; top: 262px; padding: 2px 8px; border-radius: 6px 6px 6px 0; background: #c8601c; color: #fff; font-size: 12px">小林</span>
+<div style="position: absolute; left: 624px; top: 200px; width: 492px; height: 80px; border: 2px dashed #8a4fc9; border-radius: 4px"></div>
+<span style="position: absolute; left: 624px; top: 176px; padding: 2px 8px; border-radius: 6px 6px 6px 0; background: #8a4fc9; color: #fff; font-size: 12px">Claude Code 刚改了标题 · 缩放</span>
+<span style="position: absolute; left: 1222px; top: 326px; width: 20px; height: 20px; border-radius: 6px; background: #8a4fc9; color: #fff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center">C</span>
+<span style="position: absolute; left: 1336px; top: 326px; padding: 2px 8px; border-radius: 10px; background: {{c.busyBg}}; color: {{c.busyInk}}; font-size: 12px">在改</span>
+<div style="position: absolute; left: 700px; top: 796px; width: 2px; height: 34px; background: #c8601c"></div>
+<span style="position: absolute; left: 690px; top: 832px; width: 22px; height: 22px; border-radius: 50%; background: #c8601c; color: #fff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center">林</span>
+<sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 880px; top: 58px; width: 240px; padding: 12px; border-radius: 14px; background: {{c.surface}}; color: {{c.ink}}; box-shadow: 0 8px 28px rgba(20,24,50,.18); display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 14px; font-weight: 600">小林 · Chrome · macOS</div>
+<div style="font-size: 12px; color: {{c.muted}}">在 teaser 0:04，选中了副标题</div>
+<button style="height: 36px; border: 0; border-radius: 18px; background: #3f4f86; color: #fff; font-size: 13px">跟随画面</button>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { open: true }; }
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const c = dark
+      ? { busyBg: '#3a2f55', busyInk: '#dcc8ff', bg: '#14151f', chip: '#2c3047', surface: '#262a3d', ink: '#e6e8f4', muted: '#a6abc2', line: '#3a3e55' }
+      : { busyBg: '#efe4ff', busyInk: '#5b2f99', bg: '#eef0f7', chip: '#e3e6f3', surface: '#ffffff', ink: '#1b1d2a', muted: '#5c6072', line: '#e3e5ee' };
+    const busy = dark ? ['#3a2f55', '#dcc8ff'] : ['#efe4ff', '#5b2f99'];
+    const look = dark ? ['#2f3b33', '#bfe5c8'] : ['#e3f3e7', '#1d6b38'];
+    const idle = dark ? ['#33364a', '#b4b8cc'] : ['#eceef4', '#555a6b'];
+    const people = [
+      { mark: '林', name: '小林', where: 'Chrome · macOS', radius: '50%', color: '#c8601c', state: '在看', stateBg: look[0], stateInk: look[1] },
+      { mark: 'C', name: 'Claude Code', where: '在 Vain 的 MacBook 上 · 一轮进行中', radius: '8px', color: '#8a4fc9', state: '在改', stateBg: busy[0], stateInk: busy[1] },
+      { mark: 'X', name: 'Codex', where: '在 Windows PC 上', radius: '8px', color: '#22805e', state: '空闲 12 分钟', stateBg: idle[0], stateInk: idle[1] },
+    ];
+    return {
+      c, people, open: this.state.open,
+      shot: dark ? '/_blob/575da77851a1f0ab1d81e3c5875e4063' : '/_blob/eda8a169f5113cecbce50aa950b546a3',
+      toggle: () => this.setState({ open: !this.state.open }),
+    };
+  }
+}
+</script>
+</body>
+</html>
