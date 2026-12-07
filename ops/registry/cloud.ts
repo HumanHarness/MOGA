@@ -109,10 +109,14 @@ export const CLOUD_OPERATIONS: Operation[] = [
       properties: {
         on: { type: 'boolean' },
         room: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$', description: "Another copy's room to join; its project replaces this one's files" },
+        fresh: {
+          type: 'boolean',
+          description: 'Make a new cloud project even when one of the same name exists (refused otherwise: join that one with room, or open it)',
+        },
       },
     },
     positional: ['on'],
-    run: (ctx, i) => live.setLiveSync(ctx.project.dir, i.on, i.room, { ...reportTo(ctx), progress: ctx.progress }),
+    run: (ctx, i) => live.setLiveSync(ctx.project.dir, i.on, i.room, { ...reportTo(ctx), progress: ctx.progress, fresh: i.fresh }),
   },
   {
     name: 'live_sync_restore',

@@ -122,7 +122,7 @@ test('live sync on saves a project to the cloud first, and its cloud project is 
   process.env.MOGA_HUB_TOKEN = 'mh_ana';
   const p = tmpProject();
   const steps: string[] = [];
-  const on = await registry.run('live_sync', { on: true }, { ...createContext(p), progress: (s: { message: string }) => steps.push(s.message) });
+  const on = await registry.run('live_sync', { on: true, fresh: true }, { ...createContext(p), progress: (s: { message: string }) => steps.push(s.message) });
   const s = await run(p, 'cloud_sync_status');
   assert.match(s.project, /^pj/);
   assert.deepEqual(on, { room: s.project, state: 'on' }, 'the room is the cloud project, so cloud_open elsewhere and live sync there joins it');
