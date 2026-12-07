@@ -30,7 +30,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     name: 'list_notes',
     fr: 'FR7',
     description:
-      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
+      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
     input: {
       type: 'object',
       properties: {
@@ -116,13 +116,12 @@ export const NOTE_OPERATIONS: Operation[] = [
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Words to group notes by' },
-        scores: {
-          type: 'object',
-          additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
-          description: "Scores on the library's dimensions (1 to 5), by dimension id",
+        mentions: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            "What else the note points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path>, asset:<name>",
         },
-        phrases: { type: 'array', items: { type: 'string' }, description: 'Ids of reusable feedback phrases this note uses' },
       },
     },
     run: (ctx, i) => {
@@ -152,9 +151,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         by: me,
         status: 'open',
         ...(i.verdict ? { verdict: i.verdict } : {}),
-        tags: i.tags ?? [],
-        ...(i.scores && Object.keys(i.scores).length ? { scores: i.scores } : {}),
-        ...(i.phrases?.length ? { phrases: i.phrases } : {}),
+        ...(i.mentions?.length ? { mentions: [...new Set(i.mentions as string[])] } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
         ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
         createdAt: new Date().toISOString(),
@@ -197,7 +194,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     name: 'set_note_status',
     fr: 'FR7',
     description:
-      'A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown.',
+      "A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown. Handling a note whose fix waits for the person's look accepts that fix, as review_note accepted does.",
     mutates: true,
     input: {
       type: 'object',
@@ -207,7 +204,13 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     run: (ctx, i) =>
       onNote(ctx, i.composition, i.id, (note) => {
         if (statusOf(note) !== i.status) note.thread = [...withIds(note.thread), reply(whoOf(ctx), '', { status: i.status })];
-        Object.assign(note, { status: i.status, ...(i.status === 'resolved' ? fixOf(note) : {}) });
+        // handled while its fix waits for a look: the fix is accepted, so its verdict is asked no more
+        const accepts = i.status === 'resolved' && note.review === 'waiting';
+        Object.assign(note, {
+          status: i.status,
+          ...(i.status === 'resolved' ? fixOf(note) : {}),
+          ...(accepts ? { review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []) } : {}),
+        });
       }),
   },
   {

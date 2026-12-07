@@ -4,22 +4,18 @@
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { effect, untracked } from 'nsh';
-import { op, type Region, type Timeline } from '../api';
+import { type Region, type Timeline } from '../api';
 import {
   active,
   addNote,
   asset,
   composition,
-  dimensions,
-  examples,
   sendSaid,
   markExample,
   openTab,
-  phrases,
   playhead,
   playing,
   quote,
-  refresh,
   selection,
   timeline,
   type ElementPick,
@@ -45,6 +41,12 @@ const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed
 const partOf = (tl: Timeline, scene: string, layer: string) =>
   tl.tracks.flatMap((x) => x.parts.map((p) => ({ ...p, track: x.track }))).find((p) => p.scene === scene && p.layer === layer);
 
+/** The moment a new pick is about: the frame it was picked on. Dragging the toolbar's range bar makes it a stretch. */
+const pickedAt = () => {
+  const t = +untracked(playhead).toFixed(3);
+  return { from: t, to: t };
+};
+
 export function pickLayer(scene: string, layer: string, box?: Region) {
   const tl = timeline();
   const p = tl && partOf(tl, scene, layer);
@@ -52,7 +54,8 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     scope: 'layer',
     scene,
     layer,
-    ...(p ? { from: p.start, to: p.end, track: p.track } : {}),
+    ...pickedAt(),
+    ...(p ? { track: p.track } : {}),
     ...(box ? { box } : {}),
     picks: [{ scene, layer }],
     label: tr('pick.layer', { name: layer }),
@@ -91,13 +94,11 @@ export function picksOf(s: Selection | null | undefined): ElementPick[] {
   if (!s.scene || (s.scope !== 'layer' && s.scope !== 'frame')) return [];
   return (s.layers ?? (s.layer ? [s.layer] : [])).map((layer) => ({ scene: s.scene!, layer }));
 }
-/** Several elements picked together, from any tracks and scenes. They share one stretch, from the first of them to
- * start to the last to end, so feedback says which components and over which seconds. */
+/** Several elements picked together, from any tracks and scenes. Like one element, they are about the frame they were
+ * picked on until the toolbar's range bar is dragged into a stretch. */
 export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {}) {
   if (!picks.length) return selection.set(null);
   if (picks.length === 1) return pickLayer(picks[0]!.scene, picks[0]!.layer, boxes[picks[0]!.layer]);
-  const tl = timeline();
-  const parts = tl ? picks.map((k) => partOf(tl, k.scene, k.layer)).filter((p) => !!p) : [];
   const layers = [...new Set(picks.map((k) => k.layer))];
   const kept = Object.fromEntries(Object.entries(boxes).filter(([l]) => layers.includes(l)));
   const all = Object.values(kept);
@@ -109,7 +110,7 @@ export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {
     layer: layers[0],
     layers,
     picks,
-    ...(parts.length ? { from: Math.min(...parts.map((p) => p.start)), to: Math.max(...parts.map((p) => p.end)) } : {}),
+    ...pickedAt(),
     ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes: kept } : {}),
     label: tr('pick.layer', { name: layers.join(tr('common.list_sep')) }),
   });
@@ -138,7 +139,8 @@ export function toggleLayer(scene: string, layer: string, box?: Region) {
   const picks = before.some((k) => samePick(k, one)) ? before.filter((k) => !samePick(k, one)) : [...before, one];
   if (box) boxes[layer] = box;
   pickMany(picks, boxes);
-  const kept = s && (s.scope === 'frame' || s.scope === 'range') && s.from !== undefined && (s.to ?? s.from) > s.from;
+  // a stretch the person dragged out stays as the pick grows or shrinks
+  const kept = s && s.from !== undefined && (s.to ?? s.from) > s.from && s.scope !== 'scene' && s.scope !== 'track' && s.scope !== 'composition';
   const after = untracked(selection);
   if (kept && after) selection.set({ ...after, from: s.from, to: s.to });
 }
@@ -245,6 +247,15 @@ export const levels = scopedComputed(() => {
   if (s.scope === 'frame' && !s.region)
     out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: tr('scope.frame'), active: true, go: () => pickFrame(s.t) });
   if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: tr('pick.range'), active: true, go: () => {} });
+  // picked elements are about a moment (the frame they were picked on) or the stretch dragged out on the range bar
+  if (s.scope === 'layer' && s.from !== undefined) {
+    const to = s.to ?? s.from;
+    out.push(
+      to > s.from
+        ? { key: 'pick-range', label: secs(s.from, to), detail: tr('pick.range'), active: false, go: () => {} }
+        : { key: 'pick-moment', label: `${s.from.toFixed(2)} s`, detail: tr('scope.frame'), active: false, go: () => {} },
+    );
+  }
   // several components picked together, or the ones a stretch brushed on the timeline takes: one level naming them
   // all, so a bare stretch and a stretch with elements in it read apart
   const many = s.scope === 'layer' && s.layers && s.layers.length > 1;
@@ -327,15 +338,9 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
 // ---- saying something about it
 export const writing = scoped<'note' | 'good' | 'bad' | null>(null);
 export const draft = scoped('');
-/** A mark's scores on the library's dimensions. */
-export const scores = scoped<Record<string, number>>({});
-/** Tags say what the thing is (风格化, 标题动画, 实拍), never how good: how good is a score on a dimension. */
-export const tagged = scoped<string[]>([]);
 const reset = () => {
   writing.set(null);
   draft.set('');
-  scores.set({});
-  tagged.set([]);
 };
 // a half-written comment belongs to the tab it was started in
 scopeEffect(() => {
@@ -343,42 +348,8 @@ scopeEffect(() => {
   reset();
 });
 
-/** Tags to offer: known ones holding a typed #word (or every typed word), and a new one for a #word nobody used yet. */
-export const offeredTags = scopedComputed(() => {
-  if (!writing()) return [];
-  const raw = draft().split(/\s+/).filter(Boolean);
-  const hashed = raw.filter((x) => x.startsWith('#') && x.length > 1).map((x) => x.slice(1));
-  const known = [...new Set([...examples().flatMap((e) => e.tags), ...phrases().flatMap((p) => p.tags)])];
-  // nothing typed after #: the tags used most, ready to tap
-  if (!hashed.length) {
-    const uses = (t: string) => examples().filter((e) => e.tags.includes(t)).length;
-    return known
-      .filter((t) => !tagged().includes(t))
-      .sort((a, b) => uses(b) - uses(a))
-      .slice(0, 6)
-      .map((t) => ({ tag: t, fresh: false }));
-  }
-  const q = hashed.map((x) => x.toLowerCase());
-  const hits = known.filter((t) => !tagged().includes(t) && q.some((x) => t.toLowerCase().includes(x))).slice(0, 4);
-  const fresh = hashed.filter((x) => !known.includes(x) && !tagged().includes(x));
-  return [...hits.map((t) => ({ tag: t, fresh: false })), ...fresh.map((t) => ({ tag: t, fresh: true }))];
-});
-export const tag = (t: string) => {
-  tagged.set([...new Set([...tagged(), t])]);
-  draft.set(
-    draft()
-      .split(/\s+/)
-      .filter((x) => !(x.startsWith('#') && x.length > 1))
-      .join(' '),
-  );
-};
-/** The note without the #words being typed as tags. */
-const said = () =>
-  draft()
-    .split(/\s+/)
-    .filter((x) => !(x.startsWith('#') && x.length > 1))
-    .join(' ')
-    .trim();
+/** What is being said, trimmed. */
+const said = () => draft().trim();
 /** A thumb alone says enough; a note needs words, and a composition to sit on. */
 export const canSubmit = scopedComputed(() => {
   const w = writing();
@@ -389,27 +360,24 @@ export const canSubmit = scopedComputed(() => {
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
 export const judge = (v: 'good' | 'bad' | null) => writing.set(v ?? 'note');
 
-/** Made on the spot from the card's + chip: a tag goes on this mark, a dimension joins the library (unscored). */
-export async function create(kind: 'tag' | 'dimension', name: string) {
-  const n = name.trim().replace(/^#/, '');
-  if (!n) return;
-  if (kind === 'tag') return void tagged.set([...new Set([...tagged(), n])]);
-  if (!dimensions().some((d) => d.id === n || d.name === n)) {
-    const w = here();
-    await op('set_dimension', { id: n.replace(/\s+/g, '-').slice(0, 32), name: n }, w);
-    await w.run(refresh);
-  }
-}
-
-/** Saves what is being said; `send`: it also goes into the open conversation (the toolbar's 引用并发送), else it only
- * waits in the composer as a quote. */
-export async function submit(send = false) {
+/** A mark on elements picked on one frame (no stretch dragged out) is about that moment of them. */
+const markedAt = (s: Selection): Selection =>
+  s.scope === 'layer' && s.from !== undefined && (s.to ?? s.from) <= s.from ? { ...s, t: s.from, from: undefined, to: undefined } : s;
+/** What the feedback card's send does with what is said: `note` only saves it (an agent reads it through inbox and
+ * list_notes), `quote` also puts it in the chat's composer as a quote, `send` also sends it into the open conversation. */
+export type SayMode = 'note' | 'quote' | 'send';
+/** Saves what is being said, with what its words @-mention (kind:id), then quotes or sends it as `mode` says (a
+ * boolean: send or quote, as the phone's card asks). */
+export async function submit(mode: SayMode | boolean = 'quote', mentions: string[] = []) {
+  const how: SayMode = mode === true ? 'send' : mode === false ? 'quote' : mode;
+  const send = how === 'send';
   const w = writing();
   if (!w || !canSubmit()) return;
   const text = said();
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
-  const rating = { scores: scores(), tags: tagged() };
+  const rating = { mentions };
+  const quoted = how === 'note' ? { ...rating, quote: false as const } : rating;
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = about ? [] : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
@@ -425,10 +393,10 @@ export async function submit(send = false) {
             ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
           },
           text,
-          rating,
+          quoted,
         )
-      : await markExample(s, w, text, rating);
-  track('feedback_after', { after: send ? 'chat' : 'note', kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
+      : await markExample(markedAt(s), w, text, quoted);
+  track('feedback_after', { after: send ? 'chat' : 'note', mode: how, kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
   await at.run(() => {
     reset();
     // the card stays open on what is picked (or what 批注 is about), ready for the next thing to say about it
@@ -438,7 +406,7 @@ export async function submit(send = false) {
   // the first feedback asks once whether to share it with the MOGA team
   askShare(given?.id);
 }
-// something picked is something to say about: the card opens ready to write, its dimensions and tags in sight
+// something picked is something to say about: the card opens ready to write
 scopeEffect(() => {
   if (selection() && !untracked(writing)) writing.set('note');
 });

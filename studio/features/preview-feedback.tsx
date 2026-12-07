@@ -1,17 +1,15 @@
-// The parts of saying something about what is picked that the selection toolbar is made of: the range bar (the stretch
-// it is about, by frames), and the chips that make a tag or a dimension and score one. Split from preview.tsx.
+// The range bar the selection toolbar is made of: the stretch a piece of feedback is about, by frames. Split from
+// preview.tsx.
 import { TOUCH } from '../ui/touch';
 import { spot } from '../ui/spot';
 import { inContent } from '../ui/zoom';
 import { scrubCursor } from '../ui/cursors';
 import { signal, Text, View } from 'nsh';
-import { Button, Hint, IconButton } from '../ui/button';
+import { Hint } from '../ui/button';
 import { timeline, duration } from '../store';
-import { Icon } from '../ui/icon';
-import { TextField } from '../ui/field';
-import { create, scores, life, setEnd, span } from './feedback';
+import { life, setEnd, span } from './feedback';
 import { t as tr } from 'nsh/i18n';
-import { bind, here, scoped } from '../scope';
+import { bind } from '../scope';
 
 /** The stretch a piece of feedback is about, chosen on the card itself (there may be no timeline on screen): the film
  * as a track, the picked elements' time on it as a band, and an M3 range slider's two handles, each with its time
@@ -160,153 +158,3 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
     </View>
   );
 }
-
-export const creating = scoped(false);
-export const createKind = scoped<'tag' | 'dimension'>('tag');
-export const createText = scoped('');
-export function CreateChip() {
-  // the words first, then which it becomes: one press on 建标签 or 建维度 makes it
-  const done = async (kind: 'tag' | 'dimension') => {
-    if (!createText().trim()) return;
-    const w = here();
-    createKind.set(kind);
-    await create(kind, createText());
-    w.run(() => {
-      createText.set('');
-      creating.set(false);
-    });
-  };
-  const close = () => {
-    createText.set('');
-    creating.set(false);
-  };
-  return (
-    <>
-      <If when={creating()}>
-        {/* the field, the two halves and ✕ stand as tall as one another (40 px; 44 on a touch screen) */}
-        <View class="flex-row items-center gap-(--space-2)" testID="create-chip">
-          <View
-            class={`${TOUCH ? 'h-11' : 'h-10'} w-44 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-surface-container-highest pl-(--space-3)`}
-          >
-            <Icon name="plus" size={16} tone="muted-foreground" />
-            <View class="flex-1">
-              <TextField
-                bare
-                autoFocus
-                value={createText()}
-                onChange={createText.set}
-                onSubmit={() => void done(createKind())}
-                onEscape={close}
-                label={tr('preview.create')}
-                placeholder={createKind() === 'tag' ? tr('preview.tag_placeholder') : tr('preview.dimension_placeholder')}
-                testID="create-input"
-              />
-            </View>
-          </View>
-          <View class="flex-row items-center gap-(--space-1)">
-            <Button
-              split
-              variant="tonal"
-              size={TOUCH ? 'lg' : undefined}
-              label={tr('preview.make_tag')}
-              onPress={() => void done('tag')}
-              disabled={!createText().trim()}
-              testID="create-submit"
-            />
-            <Button
-              split="end"
-              variant="tonal"
-              size={TOUCH ? 'lg' : undefined}
-              label={tr('preview.make_dimension')}
-              onPress={() => void done('dimension')}
-              disabled={!createText().trim()}
-              testID="create-submit-dimension"
-            />
-          </View>
-          <IconButton icon="x" label={tr('common.cancel')} size={TOUCH ? 'lg' : undefined} onPress={close} testID="create-cancel" />
-        </View>
-      </If>
-      <If when={!creating()}>
-        <IconButton
-          icon="plus"
-          label={tr('preview.create')}
-          variant="tonal"
-          size={TOUCH ? 'lg' : undefined}
-          onPress={() => creating.set(true)}
-          testID="create-open"
-        />
-      </If>
-    </>
-  );
-}
-
-/**
- * A dimension as a chip. Press and drag sideways to score it: every STEP pixels is one point, the score shows while the
- * finger moves, and it holds on release. Unscored it starts from the middle; a tap on a scored chip clears it.
- */
-export const STEP = 20;
-export function DimensionChip(props: { id: string; name: string }) {
-  const live = signal<number | null>(null);
-  let x0 = 0;
-  let from = 3;
-  let moved = false;
-  const score = () => live() ?? scores()[props.id];
-  const set = (n: number | undefined) => {
-    const { [props.id]: _cur, ...rest } = scores();
-    scores.set(n === undefined ? rest : { ...rest, [props.id]: n });
-  };
-  const end = () => {
-    if (live() !== null) set(live()!);
-    else if (!moved && scores()[props.id] !== undefined) set(undefined);
-    live.set(null);
-  };
-  return (
-    <View
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        x0 = inContent(e).pageX;
-        from = scores()[props.id] ?? 3;
-        moved = false;
-      }}
-      onResponderMove={(e) => {
-        const dx = inContent(e).pageX - x0;
-        if (!moved && Math.abs(dx) < 4) return;
-        moved = true;
-        live.set(Math.max(1, Math.min(5, from + Math.round(dx / STEP))));
-      }}
-      onResponderRelease={end}
-      onResponderTerminate={end}
-      accessibilityLabel={tr('preview.rate', { name: props.name, score: score() ?? tr('preview.unrated') })}
-      testID={`rate-${props.id}`}
-      class={`${TOUCH ? 'h-11' : 'h-8'} flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
-        live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-highest'
-      }`}
-    >
-      <Text
-        class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${
-          live() !== null ? 'text-primary-foreground' : score() !== undefined ? 'text-on-primary-container' : 'text-foreground'
-        }`}
-      >
-        {props.name}
-      </Text>
-      {/* its number, nothing until it has one; while dragging, the five steps so the next one is in sight */}
-      <If when={live() !== null}>
-        <View class="flex-row items-center gap-(--space-1)">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <View class={`h-3 w-1 rounded-(--radius-full) bg-primary-foreground ${n <= (live() ?? 0) ? '' : 'opacity-30'}`} />
-          ))}
-        </View>
-      </If>
-      <If when={score() !== undefined}>
-        <Text
-          class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold tabular-nums ${live() !== null ? 'text-primary-foreground' : 'text-on-primary-container'}`}
-          testID={`rate-${props.id}-score`}
-        >
-          {String(score())}
-        </Text>
-      </If>
-    </View>
-  );
-}
-
-/** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */

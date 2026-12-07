@@ -17,7 +17,7 @@ test('a framed bad mark from the Studio: scope, region, counts and its id; its w
   sent.length = words.length = 0;
   feedbackEvents(
     'mark_example',
-    { scope: 'frame', t: 1.2, region: { x: 0, y: 0, w: 10, h: 10 }, elements: ['logo'], verdict: 'bad', note: '太花了', phrases: ['p1'] },
+    { scope: 'frame', t: 1.2, region: { x: 0, y: 0, w: 10, h: 10 }, elements: ['logo'], verdict: 'bad', note: '太花了' },
     { id: 'ex1' },
     { surface: 'http' },
   );
@@ -32,9 +32,6 @@ test('a framed bad mark from the Studio: scope, region, counts and its id; its w
         elements: 1,
         has_text: true,
         text_chars: 3,
-        scores: 0,
-        phrases: 1,
-        tags: 0,
         author: 'person',
         surface: 'http',
         feedback_id: 'ex1',

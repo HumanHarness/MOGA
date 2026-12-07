@@ -1,6 +1,6 @@
 // One look for everything the library lists: a row (the list view) and a card (the grid view), shared by items and
 // folders, so a folder sits among the rest as one of them, with the same height, icon, type, fills and cover.
-import { Text, View, type JSX, type ViewRef } from 'nsh';
+import { cleanup, Text, View, type JSX, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -164,13 +164,18 @@ export function IconCover(props: { icon: IconName; tone: Tone; testID?: string }
 type Folder = { path: string; name: string; items: number };
 
 /** The field a new or renamed folder's name is typed in. */
+/** The field a folder's name is typed in. Leaving it (a click anywhere else) keeps what was typed, as Enter does; a
+ * blur because the list drew the folder again (the field goes, and the new one takes the focus) is not leaving it. */
 function FolderName() {
+  let gone = false;
+  cleanup(() => (gone = true));
   return (
     <View class="flex-1">
       <TextField
         value={newName()}
         onChange={newName.set}
         onSubmit={() => void renameFolder()}
+        onBlur={() => void setTimeout(() => gone || void renameFolder(), 0)}
         onEscape={() => renaming.set(null)}
         autoFocus
         selectTextOnFocus
@@ -182,7 +187,7 @@ function FolderName() {
 }
 
 /** A folder among the items: a press goes in, a drag let go over it files what is dragged there, and its right-click
- * menu publishes it as a bundle (its components, skills and rules together). */
+ * menu opens, renames, moves, publishes (as a bundle: its components, skills and rules together) or removes it. */
 export function FolderTile(props: { f: Folder; grid?: boolean; width?: number }) {
   const f = props.f;
   const detail = tr('library.folder_detail', { n: f.items });

@@ -1,7 +1,8 @@
-// Where something was said, on the play bar: a row of icons over the track, one for each comment and good / bad mark of
-// the composition shown, a line under a stretch; icons too close to sit side by side are one chip with their count,
-// which opens their list. Pressing an icon (or a row of that list) takes the playhead there and opens it on the
-// preview, with its thread. nsh test --target web test/playbar-ticks.test.tsx, against a freshly seeded demo
+// Where something was said, on the play bar: a row over the track shaped as the keyframe row (h-7), an icon for each
+// comment and good / bad mark of the composition shown that still waits, no line under them; icons too close to sit side
+// by side are one chip with their count, which opens their list. Pressing an icon (or a row of that list) takes the
+// playhead there and opens it on the preview, with its thread, and the icon grows into an island to where its stretch
+// ends, naming the elements it is about; pressing the island closes it. nsh test --target web test/playbar-ticks.test.tsx, against a freshly seeded demo
 // (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
@@ -38,11 +39,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(icon.width).toBeGreaterThanOrEqual(24);
     expect(icon.height).toBeGreaterThanOrEqual(24);
     expect(Math.abs(icon.x + icon.width / 2 - bar.x)).toBeLessThanOrEqual(1);
-    // the comment on a stretch draws a line under its icon to where it ends (2.67 s of the teaser)
-    const span = app.layout('id:playbar-ticks >> id:tick-span')!;
-    expect(Math.abs(span.x - bar.x)).toBeLessThanOrEqual(1);
-    expect(span.width).toBeGreaterThan(bar.width * 0.15);
-    expect(span.y).toBeGreaterThanOrEqual(icon.y + icon.height);
+    // as high as the keyframe row, the icon in its middle; a stretch draws no line under its icon
+    expect(row.height).toBe(28);
+    expect(Math.abs(icon.y + icon.height / 2 - (row.y + row.height / 2))).toBeLessThanOrEqual(1);
+    expect(app.shows('id:playbar-ticks >> id:tick-span')).toBe(false);
     // the mark and the comment at 2.2 s: one chip saying there are two, neither icon on its own
     expect(app.shows('id:playbar-ticks >> id:tick-cluster')).toBe(true);
     expect(app.shows(`id:playbar-ticks >> ${SAID}`)).toBe(false);
@@ -64,10 +64,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     const card = app.layout('id:said-card')!;
     expect(card.y + card.height).toBeLessThanOrEqual(app.layout('id:playbar-ticks')!.y);
     await app.waitUntil(() => parseFloat(app.value('id:clock') ?? '9') < 0.05, { timeout: 3000 });
+    // its icon is now an island from its moment to the end of its stretch (2.67 s of the teaser), naming it
+    const island = app.layout(`id:playbar-ticks >> ${NOTE}`)!;
+    expect(Math.abs(island.x - bar.x)).toBeLessThanOrEqual(1);
+    expect(island.width).toBeGreaterThan(bar.width * 0.15);
+    expect(app.shows('id:playbar-ticks >> id:tick-island-words')).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`playbar-ticks-open-${colorScheme}`));
-    await app.press('id:said-close');
+    // pressed, the island closes the card and is an icon again
+    await app.press(`id:playbar-ticks >> ${NOTE}`);
     await app.waitUntil(() => !app.shows('id:said-card'), { timeout: 3000 });
+    expect(app.shows('id:playbar-ticks >> id:tick-island-words')).toBe(false);
 
     // the chip opens the list of what was said there; a row opens it as its icon would, and the list closes
     expect(await said(app, SAID.slice('label:'.length))).toBe(`id:tick-cluster-list >> ${SAID}`);

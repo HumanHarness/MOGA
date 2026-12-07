@@ -6,13 +6,13 @@ import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { type Note, type Who } from '../api';
 import { account } from './account';
-import { composition, phrases, quote, replyNote, settleNote, reviewNote, send, timeline, versions } from '../store';
+import { composition, quote, replyNote, settleNote, reviewNote, send, timeline, versions } from '../store';
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
 import { noteFocused } from './feedback';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { here, scoped, scopeEffect } from '../scope';
 
 /** Who wrote a reply, as the thread names them: the agent's program, or the person (我 when it is the one signed in
  * here, else their name), and the device it was written on. */
@@ -78,10 +78,10 @@ export function NoteDetail() {
             ))}
           </Scroll>
         </If>
-        {/* the person's verdict on a fix: kept when accepted, open again with what is still wrong when not */}
+        {/* the person's verdict on a fix, the two buttons alone (the agent's reply above says it fixed it): 好了 settles
+            the note and keeps the fix, 还不行 opens it again with what is still wrong */}
         <If when={note()!.review === 'waiting' && !following()}>
-          <View class="flex-row items-center gap-(--space-2)">
-            <Text class={`flex-1 ${small}`}>{tr('timeline.agent_says_fixed')}</Text>
+          <View class="flex-row items-center justify-end gap-(--space-2)" testID="review-verdict">
             <Button
               label={tr('timeline.fixed')}
               icon="check"
@@ -112,12 +112,9 @@ export function NoteDetail() {
             </View>
             <IconButton icon="send" label={tr('common.send')} size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
           </View>
-          {/* not sure how to say it: words said before, or ask the agent for a few ways to try */}
+          {/* not sure how to say it: ask the agent for a few ways to try */}
           <If when={following()}>
             <View class="flex-row flex-wrap items-center gap-(--space-2)">
-              {badWords().map((w) => (
-                <Chip label={w} onPress={() => followUp.set(followUp() ? tr('common.and_more', { a: followUp(), b: w }) : w)} testID={`follow-word-${w}`} />
-              ))}
               <Button
                 label={tr('timeline.ask_options')}
                 icon="sparkles"
@@ -129,8 +126,9 @@ export function NoteDetail() {
             </View>
           </If>
         </If>
-        {/* a person's own feedback: they say when it is handled, and can take that back */}
-        <If when={note()!.status === 'open'}>
+        {/* a person's own feedback: they say when it is handled, and can take that back. A fix waiting for their look
+            is handled by 好了 */}
+        <If when={note()!.status === 'open' && note()!.review !== 'waiting'}>
           <View class="flex-row justify-end">
             <Button
               label={tr('comments.resolve')}
@@ -142,7 +140,9 @@ export function NoteDetail() {
             />
           </View>
         </If>
-        <If when={note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
+        {/* settled by the person (好了, or 标记已解决): they can take that back. A fix still waiting for their verdict
+            offers 还不行 instead */}
+        <If when={note()!.status === 'resolved' && note()!.review !== 'waiting' && !(note()!.mark && note()!.verdict === 'good')}>
           <View class="flex-row justify-end">
             <Button
               label={tr('comments.reopen')}
@@ -167,14 +167,6 @@ scopeEffect(() => {
   following.set(false);
   followUp.set('');
 });
-/** Things said before about what was wrong, to pick instead of typing. */
-const badWords = scopedComputed(() =>
-  phrases()
-    .filter((p) => p.verdict === 'bad')
-    .sort((a, b) => b.uses - a.uses)
-    .slice(0, 5)
-    .map((p) => p.text),
-);
 /** Not fixed, and the person cannot say how: the agent tries a few different ways for them to compare. */
 async function askOptions(n: Note | null) {
   if (!n) return;

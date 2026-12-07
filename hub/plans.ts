@@ -1,6 +1,6 @@
 // What a person or an organization pays for (docs/decisions/hub.md#plans): how much its space may keep and on how many
-// devices its projects are edited at once (live sync). Nothing is charged here yet: MOGA sets plans by hand
-// (PUT /v1/admin/plans/<user or org>) until billing is wired.
+// devices its projects are edited at once (live sync). A person pays by a live Waffo subscription (billing-live.ts);
+// MOGA may also set a plan by hand (PUT /v1/admin/plans/<user or org>), and the higher of the two counts.
 //
 //   person    Free 1 GB, 1 device · Plus 10 GB, 3 · Pro 100 GB, 5 · Studio 500 GB, 10
 //             every new account tries Plus for 14 days (space.ts starts it at its first sign-in), then is on Free
@@ -13,7 +13,8 @@
 //             never deleted by the Hub.
 import { fail, governs, json, type Env, type Who } from './base.ts';
 import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.ts';
-import { orgAsk, planAsk, type OrgProfile, type BillingInterval, type PlanRecord, type PrepaidRecord, type TestSubscriptionRecord } from './space.ts';
+import { liveCheckoutOpen } from './billing-live.ts';
+import { orgAsk, planAsk, type OrgProfile, type BillingInterval, type PlanRecord, type PrepaidRecord, type SubscriptionRecord } from './space.ts';
 import { whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { GRACE_DAYS, ORG_ALLOWS, orgStateOf, moveOrg, personStateOf } from './org-life.ts';
@@ -39,15 +40,36 @@ type Grant = { bytes: number; until: string };
 const granted = (grants: Grant[] | undefined, now: string) => (grants ?? []).filter((g) => g.until > now).reduce((n, g) => n + g.bytes, 0);
 
 export type PersonPlan = keyof typeof PERSON_PLANS;
-/** A person's plan as it stands now: a live paid plan until it ends, else an active Test Mode subscription (only when
- * passed on a test-enabled Hub), else a prepaid period (until it ends, then GRACE_DAYS more as past_due, to renew in),
- * else Plus while MOGA's 14-day trial lasts, else Free. */
+const RANK: Record<PersonPlan, number> = { free: 0, plus: 1, pro: 2, studio: 3 };
+
+/** Whether a live subscription still pays for its plan: until its period ends, and a renewal that failed or whose news
+ * is late GRACE_DAYS more (as an organization's); a cancelled one ends with its period. */
+export function liveSubPays(sub: SubscriptionRecord | null | undefined, now: string): boolean {
+  if (!sub || sub.mode !== 'live' || !(sub.plan in PERSON_PLANS) || sub.status === 'canceled') return false;
+  if (!sub.periodEnd) return true;
+  return sub.status === 'canceling' ? sub.periodEnd > now : addDays(sub.periodEnd, GRACE_DAYS) > now;
+}
+
+/** A person's plan as it stands now: the higher of what MOGA set by hand (until it ends) and what their live
+ * subscription pays for (billing-live.ts), else an active Test Mode subscription (only when passed on a test-enabled
+ * Hub), else a prepaid period (until it ends, then GRACE_DAYS more as past_due, to renew in), else Plus while MOGA's
+ * 14-day trial lasts, else Free. checkout: they may subscribe (live), as sales are open to them and nothing renews. */
 export function personPlan(
   r: PlanRecord | null | undefined,
   now = new Date().toISOString(),
-  opts?: { testSub?: TestSubscriptionRecord | null; prepaid?: PrepaidRecord | null; testCheckout?: boolean },
+  opts?: {
+    liveSub?: SubscriptionRecord | null;
+    checkout?: boolean;
+    testSub?: SubscriptionRecord | null;
+    prepaid?: PrepaidRecord | null;
+    testCheckout?: boolean;
+  },
 ) {
-  const livePaid = r && r.plan in PERSON_PLANS && r.plan !== 'free' && (!r.until || r.until > now) ? (r.plan as PersonPlan) : null;
+  const manual = r && r.plan in PERSON_PLANS && r.plan !== 'free' && (!r.until || r.until > now) ? (r.plan as PersonPlan) : null;
+  const live = opts?.liveSub ?? null;
+  const subPaid = liveSubPays(live, now) ? live!.plan : null;
+  const livePaid = manual && subPaid ? (RANK[subPaid] > RANK[manual] ? subPaid : manual) : (manual ?? subPaid);
+  const bySub = !!subPaid && livePaid === subPaid;
   const sub = !livePaid ? (opts?.testSub ?? null) : null;
   const testPaid =
     sub && sub.mode === 'test' && sub.plan in PERSON_PLANS && sub.status !== 'canceled' && (!sub.periodEnd || sub.periodEnd > now) ? sub.plan : null;
@@ -56,29 +78,44 @@ export function personPlan(
   const paid = livePaid ?? testPaid ?? prePaid;
   const trial = !paid && !!r?.trial && r.trial > now;
   const plan: PersonPlan = paid ?? (trial ? 'plus' : 'free');
-  const until = livePaid ? (r!.until ?? null) : testPaid ? (sub!.periodEnd ?? null) : prePaid ? pre!.until : null;
+  const until = bySub ? (live!.periodEnd ?? null) : livePaid ? (r!.until ?? null) : testPaid ? (sub!.periodEnd ?? null) : prePaid ? pre!.until : null;
   const billing =
-    sub && sub.mode === 'test' && !prePaid
+    live && live.mode === 'live' && (subPaid || !paid)
       ? {
-          mode: 'test' as const,
+          mode: 'live' as const,
           pay: 'subscription' as const,
-          status: sub.status !== 'canceled' && sub.periodEnd && sub.periodEnd <= now ? ('canceled' as const) : sub.status,
-          plan: sub.plan,
-          interval: sub.interval as BillingInterval | null,
-          period_end: sub.periodEnd,
-          canceled_at: sub.canceledAt,
+          status: !subPaid
+            ? ('canceled' as const)
+            : live.status !== 'canceling' && live.periodEnd && live.periodEnd <= now
+              ? ('past_due' as const)
+              : live.status,
+          plan: live.plan,
+          interval: live.interval as BillingInterval | null,
+          period_end: live.periodEnd,
+          canceled_at: live.canceledAt,
         }
-      : pre
+      : sub && sub.mode === 'test' && !prePaid
         ? {
             mode: 'test' as const,
-            pay: 'prepaid' as const,
-            status: pre.until > now ? ('active' as const) : prePaid ? ('past_due' as const) : ('canceled' as const),
-            plan: pre.plan,
-            interval: null,
-            period_end: pre.until,
-            canceled_at: null,
+            pay: 'subscription' as const,
+            status: sub.status !== 'canceled' && sub.periodEnd && sub.periodEnd <= now ? ('canceled' as const) : sub.status,
+            plan: sub.plan,
+            interval: sub.interval as BillingInterval | null,
+            period_end: sub.periodEnd,
+            canceled_at: sub.canceledAt,
           }
-        : undefined;
+        : pre
+          ? {
+              mode: 'test' as const,
+              pay: 'prepaid' as const,
+              status: pre.until > now ? ('active' as const) : prePaid ? ('past_due' as const) : ('canceled' as const),
+              plan: pre.plan,
+              interval: null,
+              period_end: pre.until,
+              canceled_at: null,
+            }
+          : undefined;
+  const checkout = !!opts?.checkout && !subPaid;
   return {
     plan,
     state: personStateOf({ plan, trial: trial ? r!.trial : null, ...(billing ? { billing } : {}) }),
@@ -87,7 +124,8 @@ export function personPlan(
     quota: PERSON_PLANS[plan].quota + granted(r?.grants, now),
     devices: PERSON_PLANS[plan].devices,
     ...(billing ? { billing } : {}),
-    ...(opts?.testCheckout && !livePaid ? { test_checkout: true as const } : {}),
+    ...(checkout ? { checkout: true as const } : {}),
+    ...(opts?.testCheckout && !livePaid && !checkout ? { test_checkout: true as const } : {}),
   };
 }
 
@@ -98,12 +136,15 @@ export function orgQuota(o: OrgProfile, now = new Date().toISOString()) {
   return (plan ? o.seats * plan.seatQuota : 0) + granted(o.grants, now);
 }
 
-/** A person's plan now, read from their space. Test Mode subscriptions apply only when WAFFO_TEST_MODE is enabled. */
+/** A person's plan now, read from their space: their live subscription always counts; a Test Mode one only when
+ * WAFFO_TEST_MODE is enabled. */
 export async function planOf(env: Env, user: string) {
   const ans = env.SPACES ? await planAsk(env, user) : null;
-  if (!testBillingEnabled(env)) return personPlan(ans?.plan);
+  const live = { liveSub: ans?.liveSub ?? null, checkout: liveCheckoutOpen(env, user) };
+  if (!testBillingEnabled(env)) return personPlan(ans?.plan, undefined, live);
   const allowed = testAllowedFor(env, user);
   return personPlan(ans?.plan, undefined, {
+    ...live,
     testSub: allowed ? (ans?.testSub ?? null) : null,
     prepaid: allowed ? (ans?.prepaid ?? null) : null,
     testCheckout: canTestCheckout(env, user),
@@ -209,7 +250,7 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
   if (b.plan !== undefined && !(b.plan in PERSON_PLANS)) return fail(400, `a person's plan is one of ${Object.keys(PERSON_PLANS).join(', ')}`);
   const set: Partial<PlanRecord> = {};
   for (const k of ['plan', 'until', 'trial', 'grants'] as const) if (b[k] !== undefined) (set as Record<string, unknown>)[k] = b[k];
-  const plan = (await planAsk(env, id, set)).plan;
+  await planAsk(env, id, set);
   await audit(env, who, 'plan', id, set);
-  return json({ id, ...personPlan(plan) }, 200, 'no-store');
+  return json({ id, ...(await planOf(env, id)) }, 200, 'no-store');
 }

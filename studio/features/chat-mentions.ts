@@ -201,7 +201,6 @@ export function mentionOptions(query: string): Option[] {
       icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
       search: [
         e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
-        ...e.tags,
         ...(e.mentions ?? []).map((m) => '@' + m),
         e.address,
         e.reference,

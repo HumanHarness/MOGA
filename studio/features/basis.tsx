@@ -19,7 +19,6 @@ export const BASIS_ICON: Record<Basis['kind'], IconName> = {
   composition: 'clapperboard',
   asset: 'shapes',
   template: 'layout-template',
-  phrase: 'quote',
   reference: 'video',
   media: 'image',
   skill: 'slash',

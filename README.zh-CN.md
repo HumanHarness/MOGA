@@ -85,7 +85,7 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ![好还是不好，一句话说原因](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-zh.webp)
 
-点赞或点踩，写一句原因，按你自己的维度打分、打标签。每一条都是你品味的一个例子。
+点赞或点踩，写一句原因。每一条都是你品味的一个例子。
 
 <details><summary>真实界面</summary>
 
@@ -230,7 +230,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 ### 好或不好，加一句为什么
 
-说「不好」会变成每次 lint 都会跑的反例，说「好」会变成可复用的正例，还能按评价维度打分。
+说「不好」会变成每次 lint 都会跑的反例，说「好」会变成可复用的正例。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-zh-dark.webp">
@@ -411,15 +411,6 @@ Claude Code 和 Codex 用你自己的订阅，DeepSeek 用 OpenCode Go 的 API k
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-keys-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-keys-zh-light.webp" alt="快捷键" width="100%">
-</picture>
-
-### 评价维度
-
-每条好坏标记打分用的维度，整个素材库共用。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-zh-light.webp" alt="评价维度" width="100%">
 </picture>
 
 ### 面板

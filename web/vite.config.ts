@@ -26,7 +26,7 @@ function stagePage(): Plugin {
       .replace(/src="(runtime|host)\.ts"/g, 'src="../runtime/$1.ts"')
       .replace(
         '</body>',
-        '    <script type="module" src="../runtime/inspect.ts"></script>\n    <script type="module" src="./src/stage-capture.ts"></script>\n  </body>',
+        '    <script type="module" src="../runtime/inspect.ts"></script>\n    <script type="module" src="./src/stage-capture.ts"></script>\n    <script type="module" src="./src/stage-bridge.ts"></script>\n  </body>',
       )
       .replace('<head>', '<head>\n    <!-- generated from runtime/stage.html by web/vite.config.ts; do not edit -->');
     fs.writeFileSync(path.join(web, 'stage.html'), out);
@@ -388,7 +388,8 @@ export default defineConfig({
     relayDev(),
     tabModules(),
     nodePolyfills({
-      include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],
+      // zlib: pngjs's sync read and write (ops/ink.ts trimStills, thumbs, placeholders) need it in the tab too
+      include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url', 'zlib'],
       globals: { Buffer: true, process: true, global: true },
     }),
     studioPage(),

@@ -31,7 +31,7 @@ export const stageHandlers: Handlers = {
   },
   async 'stage.capture'(id: number, n: number, scale: number, alpha: boolean) {
     const s = of(id);
-    const bitmap = await createImageBitmap(await s.capture(n, scale, alpha));
+    const bitmap = await s.captureBitmap(n, scale, alpha);
     return moving({ bitmap, errors: [...s.errors] }, [bitmap]);
   },
   async 'stage.close'(id: number) {

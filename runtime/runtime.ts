@@ -609,7 +609,7 @@ type Theme = 'light' | 'dark';
       for (;;) {
         const want = st.want;
         const next = new Image();
-        next.src = want;
+        next.src = (await (window as { mogaFetchUrl?: (u: string) => Promise<string> }).mogaFetchUrl?.(want).catch(() => want)) ?? want;
         const ok = await next.decode().then(
           () => true,
           () => false,
