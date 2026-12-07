@@ -17,7 +17,7 @@
 // policy change are kept in the audit trail, whoever did them.
 //
 //   GET    /v1/projects/<id>/share                  the link as its owner sees it, and whether it may be shared (member)
-//   POST   /v1/projects/<id>/share { include?, allow_copy?, start? }  share the project, or change what the link shows
+//   POST   /v1/projects/<id>/share { include?, allow_copy?, allow_download?, start? }  share the project, or change what the link shows
 //   DELETE /v1/projects/<id>/share                  stop sharing: the link ends
 //   POST   /v1/projects/<id>/share/reset            a new token: the old link ends
 //   GET    /v1/shares/<token>                       anyone: the project's name, its publisher, its files now (inline or
@@ -205,6 +205,7 @@ async function ownView(env: Env, p: Row) {
     token: s.token,
     path: `/s/${String(s.token)}`,
     allow_copy: !!s.allow_copy,
+    allow_download: !!s.allow_download,
     start: s.start ?? null,
     include: partsOf(s.include),
     state: s.taken_down ? 'taken_down' : can.ok ? 'live' : 'paused',
@@ -235,7 +236,7 @@ async function mayShare(env: Env, who: Who, p: Row): Promise<Response | null> {
 async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response> {
   const refused = await mayShare(env, who, p);
   if (refused) return refused;
-  const b = (await req.json().catch(() => ({}))) as { allow_copy?: boolean; start?: string | null; include?: string[] };
+  const b = (await req.json().catch(() => ({}))) as { allow_copy?: boolean; allow_download?: boolean; start?: string | null; include?: string[] };
   if (b.include !== undefined && (!Array.isArray(b.include) || !b.include.every((x) => (SHARE_PARTS as readonly string[]).includes(x))))
     return fail(400, `include: any of ${SHARE_PARTS.join(', ')} (the work itself is always shown)`);
   if (b.start !== undefined && b.start !== null && (typeof b.start !== 'string' || b.start.length > 200)) return fail(400, 'start: a composition name');
@@ -244,8 +245,9 @@ async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response
   const t = now();
   const token = (had?.token as string | undefined) ?? newToken();
   await env.DB.prepare(
-    `INSERT INTO shares (token, project, created_by, allow_copy, start, include, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (project) DO UPDATE SET created_by = excluded.created_by, allow_copy = excluded.allow_copy, start = excluded.start,
+    `INSERT INTO shares (token, project, created_by, allow_copy, allow_download, start, include, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (project) DO UPDATE SET created_by = excluded.created_by, allow_copy = excluded.allow_copy,
+       allow_download = excluded.allow_download, start = excluded.start,
        include = excluded.include, updated_at = excluded.updated_at`,
   )
     .bind(
@@ -253,6 +255,7 @@ async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response
       p.id,
       who.by ?? who.id,
       (b.allow_copy ?? (had ? !!had.allow_copy : true)) ? 1 : 0,
+      (b.allow_download ?? !!had?.allow_download) ? 1 : 0,
       b.start !== undefined ? b.start : ((had?.start as string | null | undefined) ?? null),
       (b.include ? [...new Set(b.include)].sort() : partsOf(had?.include)).join(','),
       t,
@@ -315,6 +318,8 @@ async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Pr
         files: v.files,
         chunks: `${u.origin}/v1/chunks/{hash}?share=${token}`,
         allow_copy: !!s.allow_copy,
+        // may the viewer download the whole project, media included, as one .moga file (off unless its owner allows it)
+        allow_download: !!s.allow_download,
         start: s.start ?? null,
       },
       200,

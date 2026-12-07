@@ -4,12 +4,30 @@ import { authed, call, token } from './hub.ts';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
 /** One of your organizations, as the list shows it. */
-export type OrgCard = { id: string; name: string; role: OrgRole; seats: number; members: number; used: number; quota: number };
+export type OrgState = 'pending' | 'active' | 'canceling' | 'past_due' | 'suspended' | 'deleted';
+export type OrgCard = { id: string; name: string; role: OrgRole; state: OrgState; seats: number; members: number; used: number; quota: number };
+/** What an organization's owner buys for it: a subscription (interval) or a period paid once (months), seats. */
+export type OrgBuy = {
+  pay?: 'subscription' | 'prepaid';
+  interval?: 'monthly' | 'yearly';
+  months?: number;
+  seats?: number;
+  success_url?: string;
+  dark_mode?: boolean;
+  language?: string;
+};
 /** An organization as its members see it. */
 export type Org = {
   id: string;
   name: string;
   owner: string;
+  /** org-life.ts: pending (unpaid), active, canceling, past_due (a charge failed), suspended, deleted */
+  state: OrgState;
+  /** how it pays: by subscription or a period paid once, its seats and when its period ends */
+  billing: { pay: 'subscription' | 'prepaid'; interval: 'monthly' | 'yearly' | null; seats: number; status: string; period_end: string | null } | null;
+  /** pending: when it is deleted unless paid for; past_due: when it is suspended unless the charge goes through */
+  expires?: string;
+  suspends?: string;
   /** how many people it holds, open invitations included, and how many are taken */
   seats: number;
   taken: number;
@@ -35,7 +53,9 @@ const at = (id: string) => `/v1/orgs/${encodeURIComponent(id)}`;
 
 export const orgs = () => send<{ orgs: OrgCard[] }>('/v1/me/orgs', 'GET');
 export const org = (id: string) => send<Org>(at(id), 'GET');
-export const createOrg = (name: string) => send<Org>('/v1/orgs', 'POST', { name });
+export const createOrg = (name: string, buy: OrgBuy = {}) => send<Org & { checkout: unknown; note?: string }>('/v1/orgs', 'POST', { name, ...buy });
+export const orgCheckout = (id: string, buy: OrgBuy) => send<Record<string, unknown>>(`${at(id)}/checkout`, 'POST', buy);
+export const orgCancel = (id: string) => send<{ id: string; canceling: true; until: string | null }>(`${at(id)}/cancel`, 'POST', {});
 export const renameOrg = (id: string, name: string) => send<Org>(at(id), 'PATCH', { name });
 export const deleteOrg = (id: string) => send<{ id: string; deleted: true }>(at(id), 'DELETE');
 export const invite = (id: string, email: string) => send<Org>(`${at(id)}/invitations`, 'POST', { email });

@@ -144,13 +144,14 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Start a Waffo Pancake Test Mode checkout session for your personal MOGA Hub plan (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD). Bound server-side to your signed-in Hub account with no Pancake trial (MOGA grants its own 14-day Plus trial). Test-only: fails on Hubs without test billing enabled. Check current status with hub_me. Needs hub_sign_in.',
+      'Start a Waffo Pancake Test Mode checkout for your personal MOGA Hub plan (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD): a subscription that renews by card (interval), or a period paid once (months: 1, 3 or 12; the way to pay with WeChat Pay; renewed by hand). One way at a time. A higher plan during a prepaid period costs the days left and keeps its end; a lower one waits for it to end. To change a running subscription use hub_test_change. Bound server-side to your signed-in Hub account with no Pancake trial (MOGA grants its own 14-day Plus trial). Test-only. Check status with hub_me. Needs hub_sign_in.',
     input: {
       type: 'object',
-      required: ['plan', 'interval'],
+      required: ['plan'],
       properties: {
         plan: { type: 'string', enum: ['plus', 'pro', 'studio'] },
-        interval: { type: 'string', enum: ['monthly', 'yearly'] },
+        interval: { type: 'string', enum: ['monthly', 'yearly'], description: 'A subscription' },
+        months: { type: 'number', enum: [1, 3, 12], description: 'A period paid once, instead of interval' },
         success_url: { type: 'string', description: 'Optional absolute https:// redirect URL after payment' },
         dark_mode: { type: 'boolean', description: 'Show the hosted checkout page in dark mode' },
         language: { type: 'string', description: 'Optional checkout UI language (e.g. en, zh-Hans, ja-JP)' },
@@ -158,12 +159,41 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     },
     positional: ['plan', 'interval'],
     run: (_ctx, i) =>
-      billing.testCheckout({
-        plan: i.plan,
-        interval: i.interval,
-        success_url: i.success_url,
-        dark_mode: i.dark_mode,
-        language: i.language,
-      }),
+      billing.testCheckout({ plan: i.plan, interval: i.interval, months: i.months, success_url: i.success_url, dark_mode: i.dark_mode, language: i.language }),
+  },
+  {
+    name: 'hub_test_change',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Move your running Test Mode subscription to another plan or interval: a higher plan now (Waffo charges the difference for the days left), a lower one from the next period. Answers a checkout to confirm it. Test-only. Needs hub_sign_in.',
+    input: {
+      type: 'object',
+      required: ['plan', 'interval'],
+      properties: { plan: { type: 'string', enum: ['plus', 'pro', 'studio'] }, interval: { type: 'string', enum: ['monthly', 'yearly'] } },
+    },
+    positional: ['plan', 'interval'],
+    run: (_ctx, i) => billing.testChange({ plan: i.plan, interval: i.interval }),
+  },
+  {
+    name: 'hub_test_cancel',
+    writes: true,
+    openWorld: true,
+    destructive: true,
+    fr: 'FR1',
+    description:
+      'Stop your Test Mode subscription renewing: your plan lasts until its period ends, then you are on Free. No refund. Test-only. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => billing.testCancel(),
+  },
+  {
+    name: 'hub_test_portal',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'A link into the Test Mode payment portal: change the card, see receipts, take a cancellation back. The link signs you in once; do not share it. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => billing.testPortal(),
   },
 ];
