@@ -1,10 +1,11 @@
 // Work the Studio does for later, while nobody waits on it: library covers now, baked frames next. Each piece is a whole
 // stage loaded in the same page as the preview, so it runs only once the Studio has been quiet a while: no window plays
-// or moves its playhead, no window's preview is loading what it shows (holdWhile: a project just opened loads its
-// composition first, and a cover drawn alongside loads the same stage scripts and fonts on a busy PC), and nothing was
-// just asked for (a project just opened asks for its covers all at once, and its first seconds of play are the ones a
-// person sees). The most wanted piece goes first. When a window plays or scrubs,
-// the piece running is told to stop through its signal; one that stops is asked again later, one that cannot finishes.
+// or moves its playhead, nobody drags a panel or its edge (ui/collapse.tsx), no window's preview is loading what it
+// shows (holdWhile: a project just opened loads its composition first, and a cover drawn alongside loads the same stage
+// scripts and fonts on a busy PC), and nothing was just asked for (a project just opened asks for its covers all at
+// once, and its first seconds of play are the ones a person sees). The most wanted piece goes first. When a window
+// plays or scrubs, the piece running is told to stop through its signal; one that stops is asked again later, one that
+// cannot finishes.
 // A piece that may run alongside playing (`alongside`: baking the seconds ahead of the playhead, so they play as video
 // when it gets there) keeps going while a window plays, and only it starts then; scrubbing and holds still stop it.
 import { playhead, playing } from './store';
