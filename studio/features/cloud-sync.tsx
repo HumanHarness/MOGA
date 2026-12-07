@@ -103,11 +103,8 @@ onScope((s) => {
         if (l?.state === 'off' && l.deleted && l.deleted !== gone) {
           gone = l.deleted;
           tell(tr('cloud.live_deleted'));
-<<<<<<< HEAD
           // seen: a local project from now on, told once even across restarts (ops/project-link.ts left)
           void op('live_sync_seen', {}, s).catch(() => {});
-=======
->>>>>>> d18bb3eaaef33c8edb012f68d4c4b820037c9655
         }
         // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
