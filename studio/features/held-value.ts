@@ -4,6 +4,7 @@
 // (ops/live-link.ts). Kept free of the UI so the rules can be tested alone (test/held-value.test.ts) and replayed from the
 // model (formal/held/Held.tla, formal/held/replay.mjs). What a value draws and writes is its adapter's (held-param.ts).
 // Design: docs/decisions/studio.md#held-values.
+import { machine } from '../../core/machine.ts';
 import { sameValue } from './value-tune.ts';
 
 export type HeldState = 'idle' | 'holding' | 'writing' | 'settling';
@@ -48,12 +49,9 @@ type Entry = { st: HeldState; a: Adapter; v: unknown; seq: number; sent?: { v: u
 export function holder(log: (msg: string) => void = console.error) {
   const entries = new Map<string, Entry>();
   let seq = 0;
+  const table = machine('held value', HELD, log);
   const go = (e: Entry, to: HeldState) => {
-    if (!HELD[e.st].includes(to)) {
-      const msg = `held: ${e.a.key} cannot go from ${e.st} to ${to}`;
-      log(msg);
-      throw new Error(msg);
-    }
+    table.move(e.st, to, e.a.key);
     e.st = to;
     if (to === 'idle') entries.delete(e.a.key);
   };
