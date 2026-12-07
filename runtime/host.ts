@@ -8,6 +8,8 @@
 //                                                            carries its bytes as a data: URL where the frame cannot fetch;
 //                                                            "play" plays it in its own <video> (the decoder's clock),
 //                                                            answered with "time" and "ended" as a composition is
+//   → { type: "files", files: { <media/…>: dataUrl } }      the web version's media, once per page: kept as blob: URLs,
+//                                                            which the media paths of every document loaded after name
 //   → { type: "frame", t }                                   paints time t (and stops playing)
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
@@ -63,6 +65,8 @@ type Msg = {
   reference?: string;
   /** The reference's bytes, as a data: URL (the web, where the stage's frame has no origin to fetch from). */
   src?: string;
+  /** "files": the web version's media by path, as data: URLs, kept as blob: URLs for the loads after it */
+  files?: Record<string, string>;
   lang?: string;
   /** A commit: the composition or asset as it was then (a change seen before and after). */
   version?: string;
@@ -337,20 +341,54 @@ function soloOne(l: HTMLElement) {
 // a text or a shape built as its time first comes takes the solo set too
 onMounted(soloOne);
 
+// The web version's media, handed over once per page as files (the frame has no origin to fetch from): each a data:
+// URL in its message, turned here into a blob: URL that the document's paths name from then on, so a load carries no
+// bytes. A file handed again (new bytes) gets a new URL and the old one is let go.
+const files = new Map<string, string>();
+let filesIn: Promise<unknown> = Promise.resolve();
+function takeFiles(handed: Record<string, string>) {
+  const all = Object.entries(handed ?? {}).map(async ([rel, data]) => {
+    const url = URL.createObjectURL(await (await fetch(data)).blob());
+    const had = files.get(rel);
+    if (had) URL.revokeObjectURL(had);
+    files.set(rel, url);
+  });
+  // a file that does not come shows as a missing one; the loads after it still go
+  filesIn = Promise.all([filesIn, ...all.map((p) => p.catch(() => {}))]);
+}
+/** A blob: URL the reference made for itself (one for a handed file stays: the file map owns it). */
+const ownUrl = (u: string) => u.startsWith('blob:') && ![...files.values()].includes(u);
+/** A document with each media/… path it names (as /media/…, media/… or ./media/…) that was handed over as its blob: URL. */
+function withFiles<T>(v: T): T {
+  if (!files.size) return v;
+  const walk = (x: unknown): unknown => {
+    if (typeof x === 'string') {
+      const m = /^\.?\/?(media\/.+)$/.exec(x);
+      return (m && files.get(m[1]!)) || x;
+    }
+    if (Array.isArray(x)) return x.map(walk);
+    if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]));
+    return x;
+  };
+  return walk(v) as T;
+}
+
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
 function showVideo(on: boolean) {
   const stage = document.getElementById('stage');
   if (stage) stage.style.visibility = on ? 'hidden' : '';
   if (!on && video) {
-    if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src);
+    if (ownUrl(video.src)) URL.revokeObjectURL(video.src);
     video.remove();
     video = null;
   }
 }
 async function loadReference(ref: string, src?: string, seq?: number) {
   // a blob: URL seeks without decoding the whole data: URL again
-  const url = src ? URL.createObjectURL(await (await fetch(src)).blob()) : '../reference?path=' + encodeURIComponent(ref);
+  await filesIn;
+  const handed = files.get(ref.replace(/^\.?\//, ''));
+  const url = handed ?? (src ? URL.createObjectURL(await (await fetch(src)).blob()) : '../reference?path=' + encodeURIComponent(ref));
   showVideo(true);
   video ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto' });
   video.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000';
@@ -358,7 +396,7 @@ async function loadReference(ref: string, src?: string, seq?: number) {
   await new Promise<void>((ok, fail) => {
     video!.onloadedmetadata = () => ok();
     video!.onerror = () => fail(new Error('cannot play ' + ref));
-    if (video!.src.startsWith('blob:')) URL.revokeObjectURL(video!.src);
+    if (ownUrl(video!.src)) URL.revokeObjectURL(video!.src);
     video!.src = url;
   });
   video.currentTime = Math.min(t, video.duration);
@@ -445,6 +483,7 @@ function playVideo(from: number) {
 
 async function handle(m: Msg) {
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
+  if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src, m.seq);
   if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
   if (video && m.type === 'pause') {
@@ -472,8 +511,9 @@ async function handle(m: Msg) {
       (m.version ? '&version=' + encodeURIComponent(m.version) : '') +
       (m.version && m.unit && m.on ? '&unit=' + encodeURIComponent(m.unit) + '&on=' + encodeURIComponent(m.on) : '');
     // the web version has no stage server: it sends the document itself
+    if (m.doc) await filesIn;
     const { doc, tokens } = m.doc
-      ? { doc: m.doc, tokens: m.tokens }
+      ? { doc: withFiles(m.doc), tokens: m.tokens }
       : await fetch('../api/stage?' + key + at).then(async (r) => {
           const s = await r.json();
           // 404: the version has no such composition or asset (the compare says so, rather than "could not load")

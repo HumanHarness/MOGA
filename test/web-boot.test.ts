@@ -618,3 +618,80 @@ test('a UAT web build routes sign-in and Hub operations to the UAT Hub and never
     await new Promise<void>((ok) => uatHub.close(() => ok()));
   }
 });
+
+test("the preview's media go to the stage's frame once, as files: a load carries the document's paths, not the bytes", { timeout: 120_000 }, async () => {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  const r = await page.evaluate(async () => {
+    const op = async (name: string, input: unknown) =>
+      (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+    // a 2x2 red picture
+    const c = new OffscreenCanvas(2, 2);
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#ff0000';
+    g.fillRect(0, 0, 2, 2);
+    const png = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+    const img = await op('import_file', { name: 'dot.png', data: btoa(String.fromCharCode(...png)) });
+    await op('put_composition', {
+      name: 'files-check',
+      composition: {
+        version: 2,
+        meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#ffffff' },
+        elements: [{ id: 'dot', type: 'image', start: 0, end: 1, props: { src: img.result.src, x: 160, y: 90, w: 320, h: 180 } }],
+      },
+    });
+    // what the Studio asks for on the web: the document with its paths, and the stamp of each file it names
+    const stage = await (await fetch('/api/stage?composition=files-check&inline=refs')).json();
+    const stamp = await (await fetch('/api/media-stamp?path=media/dot.png')).json();
+    // the stage page as the Studio's web view loads it: HTML in a frame with no origin of its own, strings only
+    const html = await (await fetch('/runtime/stage.html')).text();
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.cssText = 'width:320px;height:180px';
+    frame.srcdoc = html.replace(/<head>/i, `<head><base href="${location.origin}/runtime/stage.html">`);
+    const said: { type: string; message?: string }[] = [];
+    const heard = (type: string) =>
+      new Promise<{ type: string; message?: string }>((ok) => {
+        const look = () => {
+          const m = said.find((x) => x.type === type || x.type === 'error');
+          if (m) ok(m);
+          else setTimeout(look, 50);
+        };
+        look();
+      });
+    addEventListener('message', (e) => {
+      if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
+      try {
+        said.push(JSON.parse(e.data));
+      } catch {}
+    });
+    document.body.appendChild(frame);
+    await heard('hello');
+    const blob = await (await fetch('/media/dot.png')).blob();
+    const data = await new Promise<string>((ok) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(String(fr.result));
+      fr.readAsDataURL(blob);
+    });
+    frame.contentWindow!.postMessage(JSON.stringify({ type: 'files', files: { 'media/dot.png': data } }), '*');
+    const load = JSON.stringify({ type: 'load', composition: 'files-check', doc: stage.doc, tokens: stage.tokens, seq: 1 });
+    frame.contentWindow!.postMessage(load, '*');
+    const loaded = await heard('loaded');
+    return {
+      media: stage.media,
+      stamp,
+      inDoc: JSON.stringify(stage.doc).includes('/media/dot.png'),
+      dataInDoc: JSON.stringify(stage.doc).includes('data:'),
+      loaded,
+      loadBytes: load.length,
+    };
+  });
+  assert.deepEqual(Object.keys(r.media), ['media/dot.png']);
+  assert.equal(r.media['media/dot.png'], r.stamp.stamp);
+  assert.ok(r.inDoc && !r.dataInDoc, 'the document names the file by its path, with no bytes in it');
+  assert.equal(r.loaded.type, 'loaded', r.loaded.message);
+  assert.deepEqual(errors, []);
+});
