@@ -1,0 +1,92 @@
+// The web version's storage budget. Browser storage is the device's own (OPFS), and a browser clears a whole site when
+// the disk runs short unless it was asked to keep it (boot.ts asks, navigator.storage.persist). So the tab keeps its
+// projects under a share of what the browser gives this origin, and when they grow past it, lets go of the media files
+// it has read least lately, the largest saving first among equals. A file goes only when the cloud has its very bytes
+// (live sync's evict, MediaQuota.tla BEvicts): it is then left in the cloud as another device's file is, listed in the
+// library as 在云端, and brought again when played. A file read in the last minutes is never let go (a video playing).
+import fs from 'node:fs';
+import { lastRead } from './node/handles.ts';
+import { liveDirs, liveEvict } from '../../ops/live-sync.ts';
+
+/** The share of the origin's quota the projects may take. */
+export const SHARE = 0.6;
+/** Files smaller than this stay: letting them go saves little, and each play would fetch them again. */
+const SMALLEST = 1 << 20;
+/** A file read this recently is in use (a video playing, a render reading it). */
+const RECENT_MS = 5 * 60_000;
+
+type Estimate = { usage?: number; quota?: number };
+type Candidate = { dir: string; rel: string; size: number; at: number };
+
+/** The media files of the projects kept in sync here, each with its size and when it was last read. */
+function candidates(): Candidate[] {
+  const out: Candidate[] = [];
+  for (const dir of liveDirs()) {
+    const walk = (rel: string) => {
+      let names: string[];
+      try {
+        names = fs.readdirSync(`${dir}/${rel}`) as string[];
+      } catch {
+        return;
+      }
+      for (const n of names) {
+        const r = `${rel}/${n}`;
+        const abs = `${dir}/${r}`;
+        let st: fs.Stats;
+        try {
+          st = fs.statSync(abs);
+        } catch {
+          continue;
+        }
+        if (st.isDirectory()) walk(r);
+        else if (st.size >= SMALLEST) out.push({ dir, rel: r, size: st.size, at: lastRead(abs) ?? st.mtimeMs });
+      }
+    };
+    walk('media');
+  }
+  return out;
+}
+
+let busy = false;
+
+/** Lets go of media files until the projects fit the budget again; the paths let go. For checks: `estimate` stands
+ * for the browser's (navigator.storage.estimate), `recentMs` for how lately a file read stays. */
+export async function keepWithinBudget(o: { estimate?: () => Promise<Estimate>; recentMs?: number } = {}): Promise<string[]> {
+  const estimate = o.estimate ?? (() => navigator.storage.estimate());
+  const recent = o.recentMs ?? RECENT_MS;
+  if (busy) return [];
+  busy = true;
+  try {
+    const { usage = 0, quota = 0 } = await estimate();
+    let over = usage - quota * SHARE;
+    if (!quota || over <= 0) return [];
+    const now = Date.now();
+    const gone: string[] = [];
+    const order = candidates()
+      .filter((c) => now - c.at >= recent)
+      .sort((a, b) => a.at - b.at || b.size - a.size);
+    for (const c of order) {
+      if (over <= 0) break;
+      if (await liveEvict(c.dir, c.rel)) {
+        over -= c.size;
+        gone.push(`${c.dir}/${c.rel}`);
+      }
+    }
+    return gone;
+  } catch {
+    return [];
+  } finally {
+    busy = false;
+  }
+}
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Checks the budget a little after storage grew (a mirror wrote a large file), once for a burst of writes. */
+export function budgetSoon(ms = 2000) {
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => void keepWithinBudget(), ms);
+}
+
+// for checks (test/web-storage-budget.test.ts): the budget run now against a made-up estimate
+(globalThis as { mogaBudget?: typeof keepWithinBudget }).mogaBudget = keepWithinBudget;

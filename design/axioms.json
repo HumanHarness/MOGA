@@ -60,6 +60,7 @@
         "ops/library.ts",
         "ops/feedback.ts",
         "ops/references.ts",
+        "ops/browse-media.ts",
         "ops/footage-cache.ts",
         "ops/proxy.ts",
         "ops/sound-conform.ts",

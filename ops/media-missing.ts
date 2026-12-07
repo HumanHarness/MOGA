@@ -12,6 +12,7 @@ import type { Doc } from '../core/types.ts';
 import { download, type Download } from './download.ts';
 import { hubUrl, info, parseRef } from './hub.ts';
 import { addLater, dropLater, fetchLater, mediaLater } from './media-later.ts';
+import { liveMedia } from './live-sync.ts';
 import { idOf, mediaTable, MEDIA_REF, pathOf, repoint, type MediaFrom } from './media-ids.ts';
 import { readAny } from './package-format.ts';
 import type { Project } from './project.ts';
@@ -62,7 +63,8 @@ function named(v: unknown, out = new Set<string>()): Set<string> {
 export function missingMedia(p: Project): MissingFile[] {
   const dir = p.dir;
   const table = mediaTable(dir);
-  const coming = new Set(mediaLater(dir).map((x) => x.path));
+  // still to come: from the web it was opened from, or left in the cloud by live sync (the web version), not missing
+  const coming = new Set([...mediaLater(dir).map((x) => x.path), ...Object.keys(liveMedia(dir).away ?? {})]);
   const linked = new Set((p.config.references ?? []).map((r) => path.resolve(dir, r)));
   const fromProject = projectFrom(p);
   const found = new Map<string, MissingFile>();

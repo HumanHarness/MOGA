@@ -49,94 +49,60 @@ Every version is on [GitHub Releases](https://github.com/HumanHarness/MOGA/relea
 
 ## Features, one by one
 
-Each one as a motion sketch; open "In the real Studio" for the same thing as it looks in the app.
+Each one as it looks in the Studio.
 
 ### Direct an agent in chat
 
-![Direct an agent in chat](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-en.webp)
-
 Say what you want ("add a logo, pop the title in"). Claude Code, Codex or DeepSeek adds the layers and motion, and every step shows in the reply.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### Circle what is off
 
-![Circle what is off](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-en.webp)
-
 Circle a region on the frame or pick a layer. The note knows the layer, the scene and the exact frame, so the agent gets the whole context.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-en-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### Good or bad, with one line of why
 
-![Good or bad, with one line of why](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-en.webp)
-
 Thumbs up or down, and a line of why. Each one is a case of your taste.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### Compare before and after
 
-![Compare before and after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-en.webp)
-
 See what a change did, side by side, before you keep it.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### Turn a feeling into a rule
-
-![Turn a feeling into a rule](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-en.webp)
 
 One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
 
 ### Checked on every video after
 
-![Checked on every video after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-en.webp)
-
 The rule lints every composition in the project and points at the one that breaks it.
 
 ### The agent reviews its own work
 
-![The agent reviews its own work](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-en.webp)
-
 An AI review finds what is off ("the logo sits 52 px below the title") and fixes it before you look.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-en-light.webp" alt="" width="100%">
 </picture>
-
-</details>
 
 ## An agent makes the video
 
@@ -145,12 +111,6 @@ Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They fi
 ## You say what's off, once
 
 A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
-
-## What it makes
-
-![A promo opener rendered by MOGA from real footage and music](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-en.webp)
-
-This promo opener was made end to end by an agent with MOGA: real footage, music cut to the beat, M3 Expressive type and motion. Nobody touched a keyframe. Swap the footage and the same shots and timing carry over.
 
 ## Why it holds up
 
@@ -167,7 +127,7 @@ The Studio is where a person watches and judges. Play the video, click or circle
 
 ### The workspace
 
-Chat with the agent on the left and the preview in the middle, with a column beside it for the open tabs and the composition's elements. There is no timeline panel: you pick elements and moments on the preview itself. History (feedback and changes) opens when you need it. What the agent changed in a reply waits for your OK.
+Chat with the agent on the left and the preview in the middle, with a column beside it for the open tabs and the composition's elements. There is no timeline panel: you pick elements and moments on the preview itself. History opens from the preview's header when you need it. What the agent changed in a reply waits for your OK.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
@@ -248,7 +208,7 @@ Solo the picked element to judge it without the rest of the frame.
 
 ### Comments on the play bar
 
-Each comment and good or bad mark is a tick on the play bar, coloured by kind; a press jumps there and opens it in History.
+Each comment and good or bad mark is a tick on the play bar, coloured by kind; a press jumps there and opens its card.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-dark.webp">
@@ -339,15 +299,6 @@ Video, pictures, audio, subtitles, code and websites brought into the project.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-light.webp" alt="Media" width="100%">
-</picture>
-
-### Feedback
-
-Every comment and every good or bad mark in one list: search it, filter it, resolve it, or turn a bad example into a lint rule.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-en-light.webp" alt="Feedback" width="100%">
 </picture>
 
 ### History
