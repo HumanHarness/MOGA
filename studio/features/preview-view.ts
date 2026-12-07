@@ -3,8 +3,10 @@
 //
 // - At 1× the frame is whole and fits the body (the room above the play bar), as it always has.
 // - Zoomed in, it grows past its box up to the whole body: the part that shows (`mask`) is the frame cut to the body,
-//   level with the frame's top and centred across, and which part shows is the view's `centre`, kept so the frame
-//   always covers the mask. The stage page is laid out at the zoomed size, so what it draws stays sharp (it is DOM,
+//   centred across. Down the body the frame may sit higher or lower than at 1× (it starts level with the body's top),
+//   so a zoom about a point low in the frame keeps that point where it is even while the frame is shorter than the
+//   body; it never sits below the body's top, and never shows less of its height than at 1×. Which part shows is the
+//   view's `centre`, kept so the frame always covers the mask. The stage page is laid out at the zoomed size, so what it draws stays sharp (it is DOM,
 //   not a picture), and picking, outlines and marquees keep working in the frame's own pixels.
 // - A touchpad pinch, or Ctrl/⌘ + a wheel (a mouse's notches or a touchpad's two fingers), zooms about the pointer: the
 //   frame point under it stays under it, even as the mask grows from the frame's box to the body.
@@ -16,8 +18,8 @@ import { LINE } from './wheel-scrub.ts';
 
 export type Size = { width: number; height: number };
 export type Point = { x: number; y: number };
-/** How far in (1: the frame fitted to the body) and which frame point is at the middle of what shows (fractions of
- * the frame's width and height from its top left). */
+/** How far in (1: the frame fitted to the body) and which frame point is at the middle of what shows across and at
+ * the middle of the body's height down (fractions of the frame's width and height from its top left). */
 export type View = { zoom: number; centre: Point };
 
 export const MIN_ZOOM = 1;
@@ -50,20 +52,24 @@ export function frame(room: Size, film: Size, view: View) {
   const w = a.width * fit * zoom;
   const h = a.height * fit * zoom;
   const mw = Math.floor(Math.min(room.width, w));
-  const mh = Math.floor(Math.min(room.height, h));
-  // the centre may move only as far as keeps the frame over the whole mask
+  // across, the centre may move only as far as keeps the frame over the whole mask
   const cx = w > mw + 0.5 ? clamp(view.centre.x, mw / 2 / w, 1 - mw / 2 / w) : 0.5;
-  const cy = h > mh + 0.5 ? clamp(view.centre.y, mh / 2 / h, 1 - mh / 2 / h) : 0.5;
+  // down, the frame's top (`t`, the body's points) is at or above the body's top, and as much of the frame shows as
+  // at 1× (`a.height * fit`)
+  const mid = room.height / 2;
+  const t = clamp(mid - view.centre.y * h, Math.min(0, a.height * fit - h), 0);
+  const top = Math.max(0, t);
+  const mh = Math.floor(Math.max(0, Math.min(room.height, t + h) - top));
   return {
     mask: {
       left: Math.floor((room.width - mw) / 2),
-      top: 0,
+      top,
       width: mw,
       height: mh,
     },
-    image: { x: mw / 2 - cx * w, y: mh / 2 - cy * h, width: w, height: h },
-    view: { zoom, centre: { x: cx, y: cy } },
-    pannable: w > mw + 0.5 || h > mh + 0.5,
+    image: { x: mw / 2 - cx * w, y: t - top, width: w, height: h },
+    view: { zoom, centre: { x: cx, y: h > a.height * fit + 0.5 ? (mid - t) / h : 0.5 } },
+    pannable: w > mw + 0.5 || h > a.height * fit + 0.5,
   };
 }
 
@@ -72,15 +78,16 @@ export function frame(room: Size, film: Size, view: View) {
 export function zoomAt(room: Size, film: Size, from: View, z: number, at?: Point): View {
   const before = frame(room, film, from);
   const zoom = clampZoom(z);
-  if (!at) return frame(room, film, { zoom, centre: before.view.centre }).view;
+  // without a pointer, about the middle of what shows
+  const p = at ?? { x: before.mask.left + before.mask.width / 2, y: before.mask.top + before.mask.height / 2 };
   // the frame point under the pointer
-  const u = (at.x - before.mask.left - before.image.x) / before.image.width;
-  const v = (at.y - before.mask.top - before.image.y) / before.image.height;
+  const u = (p.x - before.mask.left - before.image.x) / before.image.width;
+  const v = (p.y - before.mask.top - before.image.y) / before.image.height;
   // at the new size the mask may have grown; put that point under the pointer again
   const sized = frame(room, film, { zoom, centre: before.view.centre });
   const centre = {
-    x: u + (sized.mask.left + sized.mask.width / 2 - at.x) / sized.image.width,
-    y: v + (sized.mask.top + sized.mask.height / 2 - at.y) / sized.image.height,
+    x: u + (sized.mask.left + sized.mask.width / 2 - p.x) / sized.image.width,
+    y: v + (room.height / 2 - p.y) / sized.image.height,
   };
   return frame(room, film, { zoom, centre }).view;
 }
