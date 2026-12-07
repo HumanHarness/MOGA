@@ -137,6 +137,7 @@ test/search-words.test.ts
 test/send-keys.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
+test/state-tables.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tabs-gone.test.ts
