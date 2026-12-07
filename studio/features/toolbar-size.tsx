@@ -1,10 +1,11 @@
-// PROTOTYPE (throwaway, on its own branch): the selection toolbar resized like a window, by any of its four corners.
+// The selection toolbar resized like a window, by any of its four corners ([decision](../../docs/decisions/studio.md#floating-surfaces)).
 // Its size is kept on this device (moga.toolbar-size) and comes back the next time it opens; until a person sizes it,
 // it is wider in a wider window and shows two rows of cards in a tall one. The height it is given goes to the 已选/附近
 // cards: as many rows as fit, the row still scrolling sideways. Let go, the height snaps to the rows it shows.
 import { signal, Storage, View, type GestureResponderEvent } from 'nsh';
 import { inContent } from '../ui/zoom';
 import { TOUCH } from '../ui/touch';
+import { cornerCursor } from '../ui/cursors';
 import type { floating } from '../ui/floating';
 import { t as tr } from 'nsh/i18n';
 
@@ -39,7 +40,6 @@ export const forget = () => {
 };
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
-const CURSOR: Record<Corner, 'nwse-resize' | 'nesw-resize'> = { tl: 'nwse-resize', br: 'nwse-resize', tr: 'nesw-resize', bl: 'nesw-resize' };
 /** A corner's grip: a finger's size on a touch screen. */
 const GRIP = TOUCH ? 32 : 20;
 
@@ -117,7 +117,7 @@ export function ResizeCorners(props: {
         <View
           {...grip(c)}
           class="absolute items-center justify-center"
-          style={{ ...at[c], width: GRIP, height: GRIP, cursor: CURSOR[c] }}
+          style={{ ...at[c], width: GRIP, height: GRIP, cursor: cornerCursor(c) }}
           accessibilityLabel={tr('toolbar.resize')}
           testID={`toolbar-corner-${c}`}
         >

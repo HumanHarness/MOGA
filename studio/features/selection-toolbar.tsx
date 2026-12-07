@@ -6,7 +6,7 @@
 // stretch's ends as wide as the row leaves them, hide, focus, quote and
 // close; then the words, send (to the agent, which queues it) and thumbs. With the stretch, that is how several elements
 // over a time range are picked. Moved by its own surface (any part no control takes: ui/floating.tsx surface), raised
-// while hovered or pressed, it stays inside the window and where it was left. On a touch screen
+// while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
 import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
@@ -41,7 +41,7 @@ import {
   writing,
 } from './feedback';
 import { RangeBar } from './preview-feedback';
-import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor } from './toolbar-resize-prototype';
+import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor } from './toolbar-size';
 import { clearMentions, mentionField, mentioned, MentionList } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
@@ -101,7 +101,7 @@ export function SelectionToolbar() {
     start: (area, size) => ({ x: (area.w - size.w) / 2, b: BOTTOM }),
   });
   const { place } = float;
-  // PROTOTYPE (toolbar resize): its size, by its corners; the height goes to rows of cards
+  // its size, by its corners (toolbar-size.tsx); the height goes to rows of cards
   const innerH = signal(0);
   const wrapH = signal(0);
   const rowH = signal(0);

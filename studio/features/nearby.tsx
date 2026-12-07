@@ -1,5 +1,5 @@
-// What is picked and what sits next to it, on the frame shown: one row of cards in the selection toolbar that scrolls
-// sideways (docs/decisions/studio.md#selection-model). First every picked element the row did not offer, then the
+// What is picked and what sits next to it, on the frame shown: a row of cards in the selection toolbar that scrolls
+// sideways (more rows when the toolbar is made taller by a corner, toolbar-size.tsx) (docs/decisions/studio.md#selection-model). First every picked element the row did not offer, then the
 // elements drawn nearest the pick (the stage ranks them by the gap between boxes, core/near.ts). Each card shows its
 // element as drawn on this frame (cut from one still of the frame, fitted into the card's height, so the card is as wide
 // as the element's shape), its name and what it holds: a text's words, a clip's length, a picture's size, a
@@ -119,7 +119,7 @@ function frameStill() {
   return { url, ask, stop };
 }
 
-/** PROTOTYPE (toolbar resize): the cards dealt into `rows` rows, each to the row that is shortest so far, so the
+/** The cards dealt into `rows` rows, each to the row that is shortest so far, so the
  * nearest stay at the left in every row and the rows end about together. */
 export function dealt<T>(cards: T[], width: (c: T) => number, rows: number): T[][] {
   const out: T[][] = Array.from({ length: Math.max(1, rows) }, () => []);
@@ -127,7 +127,7 @@ export function dealt<T>(cards: T[], width: (c: T) => number, rows: number): T[]
   for (const c of cards) {
     const i = len.indexOf(Math.min(...len));
     out[i].push(c);
-    len[i] += width(c) + 8;
+    len[i] += width(c) + 8; // the gap between cards (--space-2)
   }
   return out.filter((r, i) => r.length || i === 0);
 }
