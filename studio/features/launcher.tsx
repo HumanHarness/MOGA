@@ -110,7 +110,9 @@ function Page() {
     }
   });
   // public projects to explore, asked again each time the screen shows (a filter picked asks by itself)
-  effect(() => showing() && untracked(loadDiscover));
+  effect(() => {
+    if (showing()) untracked(loadDiscover);
+  });
   // the person's cloud projects, asked again each time the screen shows and on signing in
   effect(() => {
     const who = account();

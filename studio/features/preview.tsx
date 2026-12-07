@@ -420,7 +420,7 @@ function CopyNote() {
       >
         <Icon name="folder-input" size={16} tone="on-secondary-container" />
         <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container">
-          {wrote() || (confirming() ? tr('preview.write_back_confirm', { where: where(), name: from()?.name }) : tr('preview.copied_from', { where: where() }))}
+          {wrote() || (confirming() ? tr('preview.write_back_confirm', { where: where(), name: from()!.name }) : tr('preview.copied_from', { where: where() }))}
         </Text>
         <If when={!wrote()}>
           <If

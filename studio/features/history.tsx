@@ -29,7 +29,7 @@ import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped } from '../scope';
 import { spot } from '../ui/spot';
 
-const OPS = new Set([
+const OPS_WORDED = [
   'start',
   'outside',
   'put_composition',
@@ -54,9 +54,10 @@ const OPS = new Set([
   'new_composition',
   'set_format',
   'nest_composition',
-]);
+] as const;
+const OPS = new Set<string>(OPS_WORDED);
 /** An operation in words, in the app's language; one without words keeps its name. */
-export const opName = (o: string) => (OPS.has(o) ? tr(`op.${o}`) : o);
+export const opName = (o: string) => (OPS.has(o) ? tr(`op.${o as (typeof OPS_WORDED)[number]}`) : o);
 /** What a commit did, in words: a snapshot's name, the message the author wrote, or the operation and what it touched. */
 export function commitTitle(c: Commit) {
   if (c.snapshot) return c.snapshot;

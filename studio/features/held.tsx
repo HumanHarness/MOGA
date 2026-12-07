@@ -55,7 +55,7 @@ export function Later(props: { m: Message }) {
   return (
     <View class="flex-row items-center gap-(--space-1)" testID={`later-${m.later}`}>
       <Icon name={m.later === 'queued' ? 'clock' : m.later === 'steered' ? 'check' : 'send'} size={14} tone="muted-foreground" />
-      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr(`chat.later_${m.later}`)}</Text>
+      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr(`chat.later_${m.later ?? 'pending'}`)}</Text>
       {waiting ? (
         <Press
           onPress={() => void withdraw()}

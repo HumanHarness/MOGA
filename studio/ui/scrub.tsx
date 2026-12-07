@@ -144,8 +144,9 @@ function glider(value: () => number, on: () => boolean, max: () => number, width
     range = `${min()}:${max()}`;
     since = performance.now();
     glide.set(x(v));
-    run = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear });
-    void run.start();
+    const anim = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear });
+    run = anim;
+    void anim.start();
   };
   effect(() => {
     const v = value();

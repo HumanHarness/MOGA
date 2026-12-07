@@ -172,7 +172,7 @@ function ItemRow(props: { r: Row }) {
           <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
         </If>
         <If when={r.usedBy?.length}>
-          <Chip label={tr('library.used_by', { n: r.usedBy?.length })} icon="layers" testID={`used-${r.kind}-${r.name}`} />
+          <Chip label={tr('library.used_by', { n: r.usedBy!.length })} icon="layers" testID={`used-${r.kind}-${r.name}`} />
         </If>
         <If when={r.good}>
           <Chip label={`${tr('common.good')} ${r.good}`} icon="thumbs-up" tone="good" />

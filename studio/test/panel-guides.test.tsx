@@ -145,10 +145,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     const shot = (name: string) => app.screenshot(out(`${name}-${colorScheme}`));
     if (!app.count('id:handle-library')) await app.press('id:rail-library');
     // its tab dragged to the top of its own place: the library above, the chat below it
-    const h = app.layout('id:handle-library');
+    const h = app.layout('id:handle-library')!;
     await app.drag('id:handle-library', { x: 0, y: 100 - (h.y + h.height / 2) });
     await app.wait(800);
-    const lib = app.layout('id:panel-library');
+    const lib = app.layout('id:panel-library')!;
     expect(lib.height < 300).toBe(true);
     await play(app, 'library');
     // the lit place, each time it shows, is inside the library (its ring reaches PAD past the place)

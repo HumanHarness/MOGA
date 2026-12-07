@@ -3,7 +3,7 @@
 // last included); the fit (core/fit-keys.ts, the same as set_param fit writes) is worked out here when it opens and as
 // the count changes, drawn over the plot as a dashed curve with a ring on each keyframe kept (drawGhost), with how far
 // it strays from the motion now, and 应用 writes it as one change (undo takes it back).
-import { signal, Text, token, View } from 'nsh';
+import { signal, Text, token, View, type CanvasRenderingContext2D } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';

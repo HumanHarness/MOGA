@@ -37,11 +37,11 @@ export function NoteDetail() {
       <View class="gap-(--space-2)" testID="note-focus">
         <If when={note()!.changed}>
           <Text class={small} testID="note-changed">
-            {tr('timeline.note_changed', { n: note()!.changed })}
+            {tr('timeline.note_changed', { n: note()!.changed! })}
           </Text>
         </If>
         <If when={note()!.resolution && !note()!.thread?.length}>
-          <Text class={small}>{tr('timeline.resolution', { text: note()!.resolution })}</Text>
+          <Text class={small}>{tr('timeline.resolution', { text: note()!.resolution! })}</Text>
         </If>
         {/* the thread: each fix with the change it made, each follow-up */}
         <If when={note()!.thread?.length}>

@@ -56,8 +56,8 @@ export function unitIcon(u: Unit): IconName {
 }
 export function unitName(u: Unit) {
   if (u.kind === 'layer') return u.layer!;
-  if (u.kind === 'scene') return tr('review.scene', { name: u.scene });
-  if (u.kind === 'composition') return tr('review.composition', { name: u.composition });
+  if (u.kind === 'scene') return tr('review.scene', { name: u.scene! });
+  if (u.kind === 'composition') return tr('review.composition', { name: u.composition! });
   if (u.kind === 'asset') return u.asset!;
   return u.file.replace(/^.*\//, '');
 }
@@ -77,7 +77,7 @@ export function leaf(path: string) {
 export function unitWhat(u: Unit) {
   if (u.status === 'added') return tr('review.added');
   if (u.status === 'removed') return tr('review.removed');
-  if (u.was) return tr('review.moved', { from: u.was.scene, to: u.scene });
+  if (u.was) return tr('review.moved', { from: u.was.scene, to: u.scene! });
   const names = u.fields.map((f) => leaf(f.path));
   return names.length > 2
     ? tr('review.changed_more', { names: names.slice(0, 2).join(tr('common.list_sep')), n: names.length })

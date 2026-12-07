@@ -91,6 +91,16 @@ comments.resolve:
   de: 'Als erledigt markieren'
   fr: 'Marquer comme résolu'
   pt: 'Marcar como resolvido'
+comments.quoted:
+  en: 'Quoted in the message box'
+  zh: '已在对话框里引用'
+  zh-Hant: '已在對話方塊裡引用'
+  ja: '入力欄に引用しました'
+  ko: '입력창에 인용했습니다'
+  es: 'Citado en el cuadro de mensaje'
+  de: 'Im Eingabefeld zitiert'
+  fr: 'Cité dans la zone de saisie'
+  pt: 'Citado na caixa de mensagem'
 comments.reopen:
   en: 'Open again'
   zh: '改回待处理'

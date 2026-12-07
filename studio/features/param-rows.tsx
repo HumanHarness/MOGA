@@ -53,7 +53,7 @@ function stepOf(x: Param) {
 }
 
 /** The curves into a keyframe offered by name; one set otherwise (by the agent) reads as 自定义. */
-const EASES: { value: string; ease: unknown }[] = [
+const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease: unknown }[] = [
   { value: 'smooth', ease: [0.2, 0, 0, 1] },
   { value: 'emphasized', ease: [0.05, 0.7, 0.1, 1] },
   { value: 'in', ease: [0.3, 0, 1, 1] },

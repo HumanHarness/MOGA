@@ -57,7 +57,7 @@ export function AppearancePick() {
   return <Segmented value={appearance()} onChange={(m) => setMode(m)} items={APPEARANCES} />;
 }
 
-const SEEDS: { id: string; title: string }[] = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'].map((id) => ({
+const SEEDS: { id: string; title: string }[] = (['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'] as const).map((id) => ({
   id,
   get title() {
     return tr(`settings.seed.${id}`);
