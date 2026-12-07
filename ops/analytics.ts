@@ -67,8 +67,9 @@ export const EVENTS = {
    * the frame, and how much was said (counts, never the words). feedback_id is the feedback's own id, the one a beta
    * export carries, so the two can be matched. */
   feedback_given: ['kind', 'verdict', 'scope', 'framed', 'elements', 'has_text', 'text_chars', 'scores', 'phrases', 'tags', 'author', 'surface', 'feedback_id'],
-  /** What the Studio's feedback card did once it was said: fix (asked the agent at once), chat, note (kept for later). */
-  feedback_after: ['after', 'kind', 'verdict'],
+  /** What the Studio's feedback card did once it was said: fix (asked the agent at once), chat, note (kept for later);
+   * mode: the card's send mode (note: saved only, quote: also quoted in the composer, send: also sent). */
+  feedback_after: ['after', 'mode', 'kind', 'verdict'],
   /** How a person judged what the agent did: accepted, tuned (kept with their own values), rolled_back, not_fixed. */
   fix_reviewed: ['decision', 'units', 'with_text', 'author', 'surface', 'feedback_id'],
   /** What a person's feedback says, only when they turned on sending it too (`set_feedback_text`): see feedbackText. */

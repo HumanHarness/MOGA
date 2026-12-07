@@ -416,15 +416,23 @@ export async function create(kind: 'tag' | 'dimension', name: string) {
   }
 }
 
-/** Saves what is being said; `send`: it also goes into the open conversation (the toolbar's 引用并发送), else it only
- * waits in the composer as a quote. */
-export async function submit(send = false) {
+/** A mark on elements picked on one frame (no stretch dragged out) is about that moment of them. */
+const markedAt = (s: Selection): Selection =>
+  s.scope === 'layer' && s.from !== undefined && (s.to ?? s.from) <= s.from ? { ...s, t: s.from, from: undefined, to: undefined } : s;
+/** What the feedback card's send does with what is said: `note` only saves it (an agent reads it through inbox and
+ * list_notes), `quote` also puts it in the chat's composer as a quote, `send` also sends it into the open conversation. */
+export type SayMode = 'note' | 'quote' | 'send';
+/** Saves what is being said, then quotes or sends it as `mode` says (a boolean: send or quote, as the phone's card asks). */
+export async function submit(mode: SayMode | boolean = 'quote') {
+  const how: SayMode = mode === true ? 'send' : mode === false ? 'quote' : mode;
+  const send = how === 'send';
   const w = writing();
   if (!w || !canSubmit()) return;
   const text = said();
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
   const rating = { scores: scores(), tags: tagged() };
+  const quoted = how === 'note' ? { ...rating, quote: false as const } : rating;
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = about ? [] : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
@@ -440,10 +448,10 @@ export async function submit(send = false) {
             ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
           },
           text,
-          rating,
+          quoted,
         )
-      : await markExample(s, w, text, rating);
-  track('feedback_after', { after: send ? 'chat' : 'note', kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
+      : await markExample(markedAt(s), w, text, quoted);
+  track('feedback_after', { after: send ? 'chat' : 'note', mode: how, kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
   await at.run(() => {
     reset();
     // the card stays open on what is picked (or what 批注 is about), ready for the next thing to say about it

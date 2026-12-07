@@ -73,3 +73,13 @@ test('the trail tells an agent the story of a composition before it starts', asy
     'each change is described',
   );
 });
+
+test('handled while its fix waits for a look: the fix is accepted, its verdict asked no more', async () => {
+  const n0 = await run('add_note', { composition: 'teaser', t: 1, layer: 'headline', text: '标题再高一点' });
+  await run('set_props', { composition: 'teaser', layer: 'headline', props: { y: 460 } }, agent);
+  assert.equal((await run('resolve_note', { composition: 'teaser', id: n0.id, resolution: '上移到 460' }, agent)).review, 'waiting');
+  const n = await run('set_note_status', { composition: 'teaser', id: n0.id, status: 'resolved' });
+  assert.equal(n.status, 'resolved');
+  assert.equal(n.review, 'accepted');
+  assert.ok(n.keep.some((x: any) => x.path.endsWith('/headline/props/y')));
+});
