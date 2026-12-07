@@ -401,3 +401,13 @@ public.open_failed:
   de: 'Dieser Link ließ sich nicht öffnen: %{error}'
   fr: 'Impossible d’ouvrir ce lien : %{error}'
   pt: 'Não foi possível abrir este link: %{error}'
+public.view_chat:
+  en: 'View only: copy it to your cloud to work on it with the AI.'
+  zh: '只读：复制到你的云端后，才能和 AI 一起修改。'
+  zh-Hant: '唯讀：複製到你的雲端後，才能和 AI 一起修改。'
+  ja: '閲覧のみ：AI と一緒に編集するには、自分のクラウドにコピーしてください。'
+  ko: '보기 전용: AI와 함께 수정하려면 내 클라우드로 복사하세요.'
+  es: 'Solo lectura: cópialo a tu nube para trabajar en él con la IA.'
+  de: 'Nur ansehen: Kopiere es in deine Cloud, um mit der KI daran zu arbeiten.'
+  fr: 'Lecture seule : copiez-le dans votre cloud pour y travailler avec l’IA.'
+  pt: 'Somente leitura: copie para sua nuvem para trabalhar nele com a IA.'
