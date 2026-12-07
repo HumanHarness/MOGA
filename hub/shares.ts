@@ -17,7 +17,7 @@
 // policy change are kept in the audit trail, whoever did them.
 //
 //   GET    /v1/projects/<id>/share                  the link as its owner sees it, and whether it may be shared (member)
-//   POST   /v1/projects/<id>/share { include?, allow_copy?, start? }  share the project, or change what the link shows
+//   POST   /v1/projects/<id>/share { include?, allow_copy?, allow_download?, start? }  share the project, or change what the link shows
 //   DELETE /v1/projects/<id>/share                  stop sharing: the link ends
 //   POST   /v1/projects/<id>/share/reset            a new token: the old link ends
 //   GET    /v1/shares/<token>                       anyone: the project's name, its publisher, its files now (inline or
@@ -50,13 +50,28 @@ export async function shareable(env: Env, owner: string): Promise<Shareable> {
   if (owner === 'moga') return { ok: true, by: 'members' };
   if (ORG_ID.test(owner)) {
     const o = env.SPACES ? (await orgAsk(env, owner, { op: 'org' })).org : null;
-    if (!o?.plan) return { ok: false, reason: 'plan', error: 'this organization is on no plan; public links need Team or Enterprise' };
+    if (!o?.plan)
+      return {
+        ok: false,
+        reason: 'plan',
+        error: 'this organization is on no plan; public links need Team or Enterprise',
+      };
     const p = o.publicShare ?? 'off';
-    if (p === 'off') return { ok: false, reason: 'policy', error: "this organization's policy keeps its projects to its members" };
+    if (p === 'off')
+      return {
+        ok: false,
+        reason: 'policy',
+        error: "this organization's policy keeps its projects to its members",
+      };
     return { ok: true, by: p };
   }
   const plan = (await planOf(env, owner)).plan;
-  if (plan === 'free') return { ok: false, reason: 'plan', error: 'public links are part of Plus, Pro and Studio' };
+  if (plan === 'free')
+    return {
+      ok: false,
+      reason: 'plan',
+      error: 'public links are part of Plus, Pro and Studio',
+    };
   return { ok: true, by: 'members' };
 }
 
@@ -124,11 +139,21 @@ async function roomNow(env: Env, project: string): Promise<{ rev: number; at: st
   if (!env.ROOMS) return null;
   const r = await env.ROOMS.get(env.ROOMS.idFromName(project)).fetch(new Request('https://room/view'));
   if (!r.ok) return null;
-  const v = (await r.json()) as { rev: number; at: string | null; files: Files };
+  const v = (await r.json()) as {
+    rev: number;
+    at: string | null;
+    files: Files;
+  };
   return v.rev > 0 ? v : null;
 }
 
-type Shown = { source: 'room' | 'save'; rev: number | null; updated: string | null; files: Files; chunks: Set<string> };
+type Shown = {
+  source: 'room' | 'save';
+  rev: number | null;
+  updated: string | null;
+  files: Files;
+  chunks: Set<string>;
+};
 /** What a project's link shows now, a few seconds old at most (a viewer reads many chunks at once). */
 const shownCache = new Map<string, { at: number; v: Shown | null }>();
 
@@ -141,7 +166,13 @@ export async function shown(env: Env, p: Row, include: SharePart[], fresh = fals
   let v: Shown | null = null;
   if (room && (!p.latest || !room.at || room.at >= String(p.updated_at))) {
     const files = publicFiles(room.files, include);
-    v = { source: 'room', rev: room.rev, updated: room.at, files, chunks: chunksOf(files) };
+    v = {
+      source: 'room',
+      rev: room.rev,
+      updated: room.at,
+      files,
+      chunks: chunksOf(files),
+    };
   } else if (p.latest) {
     const m = await env.BLOBS.get(`snapshots/${String(p.latest)}.json`);
     if (m) {
@@ -158,9 +189,18 @@ export async function shown(env: Env, p: Row, include: SharePart[], fresh = fals
           const text = new TextDecoder().decode(new Uint8Array(parts.flatMap((x) => [...new Uint8Array(x!)])));
           const c = publicFile(path, text, include);
           if (c !== undefined) files[path] = c;
-        } else files[path] = { $bytes: { size: f.size, sha256: f.sha256, chunks: f.chunks } };
+        } else
+          files[path] = {
+            $bytes: { size: f.size, sha256: f.sha256, chunks: f.chunks },
+          };
       }
-      v = { source: 'save', rev: null, updated: String(p.updated_at), files, chunks: chunksOf(files) };
+      v = {
+        source: 'save',
+        rev: null,
+        updated: String(p.updated_at),
+        files,
+        chunks: chunksOf(files),
+      };
     }
   }
   shownCache.set(id, { at: Date.now(), v });
@@ -205,6 +245,7 @@ async function ownView(env: Env, p: Row) {
     token: s.token,
     path: `/s/${String(s.token)}`,
     allow_copy: !!s.allow_copy,
+    allow_download: !!s.allow_download,
     start: s.start ?? null,
     include: partsOf(s.include),
     state: s.taken_down ? 'taken_down' : can.ok ? 'live' : 'paused',
@@ -228,14 +269,26 @@ async function mayShare(env: Env, who: Who, p: Row): Promise<Response | null> {
   const s = await shareable(env, String(p.owner));
   if (!s.ok) return json({ error: s.error, reason: s.reason }, s.reason === 'plan' ? 402 : 403, 'no-store');
   if (s.by === 'admins' && !may(who, String(p.owner), 'admin'))
-    return json({ error: "only this organization's admins share its projects publicly", reason: 'policy' }, 403, 'no-store');
+    return json(
+      {
+        error: "only this organization's admins share its projects publicly",
+        reason: 'policy',
+      },
+      403,
+      'no-store',
+    );
   return null;
 }
 
 async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response> {
   const refused = await mayShare(env, who, p);
   if (refused) return refused;
-  const b = (await req.json().catch(() => ({}))) as { allow_copy?: boolean; start?: string | null; include?: string[] };
+  const b = (await req.json().catch(() => ({}))) as {
+    allow_copy?: boolean;
+    allow_download?: boolean;
+    start?: string | null;
+    include?: string[];
+  };
   if (b.include !== undefined && (!Array.isArray(b.include) || !b.include.every((x) => (SHARE_PARTS as readonly string[]).includes(x))))
     return fail(400, `include: any of ${SHARE_PARTS.join(', ')} (the work itself is always shown)`);
   if (b.start !== undefined && b.start !== null && (typeof b.start !== 'string' || b.start.length > 200)) return fail(400, 'start: a composition name');
@@ -244,8 +297,9 @@ async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response
   const t = now();
   const token = (had?.token as string | undefined) ?? newToken();
   await env.DB.prepare(
-    `INSERT INTO shares (token, project, created_by, allow_copy, start, include, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (project) DO UPDATE SET created_by = excluded.created_by, allow_copy = excluded.allow_copy, start = excluded.start,
+    `INSERT INTO shares (token, project, created_by, allow_copy, allow_download, start, include, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (project) DO UPDATE SET created_by = excluded.created_by, allow_copy = excluded.allow_copy,
+       allow_download = excluded.allow_download, start = excluded.start,
        include = excluded.include, updated_at = excluded.updated_at`,
   )
     .bind(
@@ -253,6 +307,7 @@ async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response
       p.id,
       who.by ?? who.id,
       (b.allow_copy ?? (had ? !!had.allow_copy : true)) ? 1 : 0,
+      (b.allow_download ?? !!had?.allow_download) ? 1 : 0,
       b.start !== undefined ? b.start : ((had?.start as string | null | undefined) ?? null),
       (b.include ? [...new Set(b.include)].sort() : partsOf(had?.include)).join(','),
       t,
@@ -290,11 +345,33 @@ const noindex = (r: Response) => (r.headers.set('x-robots-tag', 'noindex, nofoll
 async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Promise<Response> {
   const s = await byToken(env, token);
   if (!s) return noindex(fail(404, 'no such link; it may have been stopped or reset'));
-  if (s.taken_down) return noindex(json({ error: 'MOGA took this link down', state: 'taken_down', reason: s.taken_down }, 410, 'no-store'));
+  if (s.taken_down)
+    return noindex(
+      json(
+        {
+          error: 'MOGA took this link down',
+          state: 'taken_down',
+          reason: s.taken_down,
+        },
+        410,
+        'no-store',
+      ),
+    );
   const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM projects p LEFT JOIN users u ON u.id = p.owner WHERE p.id = ?`).bind(s.project).first<Row>();
   if (!p) return noindex(fail(404, 'no such link'));
   const can = await shareable(env, String(p.owner));
-  if (!can.ok) return noindex(json({ error: "the owner's link is paused", state: 'paused', reason: can.reason }, 410, 'no-store'));
+  if (!can.ok)
+    return noindex(
+      json(
+        {
+          error: "the owner's link is paused",
+          state: 'paused',
+          reason: can.reason,
+        },
+        410,
+        'no-store',
+      ),
+    );
   const v = await shown(env, p, partsOf(s.include), true);
   if (!v) return noindex(fail(404, 'this project has nothing in the cloud yet'));
   const org = ORG_ID.test(String(p.owner)) ? (await orgAsk(env, String(p.owner), { op: 'org' })).org : null;
@@ -309,12 +386,19 @@ async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Pr
         publisher: org ? { name: org.name } : publisherOf(p, u.origin),
         source: v.source,
         // a live-synced project: the viewer follows its room with hello { share: token } from this revision on
-        ...(v.source === 'room' ? { room: `${u.origin.replace(/^http/, 'ws')}/v1/rooms/${String(p.id)}`, rev: v.rev } : {}),
+        ...(v.source === 'room'
+          ? {
+              room: `${u.origin.replace(/^http/, 'ws')}/v1/rooms/${String(p.id)}`,
+              rev: v.rev,
+            }
+          : {}),
         updated: v.updated,
         include: partsOf(s.include),
         files: v.files,
         chunks: `${u.origin}/v1/chunks/{hash}?share=${token}`,
         allow_copy: !!s.allow_copy,
+        // may the viewer download the whole project, media included, as one .moga file (off unless its owner allows it)
+        allow_download: !!s.allow_download,
         start: s.start ?? null,
       },
       200,
@@ -333,14 +417,34 @@ async function copy(env: Env, token: string): Promise<Response> {
   const v = await shown(env, l.project, partsOf(l.share.include), true);
   if (!v) return fail(404, 'this project has nothing in the cloud yet');
   const size = Object.values(v.files).reduce<number>((n, f) => n + (isBytes(f) ? f.$bytes.size : 0), 0);
-  return json({ token, project: l.project.id, name: l.project.name, include: partsOf(l.share.include), size, files: v.files }, 200, 'no-store');
+  return json(
+    {
+      token,
+      project: l.project.id,
+      name: l.project.name,
+      include: partsOf(l.share.include),
+      size,
+      files: v.files,
+    },
+    200,
+    'no-store',
+  );
 }
 
 async function policy(env: Env, req: Request, who: Who | null, org: string): Promise<Response> {
   if (!who || !may(who, org)) return fail(404, 'no such organization');
   const v = await orgAsk(env, org, { op: 'org' });
   if (!v.org) return fail(404, 'no such organization');
-  if (req.method === 'GET') return json({ id: org, public_share: v.org.publicShare ?? 'off', plan: v.org.plan ?? null }, 200, 'no-store');
+  if (req.method === 'GET')
+    return json(
+      {
+        id: org,
+        public_share: v.org.publicShare ?? 'off',
+        plan: v.org.plan ?? null,
+      },
+      200,
+      'no-store',
+    );
   if (!may(who, org, 'admin')) return fail(403, "only an organization's admins set its sharing policy");
   const b = (await req.json().catch(() => ({}))) as { public_share?: string };
   const p = b.public_share as Policy;
@@ -349,7 +453,16 @@ async function policy(env: Env, req: Request, who: Who | null, org: string): Pro
   const set: Partial<OrgProfile> = { publicShare: p };
   const after = (await orgAsk(env, org, { op: 'org', set })).org!;
   await audit(env, who, 'share.policy', org, { from: was, to: p }, true);
-  return json({ id: org, public_share: after.publicShare ?? 'off', plan: after.plan ?? null, quota: orgQuota(after) }, 200, 'no-store');
+  return json(
+    {
+      id: org,
+      public_share: after.publicShare ?? 'off',
+      plan: after.plan ?? null,
+      quota: orgQuota(after),
+    },
+    200,
+    'no-store',
+  );
 }
 
 async function takeDown(env: Env, req: Request, who: Who | null, token: string): Promise<Response> {

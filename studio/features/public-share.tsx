@@ -34,6 +34,7 @@ type Info = {
   url?: string;
   include: Part[];
   allow_copy: boolean;
+  allow_download?: boolean;
   state?: 'live' | 'paused' | 'taken_down';
   reason?: string | null;
   views?: number;
@@ -46,6 +47,7 @@ export const sharing = signal<{ id?: string } | null>(null);
 const now = signal<Info | null>(null);
 const picked = signal<Part[]>([]);
 const allowCopy = signal(true);
+const allowDownload = signal(false);
 const busy = signal(false);
 const problem = signal('');
 
@@ -59,6 +61,7 @@ export function sharePublicly(id?: string) {
       now.set(r);
       picked.set(r.include ?? []);
       allowCopy.set(r.allow_copy ?? true);
+      allowDownload.set(!!r.allow_download);
     },
     (e: Error) => problem.set(/save it first|cloud_save/.test(e.message) ? tr('public.save_first') : e.message),
   );
@@ -179,6 +182,20 @@ export function PublicShareDialog() {
             testID="public-share-allow-copy"
           />
         </View>
+        <View class="flex-row items-start gap-(--space-3) px-(--space-2)">
+          <Icon name="download" size={18} tone="muted-foreground" />
+          <View class="flex-1 gap-(--space-1)">
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('public.allow_download')}</Text>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('public.allow_download_body')}</Text>
+          </View>
+          <Switch
+            checked={allowDownload()}
+            disabled={busy()}
+            label={tr('public.allow_download')}
+            onChange={(on) => allowDownload.set(on)}
+            testID="public-share-allow-download"
+          />
+        </View>
         {i()?.shared && typeof i()?.views === 'number' ? (
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) tabular-nums text-muted-foreground">
             {tr('public.views', { n: i()!.views! })}
@@ -203,7 +220,13 @@ export function PublicShareDialog() {
           label={tr(i()?.shared ? 'public.update' : 'public.create')}
           icon={i()?.shared ? undefined : 'globe'}
           disabled={busy() || !i() || !i()!.allowed}
-          onPress={() => void act('cloud_share', { include: picked(), allow_copy: allowCopy() })}
+          onPress={() =>
+            void act('cloud_share', {
+              include: picked(),
+              allow_copy: allowCopy(),
+              allow_download: allowDownload(),
+            })
+          }
           testID="public-share-go"
         />
       </View>
@@ -219,8 +242,9 @@ const copyBusy = signal(false);
 /** Opens what a link shows (share_open) and returns the project: the same folder again when it was opened before. */
 export const openShare = (link: string) => op<ProjectEntry & { view: ShareView }>('share_open', { link });
 
-/** Over a project window opened from a link: whose it is, what the link shows, the latest again, and a copy. */
-export function ViewBanner(props: { onRefresh: (link: string) => void }) {
+/** Over a project window opened from a link: whose it is, what the link shows, the latest again, a download and a copy
+ * (each when its owner allows it). */
+export function ViewBanner(props: { onRefresh: (link: string) => void; onDownload: () => void }) {
   const v = () => viewOf();
   // drawn once: what it shows follows the project's summary
   return (
@@ -233,7 +257,10 @@ export function ViewBanner(props: { onRefresh: (link: string) => void }) {
           <Icon name="eye" size={18} tone="secondary-foreground" />
           <View class="flex-1 gap-(--space-1)">
             <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-secondary-foreground">
-              {tr('public.view_title', { name: v()!.name, who: v()!.publisher ?? 'MOGA' })}
+              {tr('public.view_title', {
+                name: v()!.name,
+                who: v()!.publisher ?? 'MOGA',
+              })}
             </Text>
             <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-secondary-foreground/80">
               {tr('public.view_has', { parts: partsLine(v()!.include) })}
@@ -247,6 +274,9 @@ export function ViewBanner(props: { onRefresh: (link: string) => void }) {
             onPress={() => props.onRefresh(v()!.token)}
             testID="share-view-refresh"
           />
+          {v()!.allow_download ? (
+            <Button label={tr('public.download')} icon="download" variant="text" size="sm" onPress={props.onDownload} testID="share-view-download" />
+          ) : null}
           {v()!.allow_copy ? (
             <Button label={tr('public.copy_mine')} icon="copy-plus" variant="tonal" size="sm" onPress={() => copying.set(v())} testID="share-view-copy" />
           ) : null}
@@ -293,7 +323,9 @@ export function CopySharedDialog(props: { onCopied: (p: ProjectEntry) => void })
         <View class="flex-row items-start gap-(--space-3)">
           <Icon name="square-check" size={18} tone="muted-foreground" />
           <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">
-            {tr('public.copy_what', { parts: partsLine(copying()?.include ?? []) })}
+            {tr('public.copy_what', {
+              parts: partsLine(copying()?.include ?? []),
+            })}
           </Text>
         </View>
         <View class="flex-row items-start gap-(--space-3)">

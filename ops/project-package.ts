@@ -28,7 +28,7 @@ import {
   zipPackage,
   type ProjectManifest,
 } from './package-format.ts';
-import type { Project } from './project.ts';
+import { downloadRefused, type Project } from './project.ts';
 import { tagged } from './organize.ts';
 import { normaliseTags, packageTags } from './tags.ts';
 import { openFiles, type ProjectEntry } from './projects.ts';
@@ -75,7 +75,14 @@ function portableConfig(dir: string): Uint8Array {
 
 /** What a project package of this project would hold (by path), its compositions (the cover's first), and what it
  * leaves out with why. */
-export function projectContents(p: Project, cover?: string): { files: Record<string, string>; compositions: string[]; skipped: Skipped[] } {
+export function projectContents(
+  p: Project,
+  cover?: string,
+): {
+  files: Record<string, string>;
+  compositions: string[];
+  skipped: Skipped[];
+} {
   const all = p.list('compositions');
   if (!all.length) throw new Error('the project has no compositions to publish');
   const first = cover ?? all[0];
@@ -109,7 +116,11 @@ export function projectContents(p: Project, cover?: string): { files: Record<str
     }
   };
   walk(p.dir);
-  return { files, compositions: [first, ...all.filter((c) => c !== first)], skipped };
+  return {
+    files,
+    compositions: [first, ...all.filter((c) => c !== first)],
+    skipped,
+  };
 }
 
 export type ProjectPackOptions = {
@@ -135,6 +146,8 @@ export const defaultName = (p: Project) =>
 
 /** Packs the whole project into one package (its bytes, manifest and what it left out), checked as opening checks it. */
 export function packProjectPackage(p: Project, o: ProjectPackOptions): { bytes: Uint8Array; manifest: ProjectManifest; skipped: Skipped[] } {
+  const refused = downloadRefused(p.config.view);
+  if (refused) throw new Error(refused);
   const name = o.name ?? defaultName(p);
   if (!NAME.test(name))
     throw new Error(`invalid package name "${name}": give name (lowercase letters, digits and -, with an optional @scope/), e.g. launch-film`);
@@ -175,7 +188,14 @@ export function packProjectPackage(p: Project, o: ProjectPackOptions): { bytes: 
 }
 
 /** Where a project opened from a package came from, kept in its moga.json "from". */
-export type PackageOrigin = { package: string; version: string; hash: string; title: string; license: string; url?: string };
+export type PackageOrigin = {
+  package: string;
+  version: string;
+  hash: string;
+  title: string;
+  license: string;
+  url?: string;
+};
 
 /**
  * Opens a project package as a new project under the MOGA home (named after it, or `name`; a taken name gets -2),
@@ -204,7 +224,16 @@ export function openProjectPackage(bytes: Uint8Array, o: { url?: string; name?: 
     if (later.length)
       addLater(
         dir,
-        later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
+        later.map((rel) => ({
+          path: rel,
+          size: remote[rel].size,
+          from: {
+            hub,
+            package: m.hash,
+            sha256: m.files[rel],
+            chunks: remote[rel].chunks,
+          },
+        })),
       );
   });
   return { ...entry, ...(later.length ? { later: later.length } : {}), from };

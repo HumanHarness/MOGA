@@ -83,7 +83,7 @@ import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
-import { goTo, openLinked, openShared } from './features/projects';
+import { goTo, openLinked, openShared, packProject } from './features/projects';
 import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './features/place';
 import { opensProject } from '../core/place-link.ts';
 import { reloaded } from './launch';
@@ -212,7 +212,12 @@ function PreviewRoom() {
     if (!ref || !area) return;
     const [m, a] = await Promise.all([settled(ref.measure()), settled(area.measure())]);
     if (m && a && !gone)
-      previewAt.of(w).set({ x: m.pagePosition.x - a.pagePosition.x, y: m.pagePosition.y - a.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height });
+      previewAt.of(w).set({
+        x: m.pagePosition.x - a.pagePosition.x,
+        y: m.pagePosition.y - a.pagePosition.y,
+        w: m.bounds.size.width,
+        h: m.bounds.size.height,
+      });
   };
   const room = rooms();
   room.n++;
@@ -237,7 +242,13 @@ function KeptPreview() {
   return (
     <View
       class={`absolute ${on() ? 'flex' : 'hidden'}`}
-      style={{ left: box().x, top: box().y, width: box().w, height: box().h, pointerEvents: on() ? 'box-none' : 'none' }}
+      style={{
+        left: box().x,
+        top: box().y,
+        width: box().w,
+        height: box().h,
+        pointerEvents: on() ? 'box-none' : 'none',
+      }}
     >
       {preview}
     </View>
@@ -301,7 +312,13 @@ function DropHint() {
           <>
             <View
               class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/30"
-              style={{ pointerEvents: 'none', left: d()!.x, top: d()!.y, width: d()!.w, height: d()!.h }}
+              style={{
+                pointerEvents: 'none',
+                left: d()!.x,
+                top: d()!.y,
+                width: d()!.w,
+                height: d()!.h,
+              }}
               testID={dropId(d()!)}
             >
               <If when={!d()!.bar}>
@@ -320,13 +337,22 @@ function DropHint() {
             <If when={d()!.bar}>
               <View
                 class="absolute rounded-(--radius-full) bg-primary"
-                style={{ pointerEvents: 'none', left: d()!.bar!.x, top: d()!.bar!.y, width: d()!.bar!.w, height: d()!.bar!.h }}
+                style={{
+                  pointerEvents: 'none',
+                  left: d()!.bar!.x,
+                  top: d()!.bar!.y,
+                  width: d()!.bar!.w,
+                  height: d()!.bar!.h,
+                }}
                 testID="drop-bar"
               />
               {/* beside the bar, or left of it where the window ends, on one line */}
               <View
                 class="absolute rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)"
-                style={{ pointerEvents: 'none', ...besideMark(d()!.bar!.x + d()!.bar!.w, d()!.bar!.x, d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2) }}
+                style={{
+                  pointerEvents: 'none',
+                  ...besideMark(d()!.bar!.x + d()!.bar!.w, d()!.bar!.x, d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2),
+                }}
                 testID="drop-bar-label"
               >
                 <Text
@@ -342,7 +368,10 @@ function DropHint() {
       >
         <View
           class="absolute rounded-(--radius-full) bg-destructive px-(--space-4) py-(--space-2)"
-          style={{ pointerEvents: 'none', ...besideMark(d()!.x + d()!.w, d()!.x, d()!.y + d()!.h / 2) }}
+          style={{
+            pointerEvents: 'none',
+            ...besideMark(d()!.x + d()!.w, d()!.x, d()!.y + d()!.h / 2),
+          }}
           testID="drop-hide"
         >
           <Text class="truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-destructive-foreground" testID="drop-label">
@@ -481,7 +510,12 @@ function App() {
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
-      onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
+      onLayout={bind((e) =>
+        windowSize.set({
+          width: e.bounds.size.width,
+          height: e.bounds.size.height,
+        }),
+      )}
       onMouseMove={bind((e) => {
         noteActive();
         if (draggingPanel()) follow(unzoom(e.pagePosition));
@@ -497,7 +531,7 @@ function App() {
               <Rail />
               <View class="flex-1 gap-(--panel-gap)">
                 {/* a project opened from a public link: whose it is, what it shows, and a copy of one's own (public-share.tsx) */}
-                <ViewBanner onRefresh={(t) => void openShared(t)} />
+                <ViewBanner onRefresh={(t) => void openShared(t)} onDownload={() => void packProject()} />
                 <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
                   {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
                   {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}

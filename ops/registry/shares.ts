@@ -5,7 +5,10 @@ import type { Operation } from '../operation.ts';
 import * as shares from '../cloud-share.ts';
 import { reportTo } from '../download.ts';
 
-const ID = { type: 'string', description: "A cloud project's id (cloud_projects), instead of this project's" };
+const ID = {
+  type: 'string',
+  description: "A cloud project's id (cloud_projects), instead of this project's",
+};
 const PARTS = {
   type: 'array',
   items: { type: 'string', enum: [...shares.SHARE_PARTS] },
@@ -34,12 +37,29 @@ export const SHARE_OPERATIONS: Operation[] = [
       type: 'object',
       properties: {
         include: PARTS,
-        allow_copy: { type: 'boolean', description: 'Whether a signed-in visitor may copy it into their own cloud (default true)' },
-        start: { type: ['string', 'null'], description: 'The composition the link opens on (default: the first)' },
+        allow_copy: {
+          type: 'boolean',
+          description: 'Whether a signed-in visitor may copy it into their own cloud (default true)',
+        },
+        allow_download: {
+          type: 'boolean',
+          description: 'Whether a visitor may download the whole project, all its media included, as one .moga file (default false)',
+        },
+        start: {
+          type: ['string', 'null'],
+          description: 'The composition the link opens on (default: the first)',
+        },
         id: ID,
       },
     },
-    run: (ctx, i) => shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, start: i.start, id: i.id }),
+    run: (ctx, i) =>
+      shares.share(ctx.project.dir, {
+        include: i.include,
+        allow_copy: i.allow_copy,
+        allow_download: i.allow_download,
+        start: i.start,
+        id: i.id,
+      }),
   },
   {
     name: 'cloud_unshare',
@@ -70,10 +90,21 @@ export const SHARE_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['link'],
-      properties: { link: { type: 'string', description: 'The public link or its token (sh_…)' }, name: { type: 'string', maxLength: 80 } },
+      properties: {
+        link: {
+          type: 'string',
+          description: 'The public link or its token (sh_…)',
+        },
+        name: { type: 'string', maxLength: 80 },
+      },
     },
     positional: ['link'],
-    run: (ctx, i) => shares.shareOpen(i.link, { ...reportTo(ctx), progress: ctx.progress, name: i.name }),
+    run: (ctx, i) =>
+      shares.shareOpen(i.link, {
+        ...reportTo(ctx),
+        progress: ctx.progress,
+        name: i.name,
+      }),
   },
   {
     name: 'copy_shared',
@@ -86,13 +117,25 @@ export const SHARE_OPERATIONS: Operation[] = [
       type: 'object',
       required: ['link'],
       properties: {
-        link: { type: 'string', description: 'The public link or its token (sh_…)' },
+        link: {
+          type: 'string',
+          description: 'The public link or its token (sh_…)',
+        },
         name: { type: 'string', maxLength: 80 },
-        space: { type: 'string', description: 'An organization (org_…) to copy it into' },
+        space: {
+          type: 'string',
+          description: 'An organization (org_…) to copy it into',
+        },
       },
     },
     positional: ['link'],
-    run: (ctx, i) => shares.copyShared(i.link, { ...reportTo(ctx), progress: ctx.progress, name: i.name, space: i.space }),
+    run: (ctx, i) =>
+      shares.copyShared(i.link, {
+        ...reportTo(ctx),
+        progress: ctx.progress,
+        name: i.name,
+        space: i.space,
+      }),
   },
   {
     name: 'hub_org_share_policy',
@@ -105,7 +148,10 @@ export const SHARE_OPERATIONS: Operation[] = [
       type: 'object',
       required: ['id'],
       properties: {
-        id: { type: 'string', description: 'The organization (org_…), from hub_orgs' },
+        id: {
+          type: 'string',
+          description: 'The organization (org_…), from hub_orgs',
+        },
         set: { type: 'string', enum: ['off', 'admins', 'members'] },
       },
     },
