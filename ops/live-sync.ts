@@ -336,9 +336,21 @@ export function roomOf(dir: string): string | null {
 }
 
 /** How a project's live sync is doing; off when it is not synced. */
-export function liveSyncStatus(dir: string): SyncStatus | { state: 'off' } {
+export function liveSyncStatus(dir: string): SyncStatus | { state: 'off' } | (SyncStatus & { here: false; note: string }) {
   const room = roomOf(dir);
-  return running.get(dir)?.sync.status() ?? (room ? { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 } : { state: 'off' });
+  const live = running.get(dir)?.sync.status();
+  if (live) return live;
+  if (!room) return { state: 'off' };
+  const status: SyncStatus = { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 };
+  // a CLI command or an agent's MCP server only edits the files (sync.md, "On a computer"): it cannot see the room, so
+  // it says who can instead of reading as a project that lost its connection
+  return host.on
+    ? status
+    : {
+        ...status,
+        here: false,
+        note: 'this process does not sync: the MOGA app or `moga serve` syncs the project while it has it open, and sends every edit made to its files; its own live_sync_status (POST /api/ops/live_sync_status) says how it is doing',
+      };
 }
 
 /** Puts back the values overwritten on reconnect (sync.md#offline): the other device's that this copy's offline edits

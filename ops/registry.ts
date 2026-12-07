@@ -3813,6 +3813,13 @@ export const ANY_PROJECT = new Set([
   'index_folder',
   // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)
   ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name),
+  // the account and the cloud projects it keeps: an agent signs the person in before it has a project
+  'hub_sign_in',
+  'hub_sign_in_check',
+  'hub_sign_out',
+  'hub_me',
+  'cloud_projects',
+  'cloud_open',
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */

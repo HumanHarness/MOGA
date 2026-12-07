@@ -3,7 +3,7 @@
 import { ffprobe } from '../media.ts';
 
 const no = (what: string) => () => {
-  throw new Error(`${what} is not available in the web version; use the MOGA desktop app or \`npx moga\``);
+  throw new Error(`${what} is not available in the web version; use the MOGA desktop app or \`npx @botharness/moga\``);
 };
 export const spawn = no('running a program');
 // ffprobe answers from what the tab read ahead (media.ts); no other program runs

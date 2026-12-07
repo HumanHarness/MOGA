@@ -1,5 +1,5 @@
 // Playwright's Chromium, which rendering needs beyond MOGA's npm packages: a first download (ffmpeg: ops/ffmpeg.ts).
-// Installed with npm (`npx -y moga mcp`), it is not there yet; the error then names the command that downloads it.
+// Installed with npm (`npx -y @botharness/moga mcp`), it is not there yet; the error then names the command that downloads it.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';

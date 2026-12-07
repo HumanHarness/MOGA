@@ -1,7 +1,7 @@
-# Publishes the npm package (`npx -y moga mcp`, scripts/npm-package.ts) and lists it on the official MCP Registry
+# Publishes the npm package (`npx -y @botharness/moga mcp`, scripts/npm-package.ts) and lists it on the official MCP Registry
 # as io.github.HumanHarness/moga (server.json). Run by hand from the Actions tab once a release's version is in
 # studio/nsh.json and server.json. It runs in the npm-release environment, whose secret NPM_TOKEN (a granular token that
-# may publish `moga`) npm needs; the MCP Registry signs in with this workflow's GitHub OIDC token, which proves the humanharness namespace.
+# may publish `@botharness/moga`) npm needs; the MCP Registry signs in with this workflow's GitHub OIDC token, which proves the humanharness namespace.
 name: Publish to npm and the MCP Registry
 
 on:

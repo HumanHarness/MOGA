@@ -467,7 +467,7 @@ function Sent() {
 
 /** Over the whole window while this build asks for a code and none is held. */
 // ---- MOGA is not running: the desktop app is the Studio only, and works on what `moga serve` serves
-export const SERVE_COMMAND = 'npx -y moga serve';
+export const SERVE_COMMAND = 'npx -y @botharness/moga serve';
 const commandCopied = signal(false);
 async function copyCommand() {
   await Clipboard.writeText(SERVE_COMMAND).catch(() => {});
