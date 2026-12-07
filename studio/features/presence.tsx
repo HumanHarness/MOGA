@@ -8,7 +8,7 @@
 import { signal, Text, untracked, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { base, op } from '../api';
 import { composition, info, playhead, playing, selection } from '../store';
 import { here, perScope, scoped } from '../scope';
 import { Hint, IconButton } from '../ui/button';
@@ -94,7 +94,16 @@ export function joinPresence(): () => void {
         send({ name: r.name, where: r.where });
       }
     });
-  const gone = () => said && send({ gone: true });
+  // gone, as the page goes too: a request kept alive past the page (an ordinary one is cancelled with it, and the
+  // window would stay listed until the server finds it silent, 30 s, then away for a minute more)
+  const gone = () =>
+    said &&
+    void fetch(`${w.run(base)}/api/ops/presence_set`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, gone: true }),
+      keepalive: true,
+    }).catch(() => {});
   // back from the page cache after it said gone: says it all again on the next tick
   const back = () => void (said = '');
   const timer = setInterval(tick, SETTLE_MS);
