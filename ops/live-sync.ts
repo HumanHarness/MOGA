@@ -9,7 +9,7 @@ import { isDevicesFull, type Ask, type Device, type Origin } from '../core/sync-
 import { thisDevice } from './device.ts';
 import { hubUrl, token } from './hub.ts';
 import { bindingOf, cloudSave, fetchBytes, fetchFile, uploadFile, type Progress } from './cloud.ts';
-import { home, idOf } from './projects.ts';
+import { home, idOf, onMoved } from './projects.ts';
 import { Project, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites } from './write-atomic.ts';
@@ -34,6 +34,14 @@ function saveRooms(r: Rooms) {
   fs.mkdirSync(syncDir(), { recursive: true });
   fs.writeFileSync(roomsFile(), JSON.stringify(r, null, 2) + '\n');
 }
+// a project moved to another folder keeps the room it joined
+onMoved.add((from, to) => {
+  const r = rooms();
+  if (!(idOf(from) in r)) return;
+  r[idOf(to)] = r[idOf(from)]!;
+  delete r[idOf(from)];
+  saveRooms(r);
+});
 function readAgreed(room: string): (Agreed & { through?: string | null }) | null {
   try {
     return JSON.parse(fs.readFileSync(agreedFile(room), 'utf8')) as Agreed & { through?: string | null };
