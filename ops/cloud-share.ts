@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { authed, call, hubUrl, token } from './hub.ts';
 import { cloudOf, cloudSave, fetchFile, freeDir, inParallel, openTuning, writeInto, type OpenResult } from './cloud.ts';
-import { openProject } from './projects.ts';
+import { listProjects, openProject } from './projects.ts';
 import type { Progress } from './cloud.ts';
 import type { ShareView } from './project.ts';
 import { SHARE_PARTS, type SharePart } from './package-format.ts';
@@ -119,13 +119,30 @@ const setConfig = (dir: string, add: Record<string, unknown>) => {
   fs.writeFileSync(cfg, JSON.stringify({ ...m, ...add }, null, 2) + '\n');
 };
 
+/** The folder a link was opened in before, if it is still listed. */
+function viewOf(t: string): string | null {
+  for (const p of listProjects()) {
+    if (p.missing) continue;
+    try {
+      if (JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8')).view?.token === t) return p.dir;
+    } catch {}
+  }
+  return null;
+}
+
 /** Opens what a public link shows as a project on this computer, to view: no account needed. Its moga.json says where
- * it came from (view), and no operation that changes a project runs in it (registry.ts). Signed in, copy_shared makes
- * a copy of one's own instead. */
+ * it came from (view), and no operation that changes a project runs in it (agent/claims.ts). Opened again, the same
+ * folder (and project id) shows the link as it is now. Signed in, copy_shared makes a copy of one's own instead. */
 export async function shareOpen(link: string, o: Progress & { name?: string } = {}): Promise<OpenResult & { view: ShareView }> {
   const t = tokenOf(link);
   const s = await call<Shared>(`/v1/shares/${t}`);
-  const { dir, total } = await writeShared(t, o.name || s.name, s.files, o);
+  const written = await writeShared(t, o.name || s.name, s.files, o);
+  const before = viewOf(t);
+  if (before) {
+    fs.rmSync(before, { recursive: true, force: true });
+    fs.renameSync(written.dir, before);
+  }
+  const { dir, total } = before ? { dir: before, total: written.total } : written;
   const view: ShareView = {
     hub: hubUrl(),
     token: t,

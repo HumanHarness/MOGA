@@ -326,6 +326,10 @@ test('share_open opens what a link shows, view-only; copy_shared copies it into 
   assert.equal(cfg.view.project, id);
   await assert.rejects(run('put_asset', { name: 'a', asset: { type: 'text', props: {} } }, opened.dir), /view of a public link/);
   await assert.rejects(run('copy_shared', { link }), /sign/i);
+  await save(ana, id, { 'moga.json': '{"name":"Launch film"}', 'compositions/main.json': '{"elements":[1]}' });
+  const again = await run('share_open', { link: link + '?c=main' });
+  assert.equal(again.id, opened.id);
+  assert.equal(fs.readFileSync(path.join(again.dir, 'compositions/main.json'), 'utf8'), '{"elements":[1]}');
 
   process.env.MOGA_HUB_TOKEN = tokenOf('user_bo');
   const copy = await run('copy_shared', { link });
