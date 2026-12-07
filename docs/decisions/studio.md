@@ -310,3 +310,15 @@ This is the single-computer half of collaboration (the person and their agents),
 - **Where, on the work itself.** On the frame, each other's picked or changing elements are outlined in their colour under one name tab (小林 · 5; past 20 elements, one frame round them all), and their playhead stops are lines with their face on the play bar (`presence-stage.tsx`). In the lists, small faces end the row of an element they are on (a group's row when it is inside one), with 在改 while one edits, and the tab of a composition they have in front (`presence-rows.tsx`). Away participants are left out of all of these.
 - **What just changed.** A version that lands from an agent or from another device shows on the frame for a moment: the elements it changed on the composition in front, outlined in its author's colour, with a tab that says who and what (Claude Code · 标题和副标题加粗). It holds about 1.6 s and fades (`presence-changed.ts`, drawn by `presence-stage.tsx`); with less motion asked for, it goes at once when `landed.ts` lets it go (4 s). While it shows, its author's own outline steps aside for it. A person's own change in this Studio shows nothing: they saw it as they made it. A version's author is named as presence names them, or by its program (`core/clients.ts`) once they have left.
 - **Show in Studio.** `show_in_studio`, how an agent points the person's Studio at what it means, sits beside presence (`ops/registry/presence.ts`); the [follow mode](#follow-mode) follows any participant on this list.
+
+## 16. A switch taken off the rail takes its panel off the screen
+
+<a id="rail-hidden"></a>
+_Accepted 2026-12-07._
+
+A person who never uses a panel (the conversation, the library, the Marketplace) takes its switch off the Control Rail: from the switch's right-click menu (从控制栏隐藏), or from the rail's blank space, whose right-click menu lists every switch the rail can have, checked while it is on the rail, and puts one back.
+
+- **Off the rail is off the screen.** Taking a switch off closes its panel wherever it shows, a window of its own included, as its menu's 关闭 does (it remembers where it was). A switch put back does not open its panel; pressing it does.
+- **A view preference, not an edit.** The list is kept on the device (`moga.rail-hidden`, beside the rail's order) for every window, as the order is; no operation reads or writes it, as none does the layout. The palette and an agent can still open a panel whose switch is off; the rail does not grow it back.
+- **Settings stays.** The switches pinned to the rail's foot (Settings), Search and the cloud are not listed.
+- **The numbers count what shows.** Ctrl/⌘ 1 to 9 press the switches on the rail, top down; a switch taken off keeps its spot in the order for when it comes back.
