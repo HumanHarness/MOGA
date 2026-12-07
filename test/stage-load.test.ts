@@ -140,11 +140,12 @@ test('a code layer of a stage loaded as HTML reads its media by the page’s bas
     await page.waitForFunction(() => (window as unknown as { answers: Answer[] }).answers.some((m) => m.type === 'loaded' && m.seq === 1), null, {
       timeout: 30000,
     });
-    // the knot's page imported three.js from /media/ and drew by its own seek
-    const drive = await page
-      .frameLocator('#stage')
-      .locator('[data-layer="knot"] iframe')
-      .evaluate((f) => (f as HTMLIFrameElement).dataset.drive);
+    // the knot's page imported three.js from /media/ and drew by its own seek. The layer marks how it drove the page
+    // once the page answers its first seek, which on a busy machine (the render tests run beside each other) can come
+    // after the stage says loaded: wait for the mark, then read it
+    const knot = page.frameLocator('#stage').locator('[data-layer="knot"] iframe[data-drive]');
+    await knot.waitFor({ state: 'attached', timeout: 30000 });
+    const drive = await knot.evaluate((f) => (f as HTMLIFrameElement).dataset.drive);
     assert.equal(drive, 'seek', 'the three.js page loaded its library from the project’s media');
   } finally {
     await page.close();
