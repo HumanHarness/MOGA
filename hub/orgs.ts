@@ -26,7 +26,7 @@ import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
-import { refreshOrgs, workos, workosEvents } from './workos.ts';
+import { refreshOrgs, workos, workosEvents, workosGone } from './workos.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
 export { orgQuota, planOf };
@@ -147,23 +147,32 @@ async function removeMember(env: Env, who: Who, id: string, user: string, u: URL
   const them = v.members?.find((m) => m.user === user);
   if (!them) return fail(404, 'they are not in this organization');
   if (them.role === 'owner') return fail(409, 'the owner hands the organization on before leaving it');
-  if (them.membership) await workos(env, `/user_management/organization_memberships/${them.membership}`, { method: 'DELETE' });
+  if (them.membership) await workosGone(env, `/user_management/organization_memberships/${them.membership}`);
   await orgAsk(env, id, { op: 'member', user, role: null });
   await refreshOrgs(env, user).catch(() => undefined);
   return json(user === who.id ? { left: id } : await view(env, id, u), 200, 'no-store');
 }
 
-async function remove(env: Env, id: string): Promise<Response> {
+/** Deletes an organization once it owns nothing. Every step may have been done by an earlier try that failed later
+ * (E-C280: WorkOS had deleted it, and the Hub never marked it deleted), so each is safe to repeat: open invitations
+ * are taken back, every member's WorkOS membership and the organization at WorkOS go (a 404 is gone already), its
+ * people let go of it, and an empty owner marks it deleted, so a WorkOS membership left behind does not bring it back. */
+async function remove(env: Env, who: Who, id: string): Promise<Response> {
   const owns = await env.DB.prepare(`SELECT (SELECT count(*) FROM projects WHERE owner = ?) + (SELECT count(*) FROM packages WHERE owner = ?) AS n`)
     .bind(id, id)
     .first<{ n: number }>();
   if (owns?.n) return fail(409, `it still owns ${owns.n} projects and packages; delete or move them first`);
   const v = await orgAsk(env, id, { op: 'org' });
-  await workos(env, `/organizations/${id}`, { method: 'DELETE' });
-  for (const m of v.members ?? []) await orgAsk(env, id, { op: 'member', user: m.user, role: null });
-  // an empty owner marks it deleted: a WorkOS membership left behind does not bring it back
+  const members = v.members ?? [];
+  const invitations = await pendingInvitations(env, id).catch(() => [] as Invitation[]);
+  for (const i of invitations) await workos(env, `/user_management/invitations/${encodeURIComponent(i.id)}/revoke`, { method: 'POST' }).catch(() => undefined);
+  for (const m of members) if (m.membership) await workosGone(env, `/user_management/organization_memberships/${m.membership}`);
+  await workosGone(env, `/organizations/${id}`);
+  for (const m of members) await orgAsk(env, id, { op: 'member', user: m.user, role: null });
   await orgAsk(env, id, { op: 'org', set: { owner: '' } });
-  for (const m of v.members ?? []) await refreshOrgs(env, m.user).catch(() => undefined);
+  for (const m of members) await refreshOrgs(env, m.user).catch(() => undefined);
+  await refreshOrgs(env, who.id).catch(() => undefined);
+  await audit(env, who, 'org_delete', id, { name: v.org?.name ?? null, members: members.length, invitations: invitations.length });
   return json({ id, deleted: true }, 200, 'no-store');
 }
 
@@ -206,7 +215,7 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
       await orgAsk(env, id, { op: 'org', set: { name } });
       return json(await view(env, id, u), 200, 'no-store');
     }
-    if (req.method === 'DELETE') return may(who, id, 'owner') ? remove(env, id) : fail(403, 'only the owner deletes the organization');
+    if (req.method === 'DELETE') return may(who, id, 'owner') ? remove(env, who, id) : fail(403, 'only the owner deletes the organization');
   }
   if (part === 'invitations') {
     if (!may(who, id, 'admin')) return fail(403, 'only an admin invites');
