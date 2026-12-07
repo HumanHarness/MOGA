@@ -1,5 +1,6 @@
-// Buying Team, one step at a time in a dialog (docs/decisions/hub.md#lifecycle): the team's name, how it pays and how
-// many seats; paying for them on Waffo's checkout page (hub_org_create makes the organization, pending until paid;
+// Buying Team, one step at a time in a dialog (docs/decisions/hub.md#lifecycle): the team's name, how it pays (a card
+// renewing every month or year, or 1, 3 or 12 months paid once with WeChat Pay, Alipay or a card) and how many seats;
+// paying for them on Waffo's checkout page (hub_org_create makes the organization, pending until paid;
 // hub_org_checkout opens the page; hub_org is asked again until the payment has opened it); inviting people by email
 // (hub_org_invite, each invitation holds a seat, and whoever accepts takes it with nothing more to do); done. Settings ›
 // 组织 opens it (购买 Team, or 继续开通 for one still waiting for its payment), as does an organization's 邀请成员, at
@@ -24,7 +25,10 @@ import { loadOrgs, myOrgs, type Org } from './org-data';
 /** The steps, in order. */
 export const TEAM_STEPS = ['start', 'pay', 'invite', 'done'] as const;
 export type TeamStep = (typeof TEAM_STEPS)[number];
-type Interval = 'monthly' | 'yearly';
+/** A subscription renewed by card every month or year, or a period paid once (WeChat Pay, Alipay, a card) that does
+ * not renew. */
+type Interval = 'monthly' | 'yearly' | 'prepaid';
+type Months = 1 | 3 | 12;
 
 const open = scoped(false);
 const step = scoped<TeamStep>('start');
@@ -33,6 +37,8 @@ const org = scoped<Org | null>(null);
 const name = scoped('');
 const seats = scoped(3);
 const interval = scoped<Interval>('yearly');
+/** How long a period paid once lasts. */
+const months = scoped<Months>(3);
 /** The checkout page is open and the payment not seen yet. */
 const waiting = scoped(false);
 const busy = scoped(false);
@@ -49,7 +55,14 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** How often the dialog asks whether the payment has come through, while the checkout page is open. */
 const POLL_MS = 3000;
 const paid = (o: Org | null) => !!o && (o.state === 'active' || o.state === 'canceling');
-const perSeat = () => (interval() === 'yearly' ? TEAM_YEAR : TEAM_MONTH);
+/** What a seat costs for what is bought (hub/billing.ts prepaidUsd: twelve months cost a year). */
+const perSeat = () => (interval() === 'yearly' ? TEAM_YEAR : interval() === 'monthly' ? TEAM_MONTH : months() === 12 ? TEAM_YEAR : TEAM_MONTH * months());
+/** The line that says what is bought: seats × a seat's price, and for how long. */
+const sumLine = () =>
+  interval() === 'prepaid'
+    ? tr('team.sum_prepaid', { seats: seats(), price: perSeat(), months: months() })
+    : tr(interval() === 'yearly' ? 'team.sum_year' : 'team.sum_month', { seats: seats(), price: perSeat() });
+const wayName = () => (interval() === 'prepaid' ? tr('team.prepaid_for', { months: months() }) : tr(`team.${interval()}`));
 const total = () => perSeat() * seats();
 
 /** Opens the Team dialog: at the start, or for an organization at the step it is at (paying for a pending one,
@@ -127,8 +140,7 @@ async function pay() {
   try {
     const r = await op<{ checkout_url: string }>('hub_org_checkout', {
       id: o.id,
-      pay: 'subscription',
-      interval: interval(),
+      ...(interval() === 'prepaid' ? { pay: 'prepaid', months: months() } : { pay: 'subscription', interval: interval() }),
       seats: seats(),
       dark_mode: mode() === 'dark',
       language: uiLocale(),
@@ -258,7 +270,9 @@ function Way(props: { value: Interval }) {
       <Text class="tabular-nums text-(length:--type-title-large) leading-(--type-title-large-line) font-medium text-foreground">
         ${props.value === 'yearly' ? TEAM_YEAR : TEAM_MONTH}
       </Text>
-      <Text class={small}>{tr(props.value === 'yearly' ? 'team.per_seat_year' : 'team.per_seat_month')}</Text>
+      <Text class={small}>
+        {tr(props.value === 'yearly' ? 'team.per_seat_year' : props.value === 'prepaid' ? 'team.per_seat_once' : 'team.per_seat_month')}
+      </Text>
     </Press>
   );
 }
@@ -276,7 +290,15 @@ function Start() {
         <View class="flex-row gap-(--space-3)">
           <Way value="monthly" />
           <Way value="yearly" />
+          <Way value="prepaid" />
         </View>
+        {interval() === 'prepaid' ? (
+          <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="team-months">
+            {([1, 3, 12] as const).map((m) => (
+              <Chip label={tr('orgs.pay_months', { months: m })} selected={months() === m} onPress={() => months.set(m)} testID={`team-months-${m}`} />
+            ))}
+          </View>
+        ) : null}
       </View>
       <View class="gap-(--space-2)">
         <Text class={label}>{tr('team.seats')}</Text>
@@ -318,13 +340,8 @@ function Start() {
       </View>
       <View class="flex-row items-center gap-(--space-4) rounded-(--radius-lg) bg-surface-container-lowest px-(--space-5) py-(--space-4)">
         <View class="flex-1 gap-(--space-1)">
-          <Text class={`tabular-nums ${body}`}>
-            {tr(interval() === 'yearly' ? 'team.sum_year' : 'team.sum_month', {
-              seats: seats(),
-              price: perSeat(),
-            })}
-          </Text>
-          <Text class={small}>{tr(interval() === 'yearly' ? 'team.renews_year' : 'team.renews_month')}</Text>
+          <Text class={`tabular-nums ${body}`}>{sumLine()}</Text>
+          <Text class={small}>{tr(interval() === 'prepaid' ? 'team.renews_prepaid' : interval() === 'yearly' ? 'team.renews_year' : 'team.renews_month')}</Text>
         </View>
         <Text class="tabular-nums text-(length:--type-title-large) leading-(--type-title-large-line) font-medium text-foreground" testID="team-total">
           ${total()}
@@ -339,18 +356,11 @@ function Pay() {
     <Enter class="gap-(--space-5)">
       <View class="gap-(--space-1)">
         <Text class={title}>{tr('team.pay_title')}</Text>
-        <Text class={body}>{tr('team.pay_body')}</Text>
+        <Text class={body}>{tr(interval() === 'prepaid' ? 'team.pay_body_prepaid' : 'team.pay_body')}</Text>
       </View>
       <ListCard>
-        <ListRow index={0} count={3} icon="users" headline={org()?.name ?? name()} supporting={tr(`team.${interval()}`)} fill="highest" />
-        <ListRow
-          index={1}
-          count={3}
-          icon="user"
-          headline={tr(interval() === 'yearly' ? 'team.sum_year' : 'team.sum_month', { seats: seats(), price: perSeat() })}
-          supporting={tr('team.seats_note', { gb: seats() * SEAT_GB })}
-          fill="highest"
-        />
+        <ListRow index={0} count={3} icon="users" headline={org()?.name ?? name()} supporting={wayName()} fill="highest" />
+        <ListRow index={1} count={3} icon="user" headline={sumLine()} supporting={tr('team.seats_note', { gb: seats() * SEAT_GB })} fill="highest" />
         <ListRow index={2} count={3} icon="receipt" headline={tr('team.due_today', { price: total() })} fill="highest" testID="team-due" />
       </ListCard>
       {waiting() ? (
@@ -526,7 +536,13 @@ export function TeamFlowDialog() {
             {waiting() ? (
               <Button label={tr('team.check')} variant="tonal" disabled={busy()} onPress={() => void check(org()!.id)} testID="team-check" />
             ) : (
-              <Button label={tr('team.pay', { price: total() })} icon="credit-card" disabled={busy()} onPress={() => void pay()} testID="team-pay" />
+              <Button
+                label={tr(interval() === 'prepaid' ? 'team.pay_once' : 'team.pay', { price: total() })}
+                icon="credit-card"
+                disabled={busy()}
+                onPress={() => void pay()}
+                testID="team-pay"
+              />
             )}
           </>
         ) : step() === 'invite' ? (

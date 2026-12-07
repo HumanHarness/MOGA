@@ -1,5 +1,5 @@
 // Buying Team in the Studio, light and dark: Settings › 组织 with no organization, then each step of the Team dialog
-// (team and seats, paying, waiting for the payment, inviting, done) and the organization it opened.
+// (team and seats, by card or paid once, paying, waiting for the payment, inviting, done) and the organization it opened.
 // Against `moga serve` signed in to a local Hub where the person is in no organization and a checkout is paid by itself a
 // few seconds after it opens (WorkOS and Waffo stand-ins).
 // nsh test --target web test/team-flow-shots.test.tsx
@@ -37,10 +37,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:team-more');
     await app.wait(500);
     await shot('2-start');
+    // paid once (WeChat Pay, Alipay): three months
+    await app.press('id:team-way-prepaid');
+    await app.press('id:team-months-3');
+    await app.wait(400);
+    await shot('2-start-prepaid');
     await app.press('id:team-next');
     await app.waitFor('id:team-step-pay', { timeout: 10000 });
     await app.wait(500);
-    await shot('3-pay');
+    await shot('3-pay-prepaid');
     await app.press('id:team-pay');
     await app.waitFor('id:team-waiting', { timeout: 10000 });
     expect(app.openedUrls().some((u) => u.startsWith('https://checkout.waffo.ai/'))).toBe(true);
