@@ -49,94 +49,60 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ## 功能，一个一个看
 
-每个功能先用一段动画示意；展开「真实界面」看它在 app 里的样子。
+每个功能在 Studio 里的样子。
 
 ### 在对话里指挥 Agent
 
-![在对话里指挥 Agent](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-zh.webp)
-
 说一句想要什么（「加个 logo，标题弹进来」），Claude Code、Codex 或 DeepSeek 就加上图层和动效，每一步都列在回复里。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-zh-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### 圈出哪里不对
 
-![圈出哪里不对](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-zh.webp)
-
 在画面上圈一块，或者点选一个图层。批注会带上图层、场景和具体的帧，Agent 拿到的是完整的上下文。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-zh-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### 好还是不好，一句话说原因
 
-![好还是不好，一句话说原因](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-zh.webp)
-
 点赞或点踩，写一句原因。每一条都是你品味的一个例子。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-zh-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### 改动前后对比
 
-![改动前后对比](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-zh.webp)
-
 留下一个改动之前，先并排看它前后差在哪。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-zh-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### 把感觉变成规则
-
-![把感觉变成规则](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-zh.webp)
 
 一句「不好」变成一条量出来的界限（`enter.overshoot ≤ 0.055`），写进 `TASTE.md`。
 
 ### 之后每条视频都检查
 
-![之后每条视频都检查](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-zh.webp)
-
 这条规则会检查工程里的每个合成，指出哪一条违反了它。
 
 ### Agent 先自己审一遍
 
-![Agent 先自己审一遍](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-zh.webp)
-
 AI 审阅先找出问题（「logo 比标题低了 52 px」），在你看之前就改好。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-zh-light.webp" alt="" width="100%">
 </picture>
-
-</details>
 
 ## Agent 做视频
 
@@ -145,12 +111,6 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 ## 你只说一次哪里不好
 
 带评价的意见（「卡片弹得太厉害，像玩具」）就是你品味的一个案例。`distill` 量出这些案例的特征，提出规则（`enter.overshoot ≤ 0.055`），你接受后写进 `TASTE.md`。之后每条视频 `moga lint` 都会检查它，改动把它弄坏了 `moga ci` 就判失败。[品味如何变成规则 →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
-
-## 做出来的样子
-
-![MOGA 用实拍素材和配乐渲染的宣传片开场](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-zh.webp)
-
-这段宣传片开场由 Agent 用 MOGA 从头做到尾：实拍素材、按拍剪的配乐、M3 Expressive 的字体和动效，没有人手调过一个关键帧。换一组素材，镜头和节奏原样保留。
 
 ## 为什么靠得住
 
