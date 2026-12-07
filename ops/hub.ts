@@ -2,7 +2,7 @@
 // versions, and publish. Everything here is optional: renders, previews and the local library never call it, and an
 // imported package is the project's own copy (packages.ts), so being offline only hides the online section.
 // The Hub is hub.trymoga.app, or MOGA_HUB_URL (a local copy while testing). Publishing needs an account: signing in
-// (WorkOS's device flow: a code confirmed in the browser with Google or GitHub) leaves a session token in the MOGA
+// (WorkOS's device flow: a code confirmed in the browser with Google, GitHub, email and password, an email code or a passkey) leaves a session token in the MOGA
 // home (hub.json), sent with every call; who calls go as (the person, or MOGA: a staff member acting for it) is ops/hub-session.ts.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -618,7 +618,7 @@ export type SignIn = {
   expires_in: number;
 };
 
-/** Starts signing in: a code for the person to confirm at verification_uri_complete (Google or GitHub). */
+/** Starts signing in: a code for the person to confirm at verification_uri_complete (any sign-in method the Hub's WorkOS allows). */
 export const signIn = () => call<SignIn>('/v1/auth/device', { method: 'POST' });
 
 /** Asks once whether the code was confirmed; when it was, keeps the session on this computer. */

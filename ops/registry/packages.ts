@@ -466,7 +466,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_sign_in',
     fr: 'FR1',
     description:
-      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
+      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in there with Google, GitHub, email and password, an email code or a passkey). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
     input: {
       type: 'object',
       properties: {
@@ -523,7 +523,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_profile',
     fr: 'FR1',
     description:
-      'Change what MOGA Hub shows on your packages: name (1 to 40 characters) and/or avatar (a PNG or JPEG file up to 512 KB; "" removes it). Starts from what the Google or GitHub sign-in brought.',
+      'Change what MOGA Hub shows on your packages: name (1 to 40 characters) and/or avatar (a PNG or JPEG file up to 512 KB; "" removes it). Starts from what the sign-in brought.',
     input: {
       type: 'object',
       properties: {

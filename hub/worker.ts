@@ -1,6 +1,6 @@
 // MOGA Hub (DP14): the online library of component packages and bundles (a library folder's components, skills and
 // rules together; a card counts what a bundle holds), at hub.trymoga.app. Anyone may search it, look at a package and
-// download one; publishing and taking down need an account (WorkOS: Google or GitHub), and a package belongs to whoever
+// download one; publishing and taking down need an account (WorkOS: Google, GitHub, email and password, an email code or a passkey), and a package belongs to whoever
 // first published it. Packages and their pictures are kept in R2 by content hash, so a key never changes what it holds
 // and is served with a year-long cache; what is listed, which version is the newest and how often each was imported
 // live in D1. A package is checked here exactly as MOGA checks it before importing (ops/package-format.ts). A person's
@@ -393,7 +393,7 @@ async function setCover(env: Env, req: Request, u: URL, who: Who, name: string, 
 }
 
 // Accounts. Signing in is WorkOS's device flow, as a CLI does it: MOGA asks for a code, the person confirms it in their
-// browser (Google or GitHub), and MOGA trades the code for a session token of the Hub's own, kept on that computer.
+// browser (Google, GitHub, email and password, an email code or a passkey), and MOGA trades the code for a session token of the Hub's own, kept on that computer.
 // WorkOS is only asked through these two calls, so the Hub needs its client id and no secret key.
 
 const workos = (env: Env) => (env.WORKOS_API ?? 'https://api.workos.com').replace(/\/$/, '');

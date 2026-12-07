@@ -3,6 +3,7 @@
 // space (orgs.ts, who.ts); and WorkOS's events, which read them again at once.
 import { fail, json, type Env, type Role } from './base.ts';
 import { orgAsk } from './space.ts';
+import { sendAuthMail } from './auth-mail.ts';
 
 /** How long a person's organizations are trusted before they are read from WorkOS again. */
 const STALE_MS = 10 * 60_000;
@@ -97,7 +98,8 @@ async function refresh(env: Env, user: string): Promise<Fresh> {
 const EVENT_TOLERANCE_MS = 5 * 60_000;
 
 /** POST /v1/workos/events: WorkOS's webhook. A membership made, changed or removed reads its person's organizations
- * and whether they run the Hub again at once. Signed with WORKOS_WEBHOOK_SECRET (WorkOS-Signature: t=…, v1=…, an
+ * and whether they run the Hub again at once; a sign-in code, verification, password reset or invitation is mailed
+ * (auth-mail.ts), and a send that fails answers 500 so WorkOS sends the event again. Signed with WORKOS_WEBHOOK_SECRET (WorkOS-Signature: t=…, v1=…, an
  * HMAC-SHA256 of `${t}.${body}`); anything unsigned or older than EVENT_TOLERANCE_MS is refused. */
 export async function workosEvents(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'POST') return fail(405, 'method not allowed');
@@ -112,8 +114,16 @@ export async function workosEvents(req: Request, env: Env): Promise<Response> {
   const at = t < 1e12 ? t * 1000 : t;
   if (!sig.v1 || !Number.isFinite(at) || Math.abs(Date.now() - at) > EVENT_TOLERANCE_MS) return fail(401, 'not a WorkOS event');
   if (!equal(await hmac(env.WORKOS_WEBHOOK_SECRET, `${sig.t}.${body}`), sig.v1)) return fail(401, 'not a WorkOS event');
-  const e = JSON.parse(body) as { event?: string; data?: Partial<Membership> };
+  const e = JSON.parse(body) as { id?: string; event?: string; data?: Partial<Membership> & { id?: string } };
   if (e.event?.startsWith('organization_membership.') && e.data?.user_id) await refresh(env, e.data.user_id);
+  if (e.event && e.data?.id) {
+    try {
+      await sendAuthMail(env, (p) => workos(env, p), e.event, e.data.id);
+    } catch (err) {
+      console.error(`auth mail ${e.event} ${e.id ?? ''}: ${(err as { code?: string }).code ?? ''} ${(err as Error).message}`);
+      return fail(500, 'the email was not sent; send the event again');
+    }
+  }
   return json({ ok: true }, 200, 'no-store');
 }
 

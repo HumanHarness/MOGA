@@ -40,5 +40,13 @@
   // in with: WorkOS project MOGA, environment Production (public; the device flow needs no WorkOS secret key). Without
   // it, signing in answers 503.
   // HUB_ADMIN_ORG: MOGA's own WorkOS organization; its members with the role org-moga-admin run the Hub (workos.ts)
-  "vars": { "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR", "HUB_ADMIN_ORG": "org_01M9615CD6PACQR82AS0C1RZA7" },
+  // AUTH_MAIL_FROM: who the sign-in emails come from (auth-mail.ts: codes, verification, password resets, invitations), on
+  // trymoga.app, which is onboarded to Cloudflare Email Service; WorkOS's own emails for those are off in its dashboard
+  "vars": {
+    "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR",
+    "HUB_ADMIN_ORG": "org_01M9615CD6PACQR82AS0C1RZA7",
+    "AUTH_MAIL_FROM": "MOGA <account@trymoga.app>",
+  },
+  // Cloudflare Email Service: the sign-in emails WorkOS's events ask for (auth-mail.ts)
+  "send_email": [{ "name": "EMAIL" }],
 }

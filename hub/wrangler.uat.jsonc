@@ -50,5 +50,8 @@
   // and optional WORKOS_STAGING_ADMIN_ORG maps to HUB_ADMIN_ORG. Production WorkOS IDs are intentionally absent.
   "vars": {
     "MOGA_ENV": "uat",
+    "AUTH_MAIL_FROM": "MOGA UAT <account@trymoga.app>",
   },
+  // Cloudflare Email Service: sign-in emails for WorkOS Staging's events, when its webhook asks for them (auth-mail.ts)
+  "send_email": [{ "name": "EMAIL" }],
 }

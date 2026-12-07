@@ -1,5 +1,5 @@
 // A MOGA Hub account, for publishing: browsing and importing need none. Signing in is a code confirmed in the browser
-// (Google or GitHub, through WorkOS: hub_sign_in, then hub_sign_in_check until it is confirmed); the session is kept in
+// (Google, GitHub, email and password, an email code or a passkey, through WorkOS: hub_sign_in, then hub_sign_in_check until it is confirmed); the session is kept in
 // the MOGA home, so the command line and agents are signed in too. Publishing (a component, a folder, the whole project)
 // asks to sign in first (requireSignIn), then shows its dialog (publish.tsx). The
 // name and picture shown on a person's packages are theirs to change in Settings → 账号 (AccountPage, hub_profile),

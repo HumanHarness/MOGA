@@ -19,6 +19,17 @@ export type R2 = {
   put(key: string, value: Uint8Array, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
   delete(keys: string | string[]): Promise<unknown>;
 };
+/** Cloudflare Email Service's send_email binding, as the Hub uses it (auth-mail.ts). */
+export type EmailBinding = {
+  send(message: {
+    to: string;
+    from: string | { email: string; name: string };
+    subject: string;
+    text: string;
+    html: string;
+    replyTo?: string;
+  }): Promise<{ messageId: string }>;
+};
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 export type Env = {
   DB: D1;
@@ -38,6 +49,10 @@ export type Env = {
   WORKOS_WEBHOOK_SECRET?: string;
   /** the WorkOS client (AuthKit) people sign in with */
   WORKOS_CLIENT_ID?: string;
+  /** Cloudflare Email Service: the sign-in emails WorkOS's events ask for (auth-mail.ts) */
+  EMAIL?: EmailBinding;
+  /** who sign-in emails come from, on a domain onboarded to Email Service: "MOGA <account@trymoga.app>" */
+  AUTH_MAIL_FROM?: string;
   /** WorkOS's API (tests point it at a stand-in) */
   WORKOS_API?: string;
   /** esbuild, for live previews: esbuild-wasm on the edge (edge.ts), the npm package on this computer (local.ts) */
