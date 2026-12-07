@@ -97,13 +97,21 @@ export function Chip(props: {
   // as one, so a one-line chip is as centred as any other and a long name wraps under the icon's line
   const byFirstLine = () => !!look() && props.size !== 'lg';
   const box = () =>
-    `min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'inline' ? 'px-(--space-2)' : props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : props.size === 'md' ? `${CONTROL_HEIGHT.md} px-(--space-4)` : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${solid()?.solid ?? look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
+    `min-w-0 max-w-full flex-row items-center justify-center rounded-(--radius-sm) ${props.size === 'inline' ? 'px-(--space-2)' : props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : props.size === 'md' ? `${CONTROL_HEIGHT.md} px-(--space-4)` : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${solid()?.solid ?? look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
   // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
   const hasIcon = computed(() => !!props.icon);
+  // a mark before the label (icon, mark, dots) is as tall as the label's first line and centred in it, so it sits on
+  // the label's line whatever size the chip is, and stays by the first line when a long label wraps
+  const line = () =>
+    props.size === 'sm' || props.size === 'inline'
+      ? 'h-(--type-label-medium-line)'
+      : props.size === 'md'
+        ? 'h-(--type-body-medium-line)'
+        : 'h-(--type-body-small-line)';
   const content = (
     <>
       {hasIcon() ? (
-        <View class="shrink-0">
+        <View class={`${line()} shrink-0 justify-center`}>
           <Icon
             name={props.icon!}
             size={props.size === 'inline' ? 14 : 16}
@@ -111,7 +119,7 @@ export function Chip(props: {
           />
         </View>
       ) : props.mark ? (
-        <View class="shrink-0">{props.mark}</View>
+        <View class={`${line()} shrink-0 justify-center`}>{props.mark}</View>
       ) : null}
       {props.label ? (
         <Text
@@ -122,7 +130,7 @@ export function Chip(props: {
       ) : null}
       {props.colors?.length ? (
         // by the label's first line, as the icon is
-        <View class="h-(--type-body-small-line) shrink-0 justify-center">
+        <View class={`${line()} shrink-0 justify-center`}>
           <ColorDots colors={props.colors} testID={props.testID ? `${props.testID}-colors` : undefined} />
         </View>
       ) : null}
