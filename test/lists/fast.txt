@@ -102,7 +102,6 @@ test/motion-components.test.ts
 test/move-projects.test.ts
 test/near.test.ts
 test/notes.test.ts
-test/open-package.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
 test/orchestrate.test.ts
