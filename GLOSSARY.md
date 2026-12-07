@@ -98,6 +98,10 @@ _Avoid_: skin, theme alone (light or dark), taste (a project's rules)
 The few lines beside the player that make a component follow another tool's clock: React's props, Remotion's current frame, HyperFrames' seek.
 _Avoid_: adapter (HyperFrames' own word for its runtime plugins), integration, plugin (MOGA's are project plugins)
 
+**Project link** (工程链接):
+An address that opens a project at a place in it: the tab in front and the change looked at. The web version keeps it in its address bar, the desktop app opens it as `moga://open?…`, and an agent gets one with `link` to hand the person.
+_Avoid_: deep link, permalink, URL state
+
 **Cloud save**:
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)

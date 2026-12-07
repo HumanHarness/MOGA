@@ -4,9 +4,9 @@
 // the organization whose space keeps it (hub/who.ts may); anyone else is told there is no such project, so the
 // address can go to a teammate or to one's own other computer, and is no use to anybody else.
 import { op, WEB, type ProjectEntry } from '../api';
+// where the web version lives: links point there from the desktop app too, so they open on any computer
+import { WEB_APP } from '../../core/place-link.ts';
 
-/** Where the web version lives: links point there from the desktop app too, so they open on any computer. */
-export const WEB_APP = 'https://app.trymoga.app/';
 const PROJECT_ID = /^pj[a-z2-7]{20}$/;
 type Page = { location: { href: string } };
 

@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { changedFiles, reaches, SKIP } from './changes.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
+import { testArgs, testFiles } from './tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const all = process.argv.includes('--all');
@@ -21,14 +22,14 @@ const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
 const render = reaches(files, SKIP.render);
 const MIN = 60_000;
-const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-check-'));
 
-/** A package script of node tests, split into node's flags and its test files. */
+/** A package script of node tests (scripts/tests.ts and its list in test/lists/), split into node's flags and its test
+ * files. */
 function testScript(script: string): { flags: string[]; files: string[] } {
-  const argv = pkg.scripts[script].split(/\s+/);
-  if (argv[0] !== 'node' || !argv.includes('--test')) throw new Error(`check: ${script} is not a node --test script`);
-  return { flags: argv.slice(1).filter((a) => !a.endsWith('.test.ts')), files: argv.filter((a) => a.endsWith('.test.ts')) };
+  const list = ({ test: 'fast', 'test:render': 'render' } as const)[script as 'test' | 'test:render'];
+  if (!list) throw new Error(`check: ${script} is not a test list`);
+  return { flags: testArgs(list, []), files: testFiles(list) };
 }
 
 /** The command that runs these test files (only the tests named, when `names` is given), the terminal showing them as

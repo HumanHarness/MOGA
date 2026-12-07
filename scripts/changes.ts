@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { testFiles } from './tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
@@ -21,13 +22,12 @@ export function changedFiles(): string[] | null {
 // which always runs)
 const PROSE = [/^docs\//, /^[^/]+\.md$/, /^\.github\//, /^\.githooks\//];
 // the fast test files, as `pnpm test` lists them (a render test, test/helpers.ts or test/slow-test.ts runs the render tests)
-const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
-const FAST_TESTS = new Set(pkg.scripts.test.match(/test\/\S+\.test\.ts/g));
+const FAST_TESTS = new Set(testFiles('fast'));
 const fastTest = { test: (f: string) => FAST_TESTS.has(f) };
 
 // the example projects the render tests copy (tmpProject, examples/tobs by default): a change to any other example
 // reaches scene CI and the fast tests, not the render tests
-const RENDER_TESTS = pkg.scripts['test:render'].match(/test\/\S+\.test\.ts/g) ?? [];
+const RENDER_TESTS = testFiles('render');
 const RENDERED = new Set([
   'tobs',
   ...RENDER_TESTS.flatMap((f) => [...fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/tmpProject\('([^']+)'\)/g)].map((m) => m[1])),

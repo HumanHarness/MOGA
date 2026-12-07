@@ -56,7 +56,6 @@ import { bakeAsShown } from './features/bake-preview';
 import { error, info, launching, loadChats, loadProject, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
-import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { unzoom, Zoomed } from './ui/zoom';
@@ -84,6 +83,9 @@ import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
 import { openLinked } from './features/projects';
+import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './features/place';
+import { opensProject } from '../core/place-link.ts';
+import { reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
@@ -380,7 +382,8 @@ async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
   void loadCamera();
-  const id = await Storage.getItem('moga.project').catch(() => null);
+  // a web page's address names its project (features/place.ts), so each browser tab reloads into its own
+  const id = incoming.local ?? (await Storage.getItem('moga.project').catch(() => null));
   // the released app starts its own MOGA when nothing answers (features/engine.ts): the first time it unpacks, so the
   // splash gives way to the lock's "Starting MOGA" while it does, and the project loads once MOGA answers
   const engine = ensureEngine();
@@ -427,6 +430,13 @@ async function start(first: Win) {
     });
   // a link from the site's samples (?open=) goes straight into that project, past the start screen
   if (await first.run(openLinked)) first.run(() => launching.set(false));
+  // then the tab, change and time the address names, and from now on the address follows the window
+  if (opensProject(incoming) && first.run(() => untracked(launching)) === false) {
+    await first.run(() => showPlace(incoming)).catch(() => {});
+    if (!reloaded) first.run(() => offerDesktop(incoming));
+  }
+  addressReady();
+  first.run(followLinks);
   // what is new since the version last seen, over the start screen
   showWhatsNew();
   // then, once on this computer, whether anonymous usage analytics may be sent
