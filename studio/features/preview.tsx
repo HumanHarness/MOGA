@@ -45,6 +45,7 @@ import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
 import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
+import { OthersOnStage } from './presence-stage';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -58,6 +59,7 @@ import {
   copyDiagnosis,
   failed,
   followed,
+  followList,
   hit,
   hovered,
   loadProgress,
@@ -323,10 +325,12 @@ function Outlines(props: { width: number }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const frame = computed(() => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 }));
   const picks = computed(() => picksOf(selection()));
-  const live = computed(() => {
+  // what the stage says it draws now, for this window's picks and the others' (presence-stage.tsx)
+  const all = computed(() => {
     const f = followed();
-    return f && f.key === picksKey(picks()) ? f.boxes : null;
+    return f && f.key === picksKey(followList()) ? f.boxes : null;
   });
+  const live = computed(() => all()?.filter((b) => picks().some((p) => p.layer === b.layer)) ?? null);
   const still = computed(() => {
     const s = selection();
     if (!s) return [];
@@ -360,6 +364,8 @@ function Outlines(props: { width: number }) {
           testID={`picked-box-${b.layer}`}
         />
       ))}
+      {/* where the others on this composition are: their picks outlined in their colour (presence-stage.tsx) */}
+      <OthersOnStage boxes={all()} k={k()} frame={frame()} />
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
         <Box box={b} name={name} icon={elementIcon(name)} strong k={k()} frame={frame()} label={elementLabel(name)} testID={`region-now-${name}`} />

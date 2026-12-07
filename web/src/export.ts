@@ -4,7 +4,8 @@
 // Frame-exact like the desktop render: frame n is painted at n / fps, never at an accumulated time. The approach
 // follows ClipCombo's export (Mediabunny CanvasSource, keyframes every 2 s, backpressure on add).
 import {
-  AudioBufferSource,
+  AudioSample,
+  AudioSampleSource,
   BufferTarget,
   CanvasSource,
   Mp4OutputFormat,
@@ -17,11 +18,13 @@ import {
 } from 'mediabunny';
 import fs from 'node:fs';
 import path from 'node:path';
-import { gainAt, type Sound } from '../../core/types.ts';
+import type { Sound } from '../../core/types.ts';
 import { ENCODE_DEFAULTS, scaleCrop, type Crop, type Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Theme } from './stage.ts';
 import { say } from './words.ts';
+import { hasPage, page } from './page-link.ts';
+import { mixParts, type Mix, type Part } from './audio-mix.ts';
 
 export type ExportOptions = {
   theme?: Theme;
@@ -70,10 +73,9 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const mp4 = o.alpha ? null : await getFirstEncodableVideoCodec(e.codec === 'h265' ? ['hevc', 'avc'] : ['avc'], { width: W, height: H });
     const codec = mp4 ?? (await getFirstEncodableVideoCodec(o.alpha ? ['vp9'] : ['vp9', 'vp8', 'av1'], { width: W, height: H }));
     if (!codec) throw new Error(say('web.export_no_codec'));
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const g = canvas.getContext('2d')!;
+    // the engine worker has no document: its frames are drawn on a canvas of its own
+    const canvas = typeof document === 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
+    const g = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
     const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target: new BufferTarget() });
     const video = new CanvasSource(canvas, {
       codec,
@@ -91,7 +93,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const audioCodec =
       mix && (await getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus', 'vorbis'], { numberOfChannels: 2, sampleRate: mix.sampleRate }));
     const audio =
-      mix && audioCodec ? new AudioBufferSource({ codec: audioCodec, bitrate: (e.audio ?? ENCODE_DEFAULTS[o.draft ? 'draft' : 'final'].audio) * 1000 }) : null;
+      mix && audioCodec ? new AudioSampleSource({ codec: audioCodec, bitrate: (e.audio ?? ENCODE_DEFAULTS[o.draft ? 'draft' : 'final'].audio) * 1000 }) : null;
     if (audio) output.addAudioTrack(audio);
     await output.start();
     for (let k = 0; k < total; k++) {
@@ -108,7 +110,10 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     }
     video.close();
     if (audio && mix) {
-      await audio.add(mix);
+      const data = new Float32Array(mix.channels[0].length * 2);
+      data.set(mix.channels[0], 0);
+      data.set(mix.channels[1], mix.channels[0].length);
+      await audio.add(new AudioSample({ data, format: 'f32-planar', numberOfChannels: 2, sampleRate: mix.sampleRate, timestamp: 0 }));
       audio.close();
     }
     await output.finalize();
@@ -121,41 +126,24 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
 }
 
 /** The sound track (compiled meta.sounds) over [from, from + len) seconds as one stereo buffer: each sound trimmed (in, dur), faded, at its
- * volume and placed at its time, summed without normalising, the filter graph mixSounds gives ffmpeg on the desktop. */
-async function mixSounds(dir: string, sounds: Sound[], from: number, len: number): Promise<AudioBuffer | null> {
-  const rate = 48000;
-  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(len * rate)), rate);
-  let any = false;
+ * volume and placed at its time, summed without normalising, the filter graph mixSounds gives ffmpeg on the desktop.
+ * Web Audio is the page's: the engine worker sends it the sounds' bytes to mix (mixHandlers). */
+async function mixSounds(dir: string, sounds: Sound[], from: number, len: number): Promise<Mix | null> {
+  const parts: Part[] = [];
   for (const s of sounds) {
     const f = path.resolve(dir, s.src.replace(/^\//, ''));
     if (!fs.existsSync(f)) throw new Error(`sound ${s.src} not found`);
     const at = (s.at ?? 0) - from;
-    const skip = (s.in ?? 0) + Math.max(0, -at);
     const dur = Math.max(0, (s.dur ?? Infinity) - Math.max(0, -at));
     if (!(dur > 0) || at >= len) continue;
-    const bytes = fs.readFileSync(f) as Uint8Array;
-    const buf = await ctx.decodeAudioData(bytes.slice().buffer);
-    const play = Math.min(Number.isFinite(dur) ? dur : Infinity, buf.duration - skip, len - Math.max(0, at));
-    if (!(play > 0)) continue;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const gain = ctx.createGain();
-    const t0 = Math.max(0, at);
-    const v = s.gain ? 1 : (s.volume ?? 1);
-    gain.gain.setValueAtTime(s.fadeIn ? 0 : v, t0);
-    if (s.fadeIn) gain.gain.linearRampToValueAtTime(v, t0 + s.fadeIn);
-    if (s.fadeOut && Number.isFinite(dur)) {
-      gain.gain.setValueAtTime(v, t0 + Math.max(0, dur - s.fadeOut));
-      gain.gain.linearRampToValueAtTime(0, t0 + dur);
-    }
-    // a keyframed volume: a second gain that follows its points
-    const env = ctx.createGain();
-    const off = Math.max(0, -at);
-    env.gain.setValueAtTime(s.gain ? gainAt(s, off) : 1, t0);
-    for (const [t, g] of s.gain ?? []) if (t > off) env.gain.linearRampToValueAtTime(g, t0 + t - off);
-    src.connect(env).connect(gain).connect(ctx.destination);
-    src.start(t0, skip, play);
-    any = true;
+    parts.push({ s, bytes: (fs.readFileSync(f) as Uint8Array).slice() });
   }
-  return any ? ctx.startRendering() : null;
+  if (!parts.length) return null;
+  if (typeof OfflineAudioContext === 'undefined' && hasPage())
+    return page().call<Mix | null>(
+      'audio.mix',
+      [parts, from, len],
+      parts.map((p) => p.bytes.buffer as ArrayBuffer),
+    );
+  return mixParts(parts, from, len);
 }

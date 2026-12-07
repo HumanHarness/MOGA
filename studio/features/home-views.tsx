@@ -14,7 +14,7 @@ import { bytes, mine, minePending, ProjectShelves } from './cloud';
 import { HomeCard } from './home';
 import { CardGrid } from './home-cards';
 import { enter } from './home-data';
-import { folderName, homeQuery, homeView, viewFolder, viewOrg } from './home-nav';
+import { folderName, homeQuery, homeView, ownSpace, viewFolder, viewOrg } from './home-nav';
 import { launchNote } from './launch-menus';
 import { MarketPane } from './market';
 import { myOrgs } from './org-data';
@@ -196,8 +196,9 @@ export function HomeMain(props: { d: HomeData }) {
 /** A cloud space's projects: one's own, or an organization's (then 邀请, and what it keeps of its quota). */
 function CloudView(props: { rows: Row<ProjectEntry>[]; org: string | null }) {
   const o = () => (props.org ? myOrgs()?.find((g) => g.id === props.org) : undefined);
-  const spaceOf = () => new Map((mine()?.projects ?? []).map((p) => [p.id, p.space ?? '']));
-  const rows = () => props.rows.filter((r) => r.cloud && spaceOf().get(r.cloud) === (props.org ?? ''));
+  const spaceOf = () => new Map((mine()?.projects ?? []).map((p) => [p.id, p.space]));
+  const rows = () =>
+    props.rows.filter((r) => r.cloud && spaceOf().has(r.cloud) && (props.org ? spaceOf().get(r.cloud) === props.org : ownSpace(spaceOf().get(r.cloud))));
   const line = () => {
     const m = mine();
     const g = o();

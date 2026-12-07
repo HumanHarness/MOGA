@@ -18,6 +18,7 @@ import { bakingRanges } from './bake-buffer';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
 import { VisibilityBadge } from './visibility';
+import { OthersOnBar } from './presence-stage';
 
 /** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
@@ -99,6 +100,8 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           playing={playing()}
         />
         <TrimBar from={from()} to={end()} />
+        {/* where the others on this composition stopped their playheads (presence-stage.tsx) */}
+        <OthersOnBar from={from()} to={end()} width={width()} />
       </View>
       {/* the preview's play bar: what this tab hides or shows alone, floating over its right end, above any row */}
       <If when={props.badge}>

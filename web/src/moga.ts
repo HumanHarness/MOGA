@@ -19,6 +19,7 @@ import { host, resumeLiveSync, setLiveSync, writes } from '../../ops/live-sync.t
 import { setHubUrl } from '../../ops/hub-session.ts';
 import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
+import { registerServiceWorker } from './sw-register.ts';
 
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
@@ -31,12 +32,10 @@ let ctx: Context | null = null;
 const listeners = new Set<() => void>();
 
 /** Starts MOGA in the tab; `step` hears each part begin, for the loading tile's progress line. */
-export async function start(step: (s: 'worker' | 'project') => void = () => {}): Promise<{ fresh: boolean }> {
+export async function start(step: (s: 'worker' | 'project') => void = () => {}, o: { search?: string } = {}): Promise<{ fresh: boolean }> {
   step('worker');
-  if ('serviceWorker' in navigator) {
-    await navigator.serviceWorker.register(import.meta.env.DEV ? '/src/sw.ts' : '/sw.js', { type: 'module', scope: '/' });
-    await navigator.serviceWorker.ready;
-  }
+  // the page registers the service worker; the engine worker (engine-worker.ts) starts after it has
+  if (typeof document !== 'undefined') await registerServiceWorker();
   // projects, provider settings and the library index live in the tab's MOGA home, kept with the project
   process.env.MOGA_HOME = HOME;
   // route every Hub operation, sign-in, org call, cloud save and live sync socket to the build's Hub (and refuse prod
@@ -59,7 +58,7 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}):
   if (!listProjects().some((p) => p.id === idOf(PROJECT))) openProject(PROJECT);
   bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
   // ?room=<id> opens another copy's synced project here (docs/decisions/sync.md); the link is only good to its owner
-  const room = new URLSearchParams(location.search).get('room');
+  const room = new URLSearchParams(o.search ?? location.search).get('room');
   if (room) setLiveSync(PROJECT, true, room).catch((err) => console.warn('[moga] live sync', err));
   return r;
 }
