@@ -59,7 +59,7 @@ export function KeyRow(props: { from: number; to: number }) {
     const dx = inContent(e).pageX - x0;
     // under DRAG_PX it is still a press
     if (!moved && Math.abs(dx) < DRAG_PX) return;
-    if (!moved) closeValue();
+    if (!moved) closeValue(); // held/write: once, the value left open before this drag is written as the drag starts
     moved = true;
     const per = span() / Math.max(1, width());
     const raw = d.t + dx * per;

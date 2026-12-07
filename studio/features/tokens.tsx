@@ -53,32 +53,31 @@ export function sayValue(t: Pick<Token, 'type' | 'value'>) {
 }
 const ms = (v: unknown) => (typeof v === 'number' ? v : Number.parseFloat(String(v)) || 0);
 
-// a value set by a drag or a picker is sent once it rests, as one step of the history
-const waits = new Map<string, ReturnType<typeof setTimeout>>();
+// a value set by a drag or a picker shows at once (held) and is sent once, as one step of the history, when the drag
+// or the picker is let go (put)
 const drafts = scoped<Record<string, Partial<Token>>>({});
+/** A token's value on its way (a number dragged, a colour dragged): shown at once, nothing written. */
+function hold(t: Token, change: Partial<Pick<Token, 'value' | 'dark'>>) {
+  drafts.update((d) => ({ ...d, [t.ref]: { ...d[t.ref], ...change } }));
+}
+/** Writes a token's value, once, with what was held on it. */
 function put(t: Token, change: Partial<Pick<Token, 'value' | 'dark'>>) {
   const w = here();
-  drafts.update((d) => ({ ...d, [t.ref]: { ...d[t.ref], ...change } }));
-  clearTimeout(waits.get(t.ref));
-  waits.set(
-    t.ref,
-    setTimeout(() => {
-      const d = drafts.of(w)()[t.ref] ?? {};
-      // a colour is sent light and dark together, so setting a kit colour keeps its dark one
-      const input: Record<string, unknown> = { ref: t.ref, value: d.value ?? t.light ?? t.value };
-      if (t.type === 'color' && (d.dark ?? t.dark) !== undefined) input.dark = d.dark ?? t.dark;
-      void op('put_token', input)
-        .then(() => reloadTokens())
-        .finally(() =>
-          w.run(() =>
-            drafts.update((x) => {
-              const { [t.ref]: _, ...rest } = x;
-              return rest;
-            }),
-          ),
-        );
-    }, 400),
-  );
+  hold(t, change);
+  const d = drafts()[t.ref] ?? {};
+  // a colour is sent light and dark together, so setting a kit colour keeps its dark one
+  const input: Record<string, unknown> = { ref: t.ref, value: d.value ?? t.light ?? t.value };
+  if (t.type === 'color' && (d.dark ?? t.dark) !== undefined) input.dark = d.dark ?? t.dark;
+  void op('put_token', input)
+    .then(() => reloadTokens())
+    .finally(() =>
+      w.run(() =>
+        drafts.update((x) => {
+          const { [t.ref]: _, ...rest } = x;
+          return rest;
+        }),
+      ),
+    );
 }
 
 /** The tokens of the composition open (its scheme and theme), with what is being set shown at once. */
@@ -209,7 +208,7 @@ function TokenRow(props: { t: () => Token; index: () => number; count: () => num
           <If when={t().own}>
             <NameField t={t()} />
           </If>
-          <ValueEditor t={t()} onChange={(c) => put(t(), c)} testID={`token-edit-${t().ref}`} />
+          <ValueEditor t={t()} onMove={(c) => hold(t(), c)} onChange={(c) => put(t(), c)} testID={`token-edit-${t().ref}`} />
           <If when={t().own}>
             <Removal t={t()} all={props.all()} />
           </If>
@@ -229,12 +228,11 @@ function Labelled(props: { text: string; children: JSX.Element }) {
   );
 }
 
-/** A token's name as people call it, set as it is typed (and sent once it rests): the id stays what layers use. */
+/** A token's name as people call it, kept as it is typed and sent once, as the field is left or submitted: the id
+ * stays what layers use. */
 function NameField(props: { t: Token }) {
   const name = signal(props.t.name ?? '');
-  let wait: ReturnType<typeof setTimeout> | undefined;
   const send = () => {
-    clearTimeout(wait);
     if (name().trim() === (props.t.name ?? '')) return;
     void op('put_token', { ref: props.t.ref, name: name().trim() }).then(() => reloadTokens());
   };
@@ -242,12 +240,9 @@ function NameField(props: { t: Token }) {
     <Labelled text={tr('tokens.label')}>
       <TextField
         value={name()}
-        onChange={(v) => {
-          name.set(v);
-          clearTimeout(wait);
-          wait = setTimeout(send, 600);
-        }}
+        onChange={(v) => name.set(v)}
         onSubmit={send}
+        onBlur={send}
         label={tr('tokens.label')}
         placeholder={tr('tokens.label_hint')}
         testID={`token-name-${props.t.ref}`}
@@ -259,15 +254,29 @@ function NameField(props: { t: Token }) {
 /** The controls a value of its type is set with: a colour light and dark, a number dragged or typed, a font, a spring. */
 function ValueEditor(props: {
   t: Pick<Token, 'type' | 'value' | 'light' | 'dark'>;
+  /** The value set, once (a drag or a picker let go, a font picked). */
   onChange: (c: { value?: unknown; dark?: unknown }) => void;
+  /** The value while it is dragged: shown, not written. */
+  onMove: (c: { value?: unknown; dark?: unknown }) => void;
   testID: string;
 }) {
   const t = () => props.t;
+  /** A dragged number shows at once and is set once, as it is let go (or typed and left). */
+  const send = (c: { value?: unknown; dark?: unknown }, end: boolean) => (end ? props.onChange(c) : props.onMove(c));
   const label = (text: string) => (
     <Text class="w-16 text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{text}</Text>
   );
-  const number = (v: number, set: (n: number) => void, o: { min: number; max: number; step: number }, id: string) => (
-    <NumberField value={v} min={o.min} max={o.max} step={o.step} onChange={set} label={id} testID={`${props.testID}-${id}`} />
+  const number = (v: number, set: (n: number, end: boolean) => void, o: { min: number; max: number; step: number }, id: string) => (
+    <NumberField
+      value={v}
+      min={o.min}
+      max={o.max}
+      step={o.step}
+      onChange={(n) => set(n, false)}
+      onEnd={(n) => set(n, true)}
+      label={id}
+      testID={`${props.testID}-${id}`}
+    />
   );
   if (t().type === 'color') {
     const light = () => String(t().light ?? t().value);
@@ -319,14 +328,14 @@ function ValueEditor(props: {
     );
   if (t().type === 'spring') {
     const s = () => (t().value ?? {}) as { stiffness?: number; damping?: number };
-    const set = (k: 'stiffness' | 'dampingRatio', n: number) =>
-      props.onChange({ value: { stiffness: s().stiffness ?? 300, dampingRatio: s().damping ?? 0.9, [k]: n } });
+    const set = (k: 'stiffness' | 'dampingRatio', n: number, end: boolean) =>
+      send({ value: { stiffness: s().stiffness ?? 300, dampingRatio: s().damping ?? 0.9, [k]: n } }, end);
     return (
       <View class="flex-row flex-wrap items-center gap-(--space-3)">
         {label(tr('tokens.stiffness'))}
-        {number(s().stiffness ?? 300, (n) => set('stiffness', n), { min: 1, max: 5000, step: 10 }, 'stiffness')}
+        {number(s().stiffness ?? 300, (n, end) => set('stiffness', n, end), { min: 1, max: 5000, step: 10 }, 'stiffness')}
         {label(tr('tokens.damping'))}
-        {number(s().damping ?? 0.9, (n) => set('dampingRatio', n), { min: 0.05, max: 3, step: 0.05 }, 'damping')}
+        {number(s().damping ?? 0.9, (n, end) => set('dampingRatio', n, end), { min: 0.05, max: 3, step: 0.05 }, 'damping')}
       </View>
     );
   }
@@ -337,7 +346,7 @@ function ValueEditor(props: {
         {[0, 1, 2, 3].map((i) =>
           number(
             c()[i] ?? 0,
-            (n) => props.onChange({ value: c().map((x, j) => (j === i ? n : x)) }),
+            (n, end) => send({ value: c().map((x, j) => (j === i ? n : x)) }, end),
             { min: i % 2 ? -2 : 0, max: i % 2 ? 3 : 1, step: 0.01 },
             `p${i}`,
           ),
@@ -353,7 +362,7 @@ function ValueEditor(props: {
       {label(tr('tokens.value'))}
       {number(
         ms(t().value),
-        (n) => props.onChange({ value: duration ? `${n}ms` : n }),
+        (n, end) => send({ value: duration ? `${n}ms` : n }, end),
         whole ? { min: 0, max: duration ? 10000 : 4000, step: duration ? 10 : 1 } : { min: -1000, max: 1000, step: 0.01 },
         'value',
       )}
@@ -440,6 +449,15 @@ function NewToken(props: { kind: TokenKind; value?: unknown; type?: string; onDo
   const label = signal('');
   const error = signal('');
   const id = props.testID ?? 'token-new';
+  /** The value being made: kept here, as it is dragged and as it is let go, and written only by 新建. */
+  const keep = (c: { value?: unknown; dark?: unknown }) => {
+    if ('value' in c) value.set(c.value);
+    if ('dark' in c) dark.set(c.dark);
+    if (type() === 'spring' && c.value && typeof c.value === 'object') {
+      const s = c.value as { stiffness: number; dampingRatio: number };
+      value.set({ stiffness: s.stiffness, damping: s.dampingRatio });
+    }
+  };
   const create = () => {
     const w = here();
     const ref = `{${name()
@@ -495,18 +513,7 @@ function NewToken(props: { kind: TokenKind; value?: unknown; type?: string; onDo
           testID={`${id}-type`}
         />
       </If>
-      <ValueEditor
-        t={{ type: type(), value: value(), light: value(), dark: dark() }}
-        onChange={(c) => {
-          if ('value' in c) value.set(c.value);
-          if ('dark' in c) dark.set(c.dark);
-          if (type() === 'spring' && c.value && typeof c.value === 'object') {
-            const s = c.value as { stiffness: number; dampingRatio: number };
-            value.set({ stiffness: s.stiffness, damping: s.dampingRatio });
-          }
-        }}
-        testID={id}
-      />
+      <ValueEditor t={{ type: type(), value: value(), light: value(), dark: dark() }} onMove={keep} onChange={keep} testID={id} />
       <If when={error()}>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{error()}</Text>
       </If>

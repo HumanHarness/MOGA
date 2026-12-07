@@ -41,6 +41,7 @@ import {
   type Params,
   type Stop,
 } from './params';
+import { tune, untune } from './preview-stage';
 import { iconsOnly, paramsOpen, setTabs } from './tab-layout';
 
 /** The design system's colours a colour value offers, by role, each set as its token so it follows the theme. */
@@ -88,9 +89,16 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
   const v = () => shown(props.p, x());
   const id = () => props.id ?? `param-${x().name}`;
   const label = () => x().label;
-  const set = (n: unknown) => (props.onValue ? props.onValue(n) : setParam(x(), n));
-  /** A value on its way (a slider held, a field typed in): shown at once; set when it ends. */
-  const moving = (n: unknown) => (props.onValue ? props.onValue(n) : draft.set({ ...draft(), [x().name]: n }));
+  /** The value written, once: as a slider or a colour is let go, a field is left, a choice is made. The stage keeps
+   * drawing what was tuned until what was written has loaded, so the old value never shows in between. */
+  const set = (n: unknown) => (props.onValue ? props.onValue(n) : untune(setParam(x(), n)));
+  /** A value on its way (a slider held, a colour dragged, a field typed in): shown at once in its row and on the stage
+   * (tune, once a display frame), nothing written; `set` writes it when it ends. */
+  const moving = (n: unknown) => {
+    if (props.onValue) return props.onValue(n);
+    draft.set({ ...draft(), [x().name]: n });
+    tune(props.p.element, x().prop, n);
+  };
   if (x().type === 'number') {
     const ranged = () => x().min !== undefined && x().max !== undefined;
     const num = () => Number(v()) || 0;
@@ -115,6 +123,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
         color={colorOf(s(), props.composition)}
         title={isToken(s()) ? tokenTitle(s()) : s()}
         presets={colorPresets(props.composition)}
+        onMove={moving}
         onChange={set}
         label={label()}
         testID={`${id()}-color`}
