@@ -122,6 +122,22 @@ _Avoid_: verified (a word for who someone is, not for what MOGA lets them do), w
 A person who runs MOGA Hub: the role org-moga-admin in MOGA's own WorkOS organization. Signed in as themselves, they review uploads, trust people and set plans, and for any one action may act as MOGA (publish under @moga/, take a package down), which the Hub's audit trail records under their name.
 _Avoid_: admin token (MOGA's break-glass key, not a person), superuser, moderator
 
+**Organization** (组织):
+A space several people share on MOGA Hub, its people kept by WorkOS, one owner who pays for it. It opens only once its seats are paid for, by a subscription or a period paid once; a person's own plan never pays for one ([lifecycle](docs/decisions/hub.md#lifecycle)).
+_Avoid_: team (Team is its plan), workspace, group
+
+**Seat** (席位):
+A place in an organization, taken by a member or an open invitation, paid for by the organization's owner; it brings its storage to the organization's pooled space, never to the member's own.
+_Avoid_: license, member (a member takes a seat; a seat can be free)
+
+**Prepaid period** (单次购买):
+A plan paid once for 1, 3 or 12 months and renewed by hand (the way to pay with WeChat Pay), beside the subscription that renews by card; one or the other at a time.
+_Avoid_: one-off subscription, top-up
+
+**Past due** (扣费失败):
+A paid period ended and its charge failed: everyone keeps working, nobody new joins, and 7 days later, unpaid, it is suspended (read only).
+_Avoid_: overdue, frozen, locked
+
 **Auto sync**:
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
 _Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)

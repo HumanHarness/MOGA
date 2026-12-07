@@ -131,13 +131,24 @@ test('an organization: made by its owner, paid by the seat, invitations by WorkO
   assert.equal(made.status, 201);
   const org = made.body.id as string;
   assert.deepEqual(
-    { owner: made.body.owner, seats: made.body.seats, quota: made.body.quota, members: made.body.members.map((m: any) => [m.name, m.role]) },
-    { owner: 'user_ana', seats: 0, quota: 0, members: [['Ana', 'owner']] },
+    {
+      owner: made.body.owner,
+      state: made.body.state,
+      seats: made.body.seats,
+      quota: made.body.quota,
+      checkout: made.body.checkout,
+      members: made.body.members.map((m: any) => [m.name, m.role]),
+    },
+    { owner: 'user_ana', state: 'pending', seats: 0, quota: 0, checkout: null, members: [['Ana', 'owner']] },
   );
-  // none is free: no one is invited until it is on a plan
+  // none is free: it is pending, no one is invited, nothing is kept, until its seats are paid for
   assert.equal((await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'bo@example.com' } })).status, 402);
-  assert.equal((await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 1 })).error, 'team has at least 2 seats');
-  assert.equal((await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 3 })).quota, 150 * 1024 ** 3, 'Team: 50 GB a seat, pooled');
+  // one unpaid organization at a time
+  const second = await ana('/v1/orgs', { body: { name: 'Studio B' } });
+  assert.equal(second.status, 409);
+  assert.match(second.body.error, /waiting to be paid for/);
+  const paid = await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 3 });
+  assert.deepEqual([paid.quota, paid.state], [150 * 1024 ** 3, 'active'], 'Team: 50 GB a seat, pooled; paid, it opens');
   assert.deepEqual(
     (await ana('/v1/me/orgs')).body.orgs.map((o: any) => [o.name, o.role]),
     [['Studio A', 'owner']],

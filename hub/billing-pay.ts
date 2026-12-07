@@ -1,0 +1,312 @@
+// What a person or an organization's owner may buy in Waffo Pancake Test Mode, and the billing routes
+// (docs/decisions/hub.md#billing-test, #lifecycle). One way to pay at a time: a subscription that renews by card, or a
+// period paid once (WeChat Pay too), renewed by hand.
+//   POST /v1/billing/test/checkout { plan, interval | months }   a person's subscription or prepaid period
+//   POST /v1/billing/test/change { plan, interval }              their subscription to another plan
+//   POST /v1/billing/test/cancel                                 it renews no more
+//   POST /v1/billing/test/portal                                 a link into Waffo's customer portal
+//   POST /v1/webhooks/waffo/test                                 billing.ts receiveTestWebhook
+// An organization's checkout is openOrgCheckout, from its routes (orgs.ts). Test-only: 503 unless WAFFO_TEST_MODE.
+import { fail, json, now, type Env, type Who } from './base.ts';
+import { planAsk, type OrgProfile, type PaidPlan } from './space.ts';
+import { whoIs } from './who.ts';
+import { orgStateOf } from './org-life.ts';
+import {
+  CANCEL_PATH,
+  PERSONAL_OFFERS,
+  PREPAID_MONTHS,
+  checkoutConfig,
+  hasActiveLivePlan,
+  lookOf,
+  offer,
+  openCheckout,
+  periodUsd,
+  prepaidUsd,
+  prorateUsd,
+  receiveTestWebhook,
+  skuKey,
+  testAllowedFor,
+  waffo,
+  type CheckoutBody,
+  type CheckoutConfig,
+} from './billing.ts';
+
+const PLAN_RANK: Record<PaidPlan, number> = { plus: 1, pro: 2, studio: 3 };
+
+/** Who is asking for a Test Mode checkout or a change to what they pay: refused unless this Hub and this person may. */
+async function payer(req: Request, env: Env): Promise<{ cfg: CheckoutConfig; who: Who; email: string | null } | Response> {
+  if (req.method !== 'POST') return fail(405, 'method not allowed');
+  const cfg = checkoutConfig(env);
+  if (!cfg || !env.SPACES) return fail(503, 'test billing is not set up on this hub');
+  const who = await whoIs(req, env);
+  if (!who) return fail(401, 'sign in first');
+  if (who.admin) return fail(403, 'test checkout is for a personal account');
+  if (!testAllowedFor(env, who.id)) return fail(403, 'test billing is not enabled for this account');
+  const user = await env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`).bind(who.id).first<{ id: string; email: string | null }>();
+  if (!user) return fail(404, 'no such account');
+  return { cfg, who, email: user.email };
+}
+
+/** POST /v1/billing/test/checkout { plan, interval } a subscription, or { plan, months } a prepaid period (1, 3 or 12
+ * months, sold once: the way to pay with WeChat Pay). One way at a time: a prepaid period is not sold beside a running
+ * subscription, nor a subscription beside a running prepaid period. A higher plan bought during a prepaid period is an
+ * upgrade: the difference for the days left, the end unchanged; a lower one waits for the period to end. */
+async function startTestCheckout(req: Request, env: Env): Promise<Response> {
+  const pay = await payer(req, env);
+  if (pay instanceof Response) return pay;
+  const { cfg, who, email } = pay;
+  const current = await planAsk(env, who.id);
+  if (hasActiveLivePlan(current.plan)) return fail(409, 'this account already has a live plan; test checkout cannot replace it');
+  const body = (await req.json().catch(() => null)) as CheckoutBody | null;
+  if (!body || typeof body !== 'object') return fail(400, 'invalid JSON body');
+  const look = lookOf(body);
+  if ('error' in look) return fail(400, look.error);
+  const plan = body.plan;
+  if (plan !== 'plus' && plan !== 'pro' && plan !== 'studio') return fail(400, 'plan must be plus, pro or studio');
+  const t = now();
+  const sub =
+    current.testSub && current.testSub.status !== 'canceled' && (!current.testSub.periodEnd || current.testSub.periodEnd > t) ? current.testSub : null;
+  const pre = current.prepaid && current.prepaid.until > t ? current.prepaid : null;
+  if (body.months !== undefined) {
+    const months = Number(body.months);
+    if (!(PREPAID_MONTHS as readonly number[]).includes(months)) return fail(400, 'months is 1, 3 or 12');
+    const productId = cfg.products.extra[`onetime_${plan}`];
+    if (!productId) return fail(503, 'prepaid periods are not set up on this hub');
+    if (sub) return fail(409, 'this account renews by itself; cancel it and buy a prepaid period once it ends');
+    if (pre && PLAN_RANK[plan] < PLAN_RANK[pre.plan]) return fail(409, `a lower plan is bought once this ${pre.plan} period ends (${pre.until.slice(0, 10)})`);
+    if (pre && PLAN_RANK[plan] > PLAN_RANK[pre.plan]) {
+      const more = offer(plan).monthly.usd - offer(pre.plan).monthly.usd;
+      return openCheckout(
+        env,
+        cfg,
+        {
+          user: who.id,
+          email,
+          org: null,
+          kind: 'upgrade',
+          plan,
+          interval: null,
+          months: null,
+          seats: null,
+          productId,
+          amountUsd: prorateUsd(more, pre.until, t),
+        },
+        look,
+      );
+    }
+    return openCheckout(
+      env,
+      cfg,
+      { user: who.id, email, org: null, kind: 'prepaid', plan, interval: null, months, seats: null, productId, amountUsd: prepaidUsd(plan, months) },
+      look,
+    );
+  }
+  const interval = body.interval;
+  if (interval !== 'monthly' && interval !== 'yearly') return fail(400, 'interval must be monthly or yearly, or months for a prepaid period');
+  if (pre) return fail(409, `this account is prepaid until ${pre.until.slice(0, 10)}; subscribe once it ends`);
+  if (sub) return fail(409, 'this account already renews by itself; change its plan instead (POST /v1/billing/test/change)');
+  return openCheckout(
+    env,
+    cfg,
+    {
+      user: who.id,
+      email,
+      org: null,
+      kind: 'subscription',
+      plan,
+      interval,
+      months: null,
+      seats: null,
+      productId: cfg.products.bySku[skuKey(plan, interval)],
+      amountUsd: null,
+    },
+    look,
+  );
+}
+
+/** POST /v1/billing/test/change { plan, interval }: moves a person's running subscription to another plan. A higher one
+ * now (Waffo charges the difference for what is left), a lower one from the next period. */
+async function changeTestPlan(req: Request, env: Env): Promise<Response> {
+  const pay = await payer(req, env);
+  if (pay instanceof Response) return pay;
+  const { cfg, who, email } = pay;
+  const body = (await req.json().catch(() => null)) as CheckoutBody | null;
+  if (!body || typeof body !== 'object') return fail(400, 'invalid JSON body');
+  const look = lookOf(body);
+  if ('error' in look) return fail(400, look.error);
+  const { plan, interval } = body;
+  if (plan !== 'plus' && plan !== 'pro' && plan !== 'studio') return fail(400, 'plan must be plus, pro or studio');
+  if (interval !== 'monthly' && interval !== 'yearly') return fail(400, 'interval must be monthly or yearly');
+  const sub = (await planAsk(env, who.id)).testSub;
+  const t = now();
+  if (!sub || sub.status === 'canceled' || (sub.periodEnd && sub.periodEnd <= t)) return fail(409, 'there is no running subscription to change');
+  if (sub.plan === plan && sub.interval === interval) return fail(409, `it is on ${plan} ${interval} already`);
+  const up = PERSONAL_OFFERS[plan].monthly.usd > PERSONAL_OFFERS[sub.plan].monthly.usd;
+  return openCheckout(
+    env,
+    cfg,
+    {
+      user: who.id,
+      email,
+      org: null,
+      kind: 'change',
+      plan,
+      interval,
+      months: null,
+      seats: null,
+      productId: cfg.products.bySku[skuKey(plan, interval)],
+      amountUsd: null,
+      originOrderId: sub.orderId,
+      changeTiming: up ? 'immediate' : 'next_period',
+    },
+    look,
+  );
+}
+
+/** Cancels a subscription order at Waffo: it renews no more and ends with its paid period (Waffo's canceling, then
+ * canceled by its webhook). No refund. */
+export async function cancelOrder(env: Env, orderId: string): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  const cfg = checkoutConfig(env);
+  if (!cfg) return { ok: false, status: 503, message: 'test billing is not set up on this hub' };
+  const r = await waffo(cfg, CANCEL_PATH, { orderId });
+  return r.ok ? { ok: true } : r;
+}
+
+/** POST /v1/billing/test/cancel: stops a person's own subscription renewing; it lasts until its period ends. */
+async function cancelTestPlan(req: Request, env: Env): Promise<Response> {
+  const pay = await payer(req, env);
+  if (pay instanceof Response) return pay;
+  const sub = (await planAsk(env, pay.who.id)).testSub;
+  if (!sub || sub.status === 'canceled' || sub.status === 'canceling') return fail(409, 'there is no renewing subscription to cancel');
+  const r = await cancelOrder(env, sub.orderId);
+  return r.ok ? json({ ok: true, canceling: true, until: sub.periodEnd }, 200, 'no-store') : fail(r.status, r.message);
+}
+
+/** POST /v1/billing/test/portal: a link into Waffo's customer portal for the person who pays (a card changed, a
+ * cancellation taken back, receipts), signed in by their email. It carries a token: sent once, never kept. */
+async function testPortal(req: Request, env: Env): Promise<Response> {
+  const pay = await payer(req, env);
+  if (pay instanceof Response) return pay;
+  if (!pay.email) return fail(409, 'this account has no email for the payment portal');
+  const r = await waffo<{ token?: string; portalUrl?: string }>(pay.cfg, '/v1/actions/auth/issue-session-token', {
+    storeId: pay.cfg.storeId,
+    buyerIdentity: pay.email,
+    purpose: 'portal',
+  });
+  if (!r.ok || !r.data.portalUrl || !r.data.token) return fail(502, 'the payment portal is not available');
+  return json({ portal_url: `${r.data.portalUrl}#token=${r.data.token}` }, 200, 'no-store');
+}
+
+/** What an organization's owner may buy for it now (orgs.ts, org-life.ts): its seats, by subscription or prepaid. */
+export type OrgBuy = { pay?: unknown; interval?: unknown; months?: unknown; seats?: unknown } & CheckoutBody;
+
+/** Opens the checkout that pays for an organization's seats, as its state allows (org-life.ts):
+ *   unpaid or suspended   a subscription { pay: 'subscription', interval, seats } or a prepaid period { pay: 'prepaid',
+ *                         months, seats }; seats at least those taken (members and open invitations), and 1
+ *   paid by subscription  { seats }: more now (Waffo charges the difference for what is left), fewer from the next
+ *                         period; never below those taken
+ *   paid by prepaid       { months, seats? } another period from its end (seats at least those taken), or { seats }
+ *                         more: the added seats for the days left
+ * One way at a time: a prepaid period is not sold beside a running subscription, nor the other way round. */
+export async function openOrgCheckout(env: Env, who: Who, org: { id: string; profile: OrgProfile; taken: number }, body: OrgBuy): Promise<Response> {
+  const cfg = checkoutConfig(env);
+  if (!cfg || !env.SPACES) return fail(503, 'payments are not open on this hub yet; MOGA activates organizations by hand meanwhile');
+  if (!testAllowedFor(env, who.id)) return fail(403, 'test billing is not enabled for this account');
+  const user = await env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(who.id).first<{ email: string | null }>();
+  const email = user?.email ?? null;
+  const look = lookOf(body);
+  if ('error' in look) return fail(400, look.error);
+  const t = now();
+  const state = orgStateOf(org.profile, t);
+  const sub = org.profile.sub ?? null;
+  const seats = body.seats === undefined ? null : Math.floor(Number(body.seats));
+  if (seats !== null && (!Number.isFinite(seats) || seats < 1 || seats > 1000)) return fail(400, 'seats is 1 to 1000');
+  const least = Math.max(1, org.taken);
+  if (seats !== null && seats < least) return fail(409, `${org.taken} seats are taken (members and open invitations); remove someone first`);
+  const base = { user: who.id, email, org: org.id, plan: 'team' as const };
+  const fresh = state === 'pending' || state === 'suspended';
+  if (fresh) {
+    const n = seats ?? least;
+    if (body.pay === 'prepaid' || body.months !== undefined) {
+      const months = Number(body.months ?? 1);
+      if (!(PREPAID_MONTHS as readonly number[]).includes(months)) return fail(400, 'months is 1, 3 or 12');
+      const productId = cfg.products.extra.onetime_team;
+      if (!productId) return fail(503, 'prepaid periods are not set up on this hub');
+      return openCheckout(env, cfg, { ...base, kind: 'prepaid', interval: null, months, seats: n, productId, amountUsd: prepaidUsd('team', months, n) }, look);
+    }
+    const interval = body.interval ?? 'monthly';
+    if (interval !== 'monthly' && interval !== 'yearly') return fail(400, 'interval must be monthly or yearly');
+    const productId = cfg.products.extra[`team_${interval}`];
+    if (!productId) return fail(503, 'Team subscriptions are not set up on this hub');
+    return openCheckout(
+      env,
+      cfg,
+      { ...base, kind: 'subscription', interval, months: null, seats: n, productId, amountUsd: periodUsd('team', interval, n) },
+      look,
+    );
+  }
+  if (!sub) return fail(409, 'MOGA set this organization up by hand; ask MOGA to change its seats');
+  if (sub.pay === 'subscription') {
+    if (body.months !== undefined || body.pay === 'prepaid')
+      return fail(409, 'this organization renews by itself; cancel it and buy a prepaid period once it ends');
+    if (seats === null || seats === sub.seats) return fail(400, `seats: how many it should have (now ${sub.seats})`);
+    if (!sub.orderId) return fail(409, 'its subscription has no order to change yet; try again in a minute');
+    const productId = cfg.products.extra[`team_${sub.interval}`];
+    if (!productId) return fail(503, 'Team subscriptions are not set up on this hub');
+    const more = seats > sub.seats;
+    return openCheckout(
+      env,
+      cfg,
+      {
+        ...base,
+        kind: 'change',
+        interval: sub.interval,
+        months: null,
+        seats,
+        productId,
+        amountUsd: periodUsd('team', sub.interval, seats),
+        originOrderId: sub.orderId,
+        changeTiming: more ? 'immediate' : 'next_period',
+        ...(more && sub.periodEnd
+          ? { changeAmountUsd: prorateUsd((offer('team')[sub.interval].usd / (sub.interval === 'yearly' ? 12 : 1)) * (seats - sub.seats), sub.periodEnd, t) }
+          : {}),
+      },
+      look,
+    );
+  }
+  if (body.pay === 'subscription' || body.interval !== undefined) return fail(409, 'this organization is prepaid; subscribe once its period ends');
+  const productId = cfg.products.extra.onetime_team;
+  if (!productId) return fail(503, 'prepaid periods are not set up on this hub');
+  if (body.months !== undefined) {
+    const months = Number(body.months);
+    if (!(PREPAID_MONTHS as readonly number[]).includes(months)) return fail(400, 'months is 1, 3 or 12');
+    const n = seats ?? Math.max(sub.seats, least);
+    return openCheckout(env, cfg, { ...base, kind: 'prepaid', interval: null, months, seats: n, productId, amountUsd: prepaidUsd('team', months, n) }, look);
+  }
+  if (seats === null || seats <= sub.seats) return fail(400, `seats: more than ${sub.seats} (fewer seats are bought with the next period: months)`);
+  if (!sub.periodEnd || sub.periodEnd <= t) return fail(409, 'its prepaid period is over; buy the next one (months)');
+  return openCheckout(
+    env,
+    cfg,
+    {
+      ...base,
+      kind: 'seats',
+      interval: null,
+      months: null,
+      seats,
+      productId,
+      amountUsd: prorateUsd(offer('team').monthly.usd * (seats - sub.seats), sub.periodEnd, t),
+    },
+    look,
+  );
+}
+
+/** Routes for Waffo Pancake Test Mode billing; null for any other request. */
+export async function billingRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
+  if (u.pathname === '/v1/billing/test/checkout') return startTestCheckout(req, env);
+  if (u.pathname === '/v1/billing/test/change') return changeTestPlan(req, env);
+  if (u.pathname === '/v1/billing/test/cancel') return cancelTestPlan(req, env);
+  if (u.pathname === '/v1/billing/test/portal') return testPortal(req, env);
+  if (u.pathname === '/v1/webhooks/waffo/test') return receiveTestWebhook(req, env);
+  return null;
+}

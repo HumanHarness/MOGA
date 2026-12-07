@@ -222,6 +222,7 @@ export type ShareView = {
   publisher?: string;
   include: string[];
   allow_copy: boolean;
+  allow_download?: boolean;
   size: number;
   opened: string;
 };

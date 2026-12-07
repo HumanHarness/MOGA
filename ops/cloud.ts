@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, idOf, openProject, type ProjectEntry } from './projects.ts';
+import { home, idOf, openProject, viewIn, type ProjectEntry } from './projects.ts';
 import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
 import { addLater, comesLater } from './media-later.ts';
 import { download, downloadGroup, type Download } from './download.ts';
@@ -274,6 +274,8 @@ export type SaveResult = {
 export async function cloudSave(dir: string, name: string, o: Progress & { force?: boolean; space?: string } = {}): Promise<SaveResult> {
   needAccount('saving to the cloud');
   const d = path.resolve(dir);
+  // a view of someone's public link becomes one's own only through copy_shared, which asks its owner's leave
+  if (viewIn(d)) throw new Error('this project is a view of a public link: copy it into your cloud with copy_shared instead');
   let s = loadState(d);
   if (!s) {
     // space: an organization of theirs keeps it (hub/orgs.ts), else their own
