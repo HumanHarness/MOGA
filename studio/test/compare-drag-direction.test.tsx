@@ -4,10 +4,10 @@
 // Headless (touches at a point): nsh test test/compare-drag-direction.test.tsx, against a freshly seeded demo
 // (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
-import { compareSetting } from './place';
+import { compareSetting, openVersion } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-// a step of the demo's history: it opens in a compare tab
+// a step of the demo's history: it opens in compare mode on the composition's own tab
 const STEP = '结尾 logo 放大到 260，看得清';
 
 for (const colorScheme of ['light', 'dark'] as const)
@@ -22,9 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-frame', { timeout: 20000 });
-    if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.waitFor(`id:history >> text:${STEP}`, { timeout: 10000 });
-    await app.press(`id:history >> text:${STEP}`);
+    await openVersion(app, STEP);
     await app.waitFor('id:compare-side', { timeout: 10000 });
     // the chip of the look picked says its value: how much of 改动后 shows, or where the wipe's line is
     const value = () => Number((app.texts().find((t) => /^\d+%$/.test(t)) ?? 'NaN%').slice(0, -1));

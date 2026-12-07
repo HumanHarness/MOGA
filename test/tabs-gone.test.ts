@@ -37,7 +37,6 @@ test('what an agent deleted is found among the open tabs and pins, once each', (
     { kind: 'asset', name: 'old' },
     { kind: 'reference', name: 'media/ref.mov' },
     { kind: 'doc', name: 'rule:pace' },
-    { kind: 'compare', name: 'abc..now' },
   ] as const;
   assert.deepEqual(missing([...open], { compositions: [{ name: 'teaser' }], assets: ['ctaButton'] }), [
     { kind: 'composition', name: 'gone' },

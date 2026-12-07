@@ -30,3 +30,17 @@ function edited(v: unknown): unknown {
   const { elements, meta: _meta, version: _version, camera: _camera, ...rest } = o;
   return { saved: `${elements.length} elements (get_composition reads it)`, ...rest };
 }
+
+/** A reply said with the edit that finishes the request (toolset.ts REPLY) is written before that edit has made its
+ * version, so it cites it as <mention kind="commit" id="this"/>: here that becomes the version the answer names (a run
+ * of them, first..last, when it made several), or goes when it made none. */
+export function citeMade(said: string, answer: string): string {
+  const THIS = /<mention\s+kind="commit"\s+id="this"\s*\/>/g;
+  if (!THIS.test(said)) return said;
+  const made: string[] = [];
+  // an answer names its last version (commit) and, when it made several, all of them after it (commits): mcp/compact.ts
+  for (const m of answer.matchAll(/"commit":"([^"]+)"(?:,"commits":(\[[^\]]*\]))?/g))
+    for (const id of m[2] ? (JSON.parse(m[2]) as unknown[]) : [m[1]]) if (typeof id === 'string' && !made.includes(id)) made.push(id);
+  const id = made.length > 1 ? `${made[0]}..${made.at(-1)}` : made[0];
+  return said.replace(THIS, id ? `<mention kind="commit" id="${id}"/>` : '').replace(/[ \t]+$/gm, '');
+}

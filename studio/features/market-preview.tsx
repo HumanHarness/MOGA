@@ -1,4 +1,4 @@
-// The market preview tab (素材预览): one tab at most in the preview's tab column, as the compare tab is, showing a MOGA Hub
+// The market preview tab (素材预览): one tab at most in the preview's tab column, showing a MOGA Hub
 // item large before it is imported. Pressing a Marketplace card's 预览 (or its own view's) opens it, or shows another
 // item in the same tab, where it was. A video plays and a sound is heard (market-item-detail.tsx's stages); a picture
 // shows whole; a component or a composition plays on a stage of its own, at its own size, with its default props, from

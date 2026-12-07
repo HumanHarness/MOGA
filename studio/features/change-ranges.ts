@@ -1,4 +1,4 @@
-// Where a compare tab's change plays differently, as the play bar draws it: each unit's stretches (ops/plays.ts, where
+// Where compare mode's change plays differently, as the play bar draws it: each unit's stretches (ops/plays.ts, where
 // its frames differ on the one clock both sides play on) in its status's colour, added green, removed red, changed
 // amber (diff-status.ts DIFF_LOOK). Where the before side is played shifted (lined up by entrance or by the changes),
 // the frames no longer meet on one clock, so each unit falls back to where it is on each side.

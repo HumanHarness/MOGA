@@ -637,7 +637,7 @@ export function PreviewPane() {
             {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts) */}
             <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1" onWheel={aroundWheel(frameWidth, showing)}>
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
-            is the whole film, as the wheel), and a tap plays or pauses, around a compare tab's frames too; a frame keeps its presses */}
+            is the whole film, as the wheel), and a tap plays or pauses, around compare mode's frames too; a frame keeps its presses */}
               <View
                 class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
@@ -676,7 +676,7 @@ export function PreviewPane() {
               </View>
               <If when={showing()}>
                 <View class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)">
-                  {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
+                  {/* compare mode: how the two versions are looked at, over the bar they play on, and going back to before */}
                   <CompareBar end={<RevertButton />} />
                   {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}
                   <View class="flex-row">

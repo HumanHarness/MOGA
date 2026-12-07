@@ -1,5 +1,5 @@
 // Two fingers sideways (or Shift + wheel) anywhere in the preview's body scrub as over the frame: the room around it,
-// the play bar, a note open under it. The frame and a compare tab's frames hear their own wheel first (nsh gives the
+// the play bar, a note open under it. The frame and compare mode's frames hear their own wheel first (nsh gives the
 // wheel to the nearest listener), with the up-and-down and Alt rules too; here only a sideways move counts
 // (wheel-scrub.ts sidewaysScrub), so a mouse wheel up and down stays with what scrolls. A Marketplace item playing in
 // the preview (market-player.tsx) moves its own clock by the same rules: `aroundWheel` on its body, `frameWheel` on

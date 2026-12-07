@@ -1,4 +1,4 @@
-// Opening the market preview tab (market-preview.tsx draws it): one tab at most, as the compare tab is. Pressing 预览 on
+// Opening the market preview tab (market-preview.tsx draws it): one tab at most. Pressing 预览 on
 // a Marketplace card or in an item's own view shows that item there: the tab is opened, or brought to the front showing
 // this item now, where it was. Apart from the tab's drawing, so the cards that open it import nothing of it.
 import { openTab, switchTab, tabs, type Tab } from '../store';
