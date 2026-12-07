@@ -2,7 +2,8 @@
 //   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over MOGA's>",
 //                               forbiddenNames?: placeholder or other brands' names that must never appear (lint copy/product-name),
 //                               references?: videos linked where they already are on disk (not copied), see references.ts
-//                               codebases?: the product's source folders, linked the same way, see codebases.ts }
+//                               codebases?: the product's source folders, linked the same way, see codebases.ts,
+//                               cover?: the composition or the file its cover shows when picked by hand (set_cover) }
 //   media/                    videos and images kept with the project (references, footage)
 //   TASTE.md                  the project's taste: extends a style package (styles/<name>/STYLE.md), see taste.ts
 //   locales/<lang>.json       translations of the readable text: { "source string": "translation" }
@@ -45,7 +46,12 @@ type Config = {
   clipHeight?: number;
   /** Opened from a public link (cloud-share.ts shareOpen): this copy is for viewing, and no operation changes it. */
   view?: ShareView;
+  /** What the project's cover shows when one picked it (set_cover): a composition's frame, or a picture or a video's
+   * frame kept with the project; else project_cover's default (main at 40%). */
+  cover?: CoverChoice;
 };
+/** A cover picked by hand: a composition at t (default 40% of the way through), or a file at t seconds (a video's). */
+export type CoverChoice = { composition: string; t?: number | string } | { media: string; t?: number };
 /** Where a viewed copy came from: the link's token on that Hub, who made it, what it shows besides the work. */
 export type ShareView = {
   hub: string;

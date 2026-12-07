@@ -48,7 +48,7 @@ export const STUDIO_ONLY = new Set(
     'hub_orgs hub_org hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move cloud_share_info cloud_share cloud_unshare cloud_share_reset hub_org_share_policy share_open copy_shared ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // folders they keep projects in and their projects' covers there, a .moga file they open, a bug report they send
-    'read_picture hub_cover indexed_folders index_folder open_pack export_logs rename_project duplicate_project move_project forget_project delete_project project_cover'
+    'read_picture hub_cover indexed_folders index_folder open_pack export_logs rename_project duplicate_project move_project forget_project delete_project project_cover set_cover'
   ).split(' '),
 );
 /** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove
