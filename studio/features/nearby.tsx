@@ -73,6 +73,12 @@ export function cutOf(box: Region, frame: { w: number; h: number }) {
   };
 }
 
+/** A card's width, as PickCard draws it. */
+const cardW = (n: Card) => {
+  const f = { w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 };
+  return cutOf(n.box ?? { x: 0, y: 0, w: f.w, h: f.h }, f).w + 8;
+};
+
 type Card = { scene: string; element: string; box?: Region; text?: string; size?: [number, number] };
 
 /** The cards in one order: what was offered stays where it was, picked or not, and what is new comes after it. */
@@ -113,7 +119,20 @@ function frameStill() {
   return { url, ask, stop };
 }
 
-export function PickRows() {
+/** PROTOTYPE (toolbar resize): the cards dealt into `rows` rows, each to the row that is shortest so far, so the
+ * nearest stay at the left in every row and the rows end about together. */
+export function dealt<T>(cards: T[], width: (c: T) => number, rows: number): T[][] {
+  const out: T[][] = Array.from({ length: Math.max(1, rows) }, () => []);
+  const len = out.map(() => 0);
+  for (const c of cards) {
+    const i = len.indexOf(Math.min(...len));
+    out[i].push(c);
+    len[i] += width(c) + 8;
+  }
+  return out.filter((r, i) => r.length || i === 0);
+}
+
+export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } = {}) {
   const found = signal<Near[]>([]);
   // what the stage says of every element drawn (its box, words, picture size): for the picked ones the row did not offer
   const seen = signal<Record<string, Near>>({});
@@ -188,9 +207,13 @@ export function PickRows() {
     hovered.set(null);
   });
   return (
-    <Scroll horizontal contentClass="flex-row gap-(--space-2)" style={PASS} testID="toolbar-cards">
-      {cards().map((n) => (
-        <PickCard card={n} on={picked().has(n.element)} alone={picks().length < 2} still={still.url()} onPress={() => press(n)} />
+    <Scroll horizontal contentClass="gap-(--space-2)" style={PASS} testID="toolbar-cards">
+      {dealt(cards(), cardW, props.rows ?? 1).map((row, i) => (
+        <View class="flex-row gap-(--space-2)" style={PASS} onLayout={i === 0 ? (e) => props.onRowH?.(e.bounds.size.height) : undefined}>
+          {row.map((n) => (
+            <PickCard card={n} on={picked().has(n.element)} alone={picks().length < 2} still={still.url()} onPress={() => press(n)} />
+          ))}
+        </View>
       ))}
     </Scroll>
   );
