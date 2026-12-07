@@ -89,15 +89,21 @@ export function joinPresence(): () => void {
         send(r);
       } else if (now - at >= BEAT_MS) {
         at = now;
-        send({});
+        // a heartbeat says who and where again, not the state: the server keeps the name (it would fall back to
+        // "Studio") and, after it started again or this window came back from the page cache, has it all again
+        send({ name: r.name, where: r.where });
       }
     });
   const gone = () => said && send({ gone: true });
+  // back from the page cache after it said gone: says it all again on the next tick
+  const back = () => void (said = '');
   const timer = setInterval(tick, SETTLE_MS);
   page.addEventListener?.('pagehide', gone);
+  page.addEventListener?.('pageshow', back);
   return () => {
     clearInterval(timer);
     page.removeEventListener?.('pagehide', gone);
+    page.removeEventListener?.('pageshow', back);
     gone();
   };
 }

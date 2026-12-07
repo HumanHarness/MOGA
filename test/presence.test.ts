@@ -113,3 +113,23 @@ test("an agent's call says where it is: editing at what it names while it runs, 
   ctx.renderer.close();
   studio.renderer.close();
 });
+
+test('calls side by side: while one of its changes runs, an agent stays editing whatever its other calls do (formal/presence EditShown)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-presence-'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'P' }));
+  const ctx = { ...createContext(dir), surface: 'mcp' as const, client: 'claude-code', session: 'sP' };
+  const state = () => (readFiles(dir), participants(dir).find((x) => x.id === 'mcp-sP')?.state);
+  const a = callStarts(ctx, 'set_param', { composition: 'main', element: 'a' }, true);
+  const b = callStarts(ctx, 'set_param', { composition: 'main', element: 'b' }, true);
+  // a read beside them: still editing
+  const read = callStarts(ctx, 'get_composition', { composition: 'main' }, false);
+  assert.equal(state(), 'editing');
+  read();
+  assert.equal(state(), 'editing');
+  // the first change answers while the second runs: still editing; the last one: looking
+  a();
+  assert.equal(state(), 'editing');
+  b();
+  assert.equal(state(), 'looking');
+  ctx.renderer.close();
+});
