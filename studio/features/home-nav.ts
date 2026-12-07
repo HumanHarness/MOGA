@@ -6,6 +6,7 @@
 import { signal } from 'nsh';
 import { op } from '../api';
 import { scoped } from '../scope';
+import { account } from './account';
 
 export type HomeView = 'home' | 'recent' | 'market' | 'elsewhere' | 'cloud' | `folder:${string}` | `org:${string}`;
 
@@ -29,3 +30,7 @@ export const folderName = (dir: string) => dir.split(/[\\/]/).filter(Boolean).po
 export const viewFolder = (v: HomeView) => (v.startsWith('folder:') ? v.slice(7) : null);
 /** The organization a view lists, if it lists one. */
 export const viewOrg = (v: HomeView) => (v.startsWith('org:') ? v.slice(4) : null);
+
+/** Whether a cloud project is in one's own space: the Hub names it by one's account id (older ones by none), an
+ * organization's by the organization's id. */
+export const ownSpace = (space: string | undefined) => !space || space === account()?.id;
