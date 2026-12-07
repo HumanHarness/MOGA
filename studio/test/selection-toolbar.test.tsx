@@ -64,10 +64,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.accessibility('id:toolbar-focus')?.selected).toBe(false);
     await app.clear('id:toolbar-draft');
 
-    // send: Enter does the chosen one (批注 + 引用 + 发送 by default: not pressed here, it would start an agent), Alt+Enter
-    // the other (批注 + 引用: the note waits in the composer as a quote); the menu half chooses, naming both keys
+    // send: the send key does the default (批注: the note is kept, nothing goes to the chat); the menu half makes another
+    // the default, which it marks 默认
     await app.type('id:toolbar-draft', '标题太挤');
-    await app.keyboard.press('alt+enter');
+    await app.keyboard.press('enter');
     await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 5000 });
     await app.press('id:toolbar-send-mode');
     await app.wait(300);

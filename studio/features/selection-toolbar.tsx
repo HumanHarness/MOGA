@@ -10,7 +10,7 @@
 // while hovered or pressed, it stays inside the window and where it was left. On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
-import { cleanup, computed, effect, keymap, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { TOUCH } from '../ui/touch';
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -20,7 +20,7 @@ import { SPRING } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { spot } from '../ui/spot';
 import { TextField } from '../ui/field';
-import { heardKeyboard, sendKeyNow } from '../ui/keyboard';
+import { sendKeyNow } from '../ui/keyboard';
 import { Button as Press } from 'nsh/base';
 import { composition, dimensions, launching, selection, sendKey } from '../store';
 import {
@@ -46,6 +46,7 @@ import {
   writing,
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
+import { clearMentions, mentionField, mentioned, MentionList } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { colorsOf } from './preview-stage';
@@ -67,46 +68,32 @@ const ISLAND = 'bg-primary-container';
 /** Its controls: a finger's size on a touch screen. */
 const SIZE = TOUCH ? 'lg' : 'sm';
 
-/** What the toolbar's send does with the words: 'note' only saves the note, for an agent to read through MCP (inbox,
- * list_notes: the composition, the elements, the moment or stretch, what was said); 'quote' also quotes it in the chat's
- * composer; 'send' also sends the chat's message at once, with every quote gathered there. The chosen one is on Enter
- * and the button's own half; Alt+Enter is send (or quote, when send is chosen). Sending is the default; with quote
- * chosen, note, Enter, note, Enter, a third, Alt+Enter sends all three. Kept on this device. */
+/** What the toolbar's send does with the words: 'note' (the default) only saves the note, for an agent to read through
+ * MCP (inbox, list_notes: the composition, the elements, the moment or stretch, what was said and what it @-mentions);
+ * 'quote' also quotes it in the chat's composer; 'send' also sends the chat's message at once, with every quote gathered
+ * there. The default is the button's own half and the send key (the chat's: Enter, or Ctrl/⌘+Enter, Enter then starting
+ * a line); the menu half makes another the default, marked 默认 there. The others have no key. Kept on this device. */
 type SendMode = SayMode;
 const MODES: SendMode[] = ['note', 'quote', 'send'];
-const SEND_KEY = 'moga.toolbar-send';
-const sendMode = signal<SendMode>('send');
+const SEND_KEY = 'moga.toolbar-say';
+const sendMode = signal<SendMode>('note');
 void Storage.getItem(SEND_KEY).then((v) => MODES.includes(v as SendMode) && sendMode.set(v as SendMode));
 const setSendMode = (v: SendMode) => {
   sendMode.set(v);
   void Storage.setItem(SEND_KEY, v);
 };
-const other = (m: SendMode): SendMode => (m === 'send' ? 'quote' : 'send');
 type Key = Parameters<typeof tr>[0];
 const MODE_LOOK: Record<SendMode, { title: Key; button: Key; icon: 'message-square-plus' | 'quote' | 'send' }> = {
   note: { title: 'toolbar.send_note', button: 'toolbar.send_note_button', icon: 'message-square-plus' },
   quote: { title: 'toolbar.send_quote', button: 'toolbar.send_quote_button', icon: 'quote' },
   send: { title: 'toolbar.send_send', button: 'toolbar.send_send_button', icon: 'send' },
 };
-/** note keeps it; quote keeps it and quotes it in the composer; send also sends it into the open conversation. */
-const say = (m: SendMode) => submit(m);
-// Alt+Enter: the mode not chosen. The field's own Enter may come with it, so that one waits a turn and gives way
-let altAt = 0;
-function onAltEnter() {
-  heardKeyboard();
-  if ((!selection() && !subject()) || !canSubmit()) return;
-  altAt = Date.now();
-  void say(other(sendMode()));
-}
-function onEnter() {
-  setTimeout(() => Date.now() - altAt > 250 && void say(sendMode()), 0);
-}
-const keyName = (k: string) => {
-  try {
-    return keymap.label(k);
-  } catch {
-    return k;
-  }
+/** note keeps it; quote keeps it and quotes it in the composer; send also sends it into the open conversation. What
+ * the words @-mention goes with it. */
+const say = (m: SendMode) => {
+  const mentions = mentioned(draft());
+  clearMentions();
+  return submit(m, mentions);
 };
 
 export function SelectionToolbar() {
@@ -122,7 +109,6 @@ export function SelectionToolbar() {
   const lift = surface(float);
   const toolbarSpot = spot('selection-toolbar');
   const verdict = () => (writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null);
-  cleanup(keymap.bind('alt+enter', onAltEnter, { when: 'always' }));
   // the words outgrow one line of the row they share with send and the thumbs: first the field takes a row of its own
   // (on a spring, unless motion is reduced), and only then does it wrap. Short again, cleared or sent: back to one row
   const oneLine = signal(0); // the field's width while it shares the row
@@ -135,6 +121,9 @@ export function SelectionToolbar() {
     !subject() && elementsOf(selection()).length ? levels().filter((l) => l.key !== 'layer' && l.key !== 'layers') : levels(),
   );
   let words: ViewRef | undefined;
+  // @ in the words: the list of what can be named while an @ is typed before the caret (say-mentions.tsx); the send
+  // key takes a row while it shows, else says it in the default mode
+  const m = mentionField(draft, () => void say(sendMode()));
   effect(() => {
     const w = wantWide();
     if (w === untracked(wide)) return;
@@ -291,13 +280,22 @@ export function SelectionToolbar() {
                   onLayout={(e) => !wide() && oneLine.set(e.bounds.size.width)}
                   tooltip={<Hint>{tr('toolbar.say_hint')}</Hint>}
                 >
+                  <If when={m.choices().length}>
+                    <View class="pb-(--space-2)">
+                      <MentionList m={m} />
+                    </View>
+                  </If>
                   <TextField
                     multiline
                     sendKey={sendKeyNow(sendKey())}
                     value={draft()}
-                    onChange={draft.set}
-                    onSubmit={onEnter}
-                    inputRef={setSayInput}
+                    onChange={m.change}
+                    onSubmit={m.enter}
+                    onSelectionChange={m.caret.set}
+                    inputRef={(r) => {
+                      m.ref(r);
+                      setSayInput(r);
+                    }}
                     label={tr('preview.write_comment')}
                     placeholder={tr('toolbar.say_placeholder')}
                     placeholderOneLine
@@ -319,10 +317,9 @@ export function SelectionToolbar() {
                     onPress={() => void say(sendMode())}
                     items={MODES.map((m) => ({
                       value: m,
-                      title: [tr(MODE_LOOK[m].title), m === sendMode() ? keyName('enter') : m === other(sendMode()) ? keyName('alt+enter') : '']
-                        .filter(Boolean)
-                        .join(' · '),
+                      title: tr(MODE_LOOK[m].title),
                       icon: MODE_LOOK[m].icon,
+                      ...(m === sendMode() ? { badge: tr('toolbar.send_default') } : {}),
                     }))}
                     value={sendMode()}
                     onChange={(v) => setSendMode(v as SendMode)}

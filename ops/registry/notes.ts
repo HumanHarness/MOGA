@@ -30,7 +30,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     name: 'list_notes',
     fr: 'FR7',
     description:
-      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
+      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
     input: {
       type: 'object',
       properties: {
@@ -123,6 +123,12 @@ export const NOTE_OPERATIONS: Operation[] = [
           description: "Scores on the library's dimensions (1 to 5), by dimension id",
         },
         phrases: { type: 'array', items: { type: 'string' }, description: 'Ids of reusable feedback phrases this note uses' },
+        mentions: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            "What else the note points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path>, asset:<name>",
+        },
       },
     },
     run: (ctx, i) => {
@@ -155,6 +161,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         tags: i.tags ?? [],
         ...(i.scores && Object.keys(i.scores).length ? { scores: i.scores } : {}),
         ...(i.phrases?.length ? { phrases: i.phrases } : {}),
+        ...(i.mentions?.length ? { mentions: [...new Set(i.mentions as string[])] } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
         ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
         createdAt: new Date().toISOString(),

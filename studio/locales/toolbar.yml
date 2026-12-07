@@ -54,6 +54,17 @@ toolbar.send_note_button:
   fr: 'Noter'
   pt: 'Anotar'
 
+toolbar.send_default:
+  en: 'Default'
+  zh: '默认'
+  zh-Hant: '預設'
+  ja: 'デフォルト'
+  ko: '기본'
+  es: 'Predeterminado'
+  de: 'Standard'
+  fr: 'Par défaut'
+  pt: 'Padrão'
+
 toolbar.send_quote:
   en: 'Note + quote'
   zh: '批注 + 引用'

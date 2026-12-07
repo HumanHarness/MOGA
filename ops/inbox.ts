@@ -240,6 +240,7 @@ export async function inbox(ctx: Caller, i: { composition?: string; q?: string; 
       ...(e.layer ? { element: e.layer } : {}),
       ...(e.layers?.length ? { elements: e.layers } : {}),
       ...(e.track ? { track: e.track } : {}),
+      ...(e.mentions?.length ? { mentions: e.mentions } : {}),
       note: said(all[0]!),
       status: statusOf(e),
       ...(e.review ? { review: e.review } : {}),

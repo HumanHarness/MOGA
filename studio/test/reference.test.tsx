@@ -32,8 +32,8 @@ test('mark a part of a reference video', async () => {
   await app.screenshot(out('reference-circle'));
   await app.press('id:toolbar-good');
   await app.type('id:toolbar-draft', '@agent 这里卡片进场的节奏可以照着做');
-  // Alt+Enter: a note, quoted in the composer (Enter would also send it)
-  await app.keyboard.press('alt+enter');
+  // Enter: 批注, the default, kept as a note
+  await app.keyboard.press('enter');
   await app.wait(1500);
   await app.screenshot(out('reference-marked'));
 }, 90000);

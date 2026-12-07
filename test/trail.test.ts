@@ -83,3 +83,12 @@ test('handled while its fix waits for a look: the fix is accepted, its verdict a
   assert.equal(n.review, 'accepted');
   assert.ok(n.keep.some((x: any) => x.path.endsWith('/headline/props/y')));
 });
+
+test('a note keeps what its words @-mention, and list_notes and inbox give it', async () => {
+  const n = await run('add_note', { composition: 'teaser', t: 6.6, layer: 'cta', text: '阴影太重，参考 @headline', mentions: ['element:teaser/headline'] });
+  assert.deepEqual(n.mentions, ['element:teaser/headline']);
+  const listed = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === n.id);
+  assert.deepEqual(listed.mentions, ['element:teaser/headline']);
+  const box = await run('inbox', { composition: 'teaser', all: true, peek: true }, agent);
+  assert.deepEqual(box.notes.find((x: any) => x.id === n.id).mentions, ['element:teaser/headline']);
+});
