@@ -16,6 +16,11 @@ const EXPECT = {
   Before: 'Agree violated',
   // before: a copy was named by its socket, and a dropped socket's change on its way was forgotten on hello
   Reconnect: 'Kept or Once violated',
+  // the device limit: two devices may edit at once, a third opens the project and is turned away until one leaves
+  // (its socket drops); never more than two joined, and every other rule still holds
+  Devices: 'pass',
+  // a room that lets every hello in goes past the plan's limit
+  NoLimit: 'DeviceLimit violated',
 };
 
 check(here, 'Room', EXPECT);

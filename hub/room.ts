@@ -53,6 +53,7 @@ import {
   type Files,
   type FromRoom,
   type Origin,
+  type Over,
   type ToRoom,
 } from '../core/sync-patch.ts';
 
@@ -235,7 +236,17 @@ export class RoomCore {
       // where it came from is passed on as the copy said it, for the other copies' histories; the room keeps none of it
       const from = origin(m.from);
       const dropped = m.changes.length - applied.length;
-      const msg: Applied = { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied, ...(from ? { from } : {}), ...(dropped ? { dropped } : {}) };
+      const over = overs(m.over);
+      const msg: Applied = {
+        t: 'applied',
+        rev: this.rev,
+        by: copy,
+        seq: m.seq,
+        changes: applied,
+        ...(from ? { from } : {}),
+        ...(dropped ? { dropped } : {}),
+        ...(over ? { over } : {}),
+      };
       const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
       if (seen) this.seen.set(copy, seen);
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen]);
@@ -316,6 +327,27 @@ function valid(c: unknown): c is Change {
   if (typeof x.file !== 'string' || !PATH.test(x.file)) return false;
   if (!Array.isArray(x.path) || !x.path.every((s) => typeof s === 'string')) return false;
   return 'value' in x || x.del === true || (Array.isArray(x.order) && x.order.every((s) => typeof s === 'string'));
+}
+
+/** The values a change says it set over newer ones (sync.md#offline), checked and passed on as said; at most 500. */
+function overs(v: unknown): Over[] | undefined {
+  if (!Array.isArray(v) || !v.length) return undefined;
+  const ok = v.filter(
+    (o): o is Over =>
+      !!o &&
+      typeof o === 'object' &&
+      typeof o.file === 'string' &&
+      PATH.test(o.file) &&
+      Array.isArray(o.path) &&
+      o.path.every((s: unknown) => typeof s === 'string'),
+  );
+  return ok.slice(0, 500).map((o) => ({
+    file: o.file,
+    path: o.path,
+    ...(o.device && typeof o.device.id === 'string' && typeof o.device.name === 'string'
+      ? { device: { id: o.device.id, name: o.device.name.slice(0, 80) } }
+      : {}),
+  }));
 }
 
 /** A public link's viewer on a socket: its token, the parts its link shows, when it was last checked (ms). */

@@ -44,6 +44,7 @@ import { Clock } from './preview-clock';
 import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
 import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
+import { PresenceStack } from './presence';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -429,6 +430,8 @@ function Toolbar() {
       <If when={composition()}>
         <UsedIn />
       </If>
+      {/* who else is on the project: the other windows and the agents at work (presence.tsx) */}
+      <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
       <PreviewTools on={!!composition() && !still() && !comparing()} />
       {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
