@@ -200,6 +200,8 @@ export const ICONS = [
   'diamond-plus',
   'magnet',
   'spline',
+  'rotate-ccw',
+  'redo-2',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite
  * (studio/features/model-picker.tsx), and the keyframe the playhead is on (studio/features/params.tsx). */

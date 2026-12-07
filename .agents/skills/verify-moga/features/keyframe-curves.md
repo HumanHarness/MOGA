@@ -8,7 +8,7 @@ Every stretch between two keyframes moves on its own ease (`GLOSSARY.md`: Ease, 
 - An audio element's `volume` takes keyframes; the mix (Studio preview, browser export, ffmpeg render) follows the curve. Its other props refuse keyframes.
 - A code element's `param:<name>` props are keyframed like any prop; the page reads them at each time as `MOGA_CODE.params` and `seek(t, params)`. `add_code`'s `params` declares each (type number, color, boolean, text or choice; label, min, max, step, unit, options, default): defaults become `param:` props (`test/ops.test.ts`). `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve for moves inside the code.
 - `set_param` with `t` and `split: true` adds a keyframe at `t` holding the value already there, the motion unchanged: a speed curve or linear stretch is cut exactly in two (`splitBezier`, `splitStop` in `core/params.ts`), a spring or named curve passes its ease to the new stop.
-- Studio, an element's tab with one value's chip pressed: on the play bar's keyframe row a press on a diamond picks it out (the playhead goes there), a second press opens its value with 删除关键帧; held and dragged past 4 px it moves on whole frames, never past its neighbours (`keyDrag`); where the playhead is on no keyframe a hollow diamond adds one (`split`); the delete key takes the picked-out keyframe away (`studio/features/key-edit.ts`, `key-popover.tsx`).
+- Studio, an element's tab with one value's chip pressed: on the play bar's keyframe row a press on a diamond picks it out (the playhead goes there), a second press opens its value, which follows the hand on the stage (slider, field, colour picker; once a display frame, nothing written) and is written once as it closes (✓, a press outside or Escape; no history entry when unchanged), with icon buttons reset · delete · done; held and dragged past 4 px it moves on whole frames, never past its neighbours (`keyDrag`), the stage showing its value where it is held; where the playhead is on no keyframe a hollow diamond adds one (`split`); the delete key takes the picked-out keyframe away (`studio/features/key-edit.ts`, `key-popover.tsx`).
 
 ## How to get to it (user POV)
 
@@ -21,7 +21,7 @@ node cli/moga.ts edit-elements --project <p> --input '{"composition":"t","elemen
 node cli/moga.ts render --project <p> --input '{"composition":"t"}'   # then ffmpeg astats on out/t.mp4 at a few times
 node cli/moga.ts still --project <p> --input '{"composition":"t","t":[0,1.5,3]}'  # a code element drawing its params
 node --test --test-name-pattern "curve|sound's volume" test/ops.test.ts
-node --test test/params.test.ts test/param-looks.test.ts   # split exactness, drag clamp
+node --test test/params.test.ts test/param-looks.test.ts test/value-tune.test.ts   # split exactness, drag clamp, live tune
 cd studio && nsh test --target web test/key-edit.test.tsx   # against a moga serve on 8790
 ```
 

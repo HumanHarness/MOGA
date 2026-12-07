@@ -184,6 +184,8 @@ import diamond from '../icons/diamond.svg';
 import diamondPlus from '../icons/diamond-plus.svg';
 import magnet from '../icons/magnet.svg';
 import spline from '../icons/spline.svg';
+import rotateCcw from '../icons/rotate-ccw.svg';
+import redo2 from '../icons/redo-2.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
 
@@ -373,6 +375,8 @@ export const ICONS = {
   'diamond-plus': diamondPlus,
   magnet: magnet,
   spline: spline,
+  'rotate-ccw': rotateCcw,
+  'redo-2': redo2,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
 };

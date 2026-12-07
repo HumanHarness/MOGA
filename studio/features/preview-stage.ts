@@ -33,6 +33,7 @@ import { heardVolume } from './volume';
 import { holdWhile } from '../background';
 import { heardPace } from './bake-preview';
 import { stall, stallAt } from './bake-buffer';
+import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
@@ -83,6 +84,63 @@ const HEAD_MS = 1000 / 15;
 export const post = (m: object) => {
   if (!comparing()) st().web?.postMessage(JSON.stringify(m));
 };
+
+/** Values tuned by hand and not yet written, by element and prop: the stage draws them in place of the document's own
+ * (the host's `tune`). */
+type Tuned = Record<string, Record<string, unknown>>;
+const frame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
+const tuneOf = perScope(() => ({
+  over: null as Tuned | null,
+  /** What was tuned is written: the next load carries none (until then the stage keeps drawing it). */
+  ends: false,
+  gate: frameGate<Tuned | null>((over) => post({ type: 'tune', tune: over }), frame),
+}));
+const untuneNow = (s: ReturnType<typeof tuneOf>) => {
+  s.over = null;
+  s.ends = false;
+  s.gate.drop();
+  post({ type: 'tune', tune: null });
+};
+/** A value of an element drawn on the stage as tuned, before anything is written: once a display frame at most. */
+export function tune(element: string, prop: string, value: unknown) {
+  const s = tuneOf();
+  s.ends = false;
+  s.over = { [element]: { ...s.over?.[element], [prop]: value } };
+  s.gate.push(s.over);
+}
+/** The stage draws the document's own values again: at once, or, with `written` (the write of what was tuned; false
+ * when it failed), once the stage has loaded what was written, so the old value never shows in between. */
+export function untune(written?: Promise<boolean>) {
+  const s = tuneOf();
+  const over = s.over;
+  if (!over) return;
+  if (!written) return untuneNow(s);
+  const w = here();
+  const r = untracked(revision);
+  void written.then((ok) =>
+    w.run(() => {
+      // tuned again meanwhile: that is what shows now
+      if (s.over !== over) return;
+      const own = st();
+      // the write's reload is already with the stage (it carried this tune): the document now says the same
+      if (!ok || (untracked(revision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
+      s.ends = true;
+      // a write that reloads nothing here (another composition's file) still lets the stage go back to the document
+      setTimeout(() => w.run(() => s.ends && s.over === over && untuneNow(s)), 3000);
+    }),
+  );
+}
+/** What a load carries: the values tuned, or none once what was tuned is written. */
+function tuneForLoad(): Tuned | null {
+  const s = tuneOf();
+  if (s.ends) {
+    s.over = null;
+    s.ends = false;
+    s.gate.drop();
+  }
+  return s.over;
+}
+
 export const ready = scoped(false);
 export const stageHtml = scoped('');
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
@@ -407,7 +465,7 @@ export function load() {
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
-    post(m);
+    post({ ...m, tune: tuneForLoad() });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');

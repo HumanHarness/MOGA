@@ -2,8 +2,13 @@
 // person tunes (an angle with a range, a colour, a size, a switch, a choice) and keyframes its angle at three moments
 // (0, 1.5, 3 s), its size at two (0, 2.5 s) and its opacity at two (0, 1.5 s),
 // then opens that element in its own tab, where the tab column lists its values (params.test.tsx). F7 deletes it again.
-import { keymap } from 'nsh';
+// F8 writes into storage what a test checks without looking at pixels (key-edit.test.tsx): `test.history`, how many
+// entries the history holds, and `test.stage-size`, the size the stage is told to draw the element with at 2.5 s: the
+// value last tuned on it (the `tune` the Studio sent the stage last, on its own or with a load; runtime/props.ts draws
+// it, test/value-tune.test.ts), else the document's keyframe there; then `test.probe`, counted up once both are written.
+import { keymap, Storage } from 'nsh';
 import { op } from '../api';
+import { st } from '../features/preview-stage';
 import { loadProject, openTab } from '../store';
 import '../App';
 
@@ -73,14 +78,50 @@ const DEMO = {
   ],
 };
 
+let probes = 0;
+type Tune = Record<string, Record<string, unknown>> | null;
+/** The values last tuned on the stage, as the Studio sent them; `watched`: the stage's page its sends are read from. */
+let told: Tune = null;
+let watched: unknown = null;
+/** Reads what the Studio sends the stage from now on (each new page once). */
+function watchStage() {
+  const web = st().web;
+  if (!web || web === watched) return;
+  watched = web;
+  const send = web.postMessage.bind(web);
+  web.postMessage = (data: string) => {
+    const m = JSON.parse(data) as { type: string; tune?: Tune };
+    if ((m.type === 'tune' || m.type === 'load') && m.tune !== undefined) told = m.tune;
+    send(data);
+  };
+}
+/** The size the stage is told to draw at 2.5 s: tuned, or the document's keyframe there. */
+async function stageSize(): Promise<unknown> {
+  const tuned = told?.spinner?.['param:size'];
+  if (tuned !== undefined) return tuned;
+  const p = await op<{ params: { name: string; stops?: { t: number; v: unknown }[] }[] }>('element_params', {
+    composition: 'params-demo',
+    element: 'spinner',
+  });
+  return p.params.find((x) => x.name === 'size')?.stops?.find((s) => Math.abs(s.t - 2.5) < 1e-3)?.v;
+}
+
 keymap.bind(
   {
     f6: () =>
       void op('put_composition', { name: 'params-demo', composition: DEMO })
         .then(() => loadProject())
-        .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' })),
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' }))
+        .then(watchStage),
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () => void op('delete_composition', { name: 'params-demo' }).then(() => loadProject()),
+    f8: () => {
+      watchStage();
+      void Promise.all([
+        op<unknown[]>('history', { limit: 500 }).then((h) => Storage.setItem('test.history', String(h.length))),
+        stageSize().then((v) => Storage.setItem('test.stage-size', JSON.stringify(v ?? null))),
+      ]).then(() => Storage.setItem('test.probe', String(++probes)));
+    },
   },
   { when: 'always' },
 );

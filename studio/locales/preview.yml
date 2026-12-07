@@ -661,6 +661,16 @@ preview.time:
   de: 'Zeit'
   fr: 'Temps'
   pt: 'Tempo'
+preview.with_keys:
+  en: '%{label} (%{keys})'
+  zh: '%{label}（%{keys}）'
+  zh-Hant: '%{label}（%{keys}）'
+  ja: '%{label}（%{keys}）'
+  ko: '%{label}(%{keys})'
+  es: '%{label} (%{keys})'
+  de: '%{label} (%{keys})'
+  fr: '%{label} (%{keys})'
+  pt: '%{label} (%{keys})'
 preview.comment_frame_hint:
   en: 'Comment on what this tab shows, as a whole, at this moment (%{keys})'
   zh: '批注这个标签页里的对象（整体），在当前时刻（%{keys}）'
@@ -1691,16 +1701,16 @@ preview.key_new:
   de: 'Neuer Keyframe'
   fr: 'Nouvelle image clé'
   pt: 'Novo quadro-chave'
-preview.key_close:
-  en: 'Close'
-  zh: '关闭'
-  zh-Hant: '關閉'
-  ja: '閉じる'
-  ko: '닫기'
-  es: 'Cerrar'
-  de: 'Schließen'
-  fr: 'Fermer'
-  pt: 'Fechar'
+preview.key_reset:
+  en: 'Back to the value it had'
+  zh: '恢复原来的值'
+  zh-Hant: '恢復原來的值'
+  ja: '元の値に戻す'
+  ko: '원래 값으로 되돌리기'
+  es: 'Volver al valor que tenía'
+  de: 'Zurück zum vorherigen Wert'
+  fr: 'Revenir à la valeur d’avant'
+  pt: 'Voltar ao valor anterior'
 preview.key_delete:
   en: 'Delete keyframe'
   zh: '删除关键帧'
@@ -1711,6 +1721,16 @@ preview.key_delete:
   de: 'Keyframe löschen'
   fr: "Supprimer l'image clé"
   pt: 'Excluir quadro-chave'
+preview.key_delete_confirm:
+  en: 'Press again to delete the keyframe'
+  zh: '再点一次删除关键帧'
+  zh-Hant: '再按一次刪除關鍵影格'
+  ja: 'もう一度押すとキーフレームを削除'
+  ko: '한 번 더 누르면 키프레임 삭제'
+  es: 'Pulsa otra vez para eliminar el fotograma clave'
+  de: 'Erneut drücken, um den Keyframe zu löschen'
+  fr: "Appuyez encore pour supprimer l'image clé"
+  pt: 'Pressione de novo para excluir o quadro-chave'
 preview.key_done:
   en: 'Done'
   zh: '完成'

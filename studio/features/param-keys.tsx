@@ -6,10 +6,10 @@
 // is larger and outlined. A press takes the playhead there; a diamond of the value followed held and dragged sideways
 // (past DRAG_PX; less is a press) moves that keyframe to another moment on a whole frame (set_param, once let go), never
 // past the value's keyframe before or after it, caught by the other keyframes and the playhead while snapping is on,
-// the playhead following it. With a value picked, its keyframes are edited here (key-edit.ts): a press picks one out, a
-// second press opens its value (key-popover.tsx), and a hollow diamond at the playhead adds one there. The
-// magnet (SnapToggle) turns snapping on and off: dragging time on the play bar stops at a keyframe near the pointer
-// (snapTo).
+// the playhead following it and the stage showing the keyframe's value there as it goes (tune). With a value picked,
+// its keyframes are edited here (key-edit.ts): a press picks one out, a second press opens its value (key-popover.tsx),
+// and a hollow diamond at the playhead adds one there. The magnet (SnapToggle) turns snapping on and off: dragging
+// time on the play bar stops at a keyframe near the pointer (snapTo).
 import { signal, View, type GestureResponderEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -20,8 +20,9 @@ import { Icon } from '../ui/icon';
 import { PARAM_LOOK } from '../ui/param-look';
 import { inContent } from '../ui/zoom';
 import { seek } from './feedback';
-import { addGhost, focusMoved, focusedKey, ghost, pressKey, valueOpen } from './key-edit';
+import { addGhost, closeValue, focusMoved, focusedKey, ghost, pressKey } from './key-edit';
 import { KeyPopover } from './key-popover';
+import { tune, untune } from './preview-stage';
 import { DRAG_PX, keyDrag, type RowKey } from './param-looks';
 import { filtered, frameOf, lookOf, marks, moveStop, params, row, setParamsView, shown as valueOf, snapping, snapTo } from './params';
 
@@ -58,15 +59,19 @@ export function KeyRow(props: { from: number; to: number }) {
     const dx = inContent(e).pageX - x0;
     // under DRAG_PX it is still a press
     if (!moved && Math.abs(dx) < DRAG_PX) return;
-    if (!moved) valueOpen.set(null);
+    if (!moved) closeValue();
     moved = true;
     const per = span() / Math.max(1, width());
     const raw = d.t + dx * per;
     const caught = snapping() && Math.abs(raw - playhead()) <= SNAP_PX * per ? playhead() : snapTo(raw, SNAP_PX * per, d.t);
-    const ts = p.params.find((x) => x.name === d.name)?.stops?.map((s) => p.start + s.t) ?? [];
+    const x = p.params.find((v) => v.name === d.name);
+    const ts = x?.stops?.map((s) => p.start + s.t) ?? [];
     const to = keyDrag(ts, d.t, caught, p.fps, p.start, p.end);
     drag.set({ ...d, to });
     playhead.set(to);
+    // the stage shows the keyframe where it is held: its value at the playhead, before anything is written
+    const held = x?.stops?.find((s) => frameOf(p.start + s.t, p.fps) === frameOf(d.t, p.fps));
+    if (x && held) tune(p.element, x.prop, held.v);
   };
   const release = () => {
     const d = drag();
@@ -75,15 +80,20 @@ export function KeyRow(props: { from: number; to: number }) {
     if (!d || !p) return;
     // a press: with the value picked, picks the keyframe out (or opens its value); else takes the playhead there
     if (!moved) return filtered() ? pressKey(d.name, d.t) : seek(d.t);
-    if (frameOf(d.to, p.fps) === frameOf(d.t, p.fps)) return seek(d.t);
-    moveStop(d.name, d.t - p.start, d.to - p.start);
+    if (frameOf(d.to, p.fps) === frameOf(d.t, p.fps)) {
+      untune();
+      return seek(d.t);
+    }
+    untune(moveStop(d.name, d.t - p.start, d.to - p.start));
     seek(d.to);
     if (filtered()) focusMoved(d.name, d.to);
   };
   const cancel = () => {
     const d = drag();
     drag.set(null);
-    if (d && moved) seek(d.t);
+    if (!d || !moved) return;
+    untune();
+    seek(d.t);
   };
   const ghostLabel = () => {
     const g = ghost();

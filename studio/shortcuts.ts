@@ -43,8 +43,9 @@ const frameNow = () => Math.round(playhead() * fps());
 /** Scene starts (and the end), for jumping cut to cut. */
 const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), end()])].sort((a, b) => a - b);
 
-/** Undo or redo the last change to the project, a person's or an agent's, and say which. */
-async function step(name: 'undo' | 'redo') {
+/** Undo or redo the last change to the project, a person's or an agent's, and say which (its keys, and the play
+ * bar's buttons). */
+export async function step(name: 'undo' | 'redo') {
   // showing everything again (visibility.tsx) is the newest step until the project changes
   if (name === 'undo' && undoLook()) return;
   const w = here();

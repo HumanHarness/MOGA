@@ -30,6 +30,7 @@ import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { loadFonts } from './fonts-load.ts';
+import { params, propsOf, tune } from './props.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
@@ -114,12 +115,6 @@ type Theme = 'light' | 'dark';
   };
 
   // a prop as its schema types it ("0.5" from attrs is a number), a token reference as its value in the theme shown
-  /** A code element's "param:<name>" props at this time, by name: what its page reads (MOGA_CODE.params). */
-  function params(p: Record<string, unknown>): Record<string, unknown> {
-    const out: Record<string, unknown> = {};
-    for (const k in p) if (k.startsWith('param:')) out[k.slice(6)] = p[k];
-    return out;
-  }
   function propValue(v: unknown, type: string | undefined, C: Compiled): unknown {
     if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, C.tokens, theme) ?? v;
     if (type === 'number') return typeof v === 'number' ? v : Number(v);
@@ -727,7 +722,7 @@ type Theme = 'light' | 'dark';
         // hideScene): out of the page, and a text or a shape not even built (runtime/window-dom.ts)
         const own = t - l.start;
         const live = layerLive(l, scene, t);
-        const p = live ? onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme)) : null;
+        const p = live ? onCard(l, propsOf(l, own, C, theme), scene.layers, (m) => propsOf(m, t - m.start, C, theme)) : null;
         if (!p || (l.type !== 'code' && (p.opacity <= 0.001 || p.scale <= 0.001))) {
           const e = nodes.get(l.id);
           if (l.type === 'code') e!.style.visibility = 'hidden';
@@ -1012,6 +1007,7 @@ type Theme = 'light' | 'dark';
   window.MOGA = {
     load,
     setTheme,
+    tune,
     play,
     pause,
     scrub,
