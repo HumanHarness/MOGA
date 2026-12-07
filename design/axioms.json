@@ -357,6 +357,7 @@
         "ops/operation.ts",
         "ops/context.ts",
         "ops/presence-agent.ts",
+        "core/clients.ts",
         "ops/item-covers.ts",
         "ops/refs.ts",
         "cli/",

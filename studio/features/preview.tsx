@@ -46,7 +46,7 @@ import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
-import { OthersOnStage } from './presence-stage';
+import { JustChanged, OthersOnStage } from './presence-stage';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -367,6 +367,7 @@ function Outlines(props: { width: number }) {
       ))}
       {/* where the others on this composition are: their picks outlined in their colour (presence-stage.tsx) */}
       <OthersOnStage boxes={all()} k={k()} frame={frame()} />
+      <JustChanged boxes={all()} k={k()} frame={frame()} />
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
         <Box box={b} name={name} icon={elementIcon(name)} strong k={k()} frame={frame()} label={elementLabel(name)} testID={`region-now-${name}`} />
