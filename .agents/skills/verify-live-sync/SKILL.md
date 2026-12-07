@@ -1,6 +1,6 @@
 ---
 name: verify-live-sync
-description: Model-check and stress-test that every copy of a live-synced project ends with the same project as its room, whatever order edits, answers and dropped sockets come in. Use when a change touches hub/room.ts (RoomCore.receive, Room.webSocketMessage, join), ops/live-copy.ts (flush, receive, applyRemote), or core/sync-patch.ts (diff, apply), or when two devices, people or agents end with different projects.
+description: Model-check and stress-test that every copy of a live-synced project ends with the same project as its room, whatever order edits, answers and dropped sockets come in, and that keyframes edited on several devices at once are never lost. Use when a change touches hub/room.ts (RoomCore.receive, Room.webSocketMessage, join, legacyChanges), ops/live-copy.ts (flush, receive, applyRemote), core/sync-patch.ts (diff, apply, `@<prop>`), how keyframes are written (set_param, edit_elements keyframes, the Studio's keyframe popover) or ops/history.ts apply, or when two devices, people or agents end with different projects or lose keyframes.
 ---
 
 # Verify live sync
@@ -32,6 +32,23 @@ The random test drives the real `RoomCore` and real `LiveSync` copies in tempora
 2. **Two copies adding the first item to an empty list kept only one.** `diff` treated an empty array as one value, so `[] → [a]` and `[] → [b]` were two whole-value sets and the later won. A new scene's first layer, added on two devices at once, lost one. Now an empty array beside an id-keyed one is id-keyed (`#a`, `#b` are added), and clearing a list removes the items it had, not one added meanwhile. Found by the random test (seed 8); `test/sync-patch.test.ts` covers it.
 3. **An undo made before the room answered the change it takes back was lost** (#607). `applyRemote` measured what changed here from the shadow, which does not have this copy's change on its way yet; an undo of that change made the disk equal the shadow again, so nothing looked changed, and the room's answer wrote the change back over the undo with no commit. The next redo then recorded the disk as an edit outside MOGA, which empties the redo side: "nothing to redo". Agreement held (every copy had the delete), so neither check saw it. Now `LiveSync.sent` keeps what the change on its way carries, and what changed here is measured from the shadow with it. `test/live-sync-order.test.ts` (*an undo made while the room has not yet answered…*) fails without it.
 4. **Across a dropped socket the change on its way was forgotten** (sync.md#reconnect). The hello's answer cleared it, so the copy measured what changed here from the room's files alone, whether or not the room had applied the change. An undo of an applied change was lost again. An applied change was sent again over a later change from another copy. A message still on its way on the old socket could land after the copy moved on. Found by `Reconnect.cfg`. Now a copy has an id and numbers its changes. The room keeps the last number it applied per id, says it in the hello's answer (`last`), and then ignores every number up to the hello's. The copy's link is a state machine (`Link`) that keeps the change _unsure_ until that answer. The `test/live-sync-order.test.ts` tests *the socket dropped…* cover this: the undo and `state` ones fail on the code before.
+
+## Keyframes
+
+An element's keyframes (`anim`, segments with a prop and no id) are said per prop (`@<prop>`, [sync.md#keyframes](../../../docs/decisions/sync.md#keyframes)). **Property: no value's keyframes are put back by an edit or undo of another value's, on any device, and every copy still ends the same.**
+
+```
+pnpm verify:keys                                                   # TLA+: formal/keys/Keyframes.tla (about 20 s)
+KEY_SEEDS=200 node --test test/keyframe-sync.test.ts               # the real code, new copies and copies from before
+```
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `Keys.cfg` | the code: three copies editing and undoing two values' keyframes, said per prop | `Agree`, `Kept` hold |
+| `Before.cfg` | every copy says `anim` as one value (the code before, and a copy talking to a room from before) | `Kept` broken: one device keys x while another keys opacity, and the later puts opacity back |
+| `Mixed.cfg` | one copy from before among new ones; the room sends it the whole array (`legacy`) | `Agree` holds |
+
+`Kept` is checked against ghost `want`: per value, what the last change the room applied that meant to edit that value made it. Found on the code before, each reproduced in `test/keyframe-sync.test.ts` (they fail on it): keys on different values of one element at once, an element's first keyframes made on two devices, a value's last keyframe taken away while another device keys, and an undo of a keyframe edit wiping another device's later keyframes (`history.apply` measures with the same `diff`); seed 7 of the seeded test fails too. Not modeled: two edits of one value's keyframes (the later wins, by design); drops and reconnects (`Room.tla`; how a change is said does not change them).
 
 ## Reading a result
 

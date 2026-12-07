@@ -1,18 +1,24 @@
 // Live sync's changes (docs/decisions/sync.md): what a copy changed in a project's files, said per property, so two
 // copies that change different properties, or different elements, never undo each other. A file is a JSON value
 // (`.json`) or its text. An array whose items are all objects with their own `id` (a composition's scenes and layers)
-// is addressed by id, not position: `#<id>` names the item, and its order is a change of its own. Any other array is
-// one value. Pure: the room (hub/room.ts) and every copy (ops/live-sync.ts) apply the same changes the same way.
+// is addressed by id, not position: `#<id>` names the item, and its order is a change of its own. An array whose items
+// are all objects with a `prop` and no `id` (an element's keyframes, `anim`: segments) is addressed per prop: `@<prop>`
+// names that prop's items, in their order, so two copies keying different values of one element keep both
+// (sync.md#keyframes). Any other array is one value. Pure: the room (hub/room.ts) and every copy (ops/live-sync.ts)
+// apply the same changes the same way.
 
-/** A step into a value: an object's key, or `#<id>` for the item with that id in an id-keyed array. */
+/** A step into a value: an object's key, `#<id>` for the item with that id in an id-keyed array, or `@<prop>` for the
+ * items with that prop in a prop-keyed one. */
 export type Seg = string;
 
 export type Change =
   /** Sets the value at path (an empty path is the whole file, which makes it). */
   | { file: string; path: Seg[]; value: unknown }
-  /** Removes the value at path (an empty path removes the file). */
-  | { file: string; path: Seg[]; del: true }
-  /** Puts the items of the id-keyed array at path in this order; items not named keep their order after them. */
+  /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
+   * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). */
+  | { file: string; path: Seg[]; del: true; empty?: true }
+  /** Puts the items of the id-keyed array at path in this order (`@<prop>` names a prop-keyed array's items of that
+   * prop); items not named keep their order after them. */
   | { file: string; path: Seg[]; order: string[] };
 
 /** The project's files: each path (relative to the project) with its value. */
@@ -27,8 +33,17 @@ export type Origin = {
 
 /** What a copy says to its room (hub/room.ts has the whole conversation). */
 export type ToRoom =
-  /** copy: this copy's id for as long as it runs; seq: the last number it gave a change (sync.md#reconnect) */
-  | { t: 'hello'; token?: string; rev?: number; device?: Device; copy?: string; seq?: number }
+  /** copy: this copy's id for as long as it runs; seq: the last number it gave a change (sync.md#reconnect); keys: it
+   * reads changes to a prop-keyed array (`@<prop>`, sync.md#keyframes) */
+  | {
+      t: 'hello';
+      token?: string;
+      rev?: number;
+      device?: Device;
+      copy?: string;
+      seq?: number;
+      keys?: boolean;
+    }
   | { t: 'change'; seq: number; changes: Change[]; from?: Origin }
   | { t: 'resync' }
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
@@ -45,10 +60,24 @@ export type Ask = { id: string; chat: string; home: Device; input: Record<string
  * they changed was removed meanwhile). */
 export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number };
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
- * with its id, sync.md#reconnect). */
+ * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
 export type FromRoom =
-  | { t: 'state'; you: string; rev: number; files: Files; last?: number }
-  | { t: 'catchup'; you: string; rev: number; applied: Applied[]; last?: number }
+  | {
+      t: 'state';
+      you: string;
+      rev: number;
+      files: Files;
+      last?: number;
+      keys?: true;
+    }
+  | {
+      t: 'catchup';
+      you: string;
+      rev: number;
+      applied: Applied[];
+      last?: number;
+      keys?: true;
+    }
   | Applied
   | { t: 'progress'; by: string; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask; online: boolean }
@@ -84,6 +113,18 @@ function idArray(v: unknown): v is Record<string, unknown>[] {
   return true;
 }
 
+/** Whether every item is an object with a `prop` of its own and no `id` (an element's keyframe segments): then each
+ * prop's items are addressed together, `@<prop>`. */
+function propArray(v: unknown): v is Record<string, unknown>[] {
+  return Array.isArray(v) && !!v.length && v.every((x) => isObj(x) && typeof x.prop === 'string' && !('id' in x));
+}
+/** A prop-keyed array's props, in the order each first comes. */
+const propsOf = (v: Record<string, unknown>[]) => [...new Set(v.map((x) => x.prop as string))];
+const itemsOf = (v: Record<string, unknown>[], prop: string) => v.filter((x) => x.prop === prop);
+/** Whether a change names a prop-keyed array's items (`@<prop>`, or `empty`), which a copy from before cannot apply. */
+export const byProp = (c: Change) =>
+  c.path.some((s) => s.startsWith('@')) || ('del' in c && !!c.empty) || ('order' in c && c.order.some((s) => s.startsWith('@')));
+
 export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== typeof b || !a || !b || typeof a !== 'object') return false;
@@ -99,15 +140,35 @@ export function same(a: unknown, b: unknown): boolean {
 
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 
+/** How changes are said: keys false says a prop-keyed array as one value, as before (to a room from before, which
+ * cannot apply `@<prop>`). */
+export type DiffOptions = { keys?: boolean };
+
 /** What turns `a` into `b` in one file. `undefined` is a file that does not exist. */
-export function diff(file: string, a: unknown, b: unknown, path: Seg[] = []): Change[] {
+export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: DiffOptions = {}): Change[] {
   if (same(a, b)) return [];
   if (b === undefined) return [{ file, path, del: true }];
   if (isObj(a) && isObj(b) && !isBytes(a) && !isBytes(b)) {
     const out: Change[] = [];
-    for (const k of Object.keys(a)) if (!Object.hasOwn(b, k)) out.push({ file, path: [...path, k], del: true });
-    for (const k of Object.keys(b)) out.push(...diff(file, a[k], b[k], [...path, k]));
+    for (const k of Object.keys(a))
+      if (!Object.hasOwn(b, k))
+        // a prop-keyed array removed (an element's last keyframe taken away): its props' items, then the array only if
+        // nothing is left in it, so another copy's keyframes added meanwhile stay
+        out.push(...(o.keys !== false && propArray(a[k]) ? byProps(file, a[k], [], [...path, k], true) : [{ file, path: [...path, k], del: true as const }]));
+    for (const k of Object.keys(b)) out.push(...diff(file, a[k], b[k], [...path, k], o));
     return out;
+  }
+  // a prop-keyed array (an element's keyframes), or one made or emptied (an element's first keyframe, or its last
+  // taken away): each prop's items set or removed, and their order when it changed. Said so only when that gives
+  // exactly b (each prop's items together); else as one value
+  if (o.keys !== false && path.length && (propArray(b) || (isEmpty(b) && propArray(a))) && (propArray(a) || a === undefined || isEmpty(a))) {
+    const out = byProps(file, (a ?? []) as Record<string, unknown>[], b as Record<string, unknown>[], path, false);
+    const files: Files = { [file]: {} };
+    let holder = files[file] as Record<string, unknown>;
+    for (const seg of path.slice(0, -1)) holder = holder[seg] = {};
+    if (a !== undefined) holder[path.at(-1)!] = clone(a);
+    const got = () => path.reduce<unknown>((v, s) => (v as Record<string, unknown>)?.[s], files[file]);
+    if (applyAll(files, out).length === out.length && same(got(), b)) return out;
   }
   // an empty array beside an id-keyed one is id-keyed too: two copies adding the first item to an empty list (a new
   // scene's first layer) each add theirs, and clearing a list removes the items it had, not one added meanwhile
@@ -119,7 +180,7 @@ export function diff(file: string, a: unknown, b: unknown, path: Seg[] = []): Ch
     for (const id of before.keys()) if (!kept.has(id)) out.push({ file, path: [...path, `#${id}`], del: true });
     for (const x of b as Record<string, unknown>[]) {
       const id = x.id as string;
-      out.push(...(before.has(id) ? diff(file, before.get(id), x, [...path, `#${id}`]) : [{ file, path: [...path, `#${id}`], value: clone(x) }]));
+      out.push(...(before.has(id) ? diff(file, before.get(id), x, [...path, `#${id}`], o) : [{ file, path: [...path, `#${id}`], value: clone(x) }]));
     }
     // where the items would be once removed and added (new ones at the end): when that is not b's order, say so
     const would = [...[...before.keys()].filter((id) => kept.has(id)), ...after.filter((id) => !before.has(id))];
@@ -129,14 +190,50 @@ export function diff(file: string, a: unknown, b: unknown, path: Seg[] = []): Ch
   return [{ file, path, value: clone(b) }];
 }
 
+/** A prop-keyed array's changes from a to b: each prop's items removed or set, then the props' order when it is not
+ * where they would be (kept ones as they were, new ones at the end); gone: the array goes too when nothing is left. */
+function byProps(file: string, a: Record<string, unknown>[], b: Record<string, unknown>[], path: Seg[], gone: boolean): Change[] {
+  const out: Change[] = [];
+  const before = propsOf(a);
+  const after = propsOf(b);
+  const kept = new Set(after);
+  for (const p of before) if (!kept.has(p)) out.push({ file, path: [...path, `@${p}`], del: true });
+  for (const p of after) {
+    const items = itemsOf(b, p);
+    if (!same(itemsOf(a, p), items)) out.push({ file, path: [...path, `@${p}`], value: clone(items) });
+  }
+  if (gone) out.push({ file, path, del: true, empty: true });
+  else {
+    const would = [...before.filter((p) => kept.has(p)), ...after.filter((p) => !before.includes(p))];
+    if (would.some((p, i) => p !== after[i])) out.push({ file, path, order: after.map((p) => `@${p}`) });
+  }
+  return out;
+}
+
 /** Every change from one set of files to another (only the paths named in `only`, when given). */
-export function diffFiles(a: Files, b: Files, only?: Iterable<string>): Change[] {
+export function diffFiles(a: Files, b: Files, only?: Iterable<string>, o: DiffOptions = {}): Change[] {
   const paths = only ? new Set(only) : new Set([...Object.keys(a), ...Object.keys(b)]);
-  return [...paths].sort().flatMap((p) => diff(p, a[p], b[p]));
+  return [...paths].sort().flatMap((p) => diff(p, a[p], b[p], [], o));
 }
 
 /** The holder of `seg` and how to read, write and remove it there; null when the holder is missing. */
 function slot(holder: unknown, seg: Seg) {
+  if (seg.startsWith('@') && Array.isArray(holder)) {
+    // a prop's items: set in place of the first it had (at the end when it had none), removed all
+    const prop = seg.slice(1);
+    const has = (x: unknown) => isObj(x) && x.prop === prop && !('id' in x);
+    return {
+      get: () => (holder.some(has) ? holder.filter(has) : undefined),
+      set: (v: unknown) => {
+        const at = holder.findIndex(has);
+        const rest = holder.filter((x) => !has(x));
+        const items = Array.isArray(v) ? v : [v];
+        const i = at < 0 ? rest.length : holder.slice(0, at).filter((x) => !has(x)).length;
+        holder.splice(0, holder.length, ...rest.slice(0, i), ...items, ...rest.slice(i));
+      },
+      del: () => holder.splice(0, holder.length, ...holder.filter((x) => !has(x))),
+    };
+  }
   if (seg.startsWith('#') && Array.isArray(holder)) {
     const id = seg.slice(1);
     const i = holder.findIndex((x) => isObj(x) && x.id === id);
@@ -166,18 +263,30 @@ export function apply(files: Files, c: Change): boolean {
   }
   let holder: unknown = files[c.file];
   if (holder === undefined) return false;
-  for (const seg of c.path.slice(0, -1)) {
+  const last = c.path.at(-1)!;
+  for (const [i, seg] of c.path.slice(0, -1).entries()) {
     const s = slot(holder, seg);
-    holder = s?.get();
+    let next = s?.get();
+    // a prop's items set in a prop-keyed array not there yet (an element's first keyframe): the array is made, in an
+    // element that is there
+    if (next === undefined && s && isObj(holder) && i === c.path.length - 2 && last.startsWith('@') && 'value' in c && propArray(c.value)) s.set((next = []));
+    holder = next;
     if (holder === undefined || holder === null || typeof holder !== 'object') return false;
   }
-  const last = c.path.at(-1)!;
+  if ('del' in c && c.empty) {
+    // removes the array only when nothing is left in it
+    const s = slot(holder, last);
+    const v = s?.get();
+    if (Array.isArray(v) && !v.length) s!.del();
+    return true;
+  }
   if ('order' in c) {
     const s = slot(holder, last);
     const arr = s?.get();
     if (!Array.isArray(arr)) return false;
     const rank = new Map(c.order.map((id, i) => [id, i]));
-    const at = (x: unknown) => rank.get(isObj(x) ? (x.id as string) : '') ?? Infinity;
+    const key = (x: Record<string, unknown>) => (typeof x.id === 'string' ? x.id : typeof x.prop === 'string' ? `@${x.prop}` : '');
+    const at = (x: unknown) => rank.get(isObj(x) ? key(x) : '') ?? Infinity;
     const sorted = arr.map((x, i) => [x, i] as const).sort((p, q) => at(p[0]) - at(q[0]) || p[1] - q[1]);
     s!.set(sorted.map(([x]) => x));
     return true;

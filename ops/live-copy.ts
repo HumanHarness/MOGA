@@ -133,6 +133,7 @@ export class LiveSync {
   private link: Link = { s: 'connecting' };
   /** This copy's name in the room. */
   private you = '';
+  /** The room takes keyframes per prop (`@<prop>`, sync.md#keyframes), as its hello's answer said. */ private keys = false;
   /** Files written here since the room last agreed with them. */
   private dirty = new Set<string>();
   /** True while this copy writes what the room sent, so those writes are not sent back. */
@@ -367,7 +368,7 @@ export class LiveSync {
     if (!ready.length) return;
     const out = await this.lock(() => {
       const local = this.read(ready);
-      const all = diffFiles(shadow, local, ready);
+      const all = diffFiles(shadow, local, ready, { keys: this.keys });
       for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
       // the documents go ahead of a file's bytes still to upload, so an edit never waits on a large file: the other
       // copies name the file meanwhile and show it coming (its upload's progress); its bytes follow in the next change
@@ -428,7 +429,7 @@ export class LiveSync {
       // a copy that has the project says which revision, and catches up from it; a new one gets the whole project. Its
       // id and last number: the answer says whether the change on its way when the socket dropped was applied
       const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}) };
-      this.send({ t: 'hello', token: this.o.token(), copy: this.id, seq: this.seq, ...has });
+      this.send({ t: 'hello', token: this.o.token(), copy: this.id, seq: this.seq, keys: true, ...has });
     };
     s.onmessage = (e) => {
       let m: FromRoom;
@@ -472,6 +473,7 @@ export class LiveSync {
 
   /** What the room said. */
   private async receive(m: FromRoom) {
+    if (m.t === 'state' || m.t === 'catchup') this.keys = m.keys === true;
     if (m.t === 'error') {
       this.link = move(this.link, { s: 'error' });
       this.error = m.error;

@@ -3,8 +3,9 @@
 // changed (core/sync-patch.ts); the room applies each change in the order it arrives, raises the revision, and sends
 // what it applied to every copy, the sender included (its answer). Two changes to one property: the later wins.
 //
-//   copy → room   { t: 'hello', token, rev?, copy?, seq? }   join, signed in as the project's owner; rev: what it
-//                                                     has; copy: its id while it runs; seq: the last number it gave
+//   copy → room   { t: 'hello', token, rev?, copy?, seq?, keys? }   join, signed in as the project's owner; rev: what
+//                                                     it has; copy: its id while it runs; seq: the last number it
+//                                                     gave; keys: it reads a prop's keyframes changed alone (`@<prop>`)
 //                 { t: 'change', seq, changes }       what this copy changed, numbered by it
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
 //                 { t: 'progress', file, done, total, name? }   a file's bytes on their way to the Hub from device name (passed on, not kept)
@@ -12,9 +13,10 @@
 //                 { t: 'turn', chat, messages }       a turn as it grows (the person's message, the reply so far), from the device running it (passed on)
 //                 { t: 'done', id }                   the home device ran an ask
 //                 { t: 'stop', chat }                 stop the turn running in a chat (passed on to every copy)
-//   room → copy   { t: 'state', you, rev, files, last? }   the whole project (on hello and resync)
-//                 { t: 'catchup', you, rev, applied, last? }   what changed since the rev a copy said it has (on hello)
-//                                                     last: the last of this copy's numbers the room applied
+//   room → copy   { t: 'state', you, rev, files, last?, keys }   the whole project (on hello and resync)
+//                 { t: 'catchup', you, rev, applied, last?, keys }   what changed since the rev a copy said it has (on
+//                                                     hello); last: the last of this copy's numbers the room applied;
+//                                                     keys: the room takes a prop's keyframes changed alone
 //                 { t: 'applied', rev, by, seq, changes, dropped? }   one change applied (by: the copy it came from;
 //                                                     dropped: how many of its changes found what they change gone)
 //                 { t: 'progress', by, file, done, total }   another copy's upload
@@ -29,14 +31,34 @@
 // whether the change it had on its way was applied, and the room ignores any number up to the one the hello said, so a
 // change still on its way on the socket the copy gave up is never applied after it.
 //
+// An element's keyframes (`anim`) are said per prop (`@<prop>`, sync.md#keyframes) by a copy whose hello says `keys`. A
+// copy from before cannot apply that: it hears such a change as the whole array as the room has it after the change
+// (`legacy` beside the message), and a catch-up holding one as the whole project.
+//
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
-import { applyAll, chunksOf, isBytes, type Applied, type Ask, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
+import {
+  applyAll,
+  byProp,
+  chunksOf,
+  isBytes,
+  type Applied,
+  type Ask,
+  type Change,
+  type Files,
+  type FromRoom,
+  type Origin,
+  type ToRoom,
+} from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
 import { deviceRoom, devicesOf } from './plans.ts';
+
+/** What the room says, and to whom ('all', or a copy's name); legacy: the same said to a copy from before, which cannot
+ * read a prop's keyframes changed alone (a hello without `keys`). */
+export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
 
 /** Per copy id: the last number of its changes the room applied or will never apply (a hello said the copy had given
  * it), who the copy signed in as (only they use the id), and when (ms) it was last heard of. */
@@ -103,7 +125,7 @@ export class RoomCore {
    * as when it said hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). `copy` is the
    * copy's name: its socket's on hello, and from then on the `you` the hello's answer said (its id when it gave one;
    * the Durable Object keeps it with the socket too). */
-  receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<{ to: string; msg: FromRoom }[]> {
+  receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<Out[]> {
     // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its
     // own storage (D1, another object): a change that waited there for its media's chunks to be counted would get its
     // revision after one that came later but changed the files first, and every copy would apply the two in the other
@@ -113,7 +135,7 @@ export class RoomCore {
     return run;
   }
 
-  private async answer(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean): Promise<{ to: string; msg: FromRoom }[]> {
+  private async answer(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean): Promise<Out[]> {
     await this.load();
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     if (m.t === 'hello') {
@@ -127,7 +149,7 @@ export class RoomCore {
       // a copy with an id is named by it, unless someone else signed in with it
       const id = typeof m.copy === 'string' && COPY.test(m.copy) && (this.seen.get(m.copy)?.who ?? who.id) === who.id ? m.copy : null;
       const name = id ?? copy;
-      const joined = await this.join(name, m.rev, id ? (this.seen.get(id)?.seq ?? 0) : undefined);
+      const joined = await this.join(name, m.rev, id ? (this.seen.get(id)?.seq ?? 0) : undefined, m.keys === true);
       if (id) {
         // what it answers says the last number applied; then every number the copy gave so far is fenced: a change
         // still on its way on a socket it gave up is never applied now, and the copy measures it again from the answer
@@ -202,7 +224,7 @@ export class RoomCore {
       const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
       if (seen) this.seen.set(copy, seen);
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen]);
-      return [{ to: 'all', msg }];
+      return [{ to: 'all', msg, ...(applied.some(byProp) ? { legacy: { ...msg, changes: legacyChanges(applied, this.files) } } : {}) }];
     }
     return back({ t: 'error', error: 'unknown message' });
   }
@@ -210,23 +232,54 @@ export class RoomCore {
   /** What a copy that says hello gets: the changes since the revision it has when the room still keeps them all (a
    * copy back after a while, the desktop app opening), the whole project otherwise (a new copy, or one too far
    * behind). The room's files are always its newest snapshot, so a new copy never replays history. */
-  private async join(copy: string, rev: number | undefined, last: number | undefined): Promise<FromRoom> {
+  private async join(copy: string, rev: number | undefined, last: number | undefined, keys: boolean): Promise<FromRoom> {
     if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
       const applied = rev === this.rev ? [] : await this.store.since(rev);
-      if (applied && JSON.stringify(applied).length <= MAX_CATCHUP)
-        return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }) };
+      // a copy from before cannot apply a prop's keyframes changed alone: it gets the whole project instead
+      if (applied && JSON.stringify(applied).length <= MAX_CATCHUP && (keys || !applied.some((a) => a.changes.some(byProp))))
+        return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }), keys: true };
     }
     return this.state(copy, last);
   }
 
   /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
   private state(copy: string, last: number | undefined): FromRoom {
-    return { t: 'state', you: copy, rev: this.rev, files: this.files, ...(last === undefined ? {} : { last }) };
+    return { t: 'state', you: copy, rev: this.rev, files: this.files, ...(last === undefined ? {} : { last }), keys: true };
   }
 }
 
+/** Changes a copy from before can apply: each that names a prop-keyed array's items (`@<prop>`) becomes the whole array
+ * as the room's files have it now (just after them), or its removal; the same array said once. */
+export function legacyChanges(changes: Change[], files: Files): Change[] {
+  const out: Change[] = [];
+  const said = new Set<string>();
+  for (const c of changes) {
+    if (!byProp(c)) {
+      out.push(c);
+      continue;
+    }
+    const at = c.path.findIndex((s) => s.startsWith('@'));
+    const path = at < 0 ? c.path : c.path.slice(0, at);
+    const key = JSON.stringify([c.file, path]);
+    if (said.has(key)) continue;
+    said.add(key);
+    const value = valueAt(files[c.file], path);
+    out.push(value === undefined ? { file: c.file, path, del: true } : { file: c.file, path, value: structuredClone(value) });
+  }
+  return out;
+}
+/** The value at path in a file (`#<id>` an item of an id-keyed array). */
+function valueAt(v: unknown, path: string[]): unknown {
+  for (const s of path) {
+    if (Array.isArray(v) && s.startsWith('#')) v = v.find((x) => x && typeof x === 'object' && (x as { id?: unknown }).id === s.slice(1));
+    else if (v && typeof v === 'object' && !Array.isArray(v)) v = (v as Record<string, unknown>)[s];
+    else return undefined;
+  }
+  return v;
+}
+
 /** The name a hello's answer gave the copy (its id, or its socket's), for what it says next; none when turned away. */
-export function joinedAs(out: { msg: FromRoom }[]): string | undefined {
+export function joinedAs(out: Out[]): string | undefined {
   for (const { msg } of out) if (msg.t === 'state' || msg.t === 'catchup') return msg.you;
   return undefined;
 }
@@ -344,7 +397,7 @@ export class Room {
     if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
     const [client, server] = new WebSocketPair();
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null });
+    server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null, keys: false });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
@@ -360,7 +413,8 @@ export class Room {
 
   private async handle(ws: Socket, data: string | ArrayBuffer) {
     // copy: the copy's name the hello's answer said (its id, or this socket's), once it joined
-    const a = ws.deserializeAttachment() as { id: string; who: Who | null; device: string | null; copy?: string | null };
+    // keys: the copy reads a prop's keyframes changed alone (its hello said so)
+    const a = ws.deserializeAttachment() as { id: string; who: Who | null; device: string | null; copy?: string | null; keys?: boolean };
     let m: ToRoom;
     try {
       const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
@@ -372,6 +426,7 @@ export class Room {
     if (m.t === 'hello') {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
       a.device = typeof m.device?.id === 'string' ? m.device.id : null;
+      a.keys = m.keys === true;
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away
       const project = a.who && this.env.DB ? await this.state.storage.get<string>('name') : undefined;
       const owner = project ? (await this.env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner : null;
@@ -404,13 +459,15 @@ export class Room {
       a.copy = joinedAs(out) ?? null;
       ws.serializeAttachment(a);
     }
-    for (const { to, msg } of out) {
+    for (const { to, msg, legacy } of out) {
       const text = JSON.stringify(msg);
-      if (to !== 'all') ws.send(text);
+      const old = legacy ? JSON.stringify(legacy) : text;
+      if (to !== 'all') ws.send(a.keys ? text : old);
       else
         for (const s of this.state.getWebSockets()) {
-          // only copies that joined hear the project's changes
-          if ((s.deserializeAttachment() as { who: Who | null }).who) s.send(text);
+          // only copies that joined hear the project's changes; a copy from before, what it can apply
+          const x = s.deserializeAttachment() as { who: Who | null; keys?: boolean };
+          if (x.who) s.send(x.keys ? text : old);
         }
     }
   }
