@@ -49,6 +49,7 @@ test/feedback-export.test.ts
 test/feedback-share.test.ts
 test/file-paths.test.ts
 test/files.test.ts
+test/film-allow.test.ts
 test/follow-plan.test.ts
 test/footage-cache.test.ts
 test/footage-codec.test.ts
