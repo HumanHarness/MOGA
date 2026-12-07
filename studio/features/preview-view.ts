@@ -1,0 +1,121 @@
+// How the preview's frame is zoomed and panned, and which wheel moves what. Kept free of the UI so the rules can be
+// tested on their own.
+//
+// - At 1× the frame is whole and fits the body (the room above the play bar), as it always has.
+// - Zoomed in, it grows past its box up to the whole body: the part that shows (`mask`) is the frame cut to the body,
+//   level with the frame's top and centred across, and which part shows is the view's `centre`, kept so the frame
+//   always covers the mask. The stage page is laid out at the zoomed size, so what it draws stays sharp (it is DOM,
+//   not a picture), and picking, outlines and marquees keep working in the frame's own pixels.
+// - A touchpad pinch, or Ctrl/⌘ + a wheel (a mouse's notches or a touchpad's two fingers), zooms about the pointer: the
+//   frame point under it stays under it, even as the mask grows from the frame's box to the body.
+// - Zoomed in, two fingers on a touchpad move the picture the way they move, as a page scrolls under them.
+// - Otherwise the wheel keeps its rules (wheel-scrub.ts): two fingers sideways, Shift + wheel or a mouse wheel scrub
+//   time. Shift + wheel scrubs at any zoom, so time is always one gesture away.
+import type { Wheel } from './wheel-scrub.ts';
+import { LINE } from './wheel-scrub.ts';
+
+export type Size = { width: number; height: number };
+export type Point = { x: number; y: number };
+/** How far in (1: the frame fitted to the body) and which frame point is at the middle of what shows (fractions of
+ * the frame's width and height from its top left). */
+export type View = { zoom: number; centre: Point };
+
+export const MIN_ZOOM = 1;
+export const MAX_ZOOM = 8;
+export const WHOLE: View = { zoom: 1, centre: { x: 0.5, y: 0.5 } };
+/** The stops the zoom buttons go through. */
+export const ZOOM_STEPS = [1, 1.5, 2, 3, 4, 6, 8];
+/** How fast a wheel zooms: a mouse notch (three lines of 16 points) is about 1.2×. */
+export const WHEEL_ZOOM = 0.004;
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+export const clampZoom = (z: number) => clamp(Number.isFinite(z) ? z : 1, MIN_ZOOM, MAX_ZOOM);
+export const isZoomed = (v: View) => v.zoom > MIN_ZOOM + 1e-3;
+
+/** The next stop in (+1) or out (−1) from `z`. */
+export function stepZoom(z: number, dir: 1 | -1) {
+  const next = dir > 0 ? ZOOM_STEPS.find((s) => s > z + 1e-3) : [...ZOOM_STEPS].reverse().find((s) => s < z - 1e-3);
+  return next ?? (dir > 0 ? MAX_ZOOM : MIN_ZOOM);
+}
+
+/**
+ * Where things are, in the body's points: `mask`, the box the frame is cut to (its left and top in the body, its size);
+ * `image`, the whole frame at this zoom, its top left in the mask's points; and `view` as kept (its centre moved, where
+ * needed, so the frame covers the mask).
+ */
+export function frame(room: Size, film: Size, view: View) {
+  const a = film.width > 0 && film.height > 0 ? film : { width: 16, height: 9 };
+  const fit = Math.max(0, Math.min(room.width / a.width, room.height / a.height));
+  const zoom = clampZoom(view.zoom);
+  const w = a.width * fit * zoom;
+  const h = a.height * fit * zoom;
+  const mw = Math.floor(Math.min(room.width, w));
+  const mh = Math.floor(Math.min(room.height, h));
+  // the centre may move only as far as keeps the frame over the whole mask
+  const cx = w > mw + 0.5 ? clamp(view.centre.x, mw / 2 / w, 1 - mw / 2 / w) : 0.5;
+  const cy = h > mh + 0.5 ? clamp(view.centre.y, mh / 2 / h, 1 - mh / 2 / h) : 0.5;
+  return {
+    mask: {
+      left: Math.floor((room.width - mw) / 2),
+      top: 0,
+      width: mw,
+      height: mh,
+    },
+    image: { x: mw / 2 - cx * w, y: mh / 2 - cy * h, width: w, height: h },
+    view: { zoom, centre: { x: cx, y: cy } },
+    pannable: w > mw + 0.5 || h > mh + 0.5,
+  };
+}
+
+/** The view at zoom `z`, keeping the frame point under `at` (the body's points) where it is; without `at`, about the
+ * middle of what shows. */
+export function zoomAt(room: Size, film: Size, from: View, z: number, at?: Point): View {
+  const before = frame(room, film, from);
+  const zoom = clampZoom(z);
+  if (!at) return frame(room, film, { zoom, centre: before.view.centre }).view;
+  // the frame point under the pointer
+  const u = (at.x - before.mask.left - before.image.x) / before.image.width;
+  const v = (at.y - before.mask.top - before.image.y) / before.image.height;
+  // at the new size the mask may have grown; put that point under the pointer again
+  const sized = frame(room, film, { zoom, centre: before.view.centre });
+  const centre = {
+    x: u + (sized.mask.left + sized.mask.width / 2 - at.x) / sized.image.width,
+    y: v + (sized.mask.top + sized.mask.height / 2 - at.y) / sized.image.height,
+  };
+  return frame(room, film, { zoom, centre }).view;
+}
+
+/** The view after the picture is moved `dx`, `dy` points on screen: it follows the fingers or the pointer. */
+export function panBy(room: Size, film: Size, from: View, dx: number, dy: number): View {
+  const f = frame(room, film, from);
+  if (!f.pannable) return f.view;
+  const centre = {
+    x: f.view.centre.x - dx / f.image.width,
+    y: f.view.centre.y - dy / f.image.height,
+  };
+  return frame(room, film, { zoom: f.view.zoom, centre }).view;
+}
+
+/** A wheel that also says whether Ctrl or ⌘ is held. */
+export type ZoomWheel = Wheel & {
+  modifiers: Wheel['modifiers'] & { control?: boolean; platform?: boolean };
+};
+
+/** What a wheel over the preview does: zoom by a factor, move the picture by points, or neither (`null`: the wheel's
+ * time rules decide, wheel-scrub.ts). */
+export type WheelMove = { zoom: number } | { pan: Point } | null;
+
+export function previewWheel(e: ZoomWheel, zoomed: boolean): WheelMove {
+  const lines = e.deltaMode === 'lines';
+  if (e.modifiers.control || e.modifiers.platform) {
+    const d = (lines ? LINE : 1) * (e.delta.y || e.delta.x);
+    return d ? { zoom: Math.exp(-d * WHEEL_ZOOM) } : null;
+  }
+  // a touchpad's two fingers move what shows once it is larger than the box; a mouse wheel still scrubs, and Shift
+  // scrubs with either
+  if (zoomed && !lines && !e.modifiers.shift && (e.delta.x || e.delta.y)) return { pan: { x: -e.delta.x, y: -e.delta.y } };
+  return null;
+}
+
+/** The zoom as people read it, against the frame fitted to the body: 100%, 250%. */
+export const zoomText = (zoom: number) => `${Math.round(zoom * 100)}%`;
