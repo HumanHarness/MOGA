@@ -151,7 +151,7 @@ A adds a 10 GB video and keeps working; B is another copy.
 | 11  | B is a browser                                                    | Downloads it only when it plays or exports it, then keeps it.                                                                                                  |
 | 12  | A and B add the same file (same hash)                             | Two entries, one set of bytes: the second upload finds the chunks already there and sends nothing.                                                             |
 | 13  | A and B add different files at the same path                      | The copy whose entry reached the room second renames its own file (`clip-2.mp4`) and syncs the rename. Ids differ, so no reference is confused.                |
-| 14  | The space is full mid-upload                                      | The upload stops; every copy shows the entry as `空间不足`; A keeps its file.                                                                                  |
+| 14  | The space is full                                                 | Refused before the first chunk ([below](#media-quota)); every copy shows `只在 A 上 · 空间不足`, others look at its proxy; A keeps its file.                   |
 | 15  | A download is corrupt                                             | The hash does not match: it is not moved into place and is fetched again.                                                                                      |
 | 16  | An element names a file whose entry is gone                       | Shown as missing (`media_state` `missing`), as today; the history can bring the entry back within 30 days.                                                     |
 
@@ -167,6 +167,27 @@ A media file's state is two machines that move independently, each a fixed set o
 What a person sees comes from the two: 就绪, A 上传中 n%, 等 A 上线, 下载中 n%, 空间不足, 已删除 (可恢复), 出错可重试.
 
 Checked with TLA+ (`docs/models/media-sync/`): B never shows a version other than the one the project names, and until 30 days after a delete the cloud or A still has the bytes. Throwing bytes away as soon as nothing names them, or showing a finished download without checking its version, breaks both.
+
+<a id="media-quota"></a>
+
+### Media: a full space, large files and the browser
+
+Decided 2026-12-07. A file that does not fit in the space is a state every copy names, not a gap: its entry says the bytes are only on A and why, and other copies look at a proxy meanwhile. Checked with TLA+ (`formal/media/`, `pnpm verify:media`; the design in [a doc with the comparison and the UI table](https://claude.ai/artifact/VpoteVficV9WWNDoJS3uRA)).
+
+What was wrong before: the documents went ahead and the bytes stayed behind, refused with 413 and retried every 30 seconds for ever, while other copies showed the file as missing with no reason. A chunk counted only once the room linked it and the room linked without a limit, so one upload of any size went past the quota. The daily sweep could take the first chunks of an upload still sending its last ones, and the room then linked only the chunks it found. The web version held every media file in memory (memfs, a data URL for the preview, a second copy for mediabunny).
+
+- **Reserve, then send.** Before its first chunk a copy reserves the version's size (less the chunks the Hub has) in the space; reservations count in the quota with linked bytes. One that does not fit is refused at once with `{ used, quota, need }`, no chunk sent. A chunk is taken only under its uploader's reservation. A reservation lapses after a day without a chunk; the copy reserves again when back and sends only what the Hub lacks.
+- **A refusal is written on the entry.** `upload: { device, state: "over-quota", need }` goes into the file's index entry and syncs like any property, so every copy shows `只在 A 上 · 空间不足`. The copy reserves again when the quota changes and every 30 seconds; once it fits the entry says uploading again. A person may also keep a file off the cloud (`state: "kept"`): the same state, another reason, no retries.
+- **No link to bytes the cloud lacks.** A reservation holds its chunks in the space before they arrive, so the daily sweep (which deletes only chunks no space holds) leaves an upload in progress alone however long it takes.
+- **Proxies.** The desktop makes a 720p H.264 proxy (about 2.5 Mbps) of a video over 100 MB and uploads it apart from the original, in its own allowance (a tenth of the plan's space; 100 MB on Free), so the proxy goes up even when the original cannot. A device without the original previews from the proxy; renders, exports and an agent's final look read only the original, and say where it is when it is not here. Proxies are not project files and are not in the history.
+- **A copy is dropped only when the cloud has it whole.** The browser's cache (least recently used, within half of `navigator.storage.estimate()`, after asking `persist()`) and a desktop's "free up space" drop a copy only while every chunk of the version the room names is in the cloud and linked. A file only here is never dropped; on the web it is listed as `只在这个浏览器里` until it is up.
+- **The web version reads media from browser storage, not memory.** Bytes stay in OPFS; the service worker answers `/media/` with byte ranges from the stored `File`; mediabunny reads a `BlobSource`; the preview names files by URL, never as data: URLs.
+
+Two machines, each a table (`ops/media-machine.ts`, on `core/machine.ts`): the cloud copy (`local`, `uploading`, `paused`, `over-quota`, `in-cloud`, `deleted`, `purged`) on the entry, and this device's copy (`none`, `downloading`, `paused`, `ready`, `proxy`, `stale`), its own. What a person sees is a function of the pair; `missing` is left for a file whose entry is gone.
+
+**Built so far**: the model. Then, in order: the Hub's reservation, sweep and room checks; the two tables and the refusal on the entry; the web version's media from browser storage; proxies.
+
+Checked: the space never keeps more than its quota (reservations included), the room never names bytes the cloud lacks, a refused upload always says why, the file can always be got back (A has it or the cloud has all of it), no export reads a proxy, and once there is room the file reaches the cloud and B. Each guard turned off breaks one of them (`formal/media/check.mjs`).
 
 <a id="chats"></a>
 
