@@ -155,28 +155,6 @@ export function CloudSyncRow(props: { Row: (p: { title: string; body?: string; c
             testID="cloud-sync-auto"
           />
         </View>
-        <View class="flex-row items-center gap-(--space-4)">
-          <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('cloud.live_all')}</Text>
-          <Switch
-            checked={!!s()?.live}
-            disabled={!account() || busy()}
-            onChange={(live) => act('set_cloud_sync', { live })}
-            label={tr('cloud.live_all')}
-            testID="cloud-live-all"
-          />
-        </View>
-        {s() && !launching() ? (
-          <View class="flex-row items-center gap-(--space-4)">
-            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('cloud.live_project')}</Text>
-            <Switch
-              checked={s()!.liveSync.state !== 'off'}
-              disabled={!account() || busy()}
-              onChange={(on) => act('live_sync', { on })}
-              label={tr('cloud.live_project')}
-              testID="cloud-live-project"
-            />
-          </View>
-        ) : null}
         {s() && !launching() && s()!.liveSync.state === 'off' ? (
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
             <Text

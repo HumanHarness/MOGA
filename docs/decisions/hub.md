@@ -275,6 +275,8 @@ Enforced by: [public links](../../test/hub-shares.test.ts).
 
 Every new account is on Plus for 14 days from its first sign-in, with no card, then on Free; the trial is kept in the person's space (`meta.plan`: plan, until, trial, grants), so `hub_me` says which plan is in effect and until when. Free keeps cloud saves but edits on one device at a time: multi-device editing is what the first paid plan buys.
 
+How it is said to people: local work is free, always; the cloud is what is paid for, because it runs on MOGA's infrastructure. Free keeps projects in the cloud and edits each on one device at a time; a paid plan buys editing on several devices at once (another computer, a phone's browser, an agent signed in to the account on another machine) and [public links](#public-shares). The desktop app and the agents it serves through its own MCP are one device.
+
 No organization is free: Team gives 50 GB a seat (at least 2 seats), Enterprise 200 GB a seat (at least 20); its storage is pooled and it may edit on 3 devices a seat. An organization with no plan has no seats, so it can only hold what its owner moves in by hand and cannot invite (402).
 
 Storage add-ons are grants of bytes until a date, stacked on any plan. When a grant or a plan ends, what is over the quota stays readable and deletable but nothing new is kept until it fits; the Hub never deletes it.
