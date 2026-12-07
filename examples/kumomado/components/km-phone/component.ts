@@ -149,7 +149,9 @@ export default class KmPhone extends HTMLElement {
       // slide false: the banner is just there from a (something else brought it in)
       const g = p.slide === false ? (t >= p.a ? 1 : 0) : clamp(spring(t - p.a, 0.8, 0.18), 0, 1.1);
       set(r.note, 'transform', `translateY(${mix(-170, 0, g).toFixed(1)}px)`);
-      set(r.note, 'opacity', p.a < 0 ? '0' : p.slide === false ? clamp((t - p.a) / 0.08).toFixed(3) : clamp((t - p.a) / 0.15).toFixed(3));
+      // d: the banner leaves at once (something else carries it off)
+      const gone = p.d > 0 && t >= p.d;
+      set(r.note, 'opacity', p.a < 0 || gone ? '0' : p.slide === false ? clamp((t - p.a) / 0.08).toFixed(3) : clamp((t - p.a) / 0.15).toFixed(3));
     }
     if (p.screen === 'login') this.drawLogin(t, p);
   }
@@ -297,7 +299,7 @@ const CSS = `
   km-phone .ask { position: absolute; left: 18px; right: 18px; bottom: 26px; height: 54px; border-radius: 27px; background: ${C.card}; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 22px; box-shadow: 0 0 0 1px rgba(255,255,255,.07); }
   km-phone .askp { color: ${C.mute}; font-size: 21px; }
   km-phone .askb { width: 38px; height: 38px; border-radius: 50%; background: ${C.purple}; }
-  km-phone .note { position: absolute; left: 12px; right: 12px; top: 54px; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 26px;
+  km-phone .note { position: absolute; left: 12px; right: 12px; top: 54px; height: 92px; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 26px;
     background: #ffffff; box-shadow: 0 14px 34px -12px rgba(30,30,60,.25), 0 0 0 1px #e3e4ec; }
   km-phone .nicon { width: 44px; height: 44px; flex: none; }
   km-phone .ntext { flex: 1; }

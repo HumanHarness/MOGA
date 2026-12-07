@@ -1,0 +1,12 @@
+{
+  "title": "Morph carrier",
+  "description": "The one shape that carries a cut: an exact picture of the element it leaves, changing shape into an exact picture of the element it becomes.",
+  "properties": {
+    "a": { "type": "string", "default": "", "description": "picture of the element it leaves (a data URL)" },
+    "b": { "type": "string", "default": "", "description": "picture of the element it becomes (a data URL)" },
+    "mix": { "type": "number", "default": 0, "description": "0 shows a, 1 shows b" },
+    "radius": { "type": "number", "default": 0, "description": "corner radius, px" },
+    "fill": { "type": "string", "default": "#ffffff", "description": "colour behind the pictures" }
+  },
+  "x-moga-preview": { "attrs": { "mix": 0.5, "radius": 24, "fill": "#6d47fe" }, "dur": 1 }
+}
