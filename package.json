@@ -38,6 +38,7 @@
     "verify:held": "node formal/held/check.mjs",
     "verify:media": "node formal/media/check.mjs",
     "verify:billing": "node formal/billing/check.mjs",
+    "verify:delete": "node formal/delete/check.mjs",
     "studio:release": "node scripts/studio-release.ts",
     "studio:web": "node scripts/studio-web.ts",
     "npm:package": "node scripts/npm-package.ts",

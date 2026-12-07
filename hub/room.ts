@@ -60,6 +60,7 @@ export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
+import { DELETED, lifeOf } from './project-life.ts';
 import { alive, deviceRoom, devicesOf, pastLimit } from './plans.ts';
 import { devicesFull } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
@@ -87,8 +88,9 @@ export interface RoomStore {
    * (gone): the Hub keeps the first in the owner's space and the second 30 days (sync.md#media). */
   bytes?(added: string[], gone: string[]): Promise<void>;
   /** Whose space the project is in now (its cloud project's owner: a person, or an organization whose members all
-   * join), asked on each hello so a project moved to another space is joined by that space's people. */
-  ownerOf?(): Promise<string | null>;
+   * join), asked on each hello so a project moved to another space is joined by that space's people. false: the
+   * project is being deleted or is gone (project-life.ts), and nobody joins. */
+  ownerOf?(): Promise<string | null | false>;
 }
 
 /** How many of its last changes a room keeps for copies catching up; one further behind gets the whole project. */
@@ -155,7 +157,10 @@ export class RoomCore {
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     if (m.t === 'hello') {
       if (!who) return back({ t: 'error', error: 'sign in to MOGA Hub to sync this project' });
-      const owner = (await this.store.ownerOf?.()) ?? this.owner;
+      const known = await this.store.ownerOf?.();
+      // a deleted project's room lets nobody in: without this the first to come would own what is left of it
+      if (known === false) return back({ t: 'error', error: DELETED.error, code: 'deleted' });
+      const owner = known ?? this.owner;
       if (owner && !may(who, owner)) return back({ t: 'error', error: 'this project is not yours' });
       if (this.owner !== (owner ?? who.id)) {
         this.owner = owner ?? who.id;
@@ -344,6 +349,7 @@ type DOState = {
     list<T>(o: { prefix: string; start?: string }): Promise<Map<string, T>>;
     put(entries: Record<string, unknown>): Promise<void>;
     delete(keys: string[]): Promise<number>;
+    deleteAll(): Promise<void>;
   };
 };
 declare const WebSocketPair: { new (): [Socket, Socket] };
@@ -367,6 +373,7 @@ const PLAN_CHECK_MS = 60_000;
  * Object's own storage (`rev`, `owner`, and `f:<path>` per file). */
 export class Room {
   private core: RoomCore;
+  private store: RoomStore;
   private state: DOState;
   private env: Env;
 
@@ -378,7 +385,7 @@ export class Room {
     const Pair = (globalThis as { WebSocketRequestResponsePair?: new (req: string, res: string) => unknown }).WebSocketRequestResponsePair;
     if (Pair) state.setWebSocketAutoResponse?.(new Pair('{"t":"ping"}', '{"t":"pong"}'));
     const s = state.storage;
-    this.core = new RoomCore({
+    this.store = {
       async bytes(added, gone) {
         // the room is named by its cloud project (live_sync), so the chunks are kept under that project
         const project = await s.get<string>('name');
@@ -387,7 +394,10 @@ export class Room {
       async ownerOf() {
         const project = await s.get<string>('name');
         if (!project || !env.DB) return null;
-        return (await env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner ?? null;
+        const row = await env.DB.prepare(`SELECT owner, deleting_at FROM projects WHERE id = ?`)
+          .bind(project)
+          .first<{ owner: string; deleting_at: string | null }>();
+        return lifeOf(row) === 'live' ? row!.owner : false;
       },
       async load() {
         const files: Files = {};
@@ -431,7 +441,8 @@ export class Room {
         const out = [...(await s.list<Applied>({ prefix: 'l:', start: `l:${logKey(rev + 1)}` })).values()];
         return out[0]?.rev === rev + 1 ? out : null;
       },
-    });
+    };
+    this.core = new RoomCore(this.store);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -442,14 +453,53 @@ export class Room {
         headers: { 'content-type': 'application/json' },
       });
     }
+    // the Hub deleting the project (projects.ts remove): every copy told and closed, the storage emptied
+    if (new URL(req.url).pathname === '/purge' && req.method === 'POST') return Response.json(await this.purge());
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
     const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(new URL(req.url).pathname)?.[1];
+    // a deleted project's room keeps nothing: the copy hears "deleted" and the storage stays empty (project-life.ts)
+    if (name && this.env.DB) {
+      const row = await this.env.DB.prepare(`SELECT deleting_at FROM projects WHERE id = ?`).bind(name).first<{ deleting_at: string | null }>();
+      if (lifeOf(row) !== 'live') {
+        const [client, server] = new WebSocketPair();
+        this.state.acceptWebSocket(server);
+        server.send(JSON.stringify({ t: 'error', error: DELETED.error, code: 'deleted' } satisfies FromRoom));
+        server.close(DELETED.code, 'deleted');
+        if ((await this.state.storage.list({ prefix: '' })).size) await this.purge();
+        return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+      }
+    }
     if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
     const [client, server] = new WebSocketPair();
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null, keys: false });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+  }
+
+  /** Empties the room of a deleted project (project-life.ts, step 2), in its turn: a message already under way, which
+   * may have read the project as live, ends first, so nothing is linked under the project after its space lets go. Each
+   * copy hears "deleted" and keeps its folder; then the storage goes. Safe to run again. */
+  purge(): Promise<{ closed: number }> {
+    const run = this.turn.then(async () => {
+      const said = JSON.stringify({ t: 'error', error: DELETED.error, code: 'deleted' } satisfies FromRoom);
+      let closed = 0;
+      for (const ws of this.state.getWebSockets()) {
+        try {
+          ws.send(said);
+          ws.close(DELETED.code, 'deleted');
+        } catch {
+          // already gone
+        }
+        closed++;
+      }
+      await this.state.storage.deleteAll();
+      // what this instance had loaded goes too: a socket that comes before it sleeps finds the project gone (ownerOf)
+      this.core = new RoomCore(this.store);
+      return { closed };
+    });
+    this.turn = run.catch(() => {});
+    return run;
   }
 
   /** The message being handled: the next waits for it, so what the room sends goes out in the order it decided it,

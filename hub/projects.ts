@@ -39,6 +39,7 @@ export { chunkSizes };
 import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { dropShare, sharedChunk } from './shares.ts';
+import { lifeOf, moveProject, RESUME_AFTER_MS } from './project-life.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const MAX_FILE = 2 * 1024 ** 3;
@@ -134,14 +135,19 @@ const own = (r: Row, base: string) => ({
   created: r.created_at,
 });
 
+/** A live project (one being deleted is no one's to read or write: project-life.ts). */
 async function load(env: Env, id: string) {
+  return PROJECT_ID.test(id) ? env.DB.prepare(`${SELECT} WHERE p.id = ? AND p.deleting_at IS NULL`).bind(id).first() : null;
+}
+/** A project live or being deleted: only deleting it again (which carries the deletion on) reads one being deleted. */
+async function loadAny(env: Env, id: string) {
   return PROJECT_ID.test(id) ? env.DB.prepare(`${SELECT} WHERE p.id = ?`).bind(id).first() : null;
 }
 
 /** The project when `who` owns it (or is MOGA), else the answer to give. */
-async function owned(env: Env, who: Who | null, id: string): Promise<Row | Response> {
+async function owned(env: Env, who: Who | null, id: string, deleting = false): Promise<Row | Response> {
   if (!who) return fail(401, 'sign in first');
-  const p = await load(env, id);
+  const p = await (deleting ? loadAny : load)(env, id);
   if (!p) return fail(404, 'no such project');
   if (!may(who, String(p.owner))) return fail(403, 'this project belongs to someone else');
   return p;
@@ -385,7 +391,7 @@ async function search(env: Env, u: URL): Promise<Response> {
               FROM project_opens WHERE day >= ? GROUP BY project) d ON d.project = p.id`
          : ''
      }
-     WHERE p.published IS NOT NULL AND p.package IS NULL ${official ? `AND p.owner = 'moga'` : ''}
+     WHERE p.published IS NOT NULL AND p.package IS NULL AND p.deleting_at IS NULL ${official ? `AND p.owner = 'moga'` : ''}
        AND (? = '' OR lower(p.title) LIKE ? ESCAPE '\\' OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tags) LIKE ? ESCAPE '\\' OR lower(p.name) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
@@ -401,7 +407,9 @@ async function mine(env: Env, u: URL, who: Who): Promise<Response> {
   const asked = u.searchParams.get('space') ?? who.id;
   if (asked !== 'all' && !may(who, asked)) return fail(404, 'no such organization');
   const spaces = asked === 'all' ? [who.id, ...Object.keys(who.orgs ?? {})] : [asked];
-  const { results } = await env.DB.prepare(`${SELECT} WHERE p.owner IN (${spaces.map(() => '?').join(',')}) ORDER BY p.updated_at DESC`)
+  const { results } = await env.DB.prepare(
+    `${SELECT} WHERE p.owner IN (${spaces.map(() => '?').join(',')}) AND p.deleting_at IS NULL ORDER BY p.updated_at DESC`,
+  )
     .bind(...spaces)
     .all();
   const space = asked === 'all' ? who.id : asked;
@@ -443,22 +451,50 @@ async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<R
   return json(own((await load(env, String(p.id)))!, u.origin), 200, 'no-store');
 }
 
+/** Deletes a cloud project (project-life.ts): marks it, purges its room in the room's turn, lets its space go of it at
+ * once (its bytes leave the quota), then deletes the row. Every step is safe to run again: deleting it again, or the
+ * daily cron (resumeDeletions), carries on one that stopped half way. */
 async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
-  const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(p.id).all<{ id: string }>();
+  const snapshots = await letGo(env, p);
+  ctx.waitUntil(sweep(env));
+  return json({ id: p.id, deleted: true, snapshots }, 200, 'no-store');
+}
+
+async function letGo(env: Env, p: Row): Promise<number> {
+  const id = String(p.id);
+  // 1. the row says deleting: a room's hello, a link of its media, a save and a read all stop here
+  let life = lifeOf(p);
+  if (life === 'live') {
+    life = moveProject(life, 'deleting', id);
+    await env.DB.prepare(`UPDATE projects SET deleting_at = ? WHERE id = ?`).bind(now(), id).run();
+  } else life = moveProject(life, 'deleting', id);
+  // 2. the room: its copies told "deleted" and closed, its storage emptied, after a message already under way
+  if (env.ROOMS) {
+    const r = await env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(new Request('https://room/purge', { method: 'POST' }));
+    if (!r.ok) throw new Error(`the room did not empty (${r.status}); deleting again carries on`);
+  }
+  // 3. the space lets go of it now (drop: not kept 30 days), and of its snapshots
+  const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(id).all<{ id: string }>();
   await dropSnapshots(
     env,
     String(p.owner),
     results.map((r) => r.id),
   );
-  await unlink(env, String(p.owner), `r:${String(p.id)}`, undefined, true);
-  await dropShare(env, String(p.id)).catch(() => {});
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id),
-    env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(p.id),
-  ]);
+  await unlink(env, String(p.owner), `r:${id}`, undefined, true);
+  await dropShare(env, id).catch(() => {});
   if (p.cover) await env.BLOBS.delete(String(p.cover));
-  ctx.waitUntil(sweep(env));
-  return json({ id: p.id, deleted: true, snapshots: results.length }, 200, 'no-store');
+  // 4. the row goes last
+  moveProject(life, 'gone', id);
+  await env.DB.batch([env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(id), env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(id)]);
+  return results.length;
+}
+
+/** The daily cron: carries on every deletion that stopped half way (a Worker cut off, a room that did not answer). */
+export async function resumeDeletions(env: Env, afterMs = RESUME_AFTER_MS) {
+  const before = new Date(Date.now() - afterMs).toISOString();
+  const { results } = await env.DB.prepare(`${SELECT} WHERE p.deleting_at IS NOT NULL AND p.deleting_at < ?`).bind(before).all();
+  for (const p of results) await letGo(env, p).catch(() => {});
+  if (results.length) await sweep(env);
 }
 
 async function setCover(env: Env, req: Request, u: URL, p: Row, clear: boolean): Promise<Response> {
@@ -518,7 +554,7 @@ export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Pr
     const p = await load(env, id);
     return p ? manifestOf(env, ctx, req, u, p, sid) : fail(404, 'no such project');
   }
-  const p = await owned(env, await whoIs(req, env), id);
+  const p = await owned(env, await whoIs(req, env), id, m === 'DELETE' && !action);
   if (p instanceof Response) return p;
   const who = (await whoIs(req, env))!;
   if (m === 'DELETE' && !action) return remove(env, ctx, p);

@@ -1,0 +1,212 @@
+// Deleting a cloud project while copies of it are open (hub/project-life.ts, docs/decisions/sync.md#delete): the row is
+// marked first, the room is purged in its turn, the space lets go at once, a deleted project's room lets nobody in, a
+// deletion that stopped half way is carried on, and a copy told "deleted" keeps its folder. formal/delete checks the design.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { d1, r2, serve } from '../hub/local.ts';
+import { type Env } from '../hub/worker.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
+import { lifeOf, moveProject, DELETED } from '../hub/project-life.ts';
+import { RoomCore } from '../hub/room.ts';
+
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
+const { server, url } = await serve(env);
+process.env.MOGA_HUB_URL = url;
+after(() => server.close());
+
+const t = new Date().toISOString();
+const token = 'mh_ana';
+await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind('user_ana', 'Ana', t, t).run();
+await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
+  .bind(crypto.createHash('sha256').update(token).digest('hex'), 'user_ana', t, t)
+  .run();
+process.env.MOGA_HUB_TOKEN = token;
+const run = (dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, createContext(dir));
+
+test('a project goes live, deleting, gone, and nowhere else', () => {
+  assert.equal(lifeOf({ deleting_at: null }), 'live');
+  assert.equal(lifeOf({ deleting_at: t }), 'deleting');
+  assert.equal(lifeOf(null), 'gone');
+  assert.equal(moveProject('live', 'deleting'), 'deleting');
+  assert.equal(moveProject('deleting', 'deleting'), 'deleting', 'deleting again carries it on');
+  assert.throws(() => moveProject('deleting', 'live'), /cannot go from deleting to live/);
+  assert.throws(() => moveProject('live', 'gone'), /cannot go from live to gone/, 'never let go before it is marked');
+});
+
+test('a project half deleted is no one’s to read or save, and the daily cron finishes it and gives its space back', async () => {
+  const dir = tmpProject();
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'a file only this project holds');
+  const saved = await run(dir, 'cloud_save');
+  assert.ok((await run(dir, 'cloud_projects')).used > 0);
+  // the Worker was cut off after step 1
+  await env.DB.prepare(`UPDATE projects SET deleting_at = '2000-01-01T00:00:00.000Z' WHERE id = ?`).bind(saved.project).run();
+  assert.deepEqual(
+    (await run(dir, 'cloud_projects')).projects.map((p: { id: string }) => p.id),
+    [],
+    'not listed',
+  );
+  await assert.rejects(run(dir, 'cloud_save'), /no such project/, 'nothing saved into it');
+  // a room's change naming a chunk no one holds yet links nothing under a project being deleted
+  const loose = 'sha256-' + '1'.repeat(64);
+  await env.DB.prepare(`INSERT INTO chunks (hash, size, spaces, created_at) VALUES (?, 1000000, 0, ?)`).bind(loose, t).run();
+  const before = (await run(dir, 'cloud_projects')).used;
+  const { keepRoomBytes } = await import('../hub/space.ts');
+  await keepRoomBytes(env, saved.project, [loose], []);
+  assert.equal((await run(dir, 'cloud_projects')).used, before, 'a room links nothing more under it');
+  const { resumeDeletions } = await import('../hub/projects.ts');
+  await resumeDeletions(env, 0);
+  assert.equal(await env.DB.prepare(`SELECT id FROM projects WHERE id = ?`).bind(saved.project).first(), null);
+  assert.equal((await run(dir, 'cloud_projects')).used, 0, 'its bytes left the quota');
+});
+
+test('deleting again carries on a deletion that stopped half way', async () => {
+  const dir = tmpProject();
+  const saved = await run(dir, 'cloud_save');
+  await env.DB.prepare(`UPDATE projects SET deleting_at = ? WHERE id = ?`).bind(t, saved.project).run();
+  assert.equal((await run(dir, 'cloud_delete', { id: saved.project })).deleted, true);
+  assert.equal(await env.DB.prepare(`SELECT id FROM projects WHERE id = ?`).bind(saved.project).first(), null);
+});
+
+test('a deleted project’s room lets nobody in, so no one takes over what is left of it', async () => {
+  const core = new RoomCore({
+    load: async () => ({ rev: 3, owner: 'user_ana', files: { 'moga.json': '{}' } }),
+    save: async () => {},
+    since: async () => null,
+    ownerOf: async () => false,
+  });
+  const out = await core.receive('c1', { id: 'user_mallory', admin: false }, { t: 'hello', rev: 0 } as never);
+  assert.deepEqual(
+    out.map((o) => o.msg),
+    [{ t: 'error', error: DELETED.error, code: 'deleted' }],
+  );
+});
+
+type Sock = {
+  sent: string[];
+  closed?: number;
+  att: unknown;
+  send(t: string): void;
+  close(c?: number): void;
+  serializeAttachment(v: unknown): void;
+  deserializeAttachment(): unknown;
+};
+const sock = (): Sock => ({
+  sent: [],
+  att: { who: { id: 'user_ana' } },
+  send(x) {
+    this.sent.push(x);
+  },
+  close(c) {
+    this.closed = c;
+  },
+  serializeAttachment(v) {
+    this.att = v;
+  },
+  deserializeAttachment() {
+    return this.att;
+  },
+});
+function fakeRoom(rows: Record<string, { owner: string; deleting_at: string | null }>) {
+  const data = new Map<string, unknown>([
+    ['name', 'pjroom0000000000000000'],
+    ['rev', 4],
+    ['f:moga.json', '{}'],
+  ]);
+  const sockets: Sock[] = [sock(), sock()];
+  const storage = {
+    get: async (k: string) => data.get(k),
+    list: async (o: { prefix: string }) => new Map([...data].filter(([k]) => k.startsWith(o.prefix))),
+    put: async (e: Record<string, unknown>) => Object.entries(e).forEach(([k, v]) => data.set(k, v)),
+    delete: async (ks: string[]) => ks.filter((k) => data.delete(k)).length,
+    deleteAll: async () => data.clear(),
+  };
+  const DB = {
+    prepare: () => ({ bind: (id: string) => ({ first: async () => rows[id] ?? null }) }),
+  };
+  return { data, sockets, storage, DB };
+}
+
+test('the room is purged in its turn: a message under way ends first, then every copy hears "deleted" and the storage goes', async () => {
+  const { Room } = await import('../hub/room.ts');
+  const f = fakeRoom({});
+  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => f.sockets, storage: f.storage } as never, { DB: f.DB } as never) as unknown as {
+    turn: Promise<unknown>;
+    purge(): Promise<{ closed: number }>;
+  };
+  let finish!: () => void;
+  const underWay = new Promise<void>((r) => (finish = r));
+  const order: string[] = [];
+  room.turn = underWay.then(() => order.push('message'));
+  const purged = room.purge().then((r) => (order.push('purge'), r));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(f.data.size, 3, 'nothing goes while a message that read the project is under way');
+  finish();
+  assert.deepEqual(await purged, { closed: 2 });
+  assert.deepEqual(order, ['message', 'purge']);
+  assert.equal(f.data.size, 0, 'the Durable Object keeps nothing');
+  for (const s of f.sockets) {
+    assert.equal(s.closed, DELETED.code);
+    assert.deepEqual(JSON.parse(s.sent[0]!), { t: 'error', error: DELETED.error, code: 'deleted' });
+  }
+  assert.deepEqual(await room.purge(), { closed: 2 }, 'safe to run again');
+});
+
+test('a socket to a deleted project’s room hears "deleted" and leaves nothing behind', async () => {
+  const { Room } = await import('../hub/room.ts');
+  const f = fakeRoom({ pjroom0000000000000000: { owner: 'user_ana', deleting_at: t } });
+  const accepted: Sock[] = [];
+  (globalThis as Record<string, unknown>).WebSocketPair = class {
+    constructor() {
+      const s = sock();
+      return [sock(), s] as never;
+    }
+  };
+  const room = new Room({ acceptWebSocket: (s: Sock) => accepted.push(s), getWebSockets: () => accepted, storage: f.storage } as never, { DB: f.DB } as never);
+  await room.fetch(new Request('https://hub/v1/rooms/pjroom0000000000000000', { headers: { upgrade: 'websocket' } })).catch(() => {});
+  assert.equal(accepted.length, 1);
+  assert.equal(accepted[0]!.closed, DELETED.code);
+  assert.equal(JSON.parse(accepted[0]!.sent[0]!).code, 'deleted');
+  assert.equal(f.data.size, 0, 'what was left of the room is emptied');
+});
+
+test('a copy told "deleted" knows it was that, and stops: its folder stays', async () => {
+  const { LiveSync } = await import('../ops/live-copy.ts');
+  const { isProjectDeleted } = await import('../core/sync-patch.ts');
+  const dir = tmpProject();
+  type S = {
+    onopen: (() => void) | null;
+    onmessage: ((e: { data: string }) => void) | null;
+    onclose: (() => void) | null;
+    onerror: null;
+    send(): void;
+    close(): void;
+  };
+  const sockets: S[] = [];
+  const sync = new LiveSync(dir, 'pjroom0000000000000000', {
+    token: () => 'x',
+    connect: () => {
+      const s: S = { onopen: null, onmessage: null, onclose: null, onerror: null, send() {}, close() {} };
+      sockets.push(s);
+      return s as never;
+    },
+  } as never);
+  sync.start();
+  await new Promise((r) => setTimeout(r, 20));
+  sockets[0]!.onopen?.();
+  sockets[0]!.onmessage?.({ data: JSON.stringify({ t: 'error', error: DELETED.error, code: 'deleted' }) });
+  await new Promise((r) => setTimeout(r, 50));
+  const s = sync.status();
+  assert.equal(s.state, 'error');
+  assert.ok(isProjectDeleted(s.error), 'live-sync.ts leftCloud hears it: forgets the room and the binding');
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(sockets.length, 1, 'it does not join again');
+  assert.ok(fs.existsSync(path.join(dir, 'moga.json')), 'the folder stays');
+  sync.stop();
+});

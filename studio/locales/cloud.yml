@@ -1091,3 +1091,13 @@ cloud.delete_action:
   de: 'Aus der Cloud löschen'
   fr: 'Supprimer du cloud'
   pt: 'Excluir da nuvem'
+cloud.live_deleted:
+  en: 'This project’s cloud copy was deleted. It stays on this computer and syncs no more.'
+  zh: '这个工程的云端工程已删除。它保留在这台电脑上，不再同步。'
+  zh-Hant: '這個專案的雲端專案已刪除。它保留在這台電腦上，不再同步。'
+  ja: 'このプロジェクトのクラウド版は削除されました。このコンピューターに残り、今後は同期しません。'
+  ko: '이 프로젝트의 클라우드 사본이 삭제되었습니다. 이 컴퓨터에 남고 더 이상 동기화되지 않습니다.'
+  es: 'Se eliminó la copia en la nube de este proyecto. Se queda en este ordenador y ya no se sincroniza.'
+  de: 'Die Cloud-Kopie dieses Projekts wurde gelöscht. Es bleibt auf diesem Computer und wird nicht mehr synchronisiert.'
+  fr: 'La copie cloud de ce projet a été supprimée. Il reste sur cet ordinateur et ne se synchronise plus.'
+  pt: 'A cópia na nuvem deste projeto foi excluída. Ele fica neste computador e não sincroniza mais.'

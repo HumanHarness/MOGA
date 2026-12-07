@@ -193,6 +193,23 @@ Two machines, each a table (`ops/media-machine.ts`, on `core/machine.ts`): the c
 
 Checked: the space never keeps more than its quota (reservations included), the room never names bytes the cloud lacks, a refused upload always says why, the file can always be got back (A has it or the cloud has all of it), no export reads a proxy, and once there is room the file reaches the cloud and B. Each guard turned off breaks one of them (`formal/media/check.mjs`).
 
+<a id="delete"></a>
+
+## Deleting a cloud project while it is open
+
+Deleting a cloud project (`cloud_delete`, the rail's cloud panel) is a state machine on the Hub, `live → deleting → gone` (`hub/project-life.ts`), and every step of it is safe to run again:
+
+1. **Mark the row.** `projects.deleting_at` is set first (migration 0022). From then on the project is gone to everything but its own deletion: it is not listed, read, saved into or shared, a room's hello is refused, and a room's change links no media under it (`keepRoomBytes`).
+2. **Purge the room, in its turn.** The Hub posts `/purge` to the room's Durable Object, which waits behind the message already under way (`Room.turn`: one that read the project as live before the mark ends first), then tells every copy `{ t: 'error', code: 'deleted' }`, closes its socket (4410) and empties its storage (`deleteAll`). A socket that comes later to a deleted project's room hears the same, and whatever the room still held is emptied again; nobody joins it, so no one takes over what is left of it (before, the first to come after the row went became its owner).
+3. **Let go of its space at once.** `r:<project>` and its snapshots' scopes are unlinked with `drop` (not kept 30 days), so its bytes leave the quota now and the sweep takes the chunks nothing else holds an hour later.
+4. **Delete the row.**
+
+Deleting it again, or the daily cron (`resumeDeletions`, deletions marked more than 10 minutes ago), carries on one that stopped half way. A copy told `deleted` keeps its folder as a project of its own computer: it forgets the room and its binding (`ops/live-sync.ts` leftCloud), joins no more, and the app says so once.
+
+Why in this order: each guard closes a case the model finds without it (`formal/delete`, `pnpm verify:delete`). Without the mark, a copy joins again after the purge and links a file after the space let go, or is still in the room when the row goes; without the turn, a message that read the project before the purge links its file after the unlink (the quota it returned is charged again, to a project nobody can delete); without the fence, a hello to the deleted project's room takes it over and fills its storage again; without the purge, the copies stay connected and the Durable Object keeps the project for good.
+
+Still to join it: an upload's reservation (`u:<project>:<sha256>`, [media quota](#media-quota)) is released in step 3, and `reserve` and `putChunk` refuse a project being deleted, once that lands; and each media file's `upload` entry is cleared on a copy that turns local.
+
 <a id="chats"></a>
 
 ## Chats sync, and each chat has a home device

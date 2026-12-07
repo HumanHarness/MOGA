@@ -15,7 +15,8 @@ import { when } from './history';
 
 type Last = { state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error'; at: string; theirs?: string; error?: string };
 type Live =
-  | { state: 'off' }
+  /** deleted: when this project's cloud project was deleted (here or on another device); the folder stays */
+  | { state: 'off'; deleted?: string }
   | {
       state: 'connecting' | 'live' | 'offline' | 'error';
       room: string;
@@ -85,6 +86,7 @@ const load = (w = here()) =>
 onScope((s) => {
   let told = '';
   let dropped = 0;
+  let gone = '';
   const ask = () => {
     if (s.closed) return;
     // not on the start screen, nor before it is known whether it shows (null): it asks about the project
@@ -96,6 +98,11 @@ onScope((s) => {
         const moving = l && l.state !== 'off' && (l.uploading || Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length);
         setTimeout(ask, status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY);
         // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
+        // its cloud project deleted (here or on another device): said once; the project stays on this computer
+        if (l?.state === 'off' && l.deleted && l.deleted !== gone) {
+          gone = l.deleted;
+          tell(tr('cloud.live_deleted'));
+        }
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
         if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
         dropped = n;

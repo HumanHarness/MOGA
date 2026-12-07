@@ -90,6 +90,10 @@ export function bindingOf(dir: string): { project: string; base: string | null; 
   const s = loadState(path.resolve(dir));
   return s && { project: s.project, base: s.base, sync: s.sync };
 }
+/** Forgets the folder's cloud project (it was deleted: sync.md#delete): the folder stays, a project of this computer. */
+export function unbind(dir: string, project: string) {
+  if (loadState(path.resolve(dir))?.project === project) fs.rmSync(stateFile(path.resolve(dir)), { force: true });
+}
 /** Keeps the folder's last auto sync with its binding. */
 export function recordSync(dir: string, sync: SyncReport) {
   const s = loadState(path.resolve(dir));
