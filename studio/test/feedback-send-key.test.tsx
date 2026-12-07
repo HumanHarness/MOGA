@@ -15,12 +15,11 @@ async function toolbar(send: 'enter' | 'mod-enter', colorScheme: 'light' | 'dark
     colorScheme,
     network: 'live',
     locale: 'zh-CN',
-    // the toolbar's send set to 引用 (note + quote), so the chosen key notes it rather than starting an agent
+    // the toolbar's send is 批注 by default, so the key notes it rather than starting an agent
     storage: {
       'moga.ask-analytics': 'off',
       'moga.settings': settings(send),
       'moga.launcher': 'off',
-      'moga.toolbar-send': 'quote',
     },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });

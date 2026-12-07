@@ -113,6 +113,8 @@ export type Note = {
   layers?: string[];
   /** A track picked: every element showing the same asset. */
   track?: string;
+  /** What else it points at (@ in the annotation field), each kind:id. */
+  mentions?: string[];
   /** What a note says of the moment: bad or good. */
   verdict?: 'good' | 'bad';
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */

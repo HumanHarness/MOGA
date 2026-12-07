@@ -148,7 +148,8 @@ export function clusters<T>(all: readonly T[], x: (it: T) => number): { x: numbe
 
 /**
  * The row of what was said, over the play bar's track on the same clock (`from` to `to`, the bar's own range), drawn as
- * the keyframe row is (a low surface, h-7): an icon for each comment (message), good mark (thumb up) and bad mark (thumb
+ * the keyframe row is (h-7, as wide as the track and in its colour, each icon centred on its moment as a keyframe and
+ * the handle are): an icon for each comment (message), good mark (thumb up) and bad mark (thumb
  * down) that still waits, at its moment, in its kind's colour, news not yet read in the primary colour with a dot. What
  * is settled is not on the row (反馈与历史 keeps it), unless it is the one open. Icons too close to sit side by side are
  * one chip with their count that opens their list. The one open grows into an island (`Island`). It takes no height
@@ -170,7 +171,7 @@ export function Ticks(props: { from: number; to: number }) {
     <If when={shown().length}>
       {/* over the track's row (z-10): the playhead's handle, standing at a moment an icon marks, reaches up to it */}
       <View
-        class="z-10 w-full rounded-(--radius-sm) bg-surface-container"
+        class="z-10 w-full rounded-(--radius-sm) bg-surface-container-highest"
         style={{ height: SAID_ROW, pointerEvents: 'box-none' }}
         onLayout={(e) => width.set(e.bounds.size.width)}
         testID="playbar-ticks"

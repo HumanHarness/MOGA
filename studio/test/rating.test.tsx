@@ -34,8 +34,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:tagged-风格化', { timeout: 5000 });
     await app.wait(500);
     await app.screenshot(out(`rating-${colorScheme}`));
-    // Alt+Enter: kept as a note (Enter would also send it to the agent)
-    await app.keyboard.press('alt+enter');
+    // Enter: kept as a note (批注, the default)
+    await app.keyboard.press('enter');
     await app.wait(1500);
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-rating');

@@ -1,7 +1,7 @@
 // Annotations, as a person meets them: the play bar's row of what was said (shaped as the keyframe row, an icon each, an
 // island naming the elements once one is open), the verdict on a fix (好了 / 还不行 only), and a comment on a picked
-// element, which is about the frame it was picked on (not the element's whole stretch) and, with 批注 chosen on the
-// send button, is only saved: nothing waits in the composer, an agent reads it over MCP.
+// element, which is about the frame it was picked on (not the element's whole stretch), may @ another element, and is
+// saved by the send key as 批注 (the default): nothing waits in the composer, an agent reads it over MCP.
 // nsh test --target web test/annotation-ui.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts) served
 // on 8790.
 import { expect, open, test } from 'nsh/test';
@@ -59,29 +59,39 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the cta picked at 6.6 s, well into its stretch: the toolbar's send menu offers 批注 alone too
     await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
+    // the send menu: 批注 is the default (marked so), the others have no key
     await app.press('id:toolbar-send-mode');
     await app.wait(300);
     await app.screenshot(out(`send-menu-${colorScheme}`));
-    const words = `这里按钮的阴影太重 ${colorScheme}`;
-    // the menu's 批注 (the play bar's own 批注 button is the other text reading so)
-    const alone = app.shows('text:批注 >> nth=1');
-    if (alone) await app.press('text:批注 >> nth=1');
-    else await app.keyboard.press('escape');
+    expect(app.shows('text:默认')).toBe(true);
+    await app.keyboard.press('escape');
     await app.wait(200);
-    await app.type('id:toolbar-draft', words);
+    // @ names another element: the list opens, the send key takes the highlighted row
+    const words = `这里按钮的阴影太重 ${colorScheme}`;
+    await app.type('id:toolbar-draft', `${words}，参考 @headl`);
+    await app.waitFor('id:say-mentions', { timeout: 3000 });
+    await app.wait(200);
+    await app.screenshot(out(`mention-${colorScheme}`));
+    await app.keyboard.press('enter');
+    await app.waitUntil(() => (app.value('id:toolbar-draft') ?? '').endsWith('@headline '), { timeout: 3000 });
+    expect(app.shows('id:say-mentions')).toBe(false);
+    await app.type('id:toolbar-draft', '的阴影');
     await app.wait(200);
     await app.screenshot(out(`toolbar-${colorScheme}`));
-    // (before 批注 alone there was: Alt+Enter, 批注 + 引用, which sends nothing to a model)
-    if (alone) await app.press('id:toolbar-send');
-    else await app.keyboard.press('alt+enter');
+    // the send key again: 批注, kept
+    await app.keyboard.press('enter');
     await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 5000 });
-    await app.keyboard.press('escape');
-    await app.wait(600);
+    // the toolbar closed (Escape leaves the field first, then the pick), off the play bar's row
+    for (let i = 0; i < 3 && app.shows('id:selection-toolbar'); i++) {
+      await app.keyboard.press('escape');
+      await app.wait(300);
+    }
+    await app.wait(300);
     await app.screenshot(out(`made-${colorScheme}`));
     // 批注 alone: nothing waits in the composer
     expect(app.texts().some((t) => t.includes('这里按钮的阴影太重'))).toBe(false);
     // where it landed: the moment it was picked on (6.60 s), not where the cta comes in; its island says so
-    await app.press(await said(app, words));
+    await app.press(await said(app, `${words}，参考 @headline 的阴影`));
     await app.waitFor('id:playbar-ticks >> id:tick-island-words', { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`made-open-${colorScheme}`));

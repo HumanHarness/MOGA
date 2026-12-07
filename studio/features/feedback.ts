@@ -256,8 +256,8 @@ export const levels = scopedComputed(() => {
     const to = s.to ?? s.from;
     out.push(
       to > s.from
-        ? { key: 'range', label: secs(s.from, to), detail: tr('pick.range'), active: false, go: () => {} }
-        : { key: 'frame', label: `${s.from.toFixed(2)} s`, detail: tr('scope.frame'), active: false, go: () => {} },
+        ? { key: 'pick-range', label: secs(s.from, to), detail: tr('pick.range'), active: false, go: () => {} }
+        : { key: 'pick-moment', label: `${s.from.toFixed(2)} s`, detail: tr('scope.frame'), active: false, go: () => {} },
     );
   }
   // several components picked together, or the ones a stretch brushed on the timeline takes: one level naming them
@@ -422,8 +422,9 @@ const markedAt = (s: Selection): Selection =>
 /** What the feedback card's send does with what is said: `note` only saves it (an agent reads it through inbox and
  * list_notes), `quote` also puts it in the chat's composer as a quote, `send` also sends it into the open conversation. */
 export type SayMode = 'note' | 'quote' | 'send';
-/** Saves what is being said, then quotes or sends it as `mode` says (a boolean: send or quote, as the phone's card asks). */
-export async function submit(mode: SayMode | boolean = 'quote') {
+/** Saves what is being said, with what its words @-mention (kind:id), then quotes or sends it as `mode` says (a
+ * boolean: send or quote, as the phone's card asks). */
+export async function submit(mode: SayMode | boolean = 'quote', mentions: string[] = []) {
   const how: SayMode = mode === true ? 'send' : mode === false ? 'quote' : mode;
   const send = how === 'send';
   const w = writing();
@@ -431,7 +432,7 @@ export async function submit(mode: SayMode | boolean = 'quote') {
   const text = said();
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
-  const rating = { scores: scores(), tags: tagged() };
+  const rating = { scores: scores(), tags: tagged(), mentions };
   const quoted = how === 'note' ? { ...rating, quote: false as const } : rating;
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now

@@ -418,18 +418,20 @@ export const selection = scoped<Selection | null>(null);
 /** The library's dimensions, and its reusable feedback, most used first. */
 export const dimensions = scoped<Dimension[]>([]);
 export const phrases = scoped<Phrase[]>([]);
-/** Scores on the dimensions and reusable phrases that go with a mark; quote false: it is not quoted in the composer. */
-export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[]; quote?: false };
+/** Scores on the dimensions, reusable phrases, tags and what it @-mentions (kind:id) that go with feedback; quote
+ * false: it is not quoted in the composer. */
+export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[]; mentions?: string[]; quote?: false };
+const extras = (r: Rating) => ({
+  ...(r.scores && Object.keys(r.scores).length ? { scores: r.scores } : {}),
+  ...(r.phrases?.length ? { phrases: r.phrases } : {}),
+  ...(r.tags?.length ? { tags: r.tags } : {}),
+  ...(r.mentions?.length ? { mentions: r.mentions } : {}),
+});
 
 export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const w = here();
   const { label: _l, box: _b, picks: _p, path: _o, ...where } = sel;
-  const said = {
-    ...(note ? { note } : {}),
-    ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
-    ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
-    ...(rating.tags?.length ? { tags: rating.tags } : {}),
-  };
+  const said = { ...(note ? { note } : {}), ...extras(rating) };
   // on a reference: which seconds and which part of its frame
   if (reference()) {
     const from = where.from ?? where.t ?? playhead();
@@ -481,9 +483,7 @@ export async function addNote(
     ...(at.layers?.length ? { elements: at.layers } : {}),
     ...(at.track ? { track: at.track } : {}),
     text,
-    ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
-    ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
-    ...(rating.tags?.length ? { tags: rating.tags } : {}),
+    ...extras(rating),
   });
   await w.run(refresh);
   if (rating.quote !== false) w.run(() => refer({ kind: 'note', composition: on, id: n.id }));
