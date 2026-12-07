@@ -3,6 +3,7 @@
 import { refLook } from './labels';
 import { signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
+import { MENTIONS, renderMention } from './reply-mentions';
 import { Button, Hint, IconButton } from '../ui/button';
 import { BrandIcon } from '../ui/brand';
 import { Chip } from '../ui/chip';
@@ -192,6 +193,8 @@ export function StepList(props: { m: Message; steps: Step[]; running: boolean })
             class={`${ANSWER} text-foreground`}
             classes={MD}
             codeBlockActions={CODE_ACTIONS}
+            extensions={MENTIONS}
+            renderCustom={renderMention}
           />
         ),
       )}
@@ -219,12 +222,15 @@ export function workSummary(m: Message, steps: Step[]): string {
 /** The work of a reply above its answer: a line that says the step it is on (or, once done, what it took), then the
  * thoughts and calls in order; the line folds them away. */
 export function Work(props: { m: Message; steps: Step[] }) {
-  const folded = signal(false);
+  // open while the reply runs, folded once its answer is in (as Claude Code folds a turn's steps), unless the person
+  // opened or folded it themselves
+  const chosen = signal<boolean | null>(null);
   const running = () => props.m.status === 'running';
+  const folded = () => chosen() ?? !running();
   return (
     <View class="gap-(--space-2)" testID="reply-work">
       <Press
-        onPress={() => folded.set(!folded())}
+        onPress={() => chosen.set(!folded())}
         accessibilityLabel={folded() ? tr('chat.work_more') : tr('chat.work_less')}
         class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-1) pr-(--space-3) hover:bg-surface-container"
         testID="reply-work-toggle"
@@ -278,6 +284,8 @@ export function Reply(props: { m: Message }) {
           class={`${ANSWER} text-foreground`}
           classes={MD}
           codeBlockActions={CODE_ACTIONS}
+          extensions={MENTIONS}
+          renderCustom={renderMention}
         />
       ))}
     </View>

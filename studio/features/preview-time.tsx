@@ -22,7 +22,7 @@ import { VisibilityBadge } from './visibility';
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
  * the track, a row of icons for each comment and good / bad mark where it was said (`Ticks`); in an element's tab, a row
- * of its keyframes directly above the track (`KeyRow`), and dragging time stops at one near the pointer (`snapTo`); in a compare tab, the stretches
+ * of its keyframes directly above the track (`KeyRow`), and dragging time stops at one near the pointer (`snapTo`); in compare mode, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
  * (`TrimBar`); under the track, which seconds are baked (`BakeBar`). The preview's own (`badge`) carries the what-is-hidden
  * chip above its right end (visibility.tsx). It is a line of its own under the frame, as wide as the preview, over the
@@ -81,7 +81,7 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           text={stamp(playhead())}
           time
           size="lg"
-          // a compare tab: where the version looked at changed something lights up on the bar
+          // compare mode: where the version looked at changed something lights up on the bar
           ranges={changedRanges()}
           testID="playbar"
           handleTestID="playbar-handle"

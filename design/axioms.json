@@ -119,6 +119,7 @@
         "ops/media-missing.ts",
         "ops/open-link.ts",
         "ops/review.ts",
+        "ops/change-conflicts.ts",
         "ops/plays.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",

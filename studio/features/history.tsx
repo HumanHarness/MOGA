@@ -15,23 +15,7 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { op, type Commit, type Unit } from '../api';
-import {
-  active,
-  activeTab,
-  closeTab,
-  composition,
-  docItem,
-  info,
-  loadVersions,
-  mediaFile,
-  refresh,
-  restoreTo,
-  revision,
-  tabs,
-  tell,
-  timeline,
-  versions,
-} from '../store';
+import { active, activeTab, composition, docItem, info, loadVersions, mediaFile, refresh, restoreTo, revision, tabs, tell, timeline, versions } from '../store';
 import { layerFocus } from './layer-focus';
 import { Chip } from '../ui/chip';
 import { compositionIcon, compositionLabel } from './labels';
@@ -118,7 +102,7 @@ export function lookAt(c: Commit) {
 /** The composition a version is looked at in: the one open when the version changed it (or changed no composition),
  * else the first one it changed, so a version is never shown on a composition it did not touch (or on none, before
  * any is open). */
-function shownIn(c: Commit) {
+export function shownIn(c: Commit) {
   const touched = c.changes.flatMap((x) => /^compositions\/(.+)\.json$/.exec(x.path)?.[1] ?? []);
   const open = composition();
   return open && (!touched.length || touched.includes(open)) ? undefined : touched[0];
@@ -129,39 +113,37 @@ export function showVersion(id: string) {
   const c = versions().find((x) => x.id === id);
   if (c) lookAt(c);
 }
-/** The version the compare tab in front looks at. */
-const looked = () => (comparing() && !inPlace() ? (target()?.to ?? null) : null);
-/** The tab in front is its own composition or element looked at against a version (diffAgainst), not a compare tab. */
-export const inPlace = () => !!activeTab()?.compare && activeTab()?.kind !== 'compare';
+/** The version the tab in front's compare mode looks at (a change, not the tab against a version). */
+const looked = () => (comparing() && !against() ? (target()?.to ?? null) : null);
+/** The tab in front is its own composition or element looked at as it is now against a version (diffAgainst). */
+export const against = () => !!activeTab()?.compare?.against;
 /** At the end of the compare bar: back to how the project was before the version looked at (a version still waiting is
- * rejected). Compared in place, the element or composition in front goes back to that version instead, or the compare
- * ends. */
+ * rejected), or against a version, the element or composition in front back to that version; then ✕, the tab out of
+ * compare mode. */
 export function RevertButton() {
   const c = () => versions().find((x) => x.id === looked());
   return (
-    <If
-      when={inPlace()}
-      else={
-        <If when={c()?.parent && !target()?.chat}>
-          <Button label={tr('history.before')} icon="undo-2" variant="tonal" size="sm" onPress={() => void revertVersion(c()!.id)} testID="compare-revert" />
-        </If>
-      }
-    >
-      <Button
-        label={tr('history.restore')}
-        icon="rotate-ccw-clock"
-        variant="tonal"
-        size="sm"
-        onPress={() => {
-          const from = target()!.from;
-          const s = scopeInFront();
-          endDiff();
-          void restoreIn(s, from);
-        }}
-        testID="diff-restore"
-      />
+    <>
+      <If when={!against() && c()?.parent && !target()?.chat}>
+        <Button label={tr('history.before')} icon="undo-2" variant="tonal" size="sm" onPress={() => void revertVersion(c()!.id)} testID="compare-revert" />
+      </If>
+      <If when={against()}>
+        <Button
+          label={tr('history.restore')}
+          icon="rotate-ccw-clock"
+          variant="tonal"
+          size="sm"
+          onPress={() => {
+            const from = target()!.from;
+            const s = scopeInFront();
+            endDiff();
+            void restoreIn(s, from);
+          }}
+          testID="diff-restore"
+        />
+      </If>
       <IconButton icon="x" label={tr('history.diff_close')} size="sm" onPress={endDiff} testID="diff-close" />
-    </If>
+    </>
   );
 }
 
@@ -173,7 +155,7 @@ export function scopeInFront(): Scope {
   const c = composition();
   return c && !docItem() && !mediaFile() ? { composition: c } : null;
 }
-/** Looks at what is in front as it is now against a version, in its own tab: the compare bar's ✕ ends it. */
+/** Looks at what is in front as it is now against a version, in its own tab's compare mode: the compare bar's ✕ ends it. */
 export function diffAgainst(c: Commit, s: Scope) {
   const head = versions()[0]?.id;
   if (!head || head === c.id) return;
@@ -183,10 +165,10 @@ export function diffAgainst(c: Commit, s: Scope) {
     title: tr('history.diff_title', { title: commitTitle(c) }),
     composition: s?.composition,
     element: s?.element,
-    inPlace: true,
+    against: true,
   });
 }
-/** The tab in front back to itself, out of its compare. */
+/** The tab in front back to itself, out of compare mode. */
 export function endDiff() {
   const i = active();
   tabs.set(tabs().map((t, k) => (k === i ? { ...t, compare: undefined } : t)));
@@ -354,8 +336,8 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
   const c = props.c;
   const s = props.scope ?? null;
   const over = signal(false);
-  // a compare tab on this version, or the tab in front looked at against it
-  const opened = () => looked() === c.id || (inPlace() && target()?.from === c.id);
+  // the tab in front comparing this version, or looked at against it
+  const opened = () => looked() === c.id || (against() && target()?.from === c.id);
   const waits = () => waitsFor(c, s);
   const why = () => madeFor(c);
   return (
@@ -499,7 +481,7 @@ function Looking() {
           {commitTitle(c()!)}
         </Text>
         <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c()!.at)}</Text>
-        <IconButton icon="x" label={tr('history.close_compare')} size="sm" onPress={() => closeTab(active())} testID="history-looking-close" />
+        <IconButton icon="x" label={tr('history.close_compare')} size="sm" onPress={endDiff} testID="history-looking-close" />
       </View>
     </If>
   );

@@ -172,6 +172,8 @@ await registry.run(
   },
   agent,
 );
+// the version that change made: the reply cites it, a chip that opens it before and after
+const pressed = history.head(ctx.project)!.id;
 await registry.run(
   'set_props',
   {
@@ -213,7 +215,11 @@ fs.writeFileSync(
             `记成反例了（${bad.id}）。按下时圆角从 full 弹到 medium 再弹回去，0.3 秒里变了三次形。`,
             `Kept it as a bad example (${bad.id}). On press the corners spring from full to medium and back, three shape changes in 0.3 s.`,
           );
-          const did = L('我把按下改成只缩放 0.96，圆角不变，lint 也过了。', 'I made the press only scale to 0.96 with the corners unchanged, and lint passes.');
+          // what it changed, cited as the app shows it: the element and the version, each a chip (agent/chat.ts CITING)
+          const did = L(
+            `我把 <mention kind="element" composition="teaser" id="cta"/> 的按下改成只缩放 0.96，圆角不变 <mention kind="commit" id="${pressed}"/>，lint 也过了。`,
+            `I made the press of <mention kind="element" composition="teaser" id="cta"/> only scale to 0.96 with the corners unchanged <mention kind="commit" id="${pressed}"/>, and lint passes.`,
+          );
           const text = `${found}\n\n${did}`;
           return {
             id: 'mdemo02',

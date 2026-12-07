@@ -5,12 +5,12 @@
 // the parts of the film it changed are chips that jump there. The look is picked under the frames: the side before
 // alone, a wipe, the old one over the new, side by side, or the side after alone; 全片 plays the whole film from the
 // start, so the preview is not needed to watch it either. The wheel over the frames scrubs as it does on the preview.
-// One reply's frames at a time: they are the app's one compare tab, opened from the reply (its 对比, or by themselves
+// One reply's frames at a time: they are the tab in front's compare mode, opened from the reply (its 对比, or by themselves
 // when a reply that changed the film has just finished).
 import { computed, effect, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { type Message, type Unit } from '../api';
-import { active, chat, chats, closeTab, duration, playhead, playing, stamp, timeline, versions } from '../store';
+import { chat, chats, duration, playhead, playing, stamp, timeline, versions } from '../store';
 import { isOpen, PREVIEW } from '../panels';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -20,6 +20,7 @@ import { Segmented } from '../ui/tabs';
 import { bind, perScope, scoped } from '../scope';
 import { CompareStage, inChat, look, pickLook, target, type Look } from './compare';
 import { changes, keyOf, lastOf, loadChanges, openCompare, unitIcon, unitName } from './review';
+import { endDiff } from './history';
 import { local, nextInReel, partsOf, reelOf, type Part } from './turn-stretches';
 
 /** Playing the whole film from its start, rather than only what the turn changed. */
@@ -232,7 +233,8 @@ export function TurnFrames(props: { m: Message }) {
           <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
             {film() ? tr('compare.film') : reel().length ? tr('compare.turn_reel', { n: reel().length }) : tr('compare.turn_all')}
           </Text>
-          <IconButton icon="x" label={tr('compare.turn_close')} size="sm" onPress={() => closeTab(active())} testID="turn-frames-close" />
+          {/* the frames are the tab's compare mode: ✕ takes the tab back to itself, and keeps it open */}
+          <IconButton icon="x" label={tr('compare.turn_close')} size="sm" onPress={endDiff} testID="turn-frames-close" />
         </View>
         <View class="self-stretch" onLayout={bind((e) => width.set(e.bounds.size.width))}>
           <If when={width() > 0}>

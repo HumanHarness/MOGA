@@ -1,5 +1,5 @@
 // A picked component's box on a frame: a tinted, square-cornered box where the stage draws it, its icon and name on a tab above. The
-// preview draws the hovered and picked ones; a compare tab draws the changed ones on both sides.
+// preview draws the hovered and picked ones; a tab in compare mode draws the changed ones on both sides.
 import { Text, View } from 'nsh';
 import type { Region } from '../api';
 import { Icon, type IconName, type Tone } from './icon';
@@ -34,7 +34,7 @@ export function Box(p: {
   k: number;
   frame: { w: number; h: number };
   label?: Label;
-  /** Where it was and is no more (a compare tab's after side): a dashed outline in its colour over a faint tint (dashed.tsx). */
+  /** Where it was and is no more (compare mode's after side): a dashed outline in its colour over a faint tint (dashed.tsx). */
   ghost?: boolean;
   testID?: string;
 }) {

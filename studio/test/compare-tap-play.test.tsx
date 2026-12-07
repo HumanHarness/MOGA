@@ -1,13 +1,13 @@
-// A compare tab (a change before and after, opened from the history) takes the same gestures around its frames as the
+// Compare mode (a change before and after, opened from History in the preview header) takes the same gestures around its frames as the
 // preview's own tab (preview-tap-play.test.tsx): a tap on the empty space around the frames plays or pauses, a sideways
 // drag there moves time; a tap on a frame does not play, and the wipe's line is dragged without moving time.
 // Desktop and iPad sizes, light and dark. Headless (touches at a point): nsh test test/compare-tap-play.test.tsx,
 // against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
-import { compareSetting } from './place';
+import { compareSetting, openVersion } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-// a step of the demo's history: it opens in a compare tab
+// a step of the demo's history: it opens in compare mode on the composition's own tab
 const STEP = '结尾 logo 放大到 260，看得清';
 const seconds = (v: string | null) => {
   const m = /^(\d+):(\d+(?:\.\d+)?)$/.exec(v ?? '');
@@ -20,7 +20,7 @@ const SIZES = [
 
 for (const size of SIZES)
   for (const colorScheme of ['light', 'dark'] as const)
-    test(`a compare tab: a tap around the frames plays, a drag scrubs (${size.name}, ${colorScheme})`, async () => {
+    test(`compare mode: a tap around the frames plays, a drag scrubs (${size.name}, ${colorScheme})`, async () => {
       const app = await open('../App.tsx', {
         width: size.width,
         height: size.height,
@@ -31,10 +31,7 @@ for (const size of SIZES)
         storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
       });
       await app.waitFor('id:stage-frame', { timeout: 20000 });
-      if (!app.shows('id:history')) await app.press('id:rail-history');
-      await app.waitFor('id:history', { timeout: 10000 });
-      await app.waitFor(`id:history >> text:${STEP}`, { timeout: 10000 });
-      await app.press(`id:history >> text:${STEP}`);
+      await openVersion(app, STEP);
       await app.waitFor('id:compare-side', { timeout: 10000 });
       await app.wait(500);
       const playingNow = () => app.shows('label:暂停');

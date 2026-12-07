@@ -3648,7 +3648,7 @@ export const OPERATIONS: Operation[] = [
     name: 'review_change',
     fr: 'FR1',
     description:
-      "Keep or take back elements of a change (units from history with commit or from..to; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+      "Keep or take back elements of a change (units from history with commit or from..to; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays (only the fields the change touched, each to its value before it; an element it added goes, one it removed comes back); recorded as one commit, so undo puts it back; the feedback it answered opens again. A field a later edit changed again is left as it is and answered in conflicts (its value before, after and now), unless force=true writes it back too; changes lists them per unit beforehand. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
     input: {
@@ -3672,6 +3672,7 @@ export const OPERATIONS: Operation[] = [
           },
         },
         clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept change with the feedback it answers' },
+        force: { type: 'boolean', default: false, description: 'rollback only: also write back the fields a later edit changed again (conflicts)' },
       },
     },
     run: async (ctx, i) => {
@@ -3765,10 +3766,9 @@ export const OPERATIONS: Operation[] = [
             })) as Note | undefined;
             if (note) notes[u.id] = note.id;
           }
-        const done = review.rollback(ctx.project, all.from, all.to, ids);
-        review.record(ctx.project, all.from, all.to, ids, 'rolled_back', notes);
-        const fb = review.settle(ctx.project, all.from, all.to, ids, 'rolled_back', i.feedback);
-        return { decision: 'rolled_back', units: ids, files: done.files, skipped: done.skipped, notes, ...feedbackOf(fb) };
+        const done = elementHistory.rollback(ctx.project, all.from, all.to, ids, { force: i.force === true, notes });
+        const fb = review.settle(ctx.project, all.from, all.to, done.reverted, 'rolled_back', i.feedback);
+        return { decision: 'rolled_back', units: done.reverted, files: done.files, skipped: done.skipped, conflicts: done.conflicts, notes, ...feedbackOf(fb) };
       });
     },
   },

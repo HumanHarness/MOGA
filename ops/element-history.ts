@@ -1,9 +1,15 @@
 // One element's history: the versions that changed it (and, for a component layer, its component's code), and going
 // back to how it was in one of them while the rest of the project stays as it is now. The Studio's preview header lists
 // these for the element or composition in front, so an agent's change to it is taken back without restoring the whole
-// project (docs/decisions/studio.md#history-in-the-preview).
+// project (docs/decisions/studio.md#history-in-the-preview). One element's part of a change goes back by itself too, the
+// fields that change touched and nothing else (rollback; docs/decisions/studio.md#compare-mode).
+import fs from 'node:fs';
+import path from 'node:path';
 import * as MG from '../core/core.ts';
-import type { Doc, Layer } from '../core/types.ts';
+import type { Asset, Doc, Layer } from '../core/types.ts';
+import { conflictsIn, type Conflict } from './change-conflicts.ts';
+import { changes, fileAt, record, setAt, type Version } from './review.ts';
+import { valueAt } from './trail.ts';
 import * as history from './history.ts';
 import type { Commit } from './history.ts';
 import type { Project } from './project.ts';
@@ -129,4 +135,59 @@ export function restoreElement(p: Project, commit: string, composition: string, 
     if (paths.length) files.push(...history.restore(p, commit, { before: o.before, paths }).files);
   }
   return { to: at, composition, element: id, files };
+}
+
+/**
+ * Takes elements back to what they were before the change, in the files as they are now (everything else stays): each
+ * field the change touched goes back to its value before it. A field a later edit changed again is left as it is and
+ * named in `conflicts`, unless `force` writes it back too. An element the change added goes; one it removed comes back
+ * where it was. The units that went back (a field or more written) are recorded as rolled back, with the note `notes`
+ * names for each; one whose every touched field was edited again since is left as it was, and not. Returns the files
+ * written, the units that went back, the conflicts left, and the fields that could not be put back (their element is
+ * gone since).
+ */
+export function rollback(p: Project, from: string, to: Version, ids: string[], o: { force?: boolean; notes?: Record<string, string> } = {}) {
+  const all = changes(p, from, to);
+  const chosen = all.units.filter((u) => ids.includes(u.id));
+  const missing = ids.filter((id) => !chosen.some((u) => u.id === id));
+  if (missing.length) throw new Error(`no change to "${missing.join('", "')}" in ${from}..${to} (changes lists them)`);
+  const next = new Map<string, unknown>();
+  const skipped: string[] = [];
+  const conflicts: (Conflict & { unit: string })[] = [];
+  const reverted: string[] = [];
+  for (const u of chosen) {
+    const now = fileAt(p, 'now', u.file);
+    const left = o.force ? [] : conflictsIn(u, now);
+    conflicts.push(...left.map((x) => ({ unit: u.id, ...x })));
+    const fields = u.fields.filter((x) => !left.some((c) => c.path === x.path));
+    if (fields.length) reverted.push(u.id);
+    if (!fields.length) continue;
+    if (!next.has(u.file)) next.set(u.file, structuredClone(now));
+    const before = fileAt(p, all.from, u.file);
+    for (const x of fields) {
+      if (x.path === '/') next.set(u.file, structuredClone(before));
+      else if (next.get(u.file) === undefined || !setAt(next.get(u.file), x.path, valueAt(before, x.path), before)) skipped.push(`${u.id}${x.path}`);
+    }
+  }
+  // a broken document is never written: every composition must still compile with the assets as they will be
+  const assets = { ...p.assets() };
+  for (const [f, v] of next) {
+    const a = /^assets\/(.+)\.json$/.exec(f)?.[1];
+    if (a) {
+      if (v === undefined) delete assets[a];
+      else assets[a] = v as Asset;
+    }
+  }
+  for (const [f, v] of next)
+    if (f.startsWith('compositions/') && v !== undefined) MG.compile({ ...(v as Doc), assets: { ...assets, ...(v as Doc).assets } }, p.tokens());
+  for (const [f, v] of next) {
+    const abs = path.join(p.dir, f);
+    if (v === undefined) fs.rmSync(abs, { force: true });
+    else {
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
+    }
+  }
+  record(p, all.from, all.to, reverted, 'rolled_back', o.notes);
+  return { from: all.from, to: all.to, units: chosen, reverted, files: [...next.keys()], skipped, conflicts };
 }

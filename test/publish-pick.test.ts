@@ -58,5 +58,4 @@ test('a preview tab offers publishing what it shows, when a bundle can carry it'
   assert.deepEqual(tabItem({ kind: 'doc', name: 'rule:score-max' }), { kind: 'rule', name: 'score-max' });
   assert.equal(tabItem({ kind: 'doc', name: 'code:src/a.ts' }), null);
   assert.deepEqual(tabItem({ kind: 'composition', name: 'main' }), { kind: 'composition', name: 'main' });
-  assert.equal(tabItem({ kind: 'compare', name: 'x' }), null);
 });

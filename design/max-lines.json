@@ -7,7 +7,7 @@
     "agent/chat.ts": 1052,
     "studio/features/export.tsx": 1036,
     "ops/render.ts": 894,
-    "studio/store.ts": 834,
+    "studio/store.ts": 829,
     "core/core.ts": 879,
     "studio/features/guide.tsx": 846
   }

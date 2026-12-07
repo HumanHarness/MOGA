@@ -40,7 +40,7 @@ function elementsIn(composition: string): Hit[] | null {
   return found()[`${now()}|${composition}`] ?? null;
 }
 /** Reads a composition's elements, once per version of the project; what was read for an earlier version goes. */
-function ask(composition: string) {
+export function ask(composition: string) {
   const key = `${now()}|${composition}`;
   if (!isComposition(composition) || key in found()) return;
   const s = here();
@@ -53,10 +53,10 @@ function ask(composition: string) {
 }
 
 /** A chip as it is drawn: what it says and shows, whether it is gone, and what a press opens. */
-type Shown = { key: string; name: string; icon: IconName; look?: Label; gone: boolean; change: TouchKind; testID: string; open: () => void };
+export type Shown = { key: string; name: string; icon: IconName; look?: Label; gone: boolean; change: TouchKind; testID: string; open: () => void };
 
 /** A touched element: its name and kind as the composition has them, and whether it is still there. */
-function elementChip(t: Touch): Shown {
+export function elementChip(t: Touch): Shown {
   const there = isComposition(t.composition);
   const els = elementsIn(t.composition);
   const hit = els?.find((e) => e.id === t.id);
@@ -78,7 +78,7 @@ function elementChip(t: Touch): Shown {
 /** Seconds as a call's row says them (2 → 2s). */
 const secs = (t: number) => `${+t.toFixed(2)}s`;
 /** A composition, a moment of it, an asset, a reference video, a skill or a rule a call named. */
-function itemChip(it: Item): Shown {
+export function itemChip(it: Item): Shown {
   const at = it.t === undefined ? '' : ` · ${secs(it.t)}`;
   const base = {
     key: `${it.kind}:${it.name}@${it.t ?? ''}`,
@@ -121,7 +121,7 @@ function itemChip(it: Item): Shown {
   // a skill or a rule opens to be read
   return { ...base, name: it.name, icon: KIND_ICON[it.kind], gone: false, open: () => show({ kind: 'doc', name: `${it.kind}:${it.name}` }) };
 }
-const show = (t: Tab) => {
+export const show = (t: Tab) => {
   openTab(t);
   openSide(PREVIEW);
 };
