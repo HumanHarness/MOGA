@@ -1,9 +1,9 @@
 // The tab column at the preview's left or right side, as a browser's vertical tabs: the pinned tabs in a grid at the
 // top, then the open tabs (tabs.tsx), then the elements of the composition in front (tab-elements.tsx), or in an element's own tab the values it tunes (params.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
-// it wider or narrower within TAB_MIN..TAB_MAX, narrow it folds its tabs to their icons, and a double click on the
-// handle puts it back to TAB_WIDTH. The side button under its tabs moves it to the preview's other side.
+// it wider or narrower within TAB_MIN..TAB_MAX, narrow it folds its tabs to their icons; resting on the handle says so,
+// and a click on it folds the column to its narrowest, the next opens it back to the width it had. The side button under its tabs moves it to the preview's other side.
 import { batch, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
-import { Button as Press, ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
+import { Button as Press, ResizablePanel, ResizablePanelGroup, Tooltip, type ResizeHandleContext } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
 import { DragHandle, H_HANDLE, slotAmong, type DragMoves } from '../ui/panel';
@@ -18,7 +18,7 @@ import { ElementList } from './tab-elements';
 import { ParamList } from './param-rows';
 import { WithEdits } from './compare-edits';
 import { drawnOf, peek, tabElements } from './peek';
-import { iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, TAB_WIDTH, tabsPlace, tabWidth } from './tab-layout';
+import { folded, iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, tabsPlace, tabWidth, toggleFold } from './tab-layout';
 import { moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
 import type { MenuEntries } from '../ui/menu';
 
@@ -29,16 +29,15 @@ const LABELLED_H = 68;
 const CELL = 44;
 /** The grid's gap and its padding inside its block (--space-2). */
 const GAP = 4;
-/** Two presses on the handle this close together are a double click. */
-const DOUBLE_MS = 400;
+/** The pointer rests on the handle this long before its tooltip says what it does. */
+const TIP_MS = 500;
 /** The stage keeps at least this much beside the column. */
 const STAGE_MIN = 240;
 
-/** Reads a handle's states: a press that did not drag, twice in a row and close together, is a double click. */
-function doubleClicks(onDouble: () => void) {
+/** Reads a handle's states: a press let go without dragging is a click. */
+function clicks(onClick: () => void) {
   let pressed = false;
   let dragged = false;
-  let last = 0;
   return (state: ResizeHandleContext['state']) => {
     if (state === 'pressed') {
       pressed = true;
@@ -46,24 +45,47 @@ function doubleClicks(onDouble: () => void) {
     } else if (state === 'dragging') dragged = true;
     else if (pressed) {
       pressed = false;
-      if (dragged) return;
-      const now = Date.now();
-      if (now - last < DOUBLE_MS) {
-        last = 0;
-        onDouble();
-      } else last = now;
+      if (!dragged) onClick();
     }
   };
 }
-/** A double click on the column's handle puts it back to its first width (after this drawing of the handle). */
-const resetOnDouble = doubleClicks(() => queueMicrotask(() => setTabs({ width: TAB_WIDTH })));
+/** A click on the column's handle folds the column to its narrowest, and the next opens it back (after this drawing of
+ * the handle). */
+const foldOnClick = clicks(() => queueMicrotask(toggleFold));
 
 /** The preview's content with the tab column beside it, on the side the person chose (none along the header). */
 export function TabSide(props: { children: JSX.Element }) {
+  // the pointer resting on the handle: after TIP_MS a tooltip says it drags and what a click does (the handle's band
+  // takes the pointer, so the tooltip is opened from its state, not its own hover)
+  const tip = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const hover = (on: boolean) => {
+    clearTimeout(timer);
+    if (!on) return tip() && tip.set(false);
+    timer = setTimeout(() => tip.set(true), TIP_MS);
+  };
   const handle = (h: ResizeHandleContext) => {
-    resetOnDouble(h.state);
+    foldOnClick(h.state);
     noteHandle(h.state);
-    return <View />;
+    hover(h.state === 'hovered');
+    return (
+      <View
+        class="flex-1 self-stretch"
+        testID="tabs-handle"
+        tooltip={
+          <Tooltip
+            open={tip()}
+            delay={Infinity}
+            placement={tabsPlace() === 'right' ? 'left' : 'right'}
+            class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
+          >
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface" testID="tabs-handle-tip">
+              {folded() ? tr('preview.tabs_handle_unfold') : tr('preview.tabs_handle_fold')}
+            </Text>
+          </Tooltip>
+        }
+      />
+    );
   };
   // the stage keeps STAGE_MIN beside the column: a column kept wider than the preview now has room for shows narrower
   const room = signal(0);

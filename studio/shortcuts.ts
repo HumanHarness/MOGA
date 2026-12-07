@@ -5,7 +5,7 @@
 // and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
 // does, undone by ⌘Z.
 import { effect, keymap, platform, signal, Storage } from 'nsh';
-import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { composition, loadProject, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
 import { op } from './api';
 import { here } from './scope';
@@ -21,6 +21,7 @@ import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
 import { spaceOverCurve } from './features/curve-tools';
+import { columnTabs } from './features/pins';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
@@ -369,6 +370,19 @@ export const ACTIONS: Action[] = [
     run: () => {
       const p = railPanels()[n - 1];
       if (p) pressSwitch(p.id);
+    },
+  })),
+  // Alt and a number goes to the preview tab at that spot down the tab column, the pinned ones counted first (as a
+  // browser's pinned tabs are); not in a text field, where Alt and a number types a character on a Mac
+  ...RAIL_KEYS.map((n): Action => ({
+    id: `tab-${n}`,
+    get label() {
+      return tr('shortcut.tab', { n });
+    },
+    keys: `alt+${n}`,
+    run: () => {
+      const t = columnTabs()[n - 1];
+      if (t && free()) openTab(t);
     },
   })),
   {
