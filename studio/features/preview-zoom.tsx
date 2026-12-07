@@ -1,12 +1,12 @@
 // The preview's zoom in the Studio: the view kept per thing shown, the gestures that change it and the chip over a
 // zoomed-in frame. The rules (framing, zoom about the pointer, which wheel does what) are in preview-view.ts.
-import { computed, signal, Text, View, type GestureResponderEvent, type JSX, type MouseEvent, type PinchEvent, type WheelEvent } from 'nsh';
+import { computed, signal, Text, View, type GestureResponderEvent, type KeyEvent, type JSX, type MouseEvent, type PinchEvent, type WheelEvent } from 'nsh';
 import { ARROW, dragCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { asset, composition, playing, reference, timeline } from '../store';
-import { scoped } from '../scope';
+import { bind, scoped } from '../scope';
 import { frame, isZoomed, MAX_ZOOM, panBy, previewWheel, stepZoom, WHOLE, zoomAt, zoomText, type Size, type View as ZoomView } from './preview-view.ts';
 
 /** What the frame hands to the zoom: a wheel (true when taken, before time takes it), a pinch, the mouse moving (true
@@ -106,9 +106,17 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     onFrame,
     /** Around the frame: a wheel (true when taken) and a pinch, about the middle of what shows. */
     wheel: (e: WheelEvent) => wheel(e),
-    pinch: (e: PinchEvent) => !off() && zoomBy(1 + e.delta),
     step: (dir: 1 | -1) => set(zoomAt(room(), film(), shown().view, stepZoom(shown().view.zoom, dir))),
     whole: () => set(WHOLE),
+    /** The body's handlers around the frame: a wheel the zoom does not take goes to `scrub`; a pinch zooms; the pointer
+     * over it and Space let go there drive the hand. */
+    body: (scrub: (e: WheelEvent) => void) => ({
+      onWheel: bind((e: WheelEvent) => wheel(e) || scrub(e)),
+      onPinch: bind((e: PinchEvent) => !off() && zoomBy(1 + e.delta)),
+      onMouseEnter: () => overPreview.set(true),
+      onMouseLeave: () => overPreview.set(false),
+      onKeyUp: (e: KeyEvent) => e.key === ' ' && spaceUp(),
+    }),
   };
 }
 
