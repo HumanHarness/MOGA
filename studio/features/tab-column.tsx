@@ -6,7 +6,7 @@ import { batch, signal, Text, untracked, View, type JSX, type ViewRef } from 'ns
 import { Button as Press, ResizablePanel, ResizablePanelGroup, Tooltip, type ResizeHandleContext } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
-import { DragHandle, H_HANDLE, slotAmong, type DragMoves } from '../ui/panel';
+import { DragHandle, H_HANDLE, slotAmong, V_HANDLE, type DragMoves } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { dragAt, draggingTab, dropAt } from '../panels';
 import { bind, here } from '../scope';
@@ -14,12 +14,12 @@ import { noteHandle } from '../ui/collapse';
 import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
-import { ElementList } from './tab-elements';
-import { ParamList } from './param-rows';
+import { ElementList, elementsShown } from './tab-elements';
+import { ParamList, paramsShown } from './param-rows';
 import { WithEdits } from './compare-edits';
 import { drawnOf, peek, tabElements } from './peek';
-import { folded, iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, tabsPlace, tabWidth, toggleFold } from './tab-layout';
-import { moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
+import { elementsOpen, folded, iconsOnly, liveWidth, paramsOpen, setTabs, TAB_MAX, TAB_MIN, tabsPlace, tabsShare, tabWidth, toggleFold } from './tab-layout';
+import { listNeeds, moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
 import type { MenuEntries } from '../ui/menu';
 
 /** A pinned tab's cell, icon over its name (two lines at most): at least this wide, and this tall; the grid fits as
@@ -70,7 +70,7 @@ export function TabSide(props: { children: JSX.Element }) {
     hover(h.state === 'hovered');
     return (
       <View
-        class="flex-1 self-stretch"
+        class="h-full w-full"
         testID="tabs-handle"
         tooltip={
           <Tooltip
@@ -120,24 +120,69 @@ export function TabSide(props: { children: JSX.Element }) {
   );
 }
 
+/** The column's top part (its tabs) keeps at least this much, and the part under it (elements or values) this much. */
+const TOP_MIN = 96;
+const BOTTOM_MIN = 160;
+/** Folded to its heading, the part under the tabs keeps this much. */
+const FOLDED_MIN = 40;
+
 /** Its pin block level with the stage's frame, --space-5 under the header; --space-5 from the panel's edge (on the
  * right, with the body's own --space-3). On the right its --space-3 and the stage's --space-5 keep it --space-7 from
- * the frame; on the left the stage's own --space-7 does (preview.tsx). */
+ * the frame; on the left the stage's own --space-7 does (preview.tsx). With the elements or values under the tabs open,
+ * the column is two parts with a line between them to drag: the tabs on top, as tall as `tabsShare` of the column says
+ * but never taller than they need, and the elements or values under them with the rest, each scrolling on its own, so
+ * many tabs never push the values out of sight. */
 function TabColumn(props: { side: 'left' | 'right' }) {
+  // the column's height under its top padding (--space-5): what its two parts share
+  const height = signal(0);
+  const grid = signal(0);
+  // the tabs as tall as they are, uncut: the pin grid, the gap (--space-3), the list and the space under it (--space-2)
+  const needs = () => grid() + 8 + listNeeds() + 4;
+  // something under the tabs (elements or values), and whether it is open past its heading
+  const under = () => elementsShown() || paramsShown();
+  const open = () => (elementsShown() && elementsOpen()) || (paramsShown() && paramsOpen());
+  const most = () => Math.max(TOP_MIN, Math.min(needs(), height() - (open() ? BOTTOM_MIN : FOLDED_MIN)));
+  // folded under them, the tabs take what they need; open, their share of the column
+  const size = () => (open() ? Math.min(most(), Math.max(TOP_MIN, tabsShare() * height())) : most());
+  // one layout whatever is under the tabs, so the list of tabs is never made again (it keeps its scroll)
   return (
     <View
-      class={`flex-1 gap-(--space-3) pt-(--space-5) ${props.side === 'left' ? 'pl-(--space-5)' : 'px-(--space-3)'}`}
+      class={`flex-1 pt-(--space-5) ${props.side === 'left' ? 'pl-(--space-5)' : 'px-(--space-3)'}`}
       testID="tab-column"
-      onLayout={bind((e) => liveWidth.set(e.bounds.size.width))}
+      onLayout={bind((e) => {
+        liveWidth.set(e.bounds.size.width);
+        height.set(e.bounds.size.height - 16);
+      })}
     >
-      <PinGrid />
-      {/* a composition nested in the one in front: outlined where it is drawn while its tab is hovered or held */}
-      <OpenTabs peek={(t) => peek(() => drawnOf(tabElements(t)))} />
-      {/* compare mode on an agent's turn: its edits one by one, over the elements they touched, a handle between */}
-      <WithEdits>
-        <ElementList />
-      </WithEdits>
-      <ParamList />
+      <ResizablePanelGroup
+        axis="vertical"
+        class="flex-1"
+        handleClass={V_HANDLE}
+        handleAccessibilityLabel={tr('preview.tabs_split_resize')}
+        onResize={(e) => {
+          const h = height();
+          if (open() && e.sizes[0] !== undefined && e.sizes.length > 1 && h > 0) setTabs({ share: e.sizes[0] / h });
+        }}
+      >
+        <ResizablePanel size={under() ? size() : null} minSize={TOP_MIN} maxSize={under() ? most() : null} fixed={under()} class="flex">
+          <View class="min-h-0 flex-1 gap-(--space-3) pb-(--space-2)" testID="tab-column-tabs">
+            <View onLayout={bind((e) => grid.set(e.bounds.size.height))}>
+              <PinGrid />
+            </View>
+            {/* a composition nested in the one in front: outlined where it is drawn while its tab is hovered or held */}
+            <OpenTabs peek={(t) => peek(() => drawnOf(tabElements(t)))} />
+          </View>
+        </ResizablePanel>
+        <ResizablePanel visible={under()} minSize={open() ? BOTTOM_MIN : FOLDED_MIN} class="flex">
+          <View class="min-h-0 flex-1 gap-(--space-3) pt-(--space-2)" testID="tab-column-below">
+            {/* compare mode on an agent's turn: its edits one by one, over the elements they touched, a handle between */}
+            <WithEdits>
+              <ElementList />
+            </WithEdits>
+            <ParamList />
+          </View>
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </View>
   );
 }

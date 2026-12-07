@@ -139,6 +139,12 @@ export type Peeking = { hover: { onMouseEnter: () => void; onMouseLeave: () => v
 
 /** Down the column at the preview's side, every tab with its name cut short with … (only its icon while the column is
  * narrow). `add: false` leaves out the + that opens another tab. */
+/** How tall the list of open tabs is with nothing cut: its tabs, the gap, and the row with + and the side button. The
+ * column gives its top part no more than this (tab-column.tsx). */
+const listContent = scoped(0);
+const listFoot = scoped(0);
+export const listNeeds = () => listContent() + listFoot() + 2;
+
 export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = {}) {
   const items = computed(() => [
     { value: 'new:composition', title: tr('preview.new_composition') },
@@ -307,7 +313,13 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
         onWheel={bind(() => byHand())}
         onLayout={bind((e) => view.set(e.bounds.size.height))}
       >
-        <View class="gap-(--space-1) pb-(--space-2)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
+        <View
+          class="gap-(--space-1) pb-(--space-2)"
+          onLayout={bind((e) => {
+            content.set(e.bounds.size.height);
+            listContent.set(e.bounds.size.height);
+          })}
+        >
           {tabs().map((t, i) => {
             if (hidden(t)) return null;
             const drag = tabDrag(i);
@@ -374,7 +386,10 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
         </View>
       </Scroll>
       {/* down a narrow column the + and the side button stand one over the other */}
-      <View class={iconsOnly() ? 'items-center gap-(--space-1)' : 'flex-row items-center justify-between'}>
+      <View
+        class={iconsOnly() ? 'items-center gap-(--space-1)' : 'flex-row items-center justify-between'}
+        onLayout={bind((e) => listFoot.set(e.bounds.size.height))}
+      >
         {add()}
         <SideButton />
       </View>

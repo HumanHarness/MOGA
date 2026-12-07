@@ -581,6 +581,16 @@ preview.tabs_handle_unfold:
   de: 'Ziehen ändert die Breite · Klicken klappt aus'
   fr: 'Fais glisser pour redimensionner · Clique pour déplier'
   pt: 'Arraste para ajustar a largura · Clique para expandir'
+preview.tabs_split_resize:
+  en: 'Resize the tabs and the list under them'
+  zh: '调整标签和下方列表的高度'
+  zh-Hant: '調整標籤和下方列表的高度'
+  ja: 'タブと下のリストの高さを変える'
+  ko: '탭과 아래 목록의 높이 조정'
+  es: 'Cambiar la altura de las pestañas y la lista de abajo'
+  de: 'Höhe der Tabs und der Liste darunter ändern'
+  fr: 'Redimensionner les onglets et la liste en dessous'
+  pt: 'Ajustar a altura das abas e da lista abaixo'
 preview.tab_pin:
   en: 'Pin'
   zh: '固定'

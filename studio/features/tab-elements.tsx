@@ -82,6 +82,9 @@ const STATUSES: DiffStatus[] = ['changed', 'added', 'removed'];
 const summary = (s: DiffStatus, n: number) =>
   s === 'changed' ? tr('preview.diff_changed', { n }) : s === 'added' ? tr('preview.diff_added', { n }) : tr('preview.diff_removed', { n });
 
+/** The element list shows: a composition is in front, not an element's own tab. */
+export const elementsShown = () => !!composition() && !layerFocus();
+
 export function ElementList() {
   const all = computed(rowsOf);
   const groupOf = computed(groupsOf);
@@ -91,7 +94,7 @@ export function ElementList() {
   const rows = computed(() => (diffing() && onlyChanged() ? all().filter((r) => status(r)) : all()));
   const count = (s: DiffStatus) => [...diffStatus().values()].filter((x) => x === s).length;
   const unchanged = () => all().filter((r) => !status(r)).length;
-  const shown = () => !!composition() && !layerFocus();
+  const shown = elementsShown;
   const picked = computed(() => {
     const s = selection();
     return new Set([...elementsOf(s).map((k) => k.layer), ...(s?.scope === 'scene' && s.scene ? [s.scene] : [])]);
