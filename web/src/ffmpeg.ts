@@ -4,7 +4,7 @@
 export const FFMPEG_INSTALL: Record<'darwin' | 'linux' | 'win32', string> = { darwin: '', linux: '', win32: '' };
 
 export function ffmpeg(): string {
-  throw new Error('this step runs ffmpeg, which a browser tab cannot: it needs the MOGA desktop app (or `npx moga`)');
+  throw new Error('this step runs ffmpeg, which a browser tab cannot: it needs the MOGA desktop app (or `npx moga-studio`)');
 }
 
 export function ffmpegStatus(): { ok: boolean; detail: string; install: string } {

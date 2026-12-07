@@ -124,7 +124,7 @@ function serveStart(): string {
   }
   // the project operations (new_project, list_projects, ...) run anywhere; every other one needs a project
   const free = ANY_PROJECT.has(cmd) && !project && !findProject();
-  // `moga serve` outside a project (npx -y moga serve, for the desktop app) starts on the project opened last, or on
+  // `moga serve` outside a project (npx -y moga-studio serve, for the desktop app) starts on the project opened last, or on
   // a copy of the sample the first time
   const start = cmd === 'serve' && !project && !findProject() ? serveStart() : project;
   const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start), surface: 'cli' as const };

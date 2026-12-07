@@ -32,15 +32,15 @@ doctor.notice:
   fr: 'MOGA a besoin de quelques éléments sur cet ordinateur'
   pt: 'O MOGA precisa de algumas coisas neste computador'
 doctor.agent_hint:
-  en: 'Run each command in a terminal, or ask your agent to run npx -y moga doctor: it lists what is missing and the commands that install it.'
-  zh: '在终端里运行每条命令，或者让你的 Agent 运行 npx -y moga doctor：它会列出缺什么以及安装命令。'
-  zh-Hant: '在終端機裡執行每條指令，或者讓你的 Agent 執行 npx -y moga doctor：它會列出缺什麼以及安裝指令。'
-  ja: 'ターミナルで各コマンドを実行するか、エージェントに npx -y moga doctor を実行させてください。足りないものとインストールするコマンドを一覧にします。'
-  ko: '터미널에서 각 명령을 실행하거나, 에이전트에게 npx -y moga doctor를 실행하게 하세요. 없는 것과 설치 명령을 보여 줍니다.'
-  es: 'Ejecuta cada comando en una terminal, o pide a tu agente que ejecute npx -y moga doctor: lista lo que falta y los comandos que lo instalan.'
-  de: 'Führe jeden Befehl im Terminal aus oder lass deinen Agenten npx -y moga doctor ausführen: Er listet, was fehlt, und die Befehle, die es installieren.'
-  fr: "Lance chaque commande dans un terminal, ou demande à ton agent de lancer npx -y moga doctor : il liste ce qui manque et les commandes qui l'installent."
-  pt: 'Execute cada comando num terminal, ou peça ao seu agente para executar npx -y moga doctor: ele lista o que falta e os comandos que o instalam.'
+  en: 'Run each command in a terminal, or ask your agent to run npx -y moga-studio doctor: it lists what is missing and the commands that install it.'
+  zh: '在终端里运行每条命令，或者让你的 Agent 运行 npx -y moga-studio doctor：它会列出缺什么以及安装命令。'
+  zh-Hant: '在終端機裡執行每條指令，或者讓你的 Agent 執行 npx -y moga-studio doctor：它會列出缺什麼以及安裝指令。'
+  ja: 'ターミナルで各コマンドを実行するか、エージェントに npx -y moga-studio doctor を実行させてください。足りないものとインストールするコマンドを一覧にします。'
+  ko: '터미널에서 각 명령을 실행하거나, 에이전트에게 npx -y moga-studio doctor를 실행하게 하세요. 없는 것과 설치 명령을 보여 줍니다.'
+  es: 'Ejecuta cada comando en una terminal, o pide a tu agente que ejecute npx -y moga-studio doctor: lista lo que falta y los comandos que lo instalan.'
+  de: 'Führe jeden Befehl im Terminal aus oder lass deinen Agenten npx -y moga-studio doctor ausführen: Er listet, was fehlt, und die Befehle, die es installieren.'
+  fr: "Lance chaque commande dans un terminal, ou demande à ton agent de lancer npx -y moga-studio doctor : il liste ce qui manque et les commandes qui l'installent."
+  pt: 'Execute cada comando num terminal, ou peça ao seu agente para executar npx -y moga-studio doctor: ele lista o que falta e os comandos que o instalam.'
 doctor.node:
   en: 'Node.js'
   zh: 'Node.js'
