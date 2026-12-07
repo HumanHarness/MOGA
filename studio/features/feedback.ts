@@ -45,6 +45,12 @@ const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed
 const partOf = (tl: Timeline, scene: string, layer: string) =>
   tl.tracks.flatMap((x) => x.parts.map((p) => ({ ...p, track: x.track }))).find((p) => p.scene === scene && p.layer === layer);
 
+/** The moment a new pick is about: the frame it was picked on. Dragging the toolbar's range bar makes it a stretch. */
+const pickedAt = () => {
+  const t = +untracked(playhead).toFixed(3);
+  return { from: t, to: t };
+};
+
 export function pickLayer(scene: string, layer: string, box?: Region) {
   const tl = timeline();
   const p = tl && partOf(tl, scene, layer);
@@ -52,7 +58,8 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     scope: 'layer',
     scene,
     layer,
-    ...(p ? { from: p.start, to: p.end, track: p.track } : {}),
+    ...pickedAt(),
+    ...(p ? { track: p.track } : {}),
     ...(box ? { box } : {}),
     picks: [{ scene, layer }],
     label: tr('pick.layer', { name: layer }),
@@ -91,13 +98,11 @@ export function picksOf(s: Selection | null | undefined): ElementPick[] {
   if (!s.scene || (s.scope !== 'layer' && s.scope !== 'frame')) return [];
   return (s.layers ?? (s.layer ? [s.layer] : [])).map((layer) => ({ scene: s.scene!, layer }));
 }
-/** Several elements picked together, from any tracks and scenes. They share one stretch, from the first of them to
- * start to the last to end, so feedback says which components and over which seconds. */
+/** Several elements picked together, from any tracks and scenes. Like one element, they are about the frame they were
+ * picked on until the toolbar's range bar is dragged into a stretch. */
 export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {}) {
   if (!picks.length) return selection.set(null);
   if (picks.length === 1) return pickLayer(picks[0]!.scene, picks[0]!.layer, boxes[picks[0]!.layer]);
-  const tl = timeline();
-  const parts = tl ? picks.map((k) => partOf(tl, k.scene, k.layer)).filter((p) => !!p) : [];
   const layers = [...new Set(picks.map((k) => k.layer))];
   const kept = Object.fromEntries(Object.entries(boxes).filter(([l]) => layers.includes(l)));
   const all = Object.values(kept);
@@ -109,7 +114,7 @@ export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {
     layer: layers[0],
     layers,
     picks,
-    ...(parts.length ? { from: Math.min(...parts.map((p) => p.start)), to: Math.max(...parts.map((p) => p.end)) } : {}),
+    ...pickedAt(),
     ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes: kept } : {}),
     label: tr('pick.layer', { name: layers.join(tr('common.list_sep')) }),
   });
@@ -138,7 +143,8 @@ export function toggleLayer(scene: string, layer: string, box?: Region) {
   const picks = before.some((k) => samePick(k, one)) ? before.filter((k) => !samePick(k, one)) : [...before, one];
   if (box) boxes[layer] = box;
   pickMany(picks, boxes);
-  const kept = s && (s.scope === 'frame' || s.scope === 'range') && s.from !== undefined && (s.to ?? s.from) > s.from;
+  // a stretch the person dragged out stays as the pick grows or shrinks
+  const kept = s && s.from !== undefined && (s.to ?? s.from) > s.from && s.scope !== 'scene' && s.scope !== 'track' && s.scope !== 'composition';
   const after = untracked(selection);
   if (kept && after) selection.set({ ...after, from: s.from, to: s.to });
 }
@@ -245,6 +251,15 @@ export const levels = scopedComputed(() => {
   if (s.scope === 'frame' && !s.region)
     out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: tr('scope.frame'), active: true, go: () => pickFrame(s.t) });
   if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: tr('pick.range'), active: true, go: () => {} });
+  // picked elements are about a moment (the frame they were picked on) or the stretch dragged out on the range bar
+  if (s.scope === 'layer' && s.from !== undefined) {
+    const to = s.to ?? s.from;
+    out.push(
+      to > s.from
+        ? { key: 'range', label: secs(s.from, to), detail: tr('pick.range'), active: false, go: () => {} }
+        : { key: 'frame', label: `${s.from.toFixed(2)} s`, detail: tr('scope.frame'), active: false, go: () => {} },
+    );
+  }
   // several components picked together, or the ones a stretch brushed on the timeline takes: one level naming them
   // all, so a bare stretch and a stretch with elements in it read apart
   const many = s.scope === 'layer' && s.layers && s.layers.length > 1;
