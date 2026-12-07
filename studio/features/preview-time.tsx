@@ -83,7 +83,7 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
     // stands over its time: a row goes here, before the track's row, takes `from` and `to` and lays its marks out on
     // its own width, as KeyRow does
     <View
-      class="min-w-0 flex-1 justify-end gap-(--space-1)"
+      class="min-w-0 flex-1 justify-end gap-(--space-3)"
       onWheel={wheel}
       onPinch={pinch}
       onLayout={(e) => {
