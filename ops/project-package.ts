@@ -75,14 +75,7 @@ function portableConfig(dir: string): Uint8Array {
 
 /** What a project package of this project would hold (by path), its compositions (the cover's first), and what it
  * leaves out with why. */
-export function projectContents(
-  p: Project,
-  cover?: string,
-): {
-  files: Record<string, string>;
-  compositions: string[];
-  skipped: Skipped[];
-} {
+export function projectContents(p: Project, cover?: string): { files: Record<string, string>; compositions: string[]; skipped: Skipped[] } {
   const all = p.list('compositions');
   if (!all.length) throw new Error('the project has no compositions to publish');
   const first = cover ?? all[0];
@@ -116,11 +109,7 @@ export function projectContents(
     }
   };
   walk(p.dir);
-  return {
-    files,
-    compositions: [first, ...all.filter((c) => c !== first)],
-    skipped,
-  };
+  return { files, compositions: [first, ...all.filter((c) => c !== first)], skipped };
 }
 
 export type ProjectPackOptions = {
@@ -188,14 +177,7 @@ export function packProjectPackage(p: Project, o: ProjectPackOptions): { bytes: 
 }
 
 /** Where a project opened from a package came from, kept in its moga.json "from". */
-export type PackageOrigin = {
-  package: string;
-  version: string;
-  hash: string;
-  title: string;
-  license: string;
-  url?: string;
-};
+export type PackageOrigin = { package: string; version: string; hash: string; title: string; license: string; url?: string };
 
 /**
  * Opens a project package as a new project under the MOGA home (named after it, or `name`; a taken name gets -2),
@@ -224,16 +206,7 @@ export function openProjectPackage(bytes: Uint8Array, o: { url?: string; name?: 
     if (later.length)
       addLater(
         dir,
-        later.map((rel) => ({
-          path: rel,
-          size: remote[rel].size,
-          from: {
-            hub,
-            package: m.hash,
-            sha256: m.files[rel],
-            chunks: remote[rel].chunks,
-          },
-        })),
+        later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
       );
   });
   return { ...entry, ...(later.length ? { later: later.length } : {}), from };

@@ -16,10 +16,7 @@ export type ProjectEntry = {
   openedAt: string;
   missing?: boolean;
   /** Found in this indexed folder, not opened here yet. */ found?: string;
-  /** The project package it was opened from (moga.json from). */ from?: {
-    package: string;
-    version: string;
-  };
+  /** The project package it was opened from (moga.json from). */ from?: { package: string; version: string };
 };
 
 export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
@@ -37,10 +34,7 @@ function save(all: ProjectEntry[]) {
 const metaIn = (dir: string): { name: string; from?: ProjectEntry['from'] } => {
   try {
     const c = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { name?: string; from?: { package?: string; version?: string } };
-    return {
-      name: c.name || path.basename(dir),
-      ...(c.from?.package ? { from: { package: c.from.package, version: c.from.version ?? '' } } : {}),
-    };
+    return { name: c.name || path.basename(dir), ...(c.from?.package ? { from: { package: c.from.package, version: c.from.version ?? '' } } : {}) };
   } catch {
     return { name: path.basename(dir) };
   }
@@ -51,21 +45,13 @@ const metaIn = (dir: string): { name: string; from?: ProjectEntry['from'] } => {
 export function cameFrom(dir: string, later: number): { later?: number; from?: ProjectEntry['from']; view?: ShareView } {
   const { from } = metaIn(dir);
   const view = viewIn(dir);
-  return {
-    ...(later ? { later } : {}),
-    ...(from ? { from } : {}),
-    ...(view ? { view } : {}),
-  };
+  return { ...(later ? { later } : {}), ...(from ? { from } : {}), ...(view ? { view } : {}) };
 }
 
 /** The public link a project is a view of, if it is one (cloud-share.ts shareOpen). */
 export function viewIn(dir: string): ShareView | undefined {
   try {
-    return (
-      JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as {
-        view?: ShareView;
-      }
-    ).view;
+    return (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { view?: ShareView }).view;
   } catch {
     return undefined;
   }
@@ -77,13 +63,7 @@ function ownCopyConfig(json: string): string {
   const c = JSON.parse(json) as { view?: ShareView; from?: unknown };
   if (!c.view) return json;
   const { view, ...rest } = c;
-  const from = {
-    hub: view.hub,
-    share: view.token,
-    project: view.project,
-    title: view.name,
-    copied: new Date().toISOString(),
-  };
+  const from = { hub: view.hub, share: view.token, project: view.project, title: view.name, copied: new Date().toISOString() };
   return JSON.stringify({ ...rest, from }, null, 2);
 }
 
@@ -111,14 +91,7 @@ export function indexFolder(dir: string, remove = false): string[] {
 export function foundProjects(): ProjectEntry[] {
   const out: ProjectEntry[] = [];
   const walk = (d: string, root: string, depth: number) => {
-    if (fs.existsSync(path.join(d, 'moga.json')))
-      return void out.push({
-        id: idOf(d),
-        dir: d,
-        ...metaIn(d),
-        openedAt: '',
-        found: root,
-      });
+    if (fs.existsSync(path.join(d, 'moga.json'))) return void out.push({ id: idOf(d), dir: d, ...metaIn(d), openedAt: '', found: root });
     if (depth >= 3) return;
     let entries: fs.Dirent[] = [];
     try {
@@ -150,43 +123,23 @@ export function exportProject(dir: string, to?: string): ProjectEntry {
   const dest = path.join(path.resolve(into), name);
   if (path.resolve(dest) === path.resolve(dir)) throw new Error(`the project is in ${into} already`);
   if (fs.existsSync(dest)) throw new Error(`${dest} exists already`);
-  fs.cpSync(dir, dest, {
-    recursive: true,
-    filter: (s) => path.relative(dir, s).split(path.sep)[0] !== 'out',
-  });
+  fs.cpSync(dir, dest, { recursive: true, filter: (s) => path.relative(dir, s).split(path.sep)[0] !== 'out' });
   if (viewIn(dest)) fs.writeFileSync(path.join(dest, 'moga.json'), ownCopyConfig(fs.readFileSync(path.join(dest, 'moga.json'), 'utf8')));
-  return {
-    id: idOf(dest),
-    dir: dest,
-    name: metaIn(dest).name,
-    openedAt: '',
-    found: path.resolve(into),
-  };
+  return { id: idOf(dest), dir: dest, name: metaIn(dest).name, openedAt: '', found: path.resolve(into) };
 }
 
 /** Remembers a project folder (one with moga.json) and marks it opened now. */
 export function openProject(dir: string): ProjectEntry {
   const d = path.resolve(dir);
   if (!fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`no moga.json in ${d}: not a MOGA project (new_project makes one)`);
-  const entry = {
-    id: idOf(d),
-    dir: d,
-    name: metaIn(d).name,
-    openedAt: new Date().toISOString(),
-  };
+  const entry = { id: idOf(d), dir: d, name: metaIn(d).name, openedAt: new Date().toISOString() };
   save([entry, ...load().filter((e) => e.id !== entry.id)]);
   return entry;
 }
 
 /** The composition a new project starts with (new_project makes it with new_composition), so it opens on something to
  * work in: its main composition, titled in the person's language. */
-export const MAIN_COMPOSITION = {
-  name: 'main',
-  title: { zh: '主合成', en: 'Main' },
-  format: '1080p',
-  fps: 30,
-  duration: 10,
-} as const;
+export const MAIN_COMPOSITION = { name: 'main', title: { zh: '主合成', en: 'Main' }, format: '1080p', fps: 30, duration: 10 } as const;
 
 /** The sample project's name in each language (the Studio shows the same: guide.sample_name). MOGA does not ship it:
  * it is the official project package @moga/sample (Chinese, from examples/sample) or @moga/sample-en (any other), opened
@@ -239,10 +192,7 @@ export function duplicateProject(id: string, name: string): ProjectEntry {
   const base = path.join(path.dirname(e.dir), name.replace(/[\\/:*?"<>|]/g, '-'));
   let dest = base;
   for (let n = 2; fs.existsSync(dest); n++) dest = `${base}-${n}`;
-  fs.cpSync(e.dir, dest, {
-    recursive: true,
-    filter: (s) => path.relative(e.dir, s).split(path.sep)[0] !== 'out',
-  });
+  fs.cpSync(e.dir, dest, { recursive: true, filter: (s) => path.relative(e.dir, s).split(path.sep)[0] !== 'out' });
   const f = path.join(dest, 'moga.json');
   writeFileAtomic(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), name }, null, 2) + '\n');
   return openProject(dest);

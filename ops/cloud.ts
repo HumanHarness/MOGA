@@ -25,11 +25,7 @@ export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as
 export type License = (typeof LICENSES)[number];
 
 export type ManifestFile = { size: number; sha256: string; chunks: string[] };
-export type Manifest = {
-  format: 1;
-  name: string;
-  files: Record<string, ManifestFile>;
-};
+export type Manifest = { format: 1; name: string; files: Record<string, ManifestFile> };
 
 export type CloudCard = {
   id: string;
@@ -47,26 +43,14 @@ export type CloudCard = {
   published: string | null;
   cover?: string;
 };
-export type OwnCard = CloudCard & {
-  public: boolean;
-  latest: string | null;
-  latestSize: number;
-  updated: string;
-  created: string;
-  space?: string;
-};
+export type OwnCard = CloudCard & { public: boolean; latest: string | null; latestSize: number; updated: string; created: string; space?: string };
 export type Progress = {
   onProgress?: (d: Download) => void;
   signal?: AbortSignal;
   progress?: (p: { done: number; total: number | null; message: string }) => void;
 };
 
-export type Cached = {
-  size: number;
-  mtimeMs: number;
-  sha256: string;
-  chunks: string[];
-};
+export type Cached = { size: number; mtimeMs: number; sha256: string; chunks: string[] };
 /** The last auto sync of a folder (cloud-sync.ts): what it did, when, and why it stopped. */
 export type SyncReport = {
   state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error';
@@ -148,13 +132,7 @@ export function leftOut(rel: string): boolean {
   );
 }
 
-type Entry = {
-  rel: string;
-  abs?: string;
-  bytes?: Uint8Array;
-  size: number;
-  mtimeMs: number;
-};
+type Entry = { rel: string; abs?: string; bytes?: Uint8Array; size: number; mtimeMs: number };
 
 /** The files an upload takes, and what it leaves out that the person may want to know about. */
 export function scan(dir: string): { entries: Entry[]; outside: string[] } {
@@ -177,10 +155,7 @@ export function scan(dir: string): { entries: Entry[]; outside: string[] } {
   const refs = (config.references as string[] | undefined) ?? [];
   const bases = (config.codebases as { name: string; path: string }[] | undefined) ?? [];
   const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => b.path)];
-  return {
-    entries: entries.sort((a, b) => a.rel.localeCompare(b.rel)),
-    outside,
-  };
+  return { entries: entries.sort((a, b) => a.rel.localeCompare(b.rel)), outside };
 }
 
 const h = (b: Uint8Array) => 'sha256-' + crypto.createHash('sha256').update(b).digest('hex');
@@ -226,21 +201,13 @@ export function manifestOf(dir: string, name: string, o: { cache?: Record<string
   const cache = o.cache ?? {};
   const files: Record<string, ManifestFile> = {};
   for (const e of entries) files[e.rel] = hashEntry(e, cache);
-  return {
-    manifest: { format: 1, name, files } as Manifest,
-    entries,
-    outside,
-    cache,
-  };
+  return { manifest: { format: 1, name, files } as Manifest, entries, outside, cache };
 }
 
 async function raw(p: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
   let res: Response;
   try {
-    res = await fetch(hubUrl() + p, {
-      ...init,
-      headers: { 'user-agent': 'moga', ...authed(), ...init.headers },
-    });
+    res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...authed(), ...init.headers } });
   } catch (e) {
     throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
   }
@@ -275,11 +242,9 @@ async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress): Pr
     const [e, i] = where.get(c)!;
     const b = piece(e, i);
     for (let attempt = 1; ; attempt++) {
-      const r = await raw(`/v1/chunks/${c}`, {
-        method: 'PUT',
-        body: b as unknown as BodyInit,
-        headers: { 'content-type': 'application/octet-stream' },
-      }).catch((err: Error) => ({ status: 0, body: { error: err.message } }));
+      const r = await raw(`/v1/chunks/${c}`, { method: 'PUT', body: b as unknown as BodyInit, headers: { 'content-type': 'application/octet-stream' } }).catch(
+        (err: Error) => ({ status: 0, body: { error: err.message } }),
+      );
       if (r.status === 201) break;
       if (attempt >= 4 || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429))
         throw new Error(r.body?.error ?? `upload failed (${r.status})`);
@@ -319,26 +284,13 @@ export async function cloudSave(dir: string, name: string, o: Progress & { force
       body: JSON.stringify({ name, ...(o.space ? { space: o.space } : {}) }),
       headers: { ...authed(), 'content-type': 'application/json' },
     });
-    s = {
-      hub: hubUrl(),
-      dir: d,
-      project: created.id,
-      base: null,
-      baseFiles: {},
-      cache: {},
-    };
+    s = { hub: hubUrl(), dir: d, project: created.id, base: null, baseFiles: {}, cache: {} };
     saveState(s);
   }
-  const { manifest, entries, outside, cache } = manifestOf(d, name, {
-    cache: s.cache,
-  });
+  const { manifest, entries, outside, cache } = manifestOf(d, name, { cache: s.cache });
   s.cache = cache;
   saveState(s);
-  const r = await commit(s.project, manifest, entries, {
-    ...o,
-    base: s.base,
-    force: o.force,
-  });
+  const r = await commit(s.project, manifest, entries, { ...o, base: s.base, force: o.force });
   s.base = r.snapshot;
   s.baseFiles = Object.fromEntries(Object.entries(manifest.files).map(([p, f]) => [p, f.sha256]));
   saveState(s);
@@ -350,11 +302,7 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
   for (let again = 0; ; again++) {
     const r = await raw(`/v1/projects/${project}/snapshots`, {
       method: 'POST',
-      body: JSON.stringify({
-        manifest,
-        base: o.base ?? null,
-        ...(o.force ? { force: true } : {}),
-      }),
+      body: JSON.stringify({ manifest, base: o.base ?? null, ...(o.force ? { force: true } : {}) }),
       headers: { 'content-type': 'application/json' },
     });
     if (r.status === 201)
@@ -377,18 +325,10 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
 }
 
 /** The person's cloud projects, what they use and may keep, and which of them are on this computer (dir). */
-export async function cloudProjects(space?: string): Promise<{
-  projects: (OwnCard & { dir?: string })[];
-  used: number;
-  quota: number | null;
-}> {
+export async function cloudProjects(space?: string): Promise<{ projects: (OwnCard & { dir?: string })[]; used: number; quota: number | null }> {
   needAccount('cloud projects');
   const q = space ? `?space=${encodeURIComponent(space)}` : '';
-  const r = await call<{
-    projects: OwnCard[];
-    used: number;
-    quota: number | null;
-  }>(`/v1/me/projects${q}`, { headers: authed() });
+  const r = await call<{ projects: OwnCard[]; used: number; quota: number | null }>(`/v1/me/projects${q}`, { headers: authed() });
   const here = new Map<string, string>();
   try {
     for (const f of fs.readdirSync(path.join(home(), 'cloud'))) {
@@ -398,10 +338,7 @@ export async function cloudProjects(space?: string): Promise<{
   } catch {
     // nothing bound yet
   }
-  return {
-    ...r,
-    projects: r.projects.map((p) => (here.has(p.id) ? { ...p, dir: here.get(p.id) } : p)),
-  };
+  return { ...r, projects: r.projects.map((p) => (here.has(p.id) ? { ...p, dir: here.get(p.id) } : p)) };
 }
 
 /** Moves this folder's cloud project to another space: the person's own (their id) or an organization of theirs. */
@@ -417,26 +354,14 @@ export async function cloudMove(dir: string, space: string, id?: string): Promis
   });
 }
 
-type Info = (CloudCard | OwnCard) & {
-  snapshots?: {
-    id: string;
-    size: number;
-    files: number;
-    public: boolean;
-    created: string;
-  }[];
-};
+type Info = (CloudCard | OwnCard) & { snapshots?: { id: string; size: number; files: number; public: boolean; created: string }[] };
 const info = (id: string) => call<Info>(`/v1/projects/${encodeURIComponent(id)}`, { headers: authed() });
 export const projectInfo = info;
 
 /** How many files a project opens with at once. Opening the 224-file sample (12.4 MB) took 7.7 s at 6, 4.6 s at 12,
  * 2.5 s at 24, 1.7 s at 48 and 2.4 s at 96; with 150 ms more latency 12.2 s at 6, 2.8 s at 48. A setting, so a
  * benchmark can try others. */
-export const openTuning = {
-  atOnce: 48,
-  upAtOnce: 8,
-  budget: 256 * 1024 * 1024,
-};
+export const openTuning = { atOnce: 48, upAtOnce: 8, budget: 256 * 1024 * 1024 };
 /** Runs work on every item, at most n at a time and, past the first, at most `budget` of their sizes at once (a few
  * large files do not all sit in memory together); the first failure stops what has not started and is thrown. */
 export async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void>, size: (x: T) => number = () => 0, budget = Infinity) {
@@ -524,14 +449,7 @@ export const freeDir = (name: string) => {
   return d;
 };
 
-export type OpenResult = ProjectEntry & {
-  cloud: string;
-  snapshot: string;
-  own: boolean;
-  files: number;
-  size: number;
-  later?: number;
-};
+export type OpenResult = ProjectEntry & { cloud: string; snapshot: string; own: boolean; files: number; size: number; later?: number };
 
 /** Opens a project from the Hub as a new folder under the MOGA home's projects/: one of your own cloud projects (its
  * newest snapshot, or `snapshot`; the folder is bound to it, so saving it saves there), or anyone's public project (a
@@ -563,16 +481,7 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
           counted += n;
           all.add(n);
         };
-        writeInto(
-          dir,
-          rel,
-          f.size
-            ? await fetchFile(id, rel, f, {
-                signal: all.signal,
-                onBytes: count,
-              })
-            : new Uint8Array(),
-        );
+        writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, { signal: all.signal, onBytes: count }) : new Uint8Array());
         done += f.size;
         all.add(f.size - counted);
         o.progress?.({ done, total, message: rel });
@@ -588,35 +497,17 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
   }
   if (own) {
     const baseFiles = Object.fromEntries(Object.entries(manifest.files).map(([r, f]) => [r, f.sha256]));
-    saveState({
-      hub: hubUrl(),
-      dir: path.resolve(dir),
-      project: id,
-      base: sid,
-      baseFiles,
-      cache: {},
-    });
+    saveState({ hub: hubUrl(), dir: path.resolve(dir), project: id, base: sid, baseFiles, cache: {} });
   } else {
     const cfg = path.join(dir, 'moga.json');
     const m = JSON.parse(fs.readFileSync(cfg, 'utf8'));
-    m.from = {
-      hub: hubUrl(),
-      project: id,
-      snapshot: sid,
-      title: p.title,
-      license: p.license,
-      ...(p.publisher ? { publisher: p.publisher.name } : {}),
-    };
+    m.from = { hub: hubUrl(), project: id, snapshot: sid, title: p.title, license: p.license, ...(p.publisher ? { publisher: p.publisher.name } : {}) };
     fs.writeFileSync(cfg, JSON.stringify(m, null, 2) + '\n');
   }
   if (later.length)
     addLater(
       dir,
-      later.map(([rel, f]) => ({
-        path: rel,
-        size: f.size,
-        from: { cloud: id, hub: hubUrl(), sha256: f.sha256, chunks: f.chunks },
-      })),
+      later.map(([rel, f]) => ({ path: rel, size: f.size, from: { cloud: id, hub: hubUrl(), sha256: f.sha256, chunks: f.chunks } })),
     );
   return {
     ...openProject(dir),
@@ -662,15 +553,7 @@ export async function cloudPull(
   if (changedHere)
     return o.open === false
       ? { conflict: true, theirs: p.latest }
-      : {
-          conflict: true,
-          theirs: p.latest,
-          opened: await cloudOpen(s.project, {
-            ...o,
-            snapshot: p.latest,
-            name: `${p.name} (cloud)`,
-          }),
-        };
+      : { conflict: true, theirs: p.latest, opened: await cloudOpen(s.project, { ...o, snapshot: p.latest, name: `${p.name} (cloud)` }) };
   const theirs = await call<Manifest>(`/v1/projects/${s.project}/snapshots/${p.latest}`, { headers: authed() });
   const updated: string[] = [];
   // fetched together like an open; a file is written as it arrives, so a failure leaves base as it was and pulls again
@@ -704,16 +587,11 @@ function bothLogs(mine: Uint8Array, theirs: Uint8Array): Uint8Array {
 
 const ownerCall = (id: string, what: string, p: string, init: RequestInit) => {
   needAccount(what);
-  return call<any>(`/v1/projects/${encodeURIComponent(id)}${p}`, {
-    ...init,
-    headers: { ...authed(), ...init.headers },
-  });
+  return call<any>(`/v1/projects/${encodeURIComponent(id)}${p}`, { ...init, headers: { ...authed(), ...init.headers } });
 };
 /** Deletes a cloud project and its snapshots; folders on computers stay as they are. */
 export function deleteCloudProject(id: string): Promise<{ id: string; deleted: boolean; snapshots: number }> {
-  return ownerCall(id, 'deleting a cloud project', '', {
-    method: 'DELETE',
-  }).then((r) => {
+  return ownerCall(id, 'deleting a cloud project', '', { method: 'DELETE' }).then((r) => {
     try {
       for (const f of fs.readdirSync(path.join(home(), 'cloud'))) {
         const file = path.join(home(), 'cloud', f);

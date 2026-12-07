@@ -35,20 +35,13 @@ export type ShareInfo = {
   created?: string;
   updated?: string;
 };
-export type SharePolicy = {
-  id: string;
-  public_share: 'off' | 'admins' | 'members';
-  plan: string | null;
-};
+export type SharePolicy = { id: string; public_share: 'off' | 'admins' | 'members'; plan: string | null };
 
 const send = async <T>(p: string, method: string, body?: unknown) => {
   if (!token()) throw new Error('public links need an account: sign in first (hub_sign_in)');
   return call<T>(p, {
     method,
-    headers: {
-      ...authed(),
-      ...(body ? { 'content-type': 'application/json' } : {}),
-    },
+    headers: { ...authed(), ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 };
@@ -63,13 +56,7 @@ function cloudProject(dir: string, id?: string) {
 export const shareInfo = async (dir: string, id?: string) => withUrl(await send<ShareInfo>(cloudProject(dir, id), 'GET'));
 export const share = async (
   dir: string,
-  o: {
-    include?: SharePart[];
-    allow_copy?: boolean;
-    allow_download?: boolean;
-    start?: string | null;
-    id?: string;
-  } = {},
+  o: { include?: SharePart[]; allow_copy?: boolean; allow_download?: boolean; start?: string | null; id?: string } = {},
 ) => {
   const { id, ...body } = o;
   return withUrl(await send<ShareInfo>(cloudProject(dir, id), 'POST', body));
@@ -117,15 +104,7 @@ async function writeShared(t: string, name: string, files: Record<string, unknow
       openTuning.atOnce,
       async ([rel, v]) => {
         if (isBytes(v)) {
-          writeInto(
-            dir,
-            rel,
-            v.$bytes.size
-              ? await fetchFile(`share=${t}`, rel, v.$bytes, {
-                  signal: o.signal,
-                })
-              : new Uint8Array(),
-          );
+          writeInto(dir, rel, v.$bytes.size ? await fetchFile(`share=${t}`, rel, v.$bytes, { signal: o.signal }) : new Uint8Array());
           done += v.$bytes.size;
           o.progress?.({ done, total, message: rel });
         } else writeInto(dir, rel, new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n'));
@@ -182,15 +161,7 @@ export async function shareOpen(link: string, o: Progress & { name?: string } = 
     opened: new Date().toISOString(),
   };
   setConfig(dir, { view });
-  return {
-    ...openProject(dir),
-    cloud: s.project,
-    snapshot: s.source,
-    own: false,
-    files: Object.keys(s.files).length,
-    size: total,
-    view,
-  };
+  return { ...openProject(dir), cloud: s.project, snapshot: s.source, own: false, files: Object.keys(s.files).length, size: total, view };
 }
 
 /** Copies what a public link shows into one's own cloud, as a new project (in an organization's space with `space`):
@@ -198,35 +169,16 @@ export async function shareOpen(link: string, o: Progress & { name?: string } = 
  * where it came from, and it no longer follows the original. */
 export async function copyShared(link: string, o: Progress & { name?: string; space?: string } = {}) {
   const t = tokenOf(link);
-  const c = await send<{
-    project: string;
-    name: string;
-    include: SharePart[];
-    size: number;
-    files: Record<string, unknown>;
-  }>(`/v1/shares/${t}/copy`, 'POST', {});
+  const c = await send<{ project: string; name: string; include: SharePart[]; size: number; files: Record<string, unknown> }>(
+    `/v1/shares/${t}/copy`,
+    'POST',
+    {},
+  );
   const { dir } = await writeShared(t, o.name || c.name, c.files, o);
-  setConfig(dir, {
-    from: {
-      hub: hubUrl(),
-      share: t,
-      project: c.project,
-      title: c.name,
-      copied: new Date().toISOString(),
-    },
-  });
+  setConfig(dir, { from: { hub: hubUrl(), share: t, project: c.project, title: c.name, copied: new Date().toISOString() } });
   try {
-    const saved = await cloudSave(dir, o.name || c.name, {
-      ...o,
-      space: o.space,
-    });
-    return {
-      ...openProject(dir),
-      cloud: saved.project,
-      from: c.project,
-      include: c.include,
-      size: c.size,
-    };
+    const saved = await cloudSave(dir, o.name || c.name, { ...o, space: o.space });
+    return { ...openProject(dir), cloud: saved.project, from: c.project, include: c.include, size: c.size };
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true });
     throw e;

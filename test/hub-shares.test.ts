@@ -75,37 +75,22 @@ async function save(as: Call, id: string, files: Record<string, string>) {
     const b = bytes(text);
     const h = sha(b);
     await as(`/v1/chunks/sha256-${h}`, { method: 'PUT', raw: b });
-    manifest[p] = {
-      size: b.length,
-      sha256: `sha256-${h}`,
-      chunks: [`sha256-${h}`],
-    };
+    manifest[p] = { size: b.length, sha256: `sha256-${h}`, chunks: [`sha256-${h}`] };
   }
-  const r = await as(`/v1/projects/${id}/snapshots`, {
-    body: {
-      manifest: { format: 1, name: 'Launch film', files: manifest },
-      force: true,
-    },
-  });
+  const r = await as(`/v1/projects/${id}/snapshots`, { body: { manifest: { format: 1, name: 'Launch film', files: manifest }, force: true } });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return r.body.snapshot as string;
 }
 const chunk = (text: string) => `sha256-${sha(bytes(text))}`;
 
 async function project(as: Call, space?: string) {
-  const r = await as('/v1/projects', {
-    body: { name: 'Launch film', ...(space ? { space } : {}) },
-  });
+  const r = await as('/v1/projects', { body: { name: 'Launch film', ...(space ? { space } : {}) } });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return r.body.id as string;
 }
 
 const FILES = {
-  'moga.json': JSON.stringify({
-    name: 'Launch film',
-    codebases: ['/Users/ana/code/app'],
-    references: ['/Users/ana/ref.png', 'refs/a.png'],
-  }),
+  'moga.json': JSON.stringify({ name: 'Launch film', codebases: ['/Users/ana/code/app'], references: ['/Users/ana/ref.png', 'refs/a.png'] }),
   'compositions/main.json': '{"layers":[]}',
   'media/clip.mp4': 'clip-v1',
   'chats/c1.json': 'a private chat',
@@ -136,10 +121,7 @@ test('a paid owner shares the project as it is now: the work always, the parts t
   assert.equal(seen.status, 200);
   assert.equal(seen.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.deepEqual(Object.keys(seen.body.files).sort(), ['compositions/main.json', 'media/clip.mp4', 'moga.json']);
-  assert.deepEqual(JSON.parse(seen.body.files['moga.json']), {
-    name: 'Launch film',
-    references: ['refs/a.png'],
-  });
+  assert.deepEqual(JSON.parse(seen.body.files['moga.json']), { name: 'Launch film', references: ['refs/a.png'] });
   assert.deepEqual([seen.body.source, seen.body.publisher.name, seen.body.allow_copy], ['save', 'Ana', true]);
 
   const got = await fetch(`${url}/v1/chunks/${chunk('clip-v1')}?share=${token}`);
@@ -165,10 +147,7 @@ test('a paid owner shares the project as it is now: the work always, the parts t
 
 test('a live-synced project shows its room when the room is newer than the newest save', async () => {
   const id = await project(ana);
-  await save(ana, id, {
-    'moga.json': '{"name":"x"}',
-    'media/a.bin': 'a-bytes',
-  });
+  await save(ana, id, { 'moga.json': '{"name":"x"}', 'media/a.bin': 'a-bytes' });
   const token = (await share(ana, id)).body.token;
   rooms.set(id, {
     rev: 7,
@@ -176,13 +155,7 @@ test('a live-synced project shows its room when the room is newer than the newes
     files: {
       'moga.json': { name: 'x', codebases: ['/Users/ana/app'] },
       'compositions/live.json': { layers: [] },
-      'media/b.bin': {
-        $bytes: {
-          size: 7,
-          sha256: chunk('b-bytes'),
-          chunks: [chunk('b-bytes')],
-        },
-      },
+      'media/b.bin': { $bytes: { size: 7, sha256: chunk('b-bytes'), chunks: [chunk('b-bytes')] } },
       'chats/c.json': { messages: [] },
     },
   });
@@ -219,20 +192,14 @@ test('a lapsed plan pauses the link on its next open, and paying again brings ba
   await save(ana, id, { 'moga.json': '{"b":1}', 'media/x.bin': 'x-bytes' });
   const token = (await share(ana, id)).body.token;
 
-  await moga('/v1/admin/plans/user_ana', {
-    method: 'PUT',
-    body: { plan: 'free', trial: null },
-  });
+  await moga('/v1/admin/plans/user_ana', { method: 'PUT', body: { plan: 'free', trial: null } });
   const paused = await anyone(`/v1/shares/${token}`);
   assert.deepEqual([paused.status, paused.body.state, paused.body.reason], [410, 'paused', 'plan']);
   assert.equal((await fetch(`${url}/v1/chunks/${chunk('x-bytes')}?share=${token}`)).status, 404);
   assert.equal((await ana(`/v1/projects/${id}/share`)).body.state, 'paused');
   assert.equal((await share(ana, id)).status, 402);
 
-  await moga('/v1/admin/plans/user_ana', {
-    method: 'PUT',
-    body: { plan: 'plus', until: null },
-  });
+  await moga('/v1/admin/plans/user_ana', { method: 'PUT', body: { plan: 'plus', until: null } });
   assert.equal((await anyone(`/v1/shares/${token}`)).status, 200);
 });
 
@@ -250,11 +217,7 @@ test('reset ends the old link and stop ends it', async () => {
 
 test('a signed-in visitor may copy what a link shows, when its owner lets them', async () => {
   const id = await project(ana);
-  await save(ana, id, {
-    'moga.json': '{"e":1}',
-    'media/e.bin': 'e-bytes',
-    'chats/c.json': 'chat',
-  });
+  await save(ana, id, { 'moga.json': '{"e":1}', 'media/e.bin': 'e-bytes', 'chats/c.json': 'chat' });
   const token = (await share(ana, id)).body.token;
   assert.equal((await anyone(`/v1/shares/${token}/copy`, { body: {} })).status, 401);
   const copied = await bo(`/v1/shares/${token}/copy`, { body: {} });
@@ -268,17 +231,7 @@ test('a signed-in visitor may copy what a link shows, when its owner lets them',
 
 test("an organization's policy decides: off by default, admins only, or any member; tightening it pauses its links", async () => {
   const org = 'org_studio';
-  await orgAsk(env, org, {
-    op: 'org',
-    set: {
-      name: 'Studio A',
-      owner: 'user_ana',
-      seats: 2,
-      quota: null,
-      created: '',
-      plan: 'team',
-    },
-  });
+  await orgAsk(env, org, { op: 'org', set: { name: 'Studio A', owner: 'user_ana', seats: 2, quota: null, created: '', plan: 'team' } });
   await orgAsk(env, org, { op: 'member', user: 'user_ana', role: 'admin' });
   await orgAsk(env, org, { op: 'member', user: 'user_bo', role: 'member' });
   await orgAsk(env, 'user_ana', { op: 'orgs', set: { [org]: 'owner' } });
@@ -290,40 +243,18 @@ test("an organization's policy decides: off by default, admins only, or any memb
   assert.equal((await bo(`/v1/orgs/${org}/policy`)).body.public_share, 'off');
   const off = await share(bo, id);
   assert.deepEqual([off.status, off.body.reason], [403, 'policy']);
-  assert.equal(
-    (
-      await bo(`/v1/orgs/${org}/policy`, {
-        method: 'PUT',
-        body: { public_share: 'members' },
-      })
-    ).status,
-    403,
-  );
+  assert.equal((await bo(`/v1/orgs/${org}/policy`, { method: 'PUT', body: { public_share: 'members' } })).status, 403);
 
-  assert.equal(
-    (
-      await ana(`/v1/orgs/${org}/policy`, {
-        method: 'PUT',
-        body: { public_share: 'admins' },
-      })
-    ).body.public_share,
-    'admins',
-  );
+  assert.equal((await ana(`/v1/orgs/${org}/policy`, { method: 'PUT', body: { public_share: 'admins' } })).body.public_share, 'admins');
   assert.equal((await share(bo, id)).status, 403);
   const made = await share(ana, id);
   assert.equal(made.status, 201);
   assert.equal((await anyone(`/v1/shares/${made.body.token}`)).body.publisher.name, 'Studio A');
 
-  await ana(`/v1/orgs/${org}/policy`, {
-    method: 'PUT',
-    body: { public_share: 'members' },
-  });
+  await ana(`/v1/orgs/${org}/policy`, { method: 'PUT', body: { public_share: 'members' } });
   assert.equal((await share(bo, id)).status, 200);
 
-  await ana(`/v1/orgs/${org}/policy`, {
-    method: 'PUT',
-    body: { public_share: 'off' },
-  });
+  await ana(`/v1/orgs/${org}/policy`, { method: 'PUT', body: { public_share: 'off' } });
   const paused = await anyone(`/v1/shares/${made.body.token}`);
   assert.deepEqual([paused.status, paused.body.reason], [410, 'policy']);
   // a member may still stop it
@@ -343,31 +274,12 @@ test('MOGA takes a link down with a reason, and puts it back', async () => {
   const id = await project(ana);
   await save(ana, id, { 'moga.json': '{"g":1}' });
   const token = (await share(ana, id)).body.token;
-  assert.equal(
-    (
-      await ana(`/v1/admin/shares/${token}`, {
-        method: 'PUT',
-        body: { reason: 'x' },
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (
-      await moga(`/v1/admin/shares/${token}`, {
-        method: 'PUT',
-        body: { reason: 'reported: not theirs' },
-      })
-    ).status,
-    200,
-  );
+  assert.equal((await ana(`/v1/admin/shares/${token}`, { method: 'PUT', body: { reason: 'x' } })).status, 403);
+  assert.equal((await moga(`/v1/admin/shares/${token}`, { method: 'PUT', body: { reason: 'reported: not theirs' } })).status, 200);
   const gone = await anyone(`/v1/shares/${token}`);
   assert.deepEqual([gone.status, gone.body.state, gone.body.reason], [410, 'taken_down', 'reported: not theirs']);
   assert.equal((await ana(`/v1/projects/${id}/share`)).body.state, 'taken_down');
-  await moga(`/v1/admin/shares/${token}`, {
-    method: 'PUT',
-    body: { reason: null },
-  });
+  await moga(`/v1/admin/shares/${token}`, { method: 'PUT', body: { reason: null } });
   assert.equal((await anyone(`/v1/shares/${token}`)).status, 200);
 });
 
@@ -398,10 +310,7 @@ test('the operations: cloud_share gives the url, cloud_share_info and cloud_unsh
 test('share_open opens what a link shows, view-only; copy_shared copies it into your own cloud, no longer following it', async () => {
   const id = await project(ana);
   await save(ana, id, {
-    'moga.json': JSON.stringify({
-      name: 'Launch film',
-      codebases: ['/Users/ana/x'],
-    }),
+    'moga.json': JSON.stringify({ name: 'Launch film', codebases: ['/Users/ana/x'] }),
     'compositions/main.json': '{"elements":[]}',
     'chats/c.json': 'chat',
   });
@@ -417,10 +326,7 @@ test('share_open opens what a link shows, view-only; copy_shared copies it into 
   assert.equal(cfg.view.project, id);
   await assert.rejects(run('put_asset', { name: 'a', asset: { type: 'text', props: {} } }, opened.dir), /view of a public link/);
   await assert.rejects(run('copy_shared', { link }), /sign/i);
-  await save(ana, id, {
-    'moga.json': '{"name":"Launch film"}',
-    'compositions/main.json': '{"elements":[1]}',
-  });
+  await save(ana, id, { 'moga.json': '{"name":"Launch film"}', 'compositions/main.json': '{"elements":[1]}' });
   const again = await run('share_open', { link: link + '?c=main' });
   assert.equal(again.id, opened.id);
   assert.equal(fs.readFileSync(path.join(again.dir, 'compositions/main.json'), 'utf8'), '{"elements":[1]}');
@@ -438,11 +344,7 @@ test('share_open opens what a link shows, view-only; copy_shared copies it into 
 
 test('a link lets its viewers download the whole project, media included, only when its owner allows it', async () => {
   const id = await project(ana);
-  await save(ana, id, {
-    'moga.json': '{"name":"Launch film"}',
-    'compositions/main.json': '{"elements":[]}',
-    'media/clip.mp4': 'clip-v1',
-  });
+  await save(ana, id, { 'moga.json': '{"name":"Launch film"}', 'compositions/main.json': '{"elements":[]}', 'media/clip.mp4': 'clip-v1' });
   const made = await share(ana, id);
   assert.equal(made.body.allow_download, false);
   assert.equal((await anyone(`/v1/shares/${made.body.token}`)).body.allow_download, false);

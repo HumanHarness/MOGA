@@ -167,10 +167,7 @@ export class Project {
     // a pin pinned again (an export's, made alone or transparent) keeps its language
     const l = lang ?? (this.isPinned(composition) ? Project.pinLang(composition) : undefined);
     const name = `${Project.unpinned(composition)}@${++this.pinSeq}${l ? '.' + l : ''}`;
-    this.pins.set(name, {
-      doc,
-      tokens: structuredClone(this.tokensFor(composition)),
-    });
+    this.pins.set(name, { doc, tokens: structuredClone(this.tokensFor(composition)) });
     return name;
   }
   unpin(name: string): boolean {
@@ -237,15 +234,8 @@ export class Project {
   // motion presets (a doc's own presets win).
   private withTaste(doc: Doc): Doc {
     const t = this.taste();
-    const scheme = {
-      ...(t.seed ? { seed: t.seed } : {}),
-      ...(t.variant ? { variant: t.variant } : {}),
-    };
-    return {
-      ...doc,
-      meta: { ...scheme, ...doc.meta },
-      motion: { ...t.motion, ...doc.motion },
-    };
+    const scheme = { ...(t.seed ? { seed: t.seed } : {}), ...(t.variant ? { variant: t.variant } : {}) };
+    return { ...doc, meta: { ...scheme, ...doc.meta }, motion: { ...t.motion, ...doc.motion } };
   }
   // the components a layer can use: the project's own (components/<tag>/), M3 Expressive's among them once imported
   components(): Components {
@@ -390,14 +380,7 @@ export class Project {
     // the stage loads files by their paths now: media ids resolved
     return this.withStage(
       this.withPrecomps(
-        this.localize(
-          this.withTaste({
-            ...doc,
-            meta: this.withFonts(doc.meta),
-            assets: { ...assets, ...doc.assets },
-          }),
-          lang,
-        ),
+        this.localize(this.withTaste({ ...doc, meta: this.withFonts(doc.meta), assets: { ...assets, ...doc.assets } }), lang),
         assets,
         lang,
         self,
@@ -437,14 +420,7 @@ export class Project {
   }
   assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
     const tokens = MG.flattenTokens(this.tokens());
-    const c = MG.compile(
-      this.withTaste({
-        meta: { duration: 1 },
-        elements: [{ id: name, use: name }],
-        assets: { [name]: a },
-      }),
-      this.tokens(),
-    );
+    const c = MG.compile(this.withTaste({ meta: { duration: 1 }, elements: [{ id: name, use: name }], assets: { [name]: a } }), this.tokens());
     let settle = 0;
     for (const seg of c.groups[0].layers[0].anim) {
       const ref = seg.ease || '{md.sys.motion.spring.standard.spatial.default}';
@@ -455,14 +431,7 @@ export class Project {
     const preview = a.preview || {};
     return this.withTaste({
       version: MG.DOC_VERSION,
-      meta: {
-        title: name,
-        width: 1920,
-        height: 1080,
-        fps: 30,
-        duration: end,
-        background: preview.background || '{md.sys.color.surface}',
-      },
+      meta: { title: name, width: 1920, height: 1080, fps: 30, duration: end, background: preview.background || '{md.sys.color.surface}' },
       assets: { [name]: a },
       elements: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }],
     });
@@ -482,11 +451,7 @@ export class Project {
 // RFC 6902 subset (add, replace, remove, test) so agents can make surgical edits. In a list, a step may name an item by
 // its id instead of its index (/elements/team/elements/card1/props/x): what a person points at, and what elements_at answers.
 // An element's id alone finds it at any depth (/elements/card1/props/x), as every other tool finds it.
-export type PatchOp = {
-  op: 'add' | 'replace' | 'remove' | 'test';
-  path: string;
-  value?: unknown;
-};
+export type PatchOp = { op: 'add' | 'replace' | 'remove' | 'test'; path: string; value?: unknown };
 const idOf = (v: unknown) => (v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string' ? (v as { id: string }).id : undefined);
 /** A path step in a list: its index, or the index of the item with that id; -1 when there is none. */
 function step(list: unknown[], k: string): number {

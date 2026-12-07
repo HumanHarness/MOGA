@@ -15,12 +15,7 @@ const opts = (colorScheme: 'light' | 'dark') =>
     height: 900,
     colorScheme,
     network: 'live',
-    storage: {
-      'moga.ask-analytics': 'off',
-      'moga.settings': ZH,
-      'moga.launcher': 'off',
-      'moga.library-view': 'list',
-    },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   }) as const;
 
 for (const colorScheme of ['light', 'dark'] as const)

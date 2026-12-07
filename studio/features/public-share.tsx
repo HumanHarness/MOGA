@@ -220,13 +220,7 @@ export function PublicShareDialog() {
           label={tr(i()?.shared ? 'public.update' : 'public.create')}
           icon={i()?.shared ? undefined : 'globe'}
           disabled={busy() || !i() || !i()!.allowed}
-          onPress={() =>
-            void act('cloud_share', {
-              include: picked(),
-              allow_copy: allowCopy(),
-              allow_download: allowDownload(),
-            })
-          }
+          onPress={() => void act('cloud_share', { include: picked(), allow_copy: allowCopy(), allow_download: allowDownload() })}
           testID="public-share-go"
         />
       </View>
@@ -257,10 +251,7 @@ export function ViewBanner(props: { onRefresh: (link: string) => void; onDownloa
           <Icon name="eye" size={18} tone="secondary-foreground" />
           <View class="flex-1 gap-(--space-1)">
             <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-secondary-foreground">
-              {tr('public.view_title', {
-                name: v()!.name,
-                who: v()!.publisher ?? 'MOGA',
-              })}
+              {tr('public.view_title', { name: v()!.name, who: v()!.publisher ?? 'MOGA' })}
             </Text>
             <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-secondary-foreground/80">
               {tr('public.view_has', { parts: partsLine(v()!.include) })}
@@ -323,9 +314,7 @@ export function CopySharedDialog(props: { onCopied: (p: ProjectEntry) => void })
         <View class="flex-row items-start gap-(--space-3)">
           <Icon name="square-check" size={18} tone="muted-foreground" />
           <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">
-            {tr('public.copy_what', {
-              parts: partsLine(copying()?.include ?? []),
-            })}
+            {tr('public.copy_what', { parts: partsLine(copying()?.include ?? []) })}
           </Text>
         </View>
         <View class="flex-row items-start gap-(--space-3)">
