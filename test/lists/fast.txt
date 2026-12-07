@@ -26,6 +26,7 @@ test/cover-still.test.ts
 test/crop-fit.test.ts
 test/curve-maths.test.ts
 test/curve-presets.test.ts
+test/curve-zoom.test.ts
 test/data-motion.test.ts
 test/depth.test.ts
 test/descriptions-travel.test.ts

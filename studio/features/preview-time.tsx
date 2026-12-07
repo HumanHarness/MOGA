@@ -52,6 +52,9 @@ export const timeZoom = signal<TimeZoom | null>(null);
 export const viewRange = () => shownView(timeZoom(), fullRange(trackBox().d), playhead());
 /** Sets the window by hand (the wheel, a pinch, the scroll bar under the bar). */
 const setView = (view: Span, d: number) => timeZoom.set(keep(view, fullRange(d), playhead()));
+/** The preview bar's whole stretch, and its window set from what lines up with it (the curve area's wheel and hand). */
+export const timeFull = () => fullRange(trackBox().d);
+export const setTimeView = (view: Span) => setView(view, trackBox().d);
 
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
