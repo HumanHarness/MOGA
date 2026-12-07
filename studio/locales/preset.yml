@@ -32,35 +32,35 @@ preset.simple:
   fr: 'Chat + aperçu'
   pt: 'Chat + prévia'
 preset.simple_body:
-  en: "Chat beside the film's preview; the other panels wait in the side bar until you open them"
-  zh: '对话旁边是成片预览，其他面板收在侧边栏，要用时一点就开'
-  zh-Hant: '對話旁邊是成片預覽，其他面板收在側邊欄，要用時一點就開'
-  ja: 'チャットの横に完成映像のプレビュー。他のパネルはサイドバーにあり、必要なときに開けます'
-  ko: '채팅 옆에 완성본 미리보기, 다른 패널은 사이드바에 있어 필요할 때 열기'
-  es: 'Chat junto a la vista previa; los demás paneles esperan en la barra lateral hasta que los abras'
-  de: 'Chat neben der Vorschau; die anderen Panels warten in der Seitenleiste, bis du sie öffnest'
-  fr: "Le chat à côté de l'aperçu ; les autres panneaux attendent dans la barre latérale jusqu'à ce que vous les ouvriez"
-  pt: 'Chat ao lado da prévia; os outros painéis ficam na barra lateral até você abrir'
-preset.chat:
-  en: 'Chat only'
-  zh: '仅对话'
-  zh-Hant: '僅對話'
-  ja: 'チャットのみ'
-  ko: '채팅만'
-  es: 'Solo chat'
-  de: 'Nur Chat'
-  fr: 'Chat seul'
-  pt: 'Só chat'
-preset.chat_body:
-  en: 'Make the film entirely by talking to the AI. You see each change as before and after, with no traditional timeline'
-  zh: '完全用和 AI 对话的方式来做片子。每次修改只看前后对比（before / after），没有传统的时间线'
-  zh-Hant: '完全用和 AI 對話的方式來做片子。每次修改只看前後對比（before / after），沒有傳統的時間線'
-  ja: 'AI との会話だけで映像を作ります。変更は前後の比較（before / after）で確認し、従来のタイムラインはありません'
-  ko: 'AI와 대화만으로 영상을 만듭니다. 변경은 전후 비교(before / after)로 보고, 전통적인 타임라인은 없습니다'
-  es: 'Haz el vídeo solo hablando con la IA. Ves cada cambio como antes y después, sin línea de tiempo tradicional'
-  de: 'Den Film ganz im Gespräch mit der KI machen. Jede Änderung siehst du als Vorher/Nachher, ohne klassische Timeline'
-  fr: "Faites le film uniquement en parlant à l'IA. Chaque changement se voit en avant / après, sans timeline classique"
-  pt: 'Faça o vídeo só conversando com a IA. Cada mudança aparece como antes e depois, sem timeline tradicional'
+  en: "Make the film by talking to MOGA's own AI, with the preview beside it; the other panels wait in the side bar"
+  zh: '在 MOGA 里和 AI 对话来做片子，旁边是成片预览，其他面板收在侧边栏，要用时一点就开'
+  zh-Hant: '在 MOGA 裡和 AI 對話來做片子，旁邊是成片預覽，其他面板收在側邊欄，要用時一點就開'
+  ja: 'MOGA の AI と話しながら映像を作り、横に完成映像のプレビュー。他のパネルはサイドバーにあり、必要なときに開けます'
+  ko: 'MOGA의 AI와 대화하며 영상을 만들고, 옆에 완성본 미리보기. 다른 패널은 사이드바에 있어 필요할 때 열기'
+  es: 'Haz el vídeo hablando con la IA de MOGA, con la vista previa al lado; los demás paneles esperan en la barra lateral'
+  de: 'Den Film im Gespräch mit MOGAs KI machen, die Vorschau daneben; die anderen Panels warten in der Seitenleiste'
+  fr: "Faites le film en parlant à l'IA de MOGA, l'aperçu à côté ; les autres panneaux attendent dans la barre latérale"
+  pt: 'Faça o vídeo conversando com a IA do MOGA, com a prévia ao lado; os outros painéis ficam na barra lateral'
+preset.preview:
+  en: 'Preview only'
+  zh: '仅预览'
+  zh-Hant: '僅預覽'
+  ja: 'プレビューのみ'
+  ko: '미리보기만'
+  es: 'Solo vista previa'
+  de: 'Nur Vorschau'
+  fr: 'Aperçu seul'
+  pt: 'Só prévia'
+preset.preview_body:
+  en: 'Make the film from Claude Code or another MCP client and just watch it here; the chat and other panels wait in the side bar'
+  zh: '在 Claude Code 等工具里通过 MCP 做片子，这里只看成片预览；对话和其他面板收在侧边栏，要用时一点就开'
+  zh-Hant: '在 Claude Code 等工具裡透過 MCP 做片子，這裡只看成片預覽；對話和其他面板收在側邊欄，要用時一點就開'
+  ja: 'Claude Code などの MCP クライアントで映像を作り、ここではプレビューだけを見ます。チャットや他のパネルはサイドバーにあります'
+  ko: 'Claude Code 같은 MCP 클라이언트로 영상을 만들고 여기서는 미리보기만 봅니다. 채팅과 다른 패널은 사이드바에 있습니다'
+  es: 'Haz el vídeo desde Claude Code u otro cliente MCP y solo míralo aquí; el chat y los demás paneles esperan en la barra lateral'
+  de: 'Den Film in Claude Code oder einem anderen MCP-Client machen und hier nur ansehen; Chat und andere Panels warten in der Seitenleiste'
+  fr: "Faites le film depuis Claude Code ou un autre client MCP et regardez-le ici ; le chat et les autres panneaux attendent dans la barre latérale"
+  pt: 'Faça o vídeo no Claude Code ou outro cliente MCP e só assista aqui; o chat e os outros painéis ficam na barra lateral'
 preset.ask_title:
   en: 'How do you want to work?'
   zh: '你想怎么做片子？'
