@@ -16,6 +16,6 @@ Settings › 账号 › 组织: a row per organization with its state (待付款
 
 ## Gotchas
 
-- Test Mode only: payments go to Waffo Pancake's Test Mode store; never a live key. Migration 0020 must be applied before the webhook can bind an organization's checkout.
+- Test Mode only: payments go to Waffo Pancake's Test Mode store; never a live key. Migration 0021 must be applied before the webhook can bind an organization's checkout.
 - `hub/local.ts`'s `fakeWorkos` only signs in; it keeps no organizations.
 - Whether Waffo takes a plan change to the same product (a seat change on a subscription) is still to be tried on its Test Mode.
