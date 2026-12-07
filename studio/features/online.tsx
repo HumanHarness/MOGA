@@ -533,14 +533,17 @@ export function OnlinePane(props: OnlineProps) {
   return <OnlineList o={o} onLoadMore={() => void loadMore(o)} />;
 }
 
+/** The narrowest a card is on the Home's 素材市场, a page as wide as the window: about trymoga.app/market's. */
+const PAGE_CARD_MIN = 280;
+
 /** The account bar over a list's cards, or why it is empty (as trymoga.app/market says it), or that the Hub cannot be
  * reached. `quiet`: say nothing when it is empty (a search whose items are listed below). The cards are made only near
  * the screen; `onLoadMore` asks for the next page as the end comes near. */
-export function OnlineList(props: { o: Online; quiet?: () => boolean; onLoadMore?: () => void }) {
+export function OnlineList(props: { o: Online; quiet?: () => boolean; onLoadMore?: () => void; page?: boolean }) {
   const o = props.o;
   const { found, failed, mine } = o;
   const width = signal(0);
-  const at = () => fit(width(), CARD_MIN);
+  const at = () => fit(width(), props.page ? PAGE_CARD_MIN : CARD_MIN);
   const empty = () => !!found() && !found()!.length;
   return (
     <View class="gap-(--space-2)" testID="online">
@@ -581,12 +584,12 @@ export function OnlineList(props: { o: Online; quiet?: () => boolean; onLoadMore
         <CardList
           items={found() ?? []}
           keyOf={(c: HubCard) => c.name}
-          min={CARD_MIN}
+          min={props.page ? PAGE_CARD_MIN : CARD_MIN}
           // a 16:9 cover, its chips and title, two lines of words, who published it and its buttons
           height={(w) => Math.round(((w - 16) * 9) / 16) + 170}
           onLoadMore={props.onLoadMore}
           testID="online-grid"
-          card={(c, w) => <OnlineCard o={o} c={c()} width={w()} mine={mine() && !o.space()} />}
+          card={(c, w) => <OnlineCard o={o} c={c()} width={w()} mine={mine() && !o.space()} fill={props.page ? 'low' : undefined} />}
         />
       </If>
       {/* the next page on its way, under the cards */}
