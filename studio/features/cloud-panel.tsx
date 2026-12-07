@@ -19,6 +19,7 @@ import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
 import { act, busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
+import { readReason, toPlan } from './read-only';
 
 /** A media file live sync has not got everywhere yet, as media_state says (only: on one device alone, and why). */
 type Waiting = {
@@ -58,6 +59,8 @@ function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: bool
     return { label: tr('cloud.rail_off'), icon: 'cloud-off' };
   }
   if (l.state === 'error') return { label: tr('cloud.rail_error'), icon: 'cloud-alert', bad: true };
+  // this device only views now (read-only.tsx): said here too, with the way to edit in the panel
+  if (l.read) return { label: tr('cloud.rail_read'), icon: 'eye', warn: true };
   if (l.state === 'offline') return { label: tr('cloud.rail_offline'), icon: 'cloud-off' };
   if (l.uploading) return { label: tr('cloud.rail_up'), icon: 'cloud-upload' };
   if (Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length) return { label: tr('cloud.rail_down'), icon: 'cloud-download' };
@@ -426,6 +429,7 @@ function LivePanel() {
     if (x.state === 'offline') return { icon: 'cloud-off', title: tr('cloud.status_offline'), body: tr('cloud.offline_body') };
     if (x.state === 'connecting' || x.joining) return { icon: 'cloud', title: tr('cloud.status_syncing'), body: tr('cloud.joining_body') };
     if (x.full) return { icon: 'cloud-alert', title: tr('cloud.status_full'), body: tr('cloud.full_body'), tone: 'bad' };
+    if (x.read) return { icon: 'eye', title: tr('cloud.read_title'), body: readReason() };
     return { icon: 'cloud-check', title: tr('cloud.live_title'), body: tr('cloud.live_body'), tone: 'good' };
   };
   // the files on their way, as one string: the list is made again only when a file joins or leaves it
@@ -444,6 +448,11 @@ function LivePanel() {
   return (
     <View class="gap-(--space-4)">
       <Head icon={head().icon} title={head().title} body={head().body} tone={head().tone} />
+      <If when={on(l()) && l().read}>
+        <View class="flex-row">
+          <Button label={tr('cloud.upgrade')} variant="filled" size="sm" onPress={() => (open.set(false), toPlan())} testID="cloud-read-upgrade" />
+        </View>
+      </If>
       <If when={keys()}>
         <Section title={tr('cloud.moving')}>
           <View class="gap-(--space-3)" testID="cloud-moving">

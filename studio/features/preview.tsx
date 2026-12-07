@@ -15,7 +15,7 @@ import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { op, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
-import { readerNow } from './cloud-sync';
+import { ReadOnlyChip, viewOnlyNow } from './read-only';
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
@@ -450,6 +450,7 @@ function Toolbar() {
       {/* whom the preview follows, if anyone (follow.tsx), and who else is on the project: the other windows and the
       agents at work (presence.tsx) */}
       <FollowChip />
+      <ReadOnlyChip />
       <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
       <PreviewTools on={!!composition() && !still() && !comparing()} />
@@ -724,7 +725,7 @@ export function PreviewPane() {
                       {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is; its hint names
                     its key (C, or what the person set in Settings); as tall as play, and in a narrow row its icon alone */}
                       {/* nothing to write on a project this device only views (a link's view, a reader) */}
-                      <If when={composition() && !info()?.view && !readerNow()}>
+                      <If when={composition() && !viewOnlyNow()}>
                         <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
                           <If
                             when={rowWidth() >= ROW_WORDS}
@@ -748,9 +749,8 @@ export function PreviewPane() {
                           </If>
                         </View>
                       </If>
-                      {/* undo and redo the project's last change, as their keys do; each names its keys on hover; none on a
-                      project this device only views */}
-                      <If when={!info()?.view && !readerNow()}>
+                      {/* undo and redo the project's last change, as their keys do (none where it only views); their keys on hover */}
+                      <If when={!viewOnlyNow()}>
                         <View class="flex-row items-center gap-(--space-1)">
                           <IconButton
                             icon="undo-2"

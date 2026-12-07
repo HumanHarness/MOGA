@@ -591,7 +591,8 @@ export class Room {
     if (a.view) return ws.send(JSON.stringify({ t: 'error', error: 'a public link only views this project' } satisfies FromRoom));
     if (m.t === 'hello') {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
-      a.device = typeof m.device?.id === 'string' ? m.device.id : null;
+      // a hello that names no device is a device of its own: together, such copies would edit as one (formal/access)
+      a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
       a.keys = m.keys === true;
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
@@ -640,8 +641,10 @@ export class Room {
       }
     }
     // a reader writes nothing, notes included (its change is answered, empty, so its copy does not wait on it); asks to
-    // a chat run edits on another device, so a reader sends none
+    // a chat run edits on another device, so a reader sends none; and of the rest only what changes nothing goes through
+    // (hello, resync, presence): never stop (another device's turn), turn, done or progress (formal/access, Allow)
     if (a.read && m.t === 'change' && Array.isArray(m.changes)) m = { ...m, changes: [] };
+    if (a.read && m.t !== 'hello' && m.t !== 'resync' && m.t !== 'presence' && m.t !== 'change' && m.t !== 'ask') return;
     // a reader changes nothing: never shown editing to the others (presence)
     if (a.read && m.t === 'presence' && Array.isArray(m.list))
       m = { ...m, list: m.list.map((p) => (p?.state === 'editing' ? { ...p, state: 'looking' as const } : p)) };

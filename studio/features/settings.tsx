@@ -27,7 +27,7 @@ import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER, WEB } from '../api';
 import { defaultEngine, engineLabel, engines, info, lang, loadProject, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
-import { settingsOpen } from './settings-open';
+import { section, settingsOpen, type Section } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keyLabel, keysOf, setKeys, shown, type Action } from '../shortcuts';
@@ -43,7 +43,7 @@ import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
 import { SocialPage, SocialStack } from './social';
 import { t as tr } from 'nsh/i18n';
-import { scoped, scopeEffect } from '../scope';
+import { scopeEffect } from '../scope';
 import { AccountPage } from './account';
 import { OrgPage } from './orgs';
 import { BillingPage } from './billing-page';
@@ -263,22 +263,7 @@ function NotificationsPage() {
   );
 }
 
-export type Section =
-  | 'appearance'
-  | 'general'
-  | 'account'
-  | 'org'
-  | 'billing'
-  | 'notifications'
-  | 'agent'
-  | 'usage'
-  | 'keys'
-  | 'projects'
-  | 'panels'
-  | 'beta'
-  | 'diagnostics'
-  | 'about'
-  | 'community';
+export type { Section };
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
@@ -307,7 +292,7 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
 /** Sections that are about the open project: left out while none is (Settings from the start screen). */
 const PROJECT_ONLY: Section[] = [];
 export const available = () => SECTIONS.filter((x) => !!info() || !PROJECT_ONLY.includes(x.id));
-export const section = scoped<Section>('appearance');
+export { section };
 // which pages people open: a usage event, sent only when they said yes to analytics
 scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });

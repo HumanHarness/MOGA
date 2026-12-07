@@ -38,7 +38,7 @@ import {
   typedKey,
   typedOf,
 } from '../store';
-import { readerNow } from './cloud-sync';
+import { viewOnlyNow } from './read-only';
 
 import { ModelMenu } from './model-menu';
 import { noteSent, sendWait } from './send-throttle';
@@ -764,7 +764,7 @@ export function ChatPane() {
             {/* a project opened from a public link is there to view: nothing to ask of it (public-share.tsx); nor of one
                 this device only views while it is edited on another (a reader, cloud-sync.tsx readerNow) */}
             <If
-              when={!info()?.view && !readerNow()}
+              when={!viewOnlyNow()}
               else={
                 <Text
                   class="p-(--space-4) text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
