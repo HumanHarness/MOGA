@@ -10,6 +10,7 @@ import { propsGuide } from '../../core/props.ts';
 import { easedStop, elementParams, movedStop, paramSegments, paramTokens, segmentsOf, splitStop, withStop, withoutStop, type Stop } from '../../core/params.ts';
 import { mixValue } from '../../core/core.ts';
 import { runScript } from '../script.ts';
+import { FIT_INPUT, fitParam } from './fit-param.ts';
 import { operation, type In, type Operation } from '../operation.ts';
 
 export const ELEMENT_OPERATIONS: Operation[] = [
@@ -346,7 +347,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2] or "linear", which span the time from the keyframe before; a spring token or a spring by feel { bounce, dur }, which lands when it settles; a named curve such as "outCubic"; or an ease token of the project\'s); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve); ts with ease sets the same curve into several of its keyframes at once, one change. Only the named values\' keyframes change.',
+      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2] or "linear", which span the time from the keyframe before; a spring token or a spring by feel { bounce, dur }, which lands when it settles; a named curve such as "outCubic"; or an ease token of the project\'s); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve); ts with ease sets the same curve into several of its keyframes at once, one change. fit smooths a run of a number\'s keyframes into fewer (from and to: the moments of its first and last keyframe, default all of them; count: how many stay, ends included, default 3; or tolerance: as few as stay within that much of the old motion): the ones kept are some of the run\'s own, holding their values, and the curve into each is a speed curve fitted by least squares to the motion it replaces, with the same speed on both sides of each kept keyframe (smooth: false lets it change there); it answers fitted (how many stay) and missed_by (the most the new motion misses the old one by on any frame). Only the named values\' keyframes change.',
     mutates: true,
     input: {
       type: 'object',
@@ -371,12 +372,14 @@ export const ELEMENT_OPERATIONS: Operation[] = [
           minItems: 1,
           description: "With ease: several keyframes' moments (seconds from the element's start), each eased the same, in one change",
         },
+        fit: FIT_INPUT,
       },
     },
     run: (ctx, i) => {
       const names: string[] = i.names ?? (i.name !== undefined ? [i.name] : []);
       if (!names.length) throw new Error('set_param takes name (or names, to move several keyframes)');
       if (names.length > 1 && i.to === undefined) throw new Error('names is for moving several keyframes: give t and to');
+      if (i.fit) return fitParam(ctx, i);
       const edits = i.remove || i.to !== undefined || i.ease !== undefined || i.split;
       if (i.value === undefined && !edits) throw new Error('set_param takes a value (or t with remove, to, ease or split)');
       if (i.ts && (i.ease === undefined || i.value !== undefined || i.remove || i.to !== undefined || i.split))

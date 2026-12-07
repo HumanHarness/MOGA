@@ -342,3 +342,6 @@ export const splitAt = (name: string, t: number) => change({ name, t, split: tru
 /** Sets the same curve into several of one value's keyframes (seconds from the element's start), as one change; done
  * once the new keyframes are in params(). */
 export const easeStops = (name: string, ts: number[], ease: unknown) => change({ name, ts, ease }, name);
+/** Smooths the run of one value's keyframes from `from` to `to` (seconds from the element's start) into `count`
+ * keyframes with fitted speed curves (set_param fit), as one change. */
+export const fitKeys = (name: string, from: number, to: number, count: number) => change({ name, fit: { from, to, count } }, name);
