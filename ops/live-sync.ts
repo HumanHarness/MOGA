@@ -5,11 +5,11 @@
 // device. One copy, what it says to its room and how it merges, is ops/live-copy.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, formatFile, isDevicesFull, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
+import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
-import { setUpload, type MediaUpload } from './media-ids.ts';
+import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudSave, fetchBytes, fetchFile, reserveFile, uploadFile, type Progress } from './cloud.ts';
+import { bindingOf, cloudSave, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
 import { Project, type ShareView } from './project.ts';
 import * as history from './history.ts';
@@ -254,7 +254,7 @@ function begin(dir: string, room: string): LiveSync {
       remoteWrites.forEach((f) => f(dir, files));
       for (const file of files) if (!file.endsWith('.json')) heard.forEach((f) => f(path.resolve(dir), file));
     },
-    onState: (s) => mediaMoved(dir, s),
+    onState: (s) => (s.state === 'error' && isProjectDeleted(s.error) ? leftCloud(dir, room) : mediaMoved(dir, s)),
   });
   const unwatch = writes.watch(dir, (abs) => sync.noteWrite(abs));
   running.set(dir, { sync, unwatch, at: Date.now() });
@@ -263,6 +263,19 @@ function begin(dir: string, room: string): LiveSync {
 /** Files on their way, here, or up to the Hub from here or another device, said to the Studio at most once a second
  * each. */
 const told = new Map<string, number>();
+/** When each folder's cloud project was deleted, as its room said (shown once by the app). */
+const deletedAt = new Map<string, string>();
+/** The room said this folder's cloud project was deleted (on this computer or another): the folder stays, now a project
+ * of this computer alone, and nothing here joins that room again (sync.md#delete). */
+export function leftCloud(dir: string, room: string) {
+  forgetRoom(room);
+  unbind(dir, room);
+  // "over quota" or "kept off the cloud" meant this room's space: the folder is local now, so neither says anything
+  for (const e of Object.values(mediaTable(dir))) if (e.upload) setUpload(dir, e.path, null);
+  deletedAt.set(path.resolve(dir), new Date().toISOString());
+  setTimeout(() => end(dir), 0);
+}
+
 function mediaMoved(dir: string, s: SyncStatus) {
   const now = Date.now();
   for (const file of [...Object.keys(s.incoming ?? {}), ...Object.keys(s.fetching ?? {}), ...(s.uploading ? [s.uploading.file] : [])]) {
@@ -324,6 +337,7 @@ export async function setLiveSync(
     );
   }
   if (!token()) throw new Error('sign in to MOGA Hub first (hub_sign_in): a synced project is kept under your account');
+  deletedAt.delete(path.resolve(dir));
   if (room !== undefined && !ROOM.test(room)) throw new Error('room is 8 to 64 letters, digits, - or _');
   const name = room ?? bindingOf(dir)?.project ?? (await cloudSave(dir, nameOf(dir), o)).project;
   if (roomOf(dir) !== name) {
@@ -338,6 +352,15 @@ export async function setLiveSync(
   return (live?.sync.room === name ? live.sync : begin(dir, name)).status();
 }
 
+/** Forgets a room whose cloud project was deleted (cloud_delete): no copy here joins it again, and what this computer
+ * agreed with it goes. A copy open in the host stops within a tick (keepLive), its folder left as it is. */
+export function forgetRoom(room: string) {
+  const r = rooms();
+  const left = Object.entries(r).filter(([, v]) => v !== room);
+  if (left.length !== Object.keys(r).length) saveRooms(Object.fromEntries(left));
+  fs.rmSync(agreedFile(room), { force: true });
+}
+
 /** The room a project syncs with: the one it joined, else its own cloud project's, else the one the public link it was
  * opened from shows; null for a project never in the cloud. */
 export function roomOf(dir: string): string | null {
@@ -345,12 +368,16 @@ export function roomOf(dir: string): string | null {
   return (r || bindingOf(dir)?.project || viewOf(dir)?.project) ?? null;
 }
 
-/** How a project's live sync is doing; off when it is not synced. */
-export function liveSyncStatus(dir: string): SyncStatus | { state: 'off' } | (SyncStatus & { here: false; note: string }) {
+/** How a project's live sync is doing; off when it is not synced (deleted: when its cloud project was deleted, as its
+ * room said while this process ran). */
+export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; deleted?: string } | (SyncStatus & { here: false; note: string }) {
   const room = roomOf(dir);
   const live = running.get(dir)?.sync.status();
   if (live) return live;
-  if (!room) return { state: 'off' };
+  if (!room) {
+    const at = deletedAt.get(path.resolve(dir));
+    return { state: 'off', ...(at ? { deleted: at } : {}) };
+  }
   const status: SyncStatus = { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 };
   // a CLI command or an agent's MCP server only edits the files (sync.md, "On a computer"): it cannot see the room, so
   // it says who can instead of reading as a project that lost its connection
@@ -383,7 +410,8 @@ export const isLive = (dir: string) => !!roomOf(dir);
 
 /** Starts live sync for a project that has it on, as it opens, in the host. */
 export function resumeLiveSync(dir: string) {
-  if (!host.on) return;
+  // a project whose cloud project was deleted joins no room again (a public link's viewer keeps naming it)
+  if (!host.on || deletedAt.has(path.resolve(dir))) return;
   const room = roomOf(dir);
   const r = running.get(dir);
   // turned away for the plan's device limit: asked again now and then, a device may have closed it since

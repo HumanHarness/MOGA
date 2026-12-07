@@ -36,6 +36,7 @@ export const ICONS = [
   'cloud-check',
   'cloud-alert',
   'cloud-off',
+  'cloud-download',
   'folder-cog',
   'badge-check',
   'ruler',

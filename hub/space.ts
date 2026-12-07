@@ -68,6 +68,8 @@ export type Ask =
   | { op: 'holds'; hash: string }
   /** a room's files now point at these chunks: the reservations of project whose chunks the room holds are let go */
   | { op: 'settle'; project: string }
+  /** a deleted project's reservations, every u:<project>:* scope, let go whether or not the room linked them */
+  | { op: 'release'; project: string }
   /** make the scopes starting with prefix exactly these */
   | { op: 'replace'; prefix: string; scopes: Record<string, Item[]> }
   /** forget everything and hold exactly these (and these gone from rooms) */
@@ -423,6 +425,7 @@ export class SpaceCore {
     if (a.op === 'reserve') return this.reserve(a.scope, a.items, a.limit);
     if (a.op === 'holds') return { used: this.used(), ok: this.holds(a.hash) };
     if (a.op === 'settle') return this.sql.tx(() => this.settle(a.project));
+    if (a.op === 'release') return this.sql.tx(() => this.settle(a.project, true));
     if (a.op === 'replace') return this.replace(a.prefix, a.scopes);
     throw new Error(`a space does not answer ${a.op}`);
   }
@@ -502,7 +505,8 @@ export class SpaceCore {
     return !!this.sql.all(`SELECT 1 FROM holds WHERE hash = ?`, hash).length;
   }
 
-  private settle(project: string): Answer {
+  /** all: release, every reservation of the project whether or not the room links it */
+  private settle(project: string, all = false): Answer {
     const room = `r:${project}`;
     for (const r of this.sql.all(`SELECT scope FROM reserved WHERE substr(scope, 1, ?) = ?`, project.length + 3, `u:${project}:`)) {
       const scope = String(r.scope);
@@ -511,7 +515,7 @@ export class SpaceCore {
         scope,
         room,
       );
-      if (left.length) continue;
+      if (!all && left.length) continue;
       this.sql.all(`DELETE FROM reserved WHERE scope = ?`, scope);
       this.unlink(scope);
     }
@@ -736,6 +740,9 @@ export const link = (env: Env, owner: string, scope: string, items: Item[], limi
 export const reserve = (env: Env, owner: string, scope: string, items: Item[], limit: number | null) =>
   ask(env, owner, { op: 'reserve', scope, items, limit }) as Promise<Answer & { ok: boolean; adds: number }>;
 
+/** Lets go every reservation of a deleted project (u:<project>:*), so its quota comes back at once. */
+export const release = (env: Env, owner: string, project: string) => ask(env, owner, { op: 'release', project });
+
 /** Whether owner's space holds this chunk (and keeps a reservation that holds it alive). */
 export const holds = async (env: Env, owner: string, hash: string) => !!(await ask(env, owner, { op: 'holds', hash })).ok;
 
@@ -757,8 +764,9 @@ export async function syncPackages(env: Env, owner: string | null | undefined) {
 /** A live-synced room's files point at new chunks (added) or stopped pointing at some (gone): the owner's space counts
  * the ones in use, and keeps the gone ones 30 days outside the quota. */
 export async function keepRoomBytes(env: Env, project: string, added: string[], gone: string[]) {
-  const p = await env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>();
-  if (!p || !env.SPACES) return;
+  const p = await env.DB.prepare(`SELECT owner, deleting_at FROM projects WHERE id = ?`).bind(project).first<{ owner: string; deleting_at: string | null }>();
+  // a project being deleted links nothing more: its space is letting go of it (project-life.ts)
+  if (!p || p.deleting_at || !env.SPACES) return;
   if (added.length) {
     const sizes = await chunkSizes(env, added);
     await link(

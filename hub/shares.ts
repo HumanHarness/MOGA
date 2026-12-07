@@ -171,7 +171,7 @@ export async function shown(env: Env, p: Row, include: SharePart[], fresh = fals
 async function live(env: Env, token: string): Promise<{ share: Row; project: Row } | null> {
   const s = await byToken(env, token);
   if (!s || s.taken_down) return null;
-  const p = await env.DB.prepare(`SELECT * FROM projects WHERE id = ?`).bind(s.project).first<Row>();
+  const p = await env.DB.prepare(`SELECT * FROM projects WHERE id = ? AND deleting_at IS NULL`).bind(s.project).first<Row>();
   if (!p || !(await shareable(env, String(p.owner))).ok) return null;
   return { share: s, project: p };
 }
@@ -219,7 +219,7 @@ async function ownView(env: Env, p: Row) {
 
 async function project(env: Env, who: Who | null, id: string): Promise<Row | Response> {
   if (!who) return fail(401, 'sign in first');
-  const p = PROJECT_ID.test(id) ? await env.DB.prepare(`SELECT * FROM projects WHERE id = ?`).bind(id).first<Row>() : null;
+  const p = PROJECT_ID.test(id) ? await env.DB.prepare(`SELECT * FROM projects WHERE id = ? AND deleting_at IS NULL`).bind(id).first<Row>() : null;
   if (!p || !may(who, String(p.owner))) return fail(404, 'no such project');
   return p;
 }
@@ -294,7 +294,9 @@ async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Pr
   const s = await byToken(env, token);
   if (!s) return noindex(fail(404, 'no such link; it may have been stopped or reset'));
   if (s.taken_down) return noindex(json({ error: 'MOGA took this link down', state: 'taken_down', reason: s.taken_down }, 410, 'no-store'));
-  const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM projects p LEFT JOIN users u ON u.id = p.owner WHERE p.id = ?`).bind(s.project).first<Row>();
+  const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM projects p LEFT JOIN users u ON u.id = p.owner WHERE p.id = ? AND p.deleting_at IS NULL`)
+    .bind(s.project)
+    .first<Row>();
   if (!p) return noindex(fail(404, 'no such link'));
   const can = await shareable(env, String(p.owner));
   if (!can.ok) return noindex(json({ error: "the owner's link is paused", state: 'paused', reason: can.reason }, 410, 'no-store'));

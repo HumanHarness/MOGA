@@ -174,10 +174,14 @@ export const CLOUD_OPERATIONS: Operation[] = [
     name: 'cloud_delete',
     fr: 'FR1',
     description:
-      'Delete one of your cloud projects for good: its snapshots, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are. Needs hub_sign_in.',
+      'Delete one of your cloud projects for good: its snapshots and media, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are and sync no more (a copy open here stops live sync). Needs hub_sign_in.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
-    run: (_ctx, i) => cloud.deleteCloudProject(i.id),
+    run: async (_ctx, i) => {
+      const r = await cloud.deleteCloudProject(i.id);
+      live.forgetRoom(i.id);
+      return r;
+    },
   },
   ...ORG_OPERATIONS,
   ...SHARE_OPERATIONS,
