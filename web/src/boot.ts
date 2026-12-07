@@ -63,7 +63,8 @@ async function run() {
   // the Studio's own start script, named by the packaged page
   progress?.step('studio');
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
-  await import(/* @vite-ignore */ new URL(nsh, location.href).href);
+  // against the page's base, not its address: a public link (/s/<token>) is the same page under another path
+  await import(/* @vite-ignore */ new URL(nsh, document.baseURI).href);
   handOver();
   followGround();
   steadyComposition();
