@@ -122,7 +122,8 @@ export async function serve(env: Env, port = 0) {
   return { server, pending, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
 }
 
-/** A stand-in for WorkOS's device flow that confirms every code on the second ask, as `who`: sign-in without a browser,
+/** A stand-in for WorkOS's device flow that confirms every code on the second ask, as `who`: sign-in without a browser
+ * (and a browser's code, `code-…` with a verifier, at once),
  * for `pnpm hub:local --sign-in-as <name>` and tests. */
 export async function fakeWorkos(who: { id: string; email: string; first_name: string; last_name?: string; profile_picture_url?: string }) {
   const asked = new Map<string, number>();
@@ -130,7 +131,15 @@ export async function fakeWorkos(who: { id: string; email: string; first_name: s
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
-    const b = JSON.parse(body || '{}') as { device_code?: string };
+    const b = JSON.parse(body || '{}') as { device_code?: string; grant_type?: string; code?: string; code_verifier?: string };
+    // the sign-in page a browser is sent to: signed in at once, back to where it came from with a code
+    if (req.url?.startsWith('/user_management/authorize?')) {
+      const q = new URL(req.url, 'http://workos').searchParams;
+      const back = new URL(q.get('redirect_uri')!);
+      back.searchParams.set('code', `code-${++n}`);
+      if (q.get('state')) back.searchParams.set('state', q.get('state')!);
+      return res.writeHead(302, { location: back.href }).end();
+    }
     res.setHeader('content-type', 'application/json');
     if (req.url === '/user_management/authorize/device') {
       const code = `dev-${++n}`;
@@ -144,6 +153,13 @@ export async function fakeWorkos(who: { id: string; email: string; first_name: s
           expires_in: 300,
         }),
       );
+    }
+    // a browser's sign-in (authorization code with PKCE): the code is good once, with a verifier
+    if (b.grant_type === 'authorization_code') {
+      if (!b.code?.startsWith('code-') || !b.code_verifier || asked.has(b.code))
+        return res.writeHead(400).end(JSON.stringify({ error: 'invalid_grant', error_description: 'the code is not valid' }));
+      asked.set(b.code, 1);
+      return res.end(JSON.stringify({ user: who, access_token: 'x', refresh_token: 'y' }));
     }
     const k = (asked.get(b.device_code ?? '') ?? 0) + 1;
     asked.set(b.device_code ?? '', k);
