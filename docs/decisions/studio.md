@@ -308,3 +308,15 @@ This is the single-computer half of collaboration (the person and their agents),
 - **Timeouts are the server's.** Silent 30 s: away (mid-edit too: a crashed agent). Away a minute more: gone, and a file left by a killed process is removed. Looking at nothing new for 30 s: here. A state counts only when said after the last one (`stateAt`, a clock that never repeats in a process), and a file read again unchanged is no news: it does not bring one back from away.
 - **Where, on the work itself.** On the frame, each other's picked or changing elements are outlined in their colour under one name tab (小林 · 5; past 20 elements, one frame round them all), and their playhead stops are lines with their face on the play bar (`presence-stage.tsx`). In the lists, small faces end the row of an element they are on (a group's row when it is inside one), with 在改 while one edits, and the tab of a composition they have in front (`presence-rows.tsx`). Away participants are left out of all of these.
 - **Show in Studio.** `show_in_studio`, how an agent points the person's Studio at what it means, sits beside presence (`ops/registry/presence.ts`); the [follow mode](#follow-mode) follows any participant on this list.
+
+## 16. A switch taken off the rail takes its panel off the screen
+
+<a id="rail-hidden"></a>
+_Accepted 2026-12-07._
+
+A person who never uses a panel (the conversation, the library, the Marketplace) takes its switch off the Control Rail: from the switch's right-click menu (从控制栏隐藏), or from the rail's blank space, whose right-click menu lists every switch the rail can have, checked while it is on the rail, and puts one back.
+
+- **Off the rail is off the screen.** Taking a switch off closes its panel wherever it shows, a window of its own included, as its menu's 关闭 does (it remembers where it was). A switch put back does not open its panel; pressing it does.
+- **A view preference, not an edit.** The list is kept on the device (`moga.rail-hidden`, beside the rail's order) for every window, as the order is; no operation reads or writes it, as none does the layout. The palette and an agent can still open a panel whose switch is off; the rail does not grow it back.
+- **Settings stays.** The switches pinned to the rail's foot (Settings), Search and the cloud are not listed.
+- **The numbers count what shows.** Ctrl/⌘ 1 to 9 press the switches on the rail, top down; a switch taken off keeps its spot in the order for when it comes back.

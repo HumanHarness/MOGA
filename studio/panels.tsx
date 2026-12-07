@@ -92,15 +92,50 @@ export function inRailOrder<T extends { id: string }>(first: T[], saved: string[
   });
   return out;
 }
-/** The rail's switches a person can move, top to bottom: the ones Ctrl/⌘ 1 to 9 press. */
-export const railPanels = () =>
+/** Every switch the rail can have, top to bottom, those taken off it included: what its blank space's right-click menu
+ * lists. */
+export const railChoices = () =>
   inRailOrder([...panels().filter((p) => p.place === 'side' && !p.bottom), ...panels().filter((p) => p.place === 'sub' && !p.bottom)], railOrder());
+/** The rail's switches a person can move, top to bottom: the ones Ctrl/⌘ 1 to 9 press. */
+export const railPanels = () => railChoices().filter((p) => !railHidden().includes(p.id));
+
+// ---------------------------------------------------------------- what the rail leaves out
+// A person who never uses a panel (the conversation, the library, the Marketplace) takes its switch off the rail, from
+// the switch's right-click menu or the rail's blank space's (which lists every switch, checked while it is on the rail,
+// and puts one back). Taken off, the panel closes too, wherever it shows (a window of its own included); the palette
+// still finds it. Kept on this computer for every window, as the order is. The pinned ones (Settings) always stay.
+const HIDDEN_KEY = 'moga.rail-hidden';
+export const railHidden = signal<string[]>([]);
+void Storage.getItem(HIDDEN_KEY).then((v) => {
+  try {
+    const ids = v ? (JSON.parse(v) as unknown) : null;
+    if (Array.isArray(ids)) railHidden.set(ids.filter((x): x is string => typeof x === 'string'));
+  } catch {
+    /* a broken entry: every switch shows */
+  }
+});
+/** Whether panel `id`'s switch is on the rail. */
+export const onRail = (id: string) => !railHidden().includes(id);
+/** Puts panel `id`'s switch on the rail, or takes it off and closes the panel. */
+export function setOnRail(id: string, shown: boolean) {
+  if (shown === onRail(id)) return;
+  const next = shown ? railHidden().filter((x) => x !== id) : [...railHidden(), id];
+  railHidden.set(next);
+  void Storage.setItem(HIDDEN_KEY, JSON.stringify(next));
+  if (!shown) hide(id);
+}
 /** Puts panel `id` at `index` among the rail's other switches, and keeps the order. */
 export function moveOnRail(id: string, index: number) {
-  const rest = railPanels()
+  // `index` counts the switches on the rail; the ones taken off it keep their spots among them, for when they come back
+  const rest = railChoices()
     .map((p) => p.id)
     .filter((x) => x !== id);
-  rest.splice(Math.max(0, Math.min(index, rest.length)), 0, id);
+  const shown = railPanels()
+    .map((p) => p.id)
+    .filter((x) => x !== id);
+  const i = Math.max(0, Math.min(index, shown.length));
+  const at = i < shown.length ? rest.indexOf(shown[i]!) : shown.length ? rest.indexOf(shown[shown.length - 1]!) + 1 : rest.length;
+  rest.splice(at, 0, id);
   // panels not here now (a plugin of another project) keep their spot after the ones saved
   const next = [...rest, ...railOrder().filter((x) => !rest.includes(x))];
   railOrder.set(next);

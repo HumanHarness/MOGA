@@ -20,7 +20,7 @@ import {
   timeline,
   type Selection,
 } from '../store';
-import { isShown, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
+import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
 import { settingsOpen } from './settings-open';
 import { spots } from '../ui/spot';
 import type { Chat } from '../api';
@@ -190,6 +190,7 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
             say: () =>
               tr('guide.panels.say1', {
                 names: [...panels().filter((p) => p.place === 'side'), ...panels().filter((p) => p.place === 'sub')]
+                  .filter((p) => onRail(p.id))
                   .map((p) => p.title)
                   .join(tr('guide.panels.sep')),
               }),
@@ -205,10 +206,11 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
             // read once as the beat starts: the panels as they were, for reset to put back
             skip: () => {
               kept().layout ??= snapshotLayout();
-              return !isShown('preview');
+              return !isShown('preview') || !onRail('library');
             },
           },
-          { do: 'press', target: 'rail-library', say: () => tr('guide.panels.say3') },
+          // a person who took the library off the rail is not shown it
+          { do: 'press', target: 'rail-library', say: () => tr('guide.panels.say3'), skip: () => !onRail('library') },
           { do: 'point', target: 'rail-search', say: () => tr('guide.panels.say4') },
         ],
         // the panels go back to where the person had them, the library the demo dragged out included
