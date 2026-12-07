@@ -14,6 +14,7 @@ import path from 'node:path';
 import type { CheckResult } from '../ops/verify.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
+import { nodeCheck } from '../ops/registry/setup.ts';
 import { startAnalytics } from '../ops/analytics.ts';
 
 type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
@@ -129,6 +130,9 @@ function serveStart(): string {
   const start = cmd === 'serve' && !project && !findProject() ? serveStart() : project;
   const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start), surface: 'cli' as const };
   if (cmd === 'serve') {
+    // an older Node serves, but its Studio can miss changes to the files (ops/registry/setup.ts nodeCheck): said first
+    const node = nodeCheck();
+    if (!node.ok) console.error(`MOGA: ${node.detail} is older than it needs (${node.need}); the Studio may not redraw every change. ${node.fix}`);
     // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer;
     // one closed (deleted, or taken off the list with close) is served no more
     let base = '';

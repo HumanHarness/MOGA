@@ -1761,6 +1761,16 @@ preview.keys_row:
   de: 'Keyframes'
   fr: 'Images clés'
   pt: 'Quadros-chave'
+preview.keys_count:
+  en: 'Keyframes: %{n}'
+  zh: '关键帧：%{n}'
+  zh-Hant: '關鍵影格：%{n}'
+  ja: 'キーフレーム：%{n}'
+  ko: '키프레임: %{n}'
+  es: 'Fotogramas clave: %{n}'
+  de: 'Keyframes: %{n}'
+  fr: 'Images clés : %{n}'
+  pt: 'Quadros-chave: %{n}'
 preview.key_new:
   en: 'New keyframe'
   zh: '新关键帧'
