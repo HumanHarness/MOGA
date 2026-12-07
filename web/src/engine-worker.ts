@@ -3,7 +3,7 @@
 // browser storage a range at a time instead of being held in memory. The page (boot.ts) starts it and hands it each
 // request the service worker forwards, with the port its answer streams back on. What needs a document (a stage in an
 // iframe, sound decoded by Web Audio) the worker asks the page for (stage-remote.ts, export.ts).
-//   page → { moga: 'start', search, settings }                       ← { moga: 'started', fresh, hubUrl } or { moga: 'failed', error }
+//   page → { moga: 'start', search, settings, app? }                     ← { moga: 'started', fresh, hubUrl } or { moga: 'failed', error }
 //   page → { moga: 'request', method, url, headers, body? } + port    the answer streams on the port, as boot.ts did
 //   page → { moga: 'settings', settings }                            the Studio's settings changed (its language)
 //   page → { moga: 'log', entry }                                    a line the page logged
@@ -19,7 +19,7 @@ import { setSettings } from './words.ts';
 
 const me = globalThis as unknown as DedicatedWorkerGlobalScope;
 type Ask = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
-type Start = { moga: 'start'; search: string; settings: string | null };
+type Start = { moga: 'start'; search: string; settings: string | null; app?: boolean };
 
 setPage(channel(me));
 let handle: ReturnType<typeof server> | null = null;
@@ -43,8 +43,9 @@ async function boot(d: Start) {
   try {
     setSettings(d.settings);
     const r = await start(() => {}, { search: d.search });
-    setSource('web');
-    startAnalytics();
+    // the phone app's engine page (engine.ts) logs as the app, which sends its own analytics
+    setSource(d.app ? 'app' : 'web');
+    if (!d.app) startAnalytics();
     handle = server({ registry, projectDir: PROJECT, contextOf });
     // the Hub this build talks to, which the Studio reads from the page (studio/features/projects.tsx)
     me.postMessage({ moga: 'started', fresh: r.fresh, hubUrl: (globalThis as { mogaHubUrl?: string }).mogaHubUrl });
