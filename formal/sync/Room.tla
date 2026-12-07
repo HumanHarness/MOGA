@@ -27,7 +27,7 @@
 \* the files at once but took its revision only after.
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave, Ids, MaxDevices, Limit, Away
+CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave, Ids, MaxDevices, Limit, Away, Filter
 
 VARIABLES
   files,    \* the room's value (RoomCore.files)
@@ -50,10 +50,12 @@ VARIABLES
   took,     \* ghost, per copy: the last change number the room applied from it
   gwait,    \* ghost, per copy: its change the room has applied or will, as an all-knowing copy would track it
   kept, once,  \* ghost: Kept and Once held at every step
+  reader,   \* per copy: joined past the plan's limit, it views and takes notes (hub/room.ts Attachment.read)
+  clean,    \* ghost: the room never applied a change a reader made to the project
   edits, drops
 
 vars == <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent,
-          took, gwait, kept, once, edits, drops>>
+          took, gwait, kept, once, reader, clean, edits, drops>>
 
 Max(a, b) == IF a > b THEN a ELSE b
 
@@ -64,6 +66,7 @@ Init ==
   /\ shadow = [c \in Copies |-> 0] /\ crev = [c \in Copies |-> 0] /\ local = [c \in Copies |-> 0]
   /\ seqn = [c \in Copies |-> 0] /\ waiting = [c \in Copies |-> 0] /\ sent = [c \in Copies |-> 0]
   /\ took = [c \in Copies |-> 0] /\ gwait = [c \in Copies |-> 0] /\ kept = TRUE /\ once = TRUE
+  /\ reader = [c \in Copies |-> FALSE] /\ clean = TRUE
   /\ edits = 0 /\ drops = 0
 
 \* every message the room sends has the same fields (TLC compares them); last/took: the hello's answer's
@@ -75,19 +78,19 @@ Broadcast(m) == [c \in Copies |-> IF joined[c] THEN Append(down[c], m) ELSE down
 
 \* an operation writes the project on one copy (an undo is one too: it sets the value back)
 Edit(c, v) ==
-  /\ edits < MaxEdits /\ v # local[c]
+  /\ edits < MaxEdits /\ v # local[c] /\ (~Filter \/ ~reader[c])
   /\ local' = [local EXCEPT ![c] = v] /\ edits' = edits + 1
-  /\ UNCHANGED <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, seqn, waiting, sent,
+  /\ UNCHANGED <<reader, clean, files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, seqn, waiting, sent,
                  took, gwait, kept, once, drops>>
 
 \* LiveSync.flush: what differs from the shadow, one change at a time (Link idle -> sending)
 Flush(c) ==
-  /\ joined[c] /\ live[c] /\ waiting[c] = 0 /\ local[c] # shadow[c]
+  /\ joined[c] /\ live[c] /\ waiting[c] = 0 /\ local[c] # shadow[c] /\ (~Filter \/ ~reader[c])
   /\ seqn' = [seqn EXCEPT ![c] = @ + 1]
   /\ up' = [up EXCEPT ![c] = Append(@, [v |-> local[c], seq |-> seqn[c] + 1, ep |-> ep[c]])]
   /\ waiting' = [waiting EXCEPT ![c] = seqn[c] + 1] /\ sent' = [sent EXCEPT ![c] = local[c]]
   /\ gwait' = [gwait EXCEPT ![c] = seqn[c] + 1]
-  /\ UNCHANGED <<files, rev, log, last, waits, late, down, joined, ep, live, shadow, crev, local, took, kept, once,
+  /\ UNCHANGED <<reader, clean, files, rev, log, last, waits, late, down, joined, ep, live, shadow, crev, local, took, kept, once,
                  edits, drops>>
 
 \* RoomCore "change", start to end, from the copy's socket or one it gave up (q); Ids: a number it applied or fenced
@@ -97,8 +100,8 @@ Take(c, q) ==
   /\ LET m == Head(IF q = "up" THEN up[c] ELSE late[c]) IN
        /\ IF q = "up" THEN up' = [up EXCEPT ![c] = Tail(@)] /\ UNCHANGED late
                     ELSE late' = [late EXCEPT ![c] = Tail(@)] /\ UNCHANGED up
-       /\ IF Ids /\ m.seq <= last[c]
-            THEN UNCHANGED <<files, rev, log, last, down, took, once>>
+       /\ IF (Ids /\ m.seq <= last[c]) \/ (Filter /\ q = "up" /\ reader[c])
+            THEN UNCHANGED <<files, rev, log, last, down, took, once, clean>>
             ELSE /\ files' = m.v
                  /\ rev' = rev + 1
                  /\ log' = Append(log, Applied(rev + 1, m.v, c, m.seq, m.ep))
@@ -106,7 +109,8 @@ Take(c, q) ==
                  /\ last' = [last EXCEPT ![c] = Max(@, m.seq)]
                  /\ took' = [took EXCEPT ![c] = Max(@, m.seq)]
                  /\ once' = (once /\ m.seq = gwait[c])
-  /\ UNCHANGED <<waits, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, edits, drops>>
+                 /\ clean' = (clean /\ ~(q = "up" /\ reader[c]))
+  /\ UNCHANGED <<waits, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, reader, edits, drops>>
 
 \* RoomCore "change" with media, before: the files change, then bytes() is awaited
 TakeMedia(c) ==
@@ -118,7 +122,7 @@ TakeMedia(c) ==
        /\ last' = [last EXCEPT ![c] = Max(@, m.seq)]
        /\ took' = [took EXCEPT ![c] = Max(@, m.seq)]
        /\ once' = (once /\ m.seq = gwait[c])
-  /\ UNCHANGED <<rev, log, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, edits,
+  /\ UNCHANGED <<reader, clean, rev, log, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, edits,
                  drops>>
 
 \* ... and bytes() answers: the revision, the broadcast
@@ -129,7 +133,7 @@ Number(i) ==
        /\ log' = Append(log, Applied(rev + 1, w.v, w.by, w.seq, w.ep))
        /\ down' = Broadcast(Applied(rev + 1, w.v, w.by, w.seq, w.ep))
        /\ waits' = [j \in 1..Len(waits) - 1 |-> IF j < i THEN waits[j] ELSE waits[j + 1]]
-  /\ UNCHANGED <<files, last, up, late, joined, ep, live, shadow, crev, local, seqn, waiting, sent, took, gwait, kept,
+  /\ UNCHANGED <<reader, clean, files, last, up, late, joined, ep, live, shadow, crev, local, seqn, waiting, sent, took, gwait, kept,
                  once, edits, drops>>
 
 \* an all-knowing copy's change on its way: the room applied it, or it is on the copy's socket still
@@ -183,7 +187,7 @@ Hear(c) ==
             [] m.t = "live" ->
                  /\ live' = [live EXCEPT ![c] = TRUE]
                  /\ UNCHANGED <<shadow, crev, local, waiting, gwait, kept>>
-  /\ UNCHANGED <<files, rev, log, last, waits, up, late, joined, ep, seqn, sent, took, once, edits, drops>>
+  /\ UNCHANGED <<files, rev, log, last, waits, up, late, joined, ep, seqn, sent, took, once, reader, clean, edits, drops>>
 
 \* the network drops a copy's socket: what the room sends it is lost; what it sent may still arrive (late)
 Drop(c) ==
@@ -191,33 +195,45 @@ Drop(c) ==
   /\ joined' = [joined EXCEPT ![c] = FALSE] /\ live' = [live EXCEPT ![c] = FALSE]
   /\ late' = [late EXCEPT ![c] = @ \o up[c]]
   /\ up' = [up EXCEPT ![c] = <<>>] /\ down' = [down EXCEPT ![c] = <<>>]
-  /\ drops' = drops + 1
+  /\ drops' = drops + 1 /\ reader' = [reader EXCEPT ![c] = FALSE]
   /\ UNCHANGED <<files, rev, log, last, waits, ep, shadow, crev, local, seqn, waiting, sent, took, gwait, kept, once,
-                 edits>>
+                 clean, edits>>
 
-\* Limit = TRUE is the code: the room lets a copy join only while fewer than MaxDevices are joined (hub/room.ts
-\* deviceRoom, the owner's plan); one turned away is refused (ops/live-link.ts) and says hello again later, what it
-\* changed meanwhile kept on its disk. DeviceLimit: never more joined at once. Away: copies that start not joined
-\* (another device opening the project while the room is full).
-Room_full == Limit /\ Cardinality({d \in Copies : joined[d]}) >= MaxDevices
+\* Limit = TRUE is the code: a copy edits only while fewer than MaxDevices edit (hub/room.ts deviceRoom, the owner's
+\* plan); one more joins as a reader: it hears every change, takes notes (other files: not modelled) and changes
+\* nothing of the project, until an editor's socket closes and it edits in its place (Promote). DeviceLimit: never
+\* more editing at once. Away: copies that start not joined (another device opening the project while the room is
+\* full). Filter = TRUE is the code: a reader makes no edit (agent/claims.ts), sends none (ops/live-copy.ts flush), and
+\* the room drops one it sent anyway (Room.handle); ReadersChangeNothing.
+Editors == {d \in Copies : joined[d] /\ ~reader[d]}
+Room_full == Limit /\ Cardinality(Editors) >= MaxDevices
 
 \* the copy is back on a new socket: hello, and the room sends its project (RoomCore.join, "state") or what changed
 \* since the copy's revision ("catchup"), with the last number it applied from this copy; Ids: then it fences every
 \* number up to the copy's newest, so a change still on its way on the old socket is never applied
 Back(c) ==
-  /\ ~joined[c] /\ ~Room_full
+  /\ ~joined[c]
   /\ joined' = [joined EXCEPT ![c] = TRUE] /\ ep' = [ep EXCEPT ![c] = @ + 1]
+  /\ reader' = [reader EXCEPT ![c] = Room_full]
   /\ \/ down' = [down EXCEPT ![c] = <<Msg("state", rev, files, c, 0, 0, last[c], took[c])>>]
      \/ down' = [down EXCEPT ![c] = <<Msg("catchup", rev, files, c, 0, 0, last[c], took[c])>>
                                      \o SelectSeq(log, LAMBDA a : a.rev > crev[c])
                                      \o <<Msg("live", rev, files, c, 0, 0, 0, 0)>>]
   /\ last' = IF Ids THEN [last EXCEPT ![c] = Max(@, seqn[c])] ELSE last
   /\ UNCHANGED <<files, rev, log, waits, up, late, live, shadow, crev, local, seqn, waiting, sent, took, gwait, kept,
-                 once, edits, drops>>
+                 once, clean, edits, drops>>
+
+\* an editor's socket closed and its place is free: a reader edits now (Room.promote, the room says 'read' null)
+Promote(c) ==
+  /\ joined[c] /\ reader[c] /\ ~Room_full
+  /\ reader' = [reader EXCEPT ![c] = FALSE]
+  /\ UNCHANGED <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting,
+                 sent, took, gwait, kept, once, clean, edits, drops>>
 
 Next ==
   \/ \E c \in Copies, v \in Values : Edit(c, v)
   \/ \E c \in Copies : Flush(c) \/ Take(c, "up") \/ Take(c, "late") \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
+                    \/ Promote(c)
   \/ \E i \in 1..Len(waits) : Number(i)
 
 Spec == Init /\ [][Next]_vars
@@ -232,5 +248,6 @@ Agree == Quiet => \A c \in Copies : local[c] = files
 Kept == kept
 Once == once
 Knows == \A c \in Copies : waiting[c] = gwait[c]
-DeviceLimit == Cardinality({c \in Copies : joined[c]}) <= MaxDevices
+DeviceLimit == Cardinality(Editors) <= MaxDevices
+ReadersChangeNothing == clean
 =============================================================================

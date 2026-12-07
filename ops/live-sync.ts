@@ -181,11 +181,13 @@ function pinging(ws: WebSocket): Socket {
   return ws as unknown as Socket;
 }
 
-/** Why nothing in a project may change now: its room turned this device away, the plan's devices all editing it.
- * Edits made here meanwhile would be another version of the project; it joins again by itself. null when it may. */
-export function refusedHere(dir: string): string | null {
-  const error = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.status().error;
-  return isDevicesFull(error) ? error! : null;
+/** Why nothing in a project may change now: its room turned this device away, or let it in as a reader (read), the
+ * plan's devices all editing it. Edits made here meanwhile would be another version of the project; it edits again by
+ * itself. null when it may. A reader still takes notes (agent/claims.ts NOTE_OPERATIONS). */
+export function refusedHere(dir: string): { why: string; read: boolean } | null {
+  const s = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.status();
+  if (s?.read) return { why: s.read, read: true };
+  return isDevicesFull(s?.error) ? { why: s!.error!, read: false } : null;
 }
 
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;

@@ -20,7 +20,9 @@ import {
   diffFiles,
   formatFile,
   isBytes,
+  isNoteFile,
   parseFile,
+  readOnly,
   same,
   type Applied,
   type Ask,
@@ -86,6 +88,8 @@ export class LiveSync {
   /** Whose commits a file's bytes held back from the last change come from: its own change says so too. */
   private later?: Origin;
   private full?: string;
+  /** The plan's limit while this copy only views and takes notes (the room said so: 'read'); null when it edits. */
+  private reading: number | null = null;
   /** Asks waiting for their home device, every copy's (and whether it is online); this copy's not yet sent. */
   private asks = new Map<string, { ask: Ask; online: boolean }>();
   private outbox = new Map<string, Ask>();
@@ -152,6 +156,7 @@ export class LiveSync {
       ...(this.away.size ? { away: Object.fromEntries([...this.away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
       ...(this.full ? { full: this.full } : {}),
       ...(this.error ? { error: this.error } : {}),
+      ...(this.reading !== null ? { read: readOnly(this.reading) } : {}),
     };
   }
   /** Resolves once everything this copy has to do with the files so far is done, files on their way included. */
@@ -299,7 +304,8 @@ export class LiveSync {
   private async flush() {
     if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
-    const ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
+    // a reader sends its notes alone (the room takes nothing else from it); what else changed here waits
+    const ready = [...this.dirty].filter((f) => !this.o.holds?.(f) && (this.reading === null || isNoteFile(f)));
     if (!ready.length) return;
     const out = await this.lock(() => {
       const local = this.read(ready);
@@ -410,6 +416,18 @@ export class LiveSync {
   /** What the room said. */
   private async receive(m: FromRoom) {
     if (m.t === 'state' || m.t === 'catchup') this.keys = m.keys === true;
+    if (m.t === 'read') {
+      this.reading = m.limit;
+      this.emit();
+      // editing again: what waited goes now
+      if (m.limit === null) await this.flush();
+      return;
+    }
+    if (m.t === 'error' && m.code === 'read') {
+      this.error = m.error;
+      this.emit();
+      return;
+    }
     if (m.t === 'error') {
       this.link = move(this.link, { s: 'error' });
       this.error = m.error;
