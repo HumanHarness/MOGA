@@ -28,7 +28,12 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: pnpm npm:package --check
-      - run: npm publish ./out/npm --access public --provenance # ./: a bare out/npm reads as a GitHub repository
+      # a version already on npm is not published again, so a run that failed after it (the MCP Registry, say) can be
+      # run again as it is
+      - run: |
+          v=$(node -p "require('./out/npm/package.json').version")
+          if npm view "moga-studio@$v" version >/dev/null 2>&1; then echo "moga-studio@$v is on npm already"; exit 0; fi
+          npm publish ./out/npm --access public --provenance # ./: a bare out/npm reads as a GitHub repository
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -44,4 +49,7 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com "$archive"
           tar xzf "$archive" mcp-publisher
       - run: ./mcp-publisher login github-oidc
-      - run: ./mcp-publisher publish server.json
+      # npm's registry can take a while to answer for a package just published; the MCP Registry asks it
+      - run: |
+          for i in 1 2 3 4 5 6; do ./mcp-publisher publish server.json && exit 0; sleep 30; done
+          exit 1
