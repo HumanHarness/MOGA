@@ -67,7 +67,6 @@
         "ops/sites.ts",
         "ops/documents.ts",
         "ops/site-style.ts",
-        "ops/ratings.ts",
         "ops/organize.ts",
         "ops/tags.ts",
         "ops/item-tags.ts",

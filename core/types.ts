@@ -272,6 +272,8 @@ export type Note = {
   track?: string;
   verdict?: 'good' | 'bad';
   tags?: string[];
+  /** What else it points at (@ in the Studio), each kind:id: element:<composition>/<id>, note:<id>, … */
+  mentions?: string[];
   /** The vaguer note or example this one makes precise. */
   refines?: string;
   /** The change (commit) it is about: feedback written on a step of the history, which went to the agent. */
@@ -635,7 +637,8 @@ export type Components = Record<string, ComponentSchema>;
 
 /** A person's Test Mode billing state on MOGA Hub (hub/billing.ts). */
 export type HubBilling = {
-  mode: 'test';
+  /** live: what the person pays for (hub/billing-live.ts); test: Waffo Test Mode, kept apart */
+  mode: 'live' | 'test';
   status: 'active' | 'canceling' | 'past_due' | 'canceled';
   plan: 'plus' | 'pro' | 'studio';
   interval: 'monthly' | 'yearly';
@@ -650,5 +653,7 @@ export type HubPlan = {
   quota: number;
   devices: number;
   billing?: HubBilling;
+  /** the Hub has opened sales to this person and nothing renews: they may subscribe (hub_checkout) */
+  checkout?: true;
   test_checkout?: true;
 };

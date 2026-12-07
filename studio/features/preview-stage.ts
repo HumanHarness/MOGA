@@ -37,7 +37,8 @@ import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
-export type Near = { element: string; scene: string; box: Region; gap: number };
+/** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
+export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number] };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
@@ -119,6 +120,12 @@ function handFiles(files: Record<string, { stamp: string; data: string }>) {
   own.web.postMessage(JSON.stringify({ type: 'files', files: Object.fromEntries(Object.entries(files).map(([k, f]) => [k, f.data])) }));
   for (const [rel, f] of Object.entries(files)) own.handed.set(rel, f.stamp);
 }
+
+/** The web version's stage names a handed file by its path (media/…), which the app reads from its own server. */
+const fromHere = (m: SoundMsg): SoundMsg =>
+  m.voices
+    ? { ...m, voices: m.voices.map((v) => (v.url.startsWith('media/') ? { ...v, url: `${base()}/${v.url.split('/').map(encodeURIComponent).join('/')}` } : v)) }
+    : m;
 
 /** Values tuned by hand and not yet written, by element and prop: the stage draws them in place of the document's own
  * (the host's `tune`). */
@@ -479,7 +486,7 @@ export function onMessage(data: string) {
     own.headT = t;
     tick('playhead.follow');
     playhead.set(t);
-  } else if (m.type === 'sound') onStageSound(m as SoundMsg);
+  } else if (m.type === 'sound') onStageSound(fromHere(m as SoundMsg));
   else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);

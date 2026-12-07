@@ -25,7 +25,7 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.layers?.length ? { layers: e.layers } : {}),
     ...(e.track ? { track: e.track } : {}),
     ...(e.verdict ? { verdict: e.verdict } : {}),
-    ...(e.tags?.length ? { tags: e.tags } : {}),
+    ...(e.mentions?.length ? { mentions: e.mentions } : {}),
     ...(e.refines ? { refines: e.refines } : {}),
     ...(e.about ? { about: e.about } : {}),
     ...(e.thread ? { thread: e.thread } : {}),

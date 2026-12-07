@@ -57,19 +57,6 @@ test('search finds rules, feedback and changes in brief, each a ref that lookup 
   await assert.rejects(run('lookup', { ref: 'nope:x' }), /not a ref/);
 });
 
-test('#tag keeps hits with that tag', async () => {
-  const mark = await run('add_note', { composition: 'teaser', t: 1, scene: 'endcard', text: '节奏拖沓' });
-  const lib = (await import('../ops/library.ts')).Library;
-  const l = new lib(ctx.project);
-  l.save({ ...l.example(mark.id), tags: ['节奏'] });
-  const hits = await run('search', { q: '#节奏', kind: 'example' });
-  assert.deepEqual(
-    hits.map((h: { id: string }) => h.id),
-    [mark.id],
-  );
-  assert.deepEqual(await run('search', { q: '拖沓', tag: '颜色', kind: 'example' }), []);
-});
-
 test('a change names what it was based on; changes shows each ref in brief with the elements it shaped', async () => {
   const earlier = await head();
   const from = earlier;

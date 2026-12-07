@@ -652,16 +652,6 @@ tool.list_compositions:
   de: 'Kompositionen auflisten'
   fr: 'Lister les compositions'
   pt: 'Listar composições'
-tool.list_dimensions:
-  en: 'List dimensions'
-  zh: '列出评分维度'
-  zh-Hant: '列出評分維度'
-  ja: '評価の観点を一覧'
-  ko: '평가 기준 목록'
-  es: 'Listar dimensiones'
-  de: 'Dimensionen auflisten'
-  fr: 'Lister les dimensions'
-  pt: 'Listar dimensões'
 tool.list_engines:
   en: 'List agents'
   zh: '列出智能体'
@@ -712,16 +702,6 @@ tool.list_notes:
   de: 'Notizen auflisten'
   fr: 'Lister les notes'
   pt: 'Listar notas'
-tool.list_phrases:
-  en: 'List phrases'
-  zh: '列出常用评语'
-  zh-Hant: '列出常用評語'
-  ja: '定型コメントを一覧'
-  ko: '자주 쓰는 평 목록'
-  es: 'Listar frases'
-  de: 'Texte auflisten'
-  fr: 'Lister les phrases'
-  pt: 'Listar frases'
 tool.list_plugins:
   en: 'List plugins'
   zh: '列出插件'
@@ -992,16 +972,6 @@ tool.put_strings:
   de: 'Übersetzungen speichern'
   fr: 'Enregistrer les traductions'
   pt: 'Salvar traduções'
-tool.rate_example:
-  en: 'Rate example'
-  zh: '给例子评分'
-  zh-Hant: '給例子評分'
-  ja: '事例を採点'
-  ko: '사례 평가'
-  es: 'Puntuar ejemplo'
-  de: 'Beispiel bewerten'
-  fr: "Noter l'exemple"
-  pt: 'Avaliar exemplo'
 tool.redo:
   en: 'Redo'
   zh: '重做'
@@ -1022,16 +992,6 @@ tool.reference_frame:
   de: 'Referenz ansehen'
   fr: 'Voir la référence'
   pt: 'Ver referência'
-tool.remove_dimension:
-  en: 'Remove dimension'
-  zh: '移除评分维度'
-  zh-Hant: '移除評分維度'
-  ja: '評価の観点を削除'
-  ko: '평가 기준 삭제'
-  es: 'Quitar dimensión'
-  de: 'Dimension entfernen'
-  fr: 'Retirer la dimension'
-  pt: 'Remover dimensão'
 tool.remove_example:
   en: 'Delete example'
   zh: '删除例子'
@@ -1142,16 +1102,6 @@ tool.search:
   de: 'Suchen'
   fr: 'Rechercher'
   pt: 'Buscar'
-tool.set_dimension:
-  en: 'Set dimension'
-  zh: '设评分维度'
-  zh-Hant: '設評分維度'
-  ja: '評価の観点を設定'
-  ko: '평가 기준 설정'
-  es: 'Definir dimensión'
-  de: 'Dimension festlegen'
-  fr: 'Définir une dimension'
-  pt: 'Definir dimensão'
 tool.set_format:
   en: 'Change format'
   zh: '改画幅帧率'
@@ -1202,16 +1152,6 @@ tool.set_motion:
   de: 'Bewegung ändern'
   fr: "Changer l'animation"
   pt: 'Mudar animação'
-tool.set_phrase:
-  en: 'Edit phrase'
-  zh: '编辑常用评语'
-  zh-Hant: '編輯常用評語'
-  ja: '定型コメントを編集'
-  ko: '자주 쓰는 평 편집'
-  es: 'Editar frase'
-  de: 'Text bearbeiten'
-  fr: 'Modifier une phrase'
-  pt: 'Editar frase'
 tool.set_props:
   en: 'Change props'
   zh: '改属性'

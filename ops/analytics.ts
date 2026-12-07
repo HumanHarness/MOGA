@@ -66,9 +66,10 @@ export const EVENTS = {
   /** A piece of feedback was given: a comment or a good or bad mark, what it is about, whether a region was framed on
    * the frame, and how much was said (counts, never the words). feedback_id is the feedback's own id, the one a beta
    * export carries, so the two can be matched. */
-  feedback_given: ['kind', 'verdict', 'scope', 'framed', 'elements', 'has_text', 'text_chars', 'scores', 'phrases', 'tags', 'author', 'surface', 'feedback_id'],
-  /** What the Studio's feedback card did once it was said: fix (asked the agent at once), chat, note (kept for later). */
-  feedback_after: ['after', 'kind', 'verdict'],
+  feedback_given: ['kind', 'verdict', 'scope', 'framed', 'elements', 'has_text', 'text_chars', 'author', 'surface', 'feedback_id'],
+  /** What the Studio's feedback card did once it was said: fix (asked the agent at once), chat, note (kept for later);
+   * mode: the card's send mode (note: saved only, quote: also quoted in the composer, send: also sent). */
+  feedback_after: ['after', 'mode', 'kind', 'verdict'],
   /** How a person judged what the agent did: accepted, tuned (kept with their own values), rolled_back, not_fixed. */
   fix_reviewed: ['decision', 'units', 'with_text', 'author', 'surface', 'feedback_id'],
   /** What a person's feedback says, only when they turned on sending it too (`set_feedback_text`): see feedbackText. */
@@ -201,22 +202,18 @@ export function setFeedbackText(on: boolean, share: Partial<Share> = {}) {
 /** The most of a person's words one event carries. */
 const TEXT_MAX = 1000;
 /**
- * What a piece of feedback says, sent only when the person turned it on: the words (at most TEXT_MAX characters), the
- * reusable phrases it used, and what it is about (verdict, scope, framed), under the feedback's id. source: what the
+ * What a piece of feedback says, sent only when the person turned it on: the words (at most TEXT_MAX characters), and
+ * what it is about (verdict, scope, framed), under the feedback's id. source: what the
  * words are (feedback, a rollback's reason, why a fix is not fixed). Returns whether it was taken.
  */
-export function feedbackText(
-  f: { feedback_id: string; source: string; verdict?: string; scope?: string; framed?: boolean },
-  text: string,
-  phrases: string[] = [],
-): boolean {
+export function feedbackText(f: { feedback_id: string; source: string; verdict?: string; scope?: string; framed?: boolean }, text: string): boolean {
   const id = consented();
   if (!id || read().text !== true) return false;
   const words = text.trim().slice(0, TEXT_MAX);
-  if (!words && !phrases.length) return false;
+  if (!words) return false;
   const p = clean('feedback_text', f);
   if (!p) return false;
-  enqueue(id, 'feedback_text', { ...p, text: words, ...(phrases.length ? { phrase_names: phrases.slice(0, 20).map((x) => String(x).slice(0, 64)) } : {}) });
+  enqueue(id, 'feedback_text', { ...p, text: words });
   return true;
 }
 
