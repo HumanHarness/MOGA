@@ -177,7 +177,11 @@ export const CLOUD_OPERATIONS: Operation[] = [
         id: { type: 'string', description: 'The cloud project (pj…)' },
         snapshot: { type: 'string' },
         name: { type: 'string', maxLength: 80 },
-        later: { type: 'boolean', description: "Someone else's project: open it before its large media files are in, and bring them with fetch_media" },
+        later: {
+          type: 'boolean',
+          description:
+            'Open it before its large media files are in, and bring them with fetch_media (one of your own too: until one is in, saving and live sync take it as the cloud has it, never as deleted)',
+        },
       },
     },
     positional: ['id'],

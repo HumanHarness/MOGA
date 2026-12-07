@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { COVER_FILE, home, idOf, onMoved, openProject, viewIn, type ProjectEntry } from './projects.ts';
 import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
-import { addLater, comesLater } from './media-later.ts';
+import { addLater, comesLater, comingPointers, dropLater, mediaLater, pointer } from './media-later.ts';
 import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
@@ -146,6 +146,7 @@ export function leftOut(rel: string): boolean {
 }
 
 type Entry = { rel: string; abs?: string; bytes?: Uint8Array; size: number; mtimeMs: number };
+const LATER_LIST = 'library/media-later.json';
 
 /** The files an upload takes, and what it leaves out that the person may want to know about. */
 export function scan(dir: string): { entries: Entry[]; outside: string[] } {
@@ -163,6 +164,16 @@ export function scan(dir: string): { entries: Entry[]; outside: string[] } {
     }
   };
   walk(dir);
+  // the files still to come whose bytes are on the Hub are named by the manifest itself (manifestOf); the list keeps
+  // only those it cannot name (a stretch of a .moga file on the web), so another computer still finds them
+  const at = entries.findIndex((e) => e.rel === LATER_LIST);
+  if (at >= 0) {
+    const rest = mediaLater(dir).filter((x) => !pointer(x));
+    if (rest.length) {
+      const bytes = new TextEncoder().encode(JSON.stringify(rest, null, 2) + '\n');
+      entries[at] = { rel: LATER_LIST, bytes, size: bytes.length, mtimeMs: 0 };
+    } else entries.splice(at, 1);
+  }
   // references and codebases are linked where they are on this computer: never uploaded
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
   const refs = (config.references as string[] | undefined) ?? [];
@@ -208,12 +219,15 @@ function hashEntry(e: Entry, cache: Record<string, Cached>): ManifestFile {
   return f;
 }
 
-/** The manifest of a folder as it is now (hashes from the cache where nothing changed). */
+/** The manifest of a folder as it is now (hashes from the cache where nothing changed). A media file still to come
+ * from the Hub (media-later.ts) is in it as the cloud names it: not here yet is not removed, so a save keeps it and a
+ * pull or auto sync does not take it for a change here. */
 export function manifestOf(dir: string, name: string, o: { cache?: Record<string, Cached> } = {}) {
   const { entries, outside } = scan(dir);
   const cache = o.cache ?? {};
   const files: Record<string, ManifestFile> = {};
   for (const e of entries) files[e.rel] = hashEntry(e, cache);
+  for (const [rel, f] of comingPointers(dir)) if (!files[rel] && !leftOut(rel)) files[rel] = f;
   return { manifest: { format: 1, name, files } as Manifest, entries, outside, cache };
 }
 
@@ -521,9 +535,9 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
   if (!sid) throw new Error(own ? 'this cloud project has no snapshot yet' : 'this project is not public');
   const manifest = await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${sid}${own ? '' : '?open=1'}`, { headers: authed() });
   const dir = freeDir(o.name || (own ? p.name : p.title || p.name));
-  // someone else's project opens before its large media are in (fetch_media brings them); one's own comes whole, as
-  // syncing it compares every file with the cloud's
-  const later = o.later && !own ? Object.entries(manifest.files).filter(([rel, f]) => comesLater(rel, f.size)) : [];
+  // the project opens before its large media are in (fetch_media brings them), one's own too: until one is here, the
+  // manifest and live sync take it as the cloud names it (manifestOf, live-copy.ts read), never as removed
+  const later = o.later ? Object.entries(manifest.files).filter(([rel, f]) => comesLater(rel, f.size)) : [];
   const files = Object.entries(manifest.files).filter(([rel]) => !later.some(([r]) => r === rel));
   const total = files.reduce((n, [, f]) => n + f.size, 0);
   // one entry for the whole project (downloads lists it, the Studio follows it): its files are many small requests
@@ -623,6 +637,8 @@ export async function cloudPull(
     async ([rel, f]) => {
       const bytes = f.size ? await fetchFile(s.project, rel, f, o) : new Uint8Array();
       writeInto(d, rel, rel === COMMITS && mine[rel] ? bothLogs(fs.readFileSync(path.join(d, rel)), bytes) : bytes);
+      // a file still to come is here now, in the cloud's newer version
+      dropLater(d, rel);
       updated.push(rel);
     },
     ([, f]) => f.size,
@@ -630,7 +646,10 @@ export async function cloudPull(
   );
   updated.sort();
   const removed = Object.keys(mine).filter((r) => !theirs.files[r] && !r.startsWith('history/'));
-  for (const r of removed) fs.rmSync(path.join(d, ...r.split('/')), { force: true });
+  for (const r of removed) {
+    fs.rmSync(path.join(d, ...r.split('/')), { force: true });
+    dropLater(d, r);
+  }
   s.base = p.latest;
   s.baseFiles = Object.fromEntries(Object.entries(theirs.files).map(([r, f]) => [r, f.sha256]));
   saveState(s);

@@ -36,6 +36,7 @@ import {
 } from '../core/sync-patch.ts';
 import { keepView, LIVE_ROOTS, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { hashFile, type Cached } from './cloud.ts';
+import { comingPointers, dropLater } from './media-later.ts';
 import { flightOf, move, stateOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { overlap, Overs } from './live-over.ts';
@@ -623,14 +624,17 @@ export class LiveSync {
     return out;
   }
 
-  /** The files on disk at these paths (absent ones left out). */
+  /** The files on disk at these paths (absent ones left out). A file still to come from the Hub (media-later.ts: the
+   * project opened before its media were in) is read as the cloud names it, so it is never taken for one removed here. */
   private read(files: Iterable<string>): Files {
     const out: Files = {};
+    let coming: Map<string, Bytes['$bytes']> | undefined;
     for (const f of files) {
       try {
         if (!syncedBytes(f)) out[f] = parseFile(f, fs.readFileSync(path.join(this.dir, f), 'utf8'));
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
         else if (this.away.has(f) && !fs.existsSync(path.join(this.dir, f))) out[f] = this.away.get(f);
+        else if ((coming ??= comingPointers(this.dir)).has(f)) out[f] = { $bytes: coming.get(f)! } satisfies Bytes;
         else {
           const { size, sha256, chunks } = hashFile(path.join(this.dir, f), f, this.hashes);
           out[f] = { $bytes: { size, sha256, chunks } } satisfies Bytes;
@@ -712,6 +716,8 @@ export class LiveSync {
     try {
       for (const f of files) {
         if (!this.carries(f) || same(have[f], want[f])) continue;
+        // the room has another version of a file still to come, or none: that download is no longer the file
+        if (isBytes(have[f])) dropLater(this.dir, f);
         const p = path.join(this.dir, f);
         if (isBytes(want[f])) {
           // bytes come from the Hub, not the room: fetched, then put in place; a lazy copy leaves them there until

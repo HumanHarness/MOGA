@@ -30,7 +30,7 @@ export async function openCloud(id: string): Promise<ProjectEntry> {
   const mine = await op<{ projects: { id: string; dir?: string }[] }>('cloud_projects', { space: 'all' }).catch(() => null);
   const dir = mine?.projects.find((p) => p.id === id)?.dir;
   if (dir) return op<ProjectEntry>('open_project', { dir });
-  return op<ProjectEntry>('cloud_open', { id });
+  return op<ProjectEntry>('cloud_open', { id, later: true });
 }
 
 type Back = { state: string; verifier: string; back: string };

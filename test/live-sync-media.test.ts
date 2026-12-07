@@ -15,7 +15,8 @@ import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts
 import type { Applied, Files } from '../core/sync-patch.ts';
 import { LiveSync, type MediaMover, type Socket } from '../ops/live-sync.ts';
 import { hubMedia } from '../ops/live-sync.ts';
-import { uploadFile } from '../ops/cloud.ts';
+import { hashFile, uploadFile } from '../ops/cloud.ts';
+import { addLater, fetchLater, mediaLater } from '../ops/media-later.ts';
 import { entryAt, idOf, setUpload } from '../ops/media-ids.ts';
 import { mediaStateOf } from '../ops/media-state.ts';
 import { thisDevice } from '../ops/device.ts';
@@ -280,4 +281,55 @@ test('a lazy copy (the web version) leaves media in the cloud, never takes them 
   assert.equal(tab.status().away?.['media/late.mp4'], undefined);
   assert.equal(commits.length, before, 'a file brought changes nothing in the project');
   tab.stop();
+});
+
+test('a copy opened before its media (media-later.ts) never sends them as removed, lets them come, and drops one the room replaced', async () => {
+  const film = crypto.randomBytes(280_000);
+  const keep = crypto.randomBytes(260_000);
+  write(one, 'media/film.mp4', film);
+  write(one, 'media/keep.mp4', keep);
+  await until(() => has(two, 'media/film.mp4') && has(two, 'media/keep.mp4'), 'both files are in the room');
+  // a folder opened from the cloud with its documents only (cloud_open later): its media listed as coming
+  const dir = project({ 'moga.json': fs.readFileSync(path.join(one.dir, 'moga.json')) });
+  const cache = {};
+  const from = (rel: string) => {
+    const f = hashFile(path.join(one.dir, rel), rel, cache);
+    return { path: rel, size: f.size, from: { cloud: ROOM, hub: url, sha256: f.sha256, chunks: f.chunks } };
+  };
+  addLater(dir, [from('media/film.mp4'), from('media/keep.mp4')]);
+  const fetched: string[] = [];
+  const base = mover(() => three);
+  const three: LiveSync = new LiveSync(dir, ROOM, {
+    token: () => 'x',
+    connect,
+    gather: 0,
+    media: { ...base, fetch: (rel, f, p) => (fetched.push(rel), base.fetch(rel, f, p)) },
+  }).start();
+  await until(() => three.status().state === 'live', 'it joins');
+  await three.idle();
+  assert.deepEqual(
+    fetched.filter((f) => f === 'media/film.mp4' || f === 'media/keep.mp4'),
+    [],
+    'live sync leaves them to the list: no second download',
+  );
+  // an edit here sends the edit, not the media's removal
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{"name":"R"}\n');
+  three.noteWrite(path.join(dir, 'moga.json'));
+  await until(() => fs.readFileSync(path.join(one.dir, 'moga.json'), 'utf8').includes('"R"'), 'the edit arrives');
+  await one.idle();
+  assert.ok(has(one, 'media/film.mp4') && has(one, 'media/keep.mp4'), 'the media stay everywhere');
+  // another copy replaces one before it came: that one comes from the room, and the list no longer brings the old one
+  const film2 = crypto.randomBytes(240_000);
+  write(one, 'media/film.mp4', film2);
+  await until(() => has(three, 'media/film.mp4'), 'the new version comes through live sync');
+  assert.deepEqual(
+    mediaLater(dir).map((x) => x.path),
+    ['media/keep.mp4'],
+  );
+  assert.deepEqual(await fetchLater(dir), [{ kind: 'video', name: 'keep.mp4', path: 'media/keep.mp4' }]);
+  assert.ok(fs.readFileSync(path.join(dir, 'media/film.mp4')).equals(film2));
+  assert.ok(fs.readFileSync(path.join(dir, 'media/keep.mp4')).equals(keep));
+  await three.idle();
+  assert.ok(fs.readFileSync(path.join(one.dir, 'media/keep.mp4')).equals(keep), 'what came changed nothing in the room');
+  three.stop();
 });

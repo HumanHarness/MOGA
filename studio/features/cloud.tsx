@@ -262,7 +262,7 @@ export function ProjectShelves(props: {
     try {
       // a project from the Marketplace downloads as a job of the import module (hub_import), its bar on the card, and
       // opens as a new project of one's own; one's own cloud project opens from the cloud
-      const p = c ? await openProjectFromHub(c) : await op<ProjectEntry>('cloud_open', { id });
+      const p = c ? await openProjectFromHub(c) : await op<ProjectEntry>('cloud_open', { id, later: true });
       if (!p) return;
       await w.run(() => props.enter(p.id));
     } catch (e) {

@@ -371,3 +371,30 @@ test('a link lets its viewers download the whole project, media included, only w
   const cfg = JSON.parse(new TextDecoder().decode(files['moga.json']));
   assert.deepEqual([cfg.view, cfg.from.project, cfg.from.share], [undefined, id, made.body.token], 'the download is one’s own, saying where it came from');
 });
+
+test('share_open and copy_shared open before the large media; they come after, through the link, then from the copy', async () => {
+  const id = await project(ana);
+  const big = 'v'.repeat(300 * 1024);
+  await save(ana, id, { 'moga.json': '{"name":"Launch film"}', 'compositions/main.json': '{"elements":[]}', 'media/big.mp4': big, 'media/dot.png': 'dot' });
+  const link = `https://app.trymoga.app/s/${(await share(ana, id)).body.token}`;
+  const at = tmpProject();
+  const run = (name: string, input: Record<string, unknown> = {}, dir = at): Promise<any> => registry.run(name, input, createContext(dir));
+
+  delete process.env.MOGA_HUB_TOKEN;
+  const view = await run('share_open', { link, later: true });
+  assert.equal(view.later, 1);
+  assert.equal(fs.existsSync(path.join(view.dir, 'media/big.mp4')), false);
+  assert.equal(fs.readFileSync(path.join(view.dir, 'media/dot.png'), 'utf8'), 'dot');
+  assert.deepEqual(await run('fetch_media', {}, view.dir), [{ kind: 'video', name: 'big.mp4', path: 'media/big.mp4' }], 'a view brings it too');
+  assert.equal(fs.readFileSync(path.join(view.dir, 'media/big.mp4'), 'utf8'), big);
+
+  process.env.MOGA_HUB_TOKEN = tokenOf('user_bo');
+  const copy = await run('copy_shared', { link, later: true });
+  assert.equal(copy.later, 1);
+  const coming = JSON.parse(fs.readFileSync(path.join(copy.dir, 'library/media-later.json'), 'utf8'));
+  assert.equal(coming[0].from.cloud, copy.cloud, 'it comes from the copy, not the link its owner may close');
+  assert.equal((await ana(`/v1/projects/${id}/share`, { method: 'DELETE' })).status, 200, 'the owner closes the link');
+  assert.deepEqual(await run('fetch_media', {}, copy.dir), [{ kind: 'video', name: 'big.mp4', path: 'media/big.mp4' }]);
+  assert.equal(fs.readFileSync(path.join(copy.dir, 'media/big.mp4'), 'utf8'), big);
+  delete process.env.MOGA_HUB_TOKEN;
+});

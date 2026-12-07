@@ -10,6 +10,7 @@ import { d1, r2, serve } from '../hub/local.ts';
 import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { changesHere } from '../ops/cloud.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -203,7 +204,7 @@ test('opening or saving a project reads and sends its chunks under a limit of th
   assert.deepEqual(counted.splice(0), ['rate']);
 });
 
-test("someone else's project opens before its large media; fetch_media brings them", async () => {
+test("a project opens before its large media, one's own too; fetch_media brings them, and a save in between keeps them", async () => {
   as(ana);
   const dir = tmpProject();
   const clip = crypto.randomBytes(400 * 1024);
@@ -215,19 +216,57 @@ test("someone else's project opens before its large media; fetch_media brings th
   await env.DB.prepare(`UPDATE projects SET published = latest, title = 'Clip film', license = 'view-only', published_at = ? WHERE id = ?`)
     .bind(t, saved.project)
     .run();
-  // one's own project comes whole, later or not: syncing it compares every file
+  const snapshot = async (id: string) =>
+    JSON.parse(new TextDecoder().decode(new Uint8Array(await (await bucket.get(`snapshots/${id}.json`))!.arrayBuffer()))) as {
+      files: Record<string, { sha256: string }>;
+    };
+  const before = (await snapshot(saved.snapshot)).files['media/clip.mp4'];
+
+  // one's own: opens with its documents; the clip is not there yet, and nothing takes it for deleted
   const mine = await run(dir, 'cloud_open', { id: saved.project, later: true });
-  assert.ok(fs.existsSync(path.join(mine.dir, 'media/clip.mp4')) && mine.later === undefined);
+  assert.equal(mine.later, 1);
+  assert.ok(!fs.existsSync(path.join(mine.dir, 'media/clip.mp4')));
+  assert.equal(read(mine.dir, 'media/dot.png'), 'small');
+  assert.equal(changesHere(mine.dir, mine.name).work, false, 'a file still to come is no change here');
+  write(mine.dir, 'compositions/new.json', '{"elements":[]}');
+  const between = await run(mine.dir, 'cloud_save');
+  const files = (await snapshot(between.snapshot)).files;
+  assert.deepEqual(files['media/clip.mp4'], before, 'a save before it came still names the clip, as the cloud has it');
+  assert.equal(files['library/media-later.json'], undefined, 'the list is this copy’s own');
+  assert.equal(between.uploaded < clip.length, true, 'and sends none of its bytes');
+  assert.deepEqual(await run(mine.dir, 'fetch_media'), [{ kind: 'video', name: 'clip.mp4', path: 'media/clip.mp4' }]);
+  assert.ok(Buffer.compare(fs.readFileSync(path.join(mine.dir, 'media/clip.mp4')), clip) === 0, 'read as its owner');
+  assert.equal((await run(mine.dir, 'info')).later, undefined);
+
+  // someone else's
   as(bo);
   const copy = await run(dir, 'cloud_open', { id: saved.project, later: true });
   assert.equal(copy.later, 1);
   assert.ok(!fs.existsSync(path.join(copy.dir, 'media/clip.mp4')));
-  assert.equal(read(copy.dir, 'media/dot.png'), 'small');
   assert.equal((await run(copy.dir, 'info')).later, 1);
   assert.deepEqual(await run(copy.dir, 'fetch_media'), [{ kind: 'video', name: 'clip.mp4', path: 'media/clip.mp4' }]);
   assert.ok(Buffer.compare(fs.readFileSync(path.join(copy.dir, 'media/clip.mp4')), clip) === 0);
   assert.equal((await run(copy.dir, 'info')).later, undefined);
   as(ana);
+  await run(dir, 'cloud_delete', { id: saved.project });
+});
+
+test('a pull while a file is still to come: the cloud’s newer version is written, and the old download is not', async () => {
+  as(ana);
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media/clip.mp4'), crypto.randomBytes(300 * 1024));
+  const saved = await run(dir, 'cloud_save');
+  const other = await run(dir, 'cloud_open', { id: saved.project, later: true });
+  assert.equal(other.later, 1);
+  const v2 = crypto.randomBytes(300 * 1024);
+  fs.writeFileSync(path.join(dir, 'media/clip.mp4'), v2);
+  await run(dir, 'cloud_save');
+  const pulled = await run(other.dir, 'cloud_pull');
+  assert.ok(pulled.updated.includes('media/clip.mp4'), JSON.stringify(pulled));
+  assert.equal((await run(other.dir, 'info')).later, undefined, 'it left the list');
+  assert.deepEqual(await run(other.dir, 'fetch_media'), []);
+  assert.ok(Buffer.compare(fs.readFileSync(path.join(other.dir, 'media/clip.mp4')), v2) === 0);
   await run(dir, 'cloud_delete', { id: saved.project });
 });
 
