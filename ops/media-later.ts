@@ -83,6 +83,12 @@ export function comingPointers(dir: string): Map<string, { size: number; sha256:
   return out;
 }
 
+/** One file still to come and not here, as the cloud names it (pointer); undefined otherwise. */
+export function comingPointer(dir: string, rel: string): { size: number; sha256: string; chunks: string[] } | undefined {
+  const x = mediaLater(dir).find((y) => y.path === rel);
+  return (x && !fs.existsSync(path.join(dir, ...rel.split('/'))) && pointer(x)) || undefined;
+}
+
 /** What a file is, by its extension (as import_file says it). */
 export function kindOf(rel: string): 'video' | 'audio' | 'image' {
   const ext = rel.split('.').pop()?.toLowerCase() ?? '';
