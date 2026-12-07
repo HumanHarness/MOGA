@@ -18,6 +18,7 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.to !== undefined && e.to > t ? { to: e.to } : {}),
     text: e.note,
     author: e.author,
+    ...(e.by ? { by: e.by } : {}),
     status: statusOf(e),
     ...(e.resolution ? { resolution: e.resolution } : {}),
     ...(e.layer ? { layer: e.layer } : {}),
@@ -102,4 +103,16 @@ export function ownClock(p: Project, composition: string, at: { t: number; layer
   const c = p.compiled({ composition });
   const own = layersOf(c).find((l) => l.id === one) ?? c.groups.find((g) => g.id === one);
   return own ? ` time-in-element="${Math.max(0, at.t - own.start).toFixed(3)}"` : '';
+}
+
+/**
+ * Marked resolved: the last kept change it had is its fix (the attempt says so, and its message is the resolution, unless
+ * one was written). A mark with no kept change archives nothing.
+ */
+export function fixOf(e: Example): Partial<Example> {
+  const a = e.attempts?.findLast((x) => x.outcome === 'accepted');
+  if (!a) return {};
+  for (const x of e.attempts!) delete x.fixed;
+  a.fixed = true;
+  return e.resolution ? {} : { resolution: a.message };
 }

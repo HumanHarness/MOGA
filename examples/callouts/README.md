@@ -14,7 +14,7 @@ Strokes wobble like a hand's but are the same every render. Colours are the sche
 
 ```
 node scripts/official-package.ts callouts [project…]     # pack out/packages/moga-callouts-<v>.mogapkg, import it into each project
-node scripts/official-package.ts callouts --publish      # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/official-package.ts callouts --publish      # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render showcase --project examples/callouts
 node cli/moga.ts ci --project examples/callouts
 ```

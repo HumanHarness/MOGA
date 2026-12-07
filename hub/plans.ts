@@ -9,9 +9,11 @@
 //   add-ons   storage for a while (bytes until when), stacked on a space's plan. When one ends, what is over the quota
 //             stays, readable and deletable, but nothing new is kept there (space.ts refuses a link over the quota):
 //             never deleted by the Hub.
-import { fail, json, type Env } from './base.ts';
-import { orgAsk, planAsk, type OrgProfile, type PlanRecord } from './space.ts';
+import { fail, governs, json, type Env } from './base.ts';
+import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.ts';
+import { orgAsk, planAsk, type OrgProfile, type PlanRecord, type TestSubscriptionRecord } from './space.ts';
 import { whoIs } from './who.ts';
+import { audit } from './audit.ts';
 
 const GB = 1024 ** 3;
 export const PERSON_PLANS = {
@@ -32,17 +34,40 @@ type Grant = { bytes: number; until: string };
 const granted = (grants: Grant[] | undefined, now: string) => (grants ?? []).filter((g) => g.until > now).reduce((n, g) => n + g.bytes, 0);
 
 export type PersonPlan = keyof typeof PERSON_PLANS;
-/** A person's plan as it stands now: a paid plan until it ends, else Plus while the trial lasts, else Free. */
-export function personPlan(r: PlanRecord | null | undefined, now = new Date().toISOString()) {
-  const paid = r && r.plan in PERSON_PLANS && r.plan !== 'free' && (!r.until || r.until > now) ? (r.plan as PersonPlan) : null;
+/** A person's plan as it stands now: a live paid plan until it ends, else an active Test Mode subscription (only when
+ * passed on a test-enabled Hub), else Plus while MOGA's 14-day trial lasts, else Free. */
+export function personPlan(
+  r: PlanRecord | null | undefined,
+  now = new Date().toISOString(),
+  opts?: { testSub?: TestSubscriptionRecord | null; testCheckout?: boolean },
+) {
+  const livePaid = r && r.plan in PERSON_PLANS && r.plan !== 'free' && (!r.until || r.until > now) ? (r.plan as PersonPlan) : null;
+  const sub = !livePaid ? (opts?.testSub ?? null) : null;
+  const testPaid =
+    sub && sub.mode === 'test' && sub.plan in PERSON_PLANS && sub.status !== 'canceled' && (!sub.periodEnd || sub.periodEnd > now) ? sub.plan : null;
+  const paid = livePaid ?? testPaid;
   const trial = !paid && !!r?.trial && r.trial > now;
   const plan: PersonPlan = paid ?? (trial ? 'plus' : 'free');
+  const until = livePaid ? (r!.until ?? null) : testPaid ? (sub!.periodEnd ?? null) : null;
+  const billing =
+    sub && sub.mode === 'test'
+      ? {
+          mode: 'test' as const,
+          status: sub.status !== 'canceled' && sub.periodEnd && sub.periodEnd <= now ? ('canceled' as const) : sub.status,
+          plan: sub.plan,
+          interval: sub.interval,
+          period_end: sub.periodEnd,
+          canceled_at: sub.canceledAt,
+        }
+      : undefined;
   return {
     plan,
     trial: trial ? r!.trial : null,
-    until: paid ? (r!.until ?? null) : null,
+    until,
     quota: PERSON_PLANS[plan].quota + granted(r?.grants, now),
     devices: PERSON_PLANS[plan].devices,
+    ...(billing ? { billing } : {}),
+    ...(opts?.testCheckout && !livePaid ? { test_checkout: true as const } : {}),
   };
 }
 
@@ -53,8 +78,16 @@ export function orgQuota(o: OrgProfile, now = new Date().toISOString()) {
   return (plan ? o.seats * plan.seatQuota : 0) + granted(o.grants, now);
 }
 
-/** A person's plan now, read from their space. */
-export const planOf = async (env: Env, user: string) => personPlan(env.SPACES ? (await planAsk(env, user)).plan : null);
+/** A person's plan now, read from their space. Test Mode subscriptions apply only when WAFFO_TEST_MODE is enabled. */
+export async function planOf(env: Env, user: string) {
+  const ans = env.SPACES ? await planAsk(env, user) : null;
+  if (!testBillingEnabled(env)) return personPlan(ans?.plan);
+  const allowed = testAllowedFor(env, user);
+  return personPlan(ans?.plan, undefined, {
+    testSub: allowed ? (ans?.testSub ?? null) : null,
+    testCheckout: canTestCheckout(env, user),
+  });
+}
 
 /** On how many devices at once a space's projects may be edited (live sync); null: no limit (MOGA's own). */
 export async function devicesOf(env: Env, owner: string): Promise<number | null> {
@@ -70,15 +103,23 @@ export async function devicesOf(env: Env, owner: string): Promise<number | null>
 export const deviceRoom = (others: (string | null)[], mine: string | null, limit: number | null) =>
   limit === null || new Set(others.filter((d) => d !== mine)).size < limit;
 
-/** PUT /v1/admin/plans/<user id or org id> (MOGA only): a person's { plan, until, trial, grants } or an organization's
- * { plan, seats, grants }, as billing will set them; null for any other request. */
+/** PUT /v1/admin/plans/<user id or org id> (MOGA and HUB_ADMINS only): a person's { plan, until, trial, grants } or an
+ * organization's { plan, seats, grants }, as billing will set them; GET reads it as it stands. null for any other request. */
 export async function planRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
   const m = /^\/v1\/admin\/plans\/([^/]+)$/.exec(u.pathname);
   if (!m) return null;
-  if (req.method !== 'PUT') return fail(405, 'method not allowed');
-  if (!(await whoIs(req, env))?.admin) return fail(403, 'only MOGA sets plans');
+  if (req.method !== 'PUT' && req.method !== 'GET') return fail(405, 'method not allowed');
+  const who = await whoIs(req, env);
+  if (!who || !governs(who)) return fail(403, 'only MOGA sets plans');
   if (!env.SPACES) return fail(503, 'this Hub has no spaces');
-  const id = m[1]!;
+  const id = decodeURIComponent(m[1]!);
+  if (req.method === 'GET') {
+    if (ORG_ID.test(id)) {
+      const o = (await orgAsk(env, id, { op: 'org' })).org;
+      return o ? json({ id, ...o, quota: orgQuota(o) }, 200, 'no-store') : fail(404, 'no such organization');
+    }
+    return json({ id, ...(await planOf(env, id)) }, 200, 'no-store');
+  }
   const b = (await req.json().catch(() => ({}))) as Partial<PlanRecord> & { seats?: number };
   if (ORG_ID.test(id)) {
     const plan = b.plan === null ? null : b.plan;
@@ -91,10 +132,13 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
       ...(b.grants ? { grants: b.grants } : {}),
     };
     const o = (await orgAsk(env, id, { op: 'org', set })).org;
+    if (o) await audit(env, who, 'plan', id, set);
     return o ? json({ id, ...o, quota: orgQuota(o) }, 200, 'no-store') : fail(404, 'no such organization');
   }
   if (b.plan !== undefined && !(b.plan in PERSON_PLANS)) return fail(400, `a person's plan is one of ${Object.keys(PERSON_PLANS).join(', ')}`);
   const set: Partial<PlanRecord> = {};
   for (const k of ['plan', 'until', 'trial', 'grants'] as const) if (b[k] !== undefined) (set as Record<string, unknown>)[k] = b[k];
-  return json({ id, ...personPlan((await planAsk(env, id, set)).plan) }, 200, 'no-store');
+  const plan = (await planAsk(env, id, set)).plan;
+  await audit(env, who, 'plan', id, set);
+  return json({ id, ...personPlan(plan) }, 200, 'no-store');
 }

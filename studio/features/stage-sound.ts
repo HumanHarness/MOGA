@@ -13,7 +13,7 @@ export type SoundMsg = { voices?: Voice[]; at?: number; stop?: boolean };
 let audio: AudioContext | null = null;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 let playing: AudioBufferSourceNode[] = [];
-/** The listening volume's gain, between the voices and the speakers, and its level (0–1). */
+/** The listening volume's gain, between the voices and the speakers, and its level (0–1.5). */
 let out: GainNode | null = null;
 let level = 1;
 /** Counts the hand-offs, so one stopped while its files were loading never starts. */

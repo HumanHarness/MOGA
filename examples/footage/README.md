@@ -17,6 +17,6 @@ The MP4s are not kept in Git (`media/` is ignored): packing renders whatever is 
 
 ```
 node scripts/official-package.ts footage [project…]   # render what is missing, pack out/packages/moga-footage-<v>.mogapkg, import it into each project
-node scripts/official-package.ts footage --publish    # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/official-package.ts footage --publish    # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render leaf-shadows --project examples/footage --out media/footage/leaf-shadows.mp4
 ```

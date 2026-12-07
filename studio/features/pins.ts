@@ -9,8 +9,8 @@ import { info, tabs, type Tab } from '../store';
 
 export type Pin = { kind: Tab['kind']; name: string };
 export const pinKey = (t: Pin) => `${t.kind}:${t.name}`;
-/** What can be pinned: whatever a tab opens on its own (a compare tab is a view of a change, not something kept). */
-export const pinnable = (t: Tab) => t.kind !== 'compare' && t.kind !== 'market';
+/** What can be pinned: whatever a tab opens on its own. */
+export const pinnable = (t: Tab) => t.kind !== 'market';
 export const pins = scoped<Pin[]>([]);
 export const pinned = (t: Pin) => pins().some((p) => pinKey(p) === pinKey(t));
 
@@ -53,6 +53,13 @@ export function pin(t: Tab, at?: number) {
 }
 export function unpin(t: Pin) {
   save(pins().filter((p) => pinKey(p) !== pinKey(t)));
+}
+/** Points every pin at what `to` now calls what it opens (it was renamed), in its place; one that would duplicate a pin
+ * goes. */
+export function renamePins(to: (p: Pin) => Pin) {
+  const list = pins().map(to);
+  if (list.every((p, j) => p === pins()[j])) return;
+  save(list.filter((p, j) => list.findIndex((x) => pinKey(x) === pinKey(p)) === j));
 }
 /** The tab a pin opens, when it is open now. */
 export const openIndex = (p: Pin) => tabs().findIndex((t) => pinKey(t) === pinKey(p));

@@ -1,4 +1,4 @@
-// Up a level from a nested composition: the play bar's chip names the compositions that use the one shown (used_in).
+// Up a level from a nested composition: the preview header's chip names the compositions that use the one shown (used_in).
 // Nothing uses it: no chip. One element uses it: the chip is that composition, and a press opens it in a preview tab
 // with nothing picked (no feedback toolbar, even when something was picked below) and the playhead where the shown time
 // plays there; an element's own tab goes up to the composition holding it. Several: 用在 N 个合成里, a list with a
@@ -27,7 +27,7 @@ async function goTo(app: App, t: string) {
 }
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`the play bar goes up to the compositions that use the one shown (${colorScheme})`, async () => {
+  test(`the preview header goes up to the compositions that use the one shown (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
@@ -47,8 +47,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     // playhead at 1 s (its start) + 0.5 s
     await openComposition(app, 'badge');
     await app.waitFor('id:used-in', { timeout: 5000 });
-    // in the play bar's rows, after the loop button (on a narrow preview the row wraps it under the play button)
-    expect(app.layout('id:used-in')!.y).toBeGreaterThan(app.layout('id:playbar')!.y);
+    // in the preview's header, after its title, level with it
+    const header = app.layout('id:header-preview')!;
+    const chip = app.layout('id:used-in')!;
+    expect(Math.abs(chip.y + chip.height / 2 - (header.y + header.height / 2))).toBeLessThan(2);
     expect(app.shows('id:used-in >> text:片头')).toBe(true);
     await goTo(app, '0.5');
     await app.screenshot(out(`used-in-one-${colorScheme}`));

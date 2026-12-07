@@ -4,7 +4,7 @@
 // the list; then the list. 全部, 工程 and 素材包 list packages (online.tsx), the other chips items one by one
 // (market-items.tsx), each to see, scrub or hear before importing it alone; a search under 全部 finds both, the
 // packages and then every item that matches. Enter searches, a cleared field lists everything again, and the next page
-// comes as the list scrolls near its end. Browsing and importing need no account (signing in is for publishing and
+// comes as the list's end comes near (a virtualized List: only the cards near the screen are made). Browsing and importing need no account (signing in is for publishing and
 // favorites), so it works signed out. A card's cover or title opens it over the list: a package's page
 // (market-detail.tsx: its items, each to open in turn) or an item's (market-item-detail.tsx: playing, large). Its rail
 // switch opens it straight away, where the library's 在线 section is a scope switch away.
@@ -15,7 +15,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Picker } from '../ui/select';
 import { registerPanel } from '../panels';
-import { bind, onScope } from '../scope';
+import { onScope } from '../scope';
 import { account } from './account';
 import { MarketDetail } from './market-detail';
 import { MarketItemDetail } from './market-item-detail';
@@ -25,9 +25,6 @@ import { loadMore, MARKET_SORTS, OnlineList, useOnline, type HubCard, type HubSo
 import { filterLabel, isItemFilter, isMediaFilter, kindIcon, kindInk, PACKAGE_FILTERS, type PackageFilter } from './package-kinds';
 import { stopSound } from './listen';
 import { startPublishWhole } from './publish';
-
-/** How near the end of the list (px) the next page is asked for: about a row of cards before it shows. */
-const MORE_AT = 600;
 
 export function MarketPane() {
   // what is typed, and what was searched for: Enter searches, and a field cleared goes back to every package
@@ -66,20 +63,8 @@ export function MarketPane() {
   });
   // leaving the panel stops what plays in it
   cleanup(stopSound);
-  // the list's height on screen and its content's: scrolled within MORE_AT of the end, the next page comes
-  const view = signal(0);
-  const content = signal(0);
-  const more = () => (itemChip() ? loadMoreItems(m) : o.more() ? loadMore(o) : listed() ? loadMoreItems(m) : undefined);
-  const near = (y: number) => {
-    if (content() && content() - (y + view()) < MORE_AT) void more();
-  };
-  // a page that does not fill the list asks for the next one at once
-  effect(() => {
-    o.found();
-    m.found();
-    const left = itemChip() ? m.more() : o.more() || (!!listed() && m.more());
-    if (left && view() && content() && content() < view() + MORE_AT) untracked(() => void more());
-  });
+  // the end of the list about a screen away: the next page, of packages while there are more, then of items
+  const more = () => void (itemChip() ? loadMoreItems(m) : o.more() ? loadMore(o) : listed() ? loadMoreItems(m) : undefined);
   const sorts = () => [
     ...MARKET_SORTS.map((s) => ({ value: s, title: tr(`market.sort.${s}`) })),
     ...(account() ? [{ value: 'mine', title: tr('market.sort.mine'), icon: 'heart' as const }] : []),
@@ -138,30 +123,28 @@ export function MarketPane() {
         )}
         {/* tags are a package's: not for favorites, one kind of item or media files one by one */}
         {favs() || itemChip() ? null : (
-          <HotTags kind={() => (filter() === 'bundle' || filter() === 'project' ? filter() : undefined)} picked={tag} onPick={tag.set} testID="market-tags" />
+          <HotTags
+            kind={() => (filter() === 'all' || filter() === 'bundle' || filter() === 'project' ? filter() : undefined)}
+            picked={tag}
+            onPick={tag.set}
+            testID="market-tags"
+          />
         )}
       </View>
-      <Scroll
-        class="flex-1"
-        contentClass="px-(--space-4) pb-(--space-4)"
-        testID="market-list"
-        scrollEventThrottle={100}
-        onScroll={bind((e) => near(e.offset.y))}
-        onLayout={bind((e) => view.set(e.bounds.size.height))}
-      >
-        <View class="gap-(--space-3)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
+      <Scroll class="flex-1" contentClass="px-(--space-4) pb-(--space-4)" testID="market-list">
+        <View class="gap-(--space-3)">
           {itemChip() ? (
-            <ItemList m={m} empty={{ title: tr(sort() === 'rising' && !query() ? 'market.empty_rising' : 'market.empty') }} />
+            <ItemList m={m} empty={{ title: tr(sort() === 'rising' && !query() ? 'market.empty_rising' : 'market.empty') }} onLoadMore={more} />
           ) : (
             <>
-              <OnlineList o={o} quiet={() => listed() === 'any' && !!m.found()?.length} />
+              <OnlineList o={o} quiet={() => listed() === 'any' && !!m.found()?.length} onLoadMore={more} />
               {/* a search under 全部 finds single items too: a sound, a component, a skill of any package */}
-              {listed() === 'any' && m.found()?.length ? (
+              <If when={listed() === 'any' && !!m.found()?.length}>
                 <View class="gap-(--space-2)" testID="market-found-items">
                   <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('market.found_items')}</Text>
-                  <ItemList m={m} />
+                  <ItemList m={m} onLoadMore={more} />
                 </View>
-              ) : null}
+              </If>
             </>
           )}
         </View>

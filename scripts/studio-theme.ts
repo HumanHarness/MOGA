@@ -3,7 +3,21 @@
 // tokens/m3e.json changes; `pnpm lint` fails when the file is stale.
 //   node scripts/studio-theme.ts [--check]
 import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import path from 'node:path';
+
+// M3's own colour code: its published modules leave `.js` off a few relative imports, which Node's loader needs
+registerHooks({
+  resolve: (spec, ctx, next) => {
+    try {
+      return next(spec, ctx);
+    } catch (e) {
+      if (spec.startsWith('.') && ctx.parentURL?.includes('material-color-utilities')) return next(`${spec}.js`, ctx);
+      throw e;
+    }
+  },
+});
+const { argbFromHex, hexFromArgb, Hct, SchemeTonalSpot, TonalPalette } = await import('@material/material-color-utilities');
 
 import { LABELS, LABEL_SOURCE } from '../core/labels.ts';
 
@@ -139,8 +153,39 @@ const labelVars = (mode: 'light' | 'dark') =>
       ];
     }),
   );
+// a value's own colour in an element's params (the dot, the chip, its keyframes on the play bar): the same labels'
+// seeds and roles, but every one from its seed's tonal-spot palette at one set of tones, so the eight sit level with
+// each other (none louder, light or dark). Red's error palette is far more saturated, so it keeps its hue at the
+// others' chroma. The asset library's label-* stay as they are.
+const PARAM_TONES = { light: { ink: 45, container: 92, on: 25 }, dark: { ink: 78, container: 28, on: 88 } };
+const PARAM_CHROMA = 32;
+const paramPalette = (l: (typeof LABELS)[number]) => {
+  const { seed, role } = LABEL_SOURCE[l];
+  // (its typings leave `.js` off too, so the scheme's palettes are named here)
+  type Palette = ReturnType<typeof TonalPalette.fromHueAndChroma>;
+  const s = new SchemeTonalSpot(Hct.fromInt(argbFromHex(m3e.md.ref.seed[seed].$value)), false, 0, '2025', 'phone') as unknown as Record<
+    `${typeof role}Palette`,
+    Palette
+  >;
+  const p = s[`${role}Palette`];
+  return role === 'error' ? TonalPalette.fromHueAndChroma(p.hue, PARAM_CHROMA) : p;
+};
+const PARAM_PALETTES = Object.fromEntries(LABELS.map((l) => [l, paramPalette(l)]));
+const paramVars = (mode: 'light' | 'dark') =>
+  Object.fromEntries(
+    LABELS.flatMap((l) => {
+      const p = PARAM_PALETTES[l]!;
+      const t = PARAM_TONES[mode];
+      return [
+        [`param-${l}`, hexFromArgb(p.tone(t.ink))],
+        [`param-${l}-container`, hexFromArgb(p.tone(t.container))],
+        [`on-param-${l}-container`, hexFromArgb(p.tone(t.on))],
+      ];
+    }),
+  );
 const vars = (mode: 'light' | 'dark', seed = 'classic-blue', variant = 'tonal-spot') => ({
   ...labelVars(mode),
+  ...paramVars(mode),
   ...Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, pick(r, mode, seed, CALM.has(k) ? 'tonal-spot' : variant)])),
   // good stays the calm green whatever the scheme and variant
   ...Object.fromEntries(Object.entries(GOOD).map(([k, r]) => [k, pick(r, mode, 'forest-green')])),

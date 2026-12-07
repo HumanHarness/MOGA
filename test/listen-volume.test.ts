@@ -79,9 +79,11 @@ test('every sound goes out through the listening volume, which mutes and turns d
   assert.equal(outs[0]!.gain!.target, 0);
   setVolume(1);
   assert.equal(outs[0]!.gain!.target, 1);
-  // out of range is held to it
+  // up to 150%, louder than the film; past that it is held there
+  setVolume(1.5);
+  assert.equal(outs[0]!.gain!.target, 1.5);
   setVolume(3);
-  assert.equal(outs[0]!.gain!.target, 1);
+  assert.equal(outs[0]!.gain!.target, 1.5);
   sounds.stop();
 });
 

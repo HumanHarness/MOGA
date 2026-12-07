@@ -199,3 +199,77 @@ UI state is derived or set where its cause is, never synced after the fact by an
 Costs: the Studio had 95 NSH `effect()` calls in 50 files and 47 `scopeEffect()` calls (`studio/scope.ts`, an effect per window) when the rule came in, many of them syncing state; they stay counted in `design/effects.json` and go as their files are touched, so for a while the code holds both ways. A real outside sync in a file with none needs its count raised in review, by hand.
 
 Enforced by: `scripts/effects.ts` in the design lint (`effect/nsh`: `effect()` and `scopeEffect()`, no file past its count in `design/effects.json`, lowered by `pnpm design`; `effect/react`: React's effect hooks only in `packages/player/react.ts` and `remotion.ts`); `test/effects-lint.test.ts`.
+
+## 10. What the Studio fetches and shows again is kept in one cache: TanStack Query's core
+
+<a id="query-cache"></a>
+_Accepted 2026-12-06._
+
+The lists the Studio fetches and shows again and again (the start screen's 发现项目, the person's cloud projects and packages, the hot tags, the activity card) go through one cache, `studio/query.ts`, over `@tanstack/query-core`. An answer is kept by its key and shown at once the next time it is asked for; it is asked for again only once it is older than a minute (`FRESH`), when the screen shows again; asks for the same key at the same time share one request; a list read a page at a time keeps its pages together (`paged`). Each list says when its first answer is still on its way (`pending`), and draws its rows or cards in outline meanwhile (`studio/ui/skeleton.tsx`), so the page keeps its shape and nothing jumps when they come.
+
+The Marketplace panel's searches and item lists, a package's page, favorites, organizations, one's published packages and the models a conversation can use read through the same cache (`ask`, `kept`): a page asked for again shows what was kept at once and refreshes behind it. Every successful operation that changes the Hub or the cloud (any `hub_` or `cloud_` operation but the reads, an import and the start of a sign-in: `afterOp`, called by `op()`) makes everything kept stale, so the lists on screen ask again at once and a change one just made never waits out the minute. A failed request is tried once more only when nothing answered; an error MOGA answered with is not asked again.
+
+Why the core and not a cache of our own: dedupe, staleness, retries and pagination are what it is, tested by many, and it holds no UI. Why not `@tanstack/react-query` or NSH's `resource`: the Studio is NSH, not React, and a resource belongs to the component that made it, so a screen drawn again starts empty. The observer writes into a signal (`cached`, `paged`) and lives as long as the app, one per list, so no component subscribes and no effect is needed ([no effects](#no-effects)). Why still outlines and not a shimmer: a shimmer draws every frame on the main thread, on the screen that should open calm.
+
+Switching the Marketplace panel between 工程 and 全部 twice asked the Hub 6 times before and 3 after (each list once). Measured with a Hub 600 ms away (`node scripts/hub-local.ts`, a delaying proxy): going back to the start screen from a project asked the Hub 6 times before (the sample, the orgs, 30 projects for 4 cards, the cloud projects, the packages, the hot tags) and once after (the orgs).
+
+Enforced by: [recent projects](../../test/recent-groups.test.ts).
+
+## 11. The curve area draws the engine's own curves, under the track
+
+<a id="curve-area"></a>
+_Accepted 2026-12-07._
+
+An element's tab has a curve area under the play bar's track (`studio/features/curve-area.tsx`): the curve of the one value picked by its chip, its time lined up point for point with the track (`trackBox`, the same span as the bar). It opens from a button on the row of controls under the track and stays shut with 全部 or a value without a move; open or shut is kept on the device (`moga.params`). Its header is one row of fixed height: 数值曲线 / 速度曲线 (a colour only as speed), 二次 / 三次 and 曲线预设; no number fields and nothing that pops over the plot, so nothing moves while a handle is dragged.
+
+The plot never reimplements easing: the Studio imports core's `easeSpec`, `easeAt` and `keyedAt` and core/params.ts's `segmentsOf` (`studio/features/curve-maths.ts`), so what it draws is what the stage and the render play, a spring until it settles, a named curve, an ease token. Keyframes are points that are pressed (picked, the playhead taken there), never dragged: moving them in time is the keyframe row's. A handle, taken by its dot or anywhere on the line from its keyframe to it (a band 12 points wide, so one dragged out of sight or under another point can still be taken; it then moves by as much as the pointer), edits the speed curve into a keyframe, time kept within the move and the value free to swing past; let go it is one change, the same curve written into every picked speed curve (`set_param` `ts` with `ease`). A quadratic curve is the cubic `[⅔Qx, ⅔Qy, ⅓+⅔Qx, ⅓+⅔Qy]` of its one point Q, so the engine and every package read it as they read any speed curve.
+
+A preset is an ease as `set_param` takes it. 存到工程 writes it as an ease token of the project (`put_token`): a speed curve as `cubicBezier`, a spring as `spring`, a named curve as `curve`, the last two without `dur`, so they span the keyframe's time where they are used. Collaborators and the packages made from the project carry them, and they show first in the popover.
+
+存为我的预设 keeps an ease as one of the person's own, for every project: first on this computer (`curve-presets.json` in the MOGA home, `ops/curve-presets.ts`), so it works signed out and offline, and when signed in with their MOGA Hub account (`hub/curve-presets.ts`, migration 0017), as favorites are, so another computer signed in to it has them. A preset keeps a self-contained ease, never a token, which only means something in its project. Each preset has an id made where it was made and the time it last changed. A deletion is kept as a mark, and syncing is one request: the computer sends its whole list, and the Hub keeps the later copy of each id and answers with the whole list, which the computer keeps by the same rule (`merge`). So two computers that changed different presets offline both keep their changes, and the last change to one preset wins. Why not the Hub alone, as favorites: a curve is made mid-edit, often offline or signed out, and must not wait on the network. Why not a list kept in a project: the person wants their curves in every project, and a project's eases are already its tokens (存到工程).
+
+Enforced by: [curve maths](../../test/curve-maths.test.ts), [params](../../test/params.test.ts), [tokens](../../test/tokens.test.ts), [my curve presets](../../test/curve-presets.test.ts), `studio/test/curve.test.tsx`.
+
+## 12. Compare is a mode of the tab, not a tab of its own
+
+<a id="compare-mode"></a>
+_Accepted 2026-12-07 (#586)._
+
+A change before and after (a version from the history, a reply's change or one of its edits, a version chip in a reply, the history popover's diff against now) is shown in the tab of the composition it changed, as that tab's compare mode: its icon becomes the compare icon, the preview draws the two sides, the element list colours what changed, and the compare bar's ✕ takes the tab back to itself. Everything opens it through `openCompare` (`studio/features/review.tsx`): the tab in front when it shows that composition (for the diff against now, whatever is in front, a layer's tab too), else the composition's own tab, opened or brought forward. One tab compares at a time: opening a compare takes any other tab out of compare mode.
+
+When the compare is an agent's turn, its edits are listed one by one over the element list (`studio/features/compare-edits.tsx`); the turn travels with the compare, so pressing an edit that changed another composition moves the compare to that composition's tab and the list stays.
+
+Each row of the element list that the change touched has 撤回此改动 under it (`studio/features/element-revert.tsx`), never a ✕. It takes back that element's part of the compared change (for a nested composition, the changes inside it), and nothing else:
+
+- It is a new version on top of the history, which stays as it was. Undo takes it back like any edit.
+- Only the fields the change touched on that element are written, each set back to its value before the change. The element's other fields stay as they are now.
+- An element the change created is taken out. An element it deleted comes back with its props, at its place.
+- A field a later edit changed again (its value now is not the one the change set) is left as it is by default. Before anything is written, the person sees each such field with its value before the change and now, and chooses 撤回其余字段, 仍然覆盖 or 取消.
+- Afterwards the change reloads and the row says 已撤回.
+
+It is `review_change { decision: 'rollback', units }` (`ops/element-history.ts` rollback), the same operation the CLI and agents over MCP call to take back an element of a change. `force` overwrites the fields changed again. `changes` lists those fields per unit beforehand (`conflicts`), and the rollback answers with the ones it left. `restore` with an element is the other way back, and it is not used here: it puts the whole element back as it was in a version, later edits to it included.
+
+Why so narrow: a person reviewing a change wants to take back one element's part of it and nothing else. Silently overwriting a later edit would lose work the person may not have seen, so those fields are left alone unless the person says otherwise. One operation for the Studio and agents keeps the semantics in one place.
+
+Why: a separate compare tab was a second tab on the same composition, with the same element list and play bar, that closed and replaced itself; the person had two places for one thing, and the History popover (#593) already compared in place. _Replaces the one compare tab (the editor's preview tab way)._
+
+Costs: the composition's tab cannot be played as it is now while it compares (✕ first); a change to an asset alone is shown on the composition open now, or the asset's tab when none is.
+
+Enforced by: [compare mode](../../studio/test/history-tab.test.tsx), [the agent's edits](../../studio/test/compare-edits.test.tsx), [撤回此改动](../../studio/test/element-revert.test.tsx), [an element's part taken back](../../test/element-revert.test.ts).
+
+## 13. An element's values are fetched once per version and worked out at the playhead in the Studio
+
+<a id="params-sync"></a>
+_Accepted 2026-12-07._
+
+An element's tab asks `element_params` for its values and their keyframes once per element and document version (the files' `revision` and the values set here), never per frame. Fetching is one state machine, `studio/features/params-sync.ts`, built as live sync's link is (`ops/live-link.ts`): named states (idle, loading, ready, refreshing while the last answer still shows, error) and every move checked against its table, `SYNC`. Each request carries the number its state was given, and an answer or failure is heard only by the state still waiting for that number, so a slow answer for an element or version since left behind never overwrites a newer one.
+
+The values at the playhead are worked out from the stops in the Studio (`studio/features/param-now.ts`) with core's own `easeSpec`, `easeAt` and `mixValue` over the segments `set_param` writes, each curve parsed once and a moment found by halving, in the composition's theme with the tokens the stops name, which `element_params` now sends (`theme`, `tokens`). They match the operation's own `now` at every frame for speed curves, springs, named curves, linear moves, colours and holds (`test/params-sync.test.ts`). They follow the playhead's frame, not the playhead: a move within a frame recomputes nothing, and the list of values is not asked for again. `element_params` keeps `t` and `now` for agents and takes `stops: false` for a small answer.
+
+A value with more than 200 keyframes (a baked path) unfolds to a list that makes only the rows near its window (nsh's `List`), opened at the playhead's keyframe, with a press back to it.
+
+Why not a cache keyed by moment (as before): every frame the playhead rested on was a request carrying every stop of every value, 62–196 MB per 2.5 s scrub of a baked path. Why in the Studio and not a slimmer request per frame: the stops are already there, and a value at a moment is a halving and one ease, cheaper than any round trip.
+
+On a scrub across the play bar (2.5 s, 150 moves): `element_params` requests went from 145 / 151 / 106 (baseline / 7.5k stops / 20k stops) to 0, and 0.3 / 77.5 / 153.8 MB to 0. What still blocks the main thread on a baked path is the play bar's keyframe row, drawn again each frame.
+
+Enforced by: [params sync](../../test/params-sync.test.ts), `studio/test/params-sync.test.tsx`.

@@ -5,9 +5,9 @@
 // and pulled up or down (or tapped), the bar staying under it, so the person talks with the picture still in sight. On iOS
 // the bar is the system's (nsh/mobile TabBar: UITabBar, Liquid Glass); elsewhere it is drawn as Material 3's
 // navigation bar, with the rail's icons.
-import { cleanup, createAnimatedValue, effect, keyboardFrame, platform, reduceMotion, safeArea, signal, Text, untracked, View, type JSX } from 'nsh';
+import { createAnimatedValue, effect, keyboardFrame, platform, reduceMotion, safeArea, signal, Text, untracked, View, type JSX } from 'nsh';
 import { Button as Press, NavPage, NavStack } from 'nsh/base';
-import { BackHandler, TabBar } from 'nsh/mobile';
+import { TabBar } from 'nsh/mobile';
 import { t as tr } from 'nsh/i18n';
 import { AssetsPane } from './assets';
 import { enter } from './assets-folders';
@@ -20,7 +20,7 @@ import { PhoneFeedback } from './phone-feedback';
 import { PhonePreview } from './phone-preview';
 import { PhoneSettings, PhoneSettingsPage } from './phone-settings';
 import { PhoneStage } from './phone-stage';
-import { chatOpen, phoneSection, phoneSectionId, phoneStack, showSection } from './phone-mode';
+import { chatOpen, onBack, phoneSection, phoneSectionId, phoneStack, showSection } from './phone-mode';
 import type { Section as SettingsSection } from './settings';
 import { Snackbar } from './snackbar';
 import { queue } from './review';
@@ -237,8 +237,7 @@ export function PhoneApp() {
   const stack = phoneStack();
   // Android back runs after modals (Dialog/Sheet) and before stacks: let the NavStack pop natively when a secondary
   // page is pushed, and handle the drawer and in-section hierarchy (chat sessions, library subfolders) before exiting.
-  const off = BackHandler.on(
-    'press',
+  onBack(
     bind(() => {
       if (stack.routes().length > 1) return false;
       if (chatOpen() && sessionsOpen()) {
@@ -260,7 +259,6 @@ export function PhoneApp() {
       return false;
     }),
   );
-  cleanup(off);
   return (
     <NavStack state={stack} class="flex-1 bg-surface-container-low" testID="phone-stack">
       {(route) =>

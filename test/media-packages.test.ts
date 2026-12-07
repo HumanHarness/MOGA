@@ -11,7 +11,8 @@ import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { publish as hubPublish, setItemMedia } from '../ops/hub.ts';
+import { publish as hubPublish } from '../ops/hub.ts';
+import { setItemMedia } from '../ops/hub-covers.ts';
 import { checkMediaInfo, checkMediaLicence, decodePeaks, encodePeaks, mediaTypeOf } from '../ops/media-meta.ts';
 import { contentHash, readAny, sha, zipPackage, type MediaManifest, type ManifestItem } from '../ops/package-format.ts';
 import { tmpProject } from './helpers.ts';
@@ -292,7 +293,7 @@ test("a bundle's media that say nothing of themselves are typed by their name, f
   );
 
   // measured later (scripts/hub-media-backfill.ts): duration and size join what it is; a wrong type is refused
-  const { setItemInfo, setItemMedia: send } = await import('../ops/hub.ts');
+  const { setItemInfo, setItemMedia: send } = await import('../ops/hub-covers.ts');
   await setItemInfo(r.hash, 'footage/leaf-shadows.mp4', { type: 'video', duration: 6.5, width: 1920, height: 1080, fps: 30 });
   await assert.rejects(setItemInfo(r.hash, 'footage/leaf-shadows.mp4', { type: 'audio', duration: 2 }), /but the file is video/);
   // its frames are taken now that it is known as a video

@@ -43,8 +43,22 @@ export async function pickFilter(app: App, chip: string) {
   await app.keyboard.press('escape');
   await app.wait(300);
 }
+/** Opens a version from History in the preview header (its whole project's tab), so the tab in front compares it before
+ * and after; the popover is shut again so what follows sees the preview. */
+export async function openVersion(app: App, title: string) {
+  await app.waitFor('id:history-open', { timeout: 15000 });
+  await app.press('id:history-open');
+  await app.waitFor('id:history-popup', { timeout: 10000 });
+  // the popover opens on the element or composition in front
+  if (app.shows('id:history-scope-project')) await app.press('id:history-scope-project');
+  await app.waitFor(`id:history-popup >> text:${title}`, { timeout: 10000 });
+  await app.press(`id:history-popup >> text:${title}`);
+  await app.waitFor('id:stage-before', { timeout: 10000 });
+  await app.keyboard.press('Escape');
+  await app.waitUntil(() => !app.shows('id:history-popup'), { timeout: 5000 });
+}
 /** Presses a compare setting (look, outline, labels, frame range, timing): a chip in the compare bar over the play bar
- * (the preview's, or History's own frames when no preview is on screen). */
+ * (the preview's, or History's own frames on a phone). */
 export async function compareSetting(app: App, id: string) {
   await app.waitFor('id:compare-bar', { timeout: 5000 });
   await app.waitFor(`id:${id}`, { timeout: 5000 });

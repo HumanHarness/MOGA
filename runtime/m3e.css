@@ -114,8 +114,8 @@
 }
 :root {
   color-scheme: light;
-  --md-sys-typeface-brand: 'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
-  --md-sys-typeface-plain: 'Google Sans Flex Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
+  --md-sys-typeface-brand: 'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif;
+  --md-sys-typeface-plain: 'Google Sans Flex Variable', 'Noto Sans SC', system-ui, sans-serif;
   --md-sys-shape-corner-none: 0px;
   --md-sys-shape-corner-extra-small: 4px;
   --md-sys-shape-corner-small: 8px;

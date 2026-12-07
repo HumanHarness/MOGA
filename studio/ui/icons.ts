@@ -180,7 +180,14 @@ import listX from '../icons/list-x.svg';
 import volume2 from '../icons/volume-2.svg';
 import volume1 from '../icons/volume-1.svg';
 import volumeX from '../icons/volume-x.svg';
+import diamond from '../icons/diamond.svg';
+import diamondPlus from '../icons/diamond-plus.svg';
+import magnet from '../icons/magnet.svg';
+import spline from '../icons/spline.svg';
+import rotateCcw from '../icons/rotate-ccw.svg';
+import redo2 from '../icons/redo-2.svg';
 import starFilled from '../icons/star-filled.svg';
+import diamondFilled from '../icons/diamond-filled.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -364,6 +371,13 @@ export const ICONS = {
   'volume-2': volume2,
   'volume-1': volume1,
   'volume-x': volumeX,
+  diamond: diamond,
+  'diamond-plus': diamondPlus,
+  magnet: magnet,
+  spline: spline,
+  'rotate-ccw': rotateCcw,
+  'redo-2': redo2,
   'star-filled': starFilled,
+  'diamond-filled': diamondFilled,
 };
 export type IconName = keyof typeof ICONS;

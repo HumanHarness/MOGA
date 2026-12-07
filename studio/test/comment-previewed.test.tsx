@@ -4,6 +4,7 @@
 // the note names only that object at that time. Esc closes it back to the pick.
 // nsh test --target web test/comment-previewed.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { said as find } from './said';
 import { quiet } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN', send: 'enter' });
@@ -19,7 +20,7 @@ async function at(app: App, t: number) {
   await app.submit('id:clock');
   await app.wait(400);
 }
-/** 批注, a note kept (Alt+Enter: noted and quoted, not sent), then opened from its tick: the line under its words says
+/** 批注, a note kept (Alt+Enter: noted and quoted, not sent), then opened from the play bar's row: the line under its words says
  * when it is and what it is about ("1.20 s · f36", then the element or nested composition, if any). */
 async function comment(app: App, text: string, shot: string) {
   await app.press('id:comment-frame');
@@ -28,12 +29,13 @@ async function comment(app: App, text: string, shot: string) {
   await app.screenshot(out(shot));
   await app.type('id:toolbar-draft', text);
   await app.keyboard.press('alt+enter');
-  await app.waitFor(`id:playbar-ticks >> label:${text}`, { timeout: 8000 });
+  // kept: the toolbar says so (its card on the play bar's row is opened, and found, once the toolbar is gone: `said`)
+  await app.wait(1000);
   return app.texts();
 }
 /** What the note's card says of it: its moment and what it is about. */
 async function said(app: App, text: string) {
-  await app.press(`id:playbar-ticks >> label:${text}`);
+  await app.press(await find(app, text));
   await app.waitFor('id:said-card', { timeout: 5000 });
   await app.wait(300);
   const line = app.texts().find((t) => /^\d+\.\d\d s · f\d+/.test(t)) ?? '';

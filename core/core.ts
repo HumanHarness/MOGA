@@ -706,8 +706,8 @@ export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): Ea
     const t = tokens[e.slice(1, -1)];
     if (t && t.type === 'spring' && Number.isFinite(t.value.stiffness))
       return { kind: 'spring', k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping) };
-    if (t && t.type === 'transition') return bezierSpec(t.value);
-    if (t && t.value && typeof t.value === 'object' && 'curve' in t.value) return curveSpec(t.value.curve, t.value.dur);
+    if (t && (t.type === 'transition' || t.type === 'cubicBezier')) return bezierSpec(t.type === 'transition' ? t.value : { bezier: t.value, dur: seg.dur });
+    if (t && t.value && typeof t.value === 'object' && 'curve' in t.value) return curveSpec(t.value.curve, t.value.dur ?? seg.dur);
     return null;
   }
   // a bezier on a keyframe spans the time to its stop unless it says otherwise

@@ -1,5 +1,6 @@
 // History: every version of what the video is made of, newest first, one row each, by the person or an agent, as a
-// document's version history reads. A row opens that version before and after in the preview (side by side, with the
+// document's version history reads. On the desktop it opens from the preview header (history-popover.tsx), on the
+// element or composition in front first; a phone keeps it as a section of its own. A row opens that version before and after in the preview (side by side, with the
 // changes outlined); asking for the panel shows the newest one. A version is kept, taken back or restored whole, never
 // element by element: an agent's version still waiting is accepted or rejected from its row, any other one restored
 // from its row, and gone back to just before it from the preview's compare bar. Taking back and restoring are versions
@@ -13,8 +14,9 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
-import { op, type Commit } from '../api';
-import { active, closeTab, composition, info, loadVersions, restoreTo, timeline, versions } from '../store';
+import { op, type Commit, type Unit } from '../api';
+import { active, activeTab, composition, docItem, info, loadVersions, mediaFile, refresh, restoreTo, revision, tabs, tell, timeline, versions } from '../store';
+import { layerFocus } from './layer-focus';
 import { Chip } from '../ui/chip';
 import { compositionIcon, compositionLabel } from './labels';
 import { compositionsOf, otherFiles, shown } from './history-list';
@@ -34,6 +36,7 @@ const OPS = new Set([
   'patch_composition',
   'set_props',
   'set_keyframe',
+  'set_param',
   'set_motion',
   'put_asset',
   'delete_composition',
@@ -99,7 +102,7 @@ export function lookAt(c: Commit) {
 /** The composition a version is looked at in: the one open when the version changed it (or changed no composition),
  * else the first one it changed, so a version is never shown on a composition it did not touch (or on none, before
  * any is open). */
-function shownIn(c: Commit) {
+export function shownIn(c: Commit) {
   const touched = c.changes.flatMap((x) => /^compositions\/(.+)\.json$/.exec(x.path)?.[1] ?? []);
   const open = composition();
   return open && (!touched.length || touched.includes(open)) ? undefined : touched[0];
@@ -110,21 +113,111 @@ export function showVersion(id: string) {
   const c = versions().find((x) => x.id === id);
   if (c) lookAt(c);
 }
-/** The version the compare tab in front looks at. */
-const looked = () => (comparing() ? (target()?.to ?? null) : null);
+/** The version the tab in front's compare mode looks at (a change, not the tab against a version). */
+const looked = () => (comparing() && !against() ? (target()?.to ?? null) : null);
+/** The tab in front is its own composition or element looked at as it is now against a version (diffAgainst). */
+export const against = () => !!activeTab()?.compare?.against;
 /** At the end of the compare bar: back to how the project was before the version looked at (a version still waiting is
- * rejected). */
+ * rejected), or against a version, the element or composition in front back to that version; then ✕, the tab out of
+ * compare mode. */
 export function RevertButton() {
   const c = () => versions().find((x) => x.id === looked());
   return (
-    <If when={c()?.parent && !target()?.chat}>
-      <Button label={tr('history.before')} icon="undo-2" variant="tonal" size="sm" onPress={() => void revertVersion(c()!.id)} testID="compare-revert" />
-    </If>
+    <>
+      <If when={!against() && c()?.parent && !target()?.chat}>
+        <Button label={tr('history.before')} icon="undo-2" variant="tonal" size="sm" onPress={() => void revertVersion(c()!.id)} testID="compare-revert" />
+      </If>
+      <If when={against()}>
+        <Button
+          label={tr('history.restore')}
+          icon="rotate-ccw-clock"
+          variant="tonal"
+          size="sm"
+          onPress={() => {
+            const from = target()!.from;
+            const s = scopeInFront();
+            endDiff();
+            void restoreIn(s, from);
+          }}
+          testID="diff-restore"
+        />
+      </If>
+      <IconButton icon="x" label={tr('history.diff_close')} size="sm" onPress={endDiff} testID="diff-close" />
+    </>
   );
 }
 
-/** The batch a version's agent changes wait in, with those of its elements no one has decided on yet. */
-function waitingOf(c: Commit) {
+/** The element or composition in front of the preview, whose versions the popover's first tab lists (null: a
+ * picture, a text…). */
+export function scopeInFront(): Scope {
+  const f = layerFocus();
+  if (f) return { composition: f.composition, element: f.layer };
+  const c = composition();
+  return c && !docItem() && !mediaFile() ? { composition: c } : null;
+}
+/** Looks at what is in front as it is now against a version, in its own tab's compare mode: the compare bar's ✕ ends it. */
+export function diffAgainst(c: Commit, s: Scope) {
+  const head = versions()[0]?.id;
+  if (!head || head === c.id) return;
+  openCompare({
+    from: c.id,
+    to: head,
+    title: tr('history.diff_title', { title: commitTitle(c) }),
+    composition: s?.composition,
+    element: s?.element,
+    against: true,
+  });
+}
+/** The tab in front back to itself, out of compare mode. */
+export function endDiff() {
+  const i = active();
+  tabs.set(tabs().map((t, k) => (k === i ? { ...t, compare: undefined } : t)));
+}
+/** Takes back one version: in a scope, only what it did there (each element back to how it was just before it, as the
+ * files are now, so later changes elsewhere stay); for the whole project, field by field as `revert` does. A version
+ * that only changed a component's code is reverted whole. */
+export async function revertChange(c: Commit, s: Scope) {
+  if (!c.parent) return;
+  const w = here();
+  const whole = async () => {
+    await op('revert', { commit: c.id });
+    await w.run(() => {
+      revision.update((n) => n + 1);
+      return Promise.all([refresh(), loadVersions()]);
+    });
+  };
+  try {
+    if (!s || c.changes.every((x) => x.path.startsWith('components/'))) return await whole();
+    const all = changes()[`${c.parent}..${c.id}`] ?? (await loadChanges(c.parent, c.id));
+    const units = (all?.units ?? []).filter((u) => inScope(u, s));
+    if (units.length) await w.run(() => rollback(c.parent!, c.id, units));
+  } catch (e) {
+    w.run(() => tell((e as Error).message));
+  }
+}
+
+/** What a list of versions is about: one element of a composition (a layer's tab), a composition, or (null) the whole
+ * project. Going back in one goes back in that only, the rest of the project as it is now. */
+export type Scope = { composition: string; element?: string } | null;
+/** Whether a waiting element of an agent's change is in the scope. */
+const inScope = (u: Unit, s: Scope) => !s || (u.composition === s.composition && (!s.element || u.layer === s.element || u.scene === s.element));
+/** Restores a version (before: to just before it) in a scope: one element, one composition, or the whole project. */
+export async function restoreIn(s: Scope, commit: string, before = false) {
+  if (!s) return restoreTo(commit, before);
+  const w = here();
+  await op('restore', {
+    commit,
+    before,
+    ...(s.element ? { composition: s.composition, element: s.element } : { paths: [`compositions/${s.composition}.json`] }),
+  });
+  await w.run(() => {
+    revision.update((n) => n + 1);
+    return Promise.all([refresh(), loadVersions()]);
+  });
+}
+
+/** The batch a version's agent changes wait in, with those of its elements no one has decided on yet (in the scope). */
+function waitingOf(c: Commit, s: Scope = null) {
   const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
   if (!b || !c.parent) return null;
   const own = changes()[`${c.parent}..${c.id}`];
@@ -132,24 +225,24 @@ function waitingOf(c: Commit) {
     void loadChanges(c.parent, c.id);
     return null;
   }
-  const units = b.pending.filter((p) => own.units.some((u) => u.id === p.id));
+  const units = b.pending.filter((p) => own.units.some((u) => u.id === p.id) && inScope(p, s));
   return units.length ? { b, units } : null;
 }
 /** An agent's version no one has looked at yet. */
-export const waitsFor = (c: Commit) => !!waitingOf(c);
-/** Keeps, or takes back, a whole version still waiting, in one press. */
-export async function decideVersion(c: Commit, how: 'accept' | 'rollback') {
-  const w = waitingOf(c);
+export const waitsFor = (c: Commit, s: Scope = null) => !!waitingOf(c, s);
+/** Keeps, or takes back, a whole version still waiting (what of it is in the scope), in one press. */
+export async function decideVersion(c: Commit, how: 'accept' | 'rollback', s: Scope = null) {
+  const w = waitingOf(c, s);
   if (!w) return;
   await (how === 'accept' ? accept(w.b.from, w.b.to, w.units) : rollback(w.b.from, w.b.to, w.units));
 }
 /** Goes back to just before a version: a version still waiting is taken back (rejected), any other one the whole project
  * is restored to how it was before it, as a version of its own. */
-export async function revertVersion(id: string) {
-  const c = versions().find((x) => x.id === id);
+export async function revertVersion(id: string, s: Scope = null, listed?: Commit) {
+  const c = listed ?? versions().find((x) => x.id === id);
   if (!c?.parent) return;
-  if (waitsFor(c)) return decideVersion(c, 'rollback');
-  await restoreTo(c.id, true);
+  if (waitsFor(c, s)) return decideVersion(c, 'rollback', s);
+  await restoreIn(s, c.id, true);
 }
 
 /** The elements a version changed, by name (while they load, the files it changed other than its compositions, which
@@ -217,17 +310,20 @@ function Avatar(props: { c: Commit }) {
 
 /** A version's right-click menu: what its row's buttons do (compare, keep or take back one still waiting, restore it, go
  * back to before it), and its id to copy. */
-function versionMenu(c: Commit, latest: boolean): MenuEntries {
-  const waits = waitsFor(c);
+function versionMenu(c: Commit, latest: boolean, s: Scope): MenuEntries {
+  const waits = waitsFor(c, s);
   return [
     comparable(c) && { label: tr('history.compare'), icon: 'git-compare', onSelect: () => lookAt(c), testID: `version-menu-compare-${c.id}` },
+    !latest && { label: tr('history.diff_now'), icon: 'scan-eye', onSelect: () => diffAgainst(c, s), testID: `version-menu-diff-${c.id}` },
     { type: 'separator' },
-    waits && { label: tr('history.accept'), icon: 'check', onSelect: () => void decideVersion(c, 'accept'), testID: `version-menu-accept-${c.id}` },
-    waits && { label: tr('history.reject'), icon: 'x', onSelect: () => void decideVersion(c, 'rollback'), testID: `version-menu-reject-${c.id}` },
+    waits && { label: tr('history.accept'), icon: 'check', onSelect: () => void decideVersion(c, 'accept', s), testID: `version-menu-accept-${c.id}` },
+    waits && { label: tr('history.reject'), icon: 'x', onSelect: () => void decideVersion(c, 'rollback', s), testID: `version-menu-reject-${c.id}` },
     !waits &&
       comparable(c) &&
-      !latest && { label: tr('history.restore'), icon: 'rotate-ccw-clock', onSelect: () => void restoreTo(c.id), testID: `version-menu-restore-${c.id}` },
-    !waits && !!c.parent && { label: tr('history.before'), icon: 'undo-2', onSelect: () => void revertVersion(c.id), testID: `version-menu-before-${c.id}` },
+      !latest && { label: tr('history.restore'), icon: 'rotate-ccw-clock', onSelect: () => void restoreIn(s, c.id), testID: `version-menu-restore-${c.id}` },
+    !waits && comparable(c) && { label: tr('history.revert'), icon: 'undo-2', onSelect: () => void revertChange(c, s), testID: `version-menu-revert-${c.id}` },
+    !waits &&
+      !!c.parent && { label: tr('history.before'), icon: 'clock', onSelect: () => void revertVersion(c.id, s, c), testID: `version-menu-before-${c.id}` },
     { type: 'separator' },
     { label: tr('menu.copy_id'), icon: 'hash', onSelect: () => void copy(c.id, c.id.slice(0, 8)), testID: `version-menu-copy-${c.id}` },
   ];
@@ -236,14 +332,16 @@ function versionMenu(c: Commit, latest: boolean): MenuEntries {
 /** One version, one row: who as the badge, what, the elements it changed (or the comment it was made for), when. Pressed,
  * it opens before and after in the preview. Still waiting, it is accepted or rejected whole; otherwise it can be
  * restored, from its row while the pointer is over it or it is open. */
-export function Row(props: { c: Commit; latest: boolean; index: number; count: number }) {
+export function Row(props: { c: Commit; latest: boolean; index: number; count: number; scope?: Scope }) {
   const c = props.c;
+  const s = props.scope ?? null;
   const over = signal(false);
-  const opened = () => looked() === c.id;
-  const waits = () => waitsFor(c);
+  // the tab in front comparing this version, or looked at against it
+  const opened = () => looked() === c.id || (against() && target()?.from === c.id);
+  const waits = () => waitsFor(c, s);
   const why = () => madeFor(c);
   return (
-    <RightMenu items={() => versionMenu(c, props.latest)}>
+    <RightMenu items={() => versionMenu(c, props.latest, s)}>
       <View
         class={`${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-2) pr-(--space-2)`}
         onMouseEnter={() => over.set(true)}
@@ -287,16 +385,42 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
               </If>
             </View>
           </Press>
+          {/* what is in front now against this version (a waiting one too) */}
+          <If when={!props.latest && (over() || opened())}>
+            <IconButton icon="scan-eye" label={tr('history.diff_now')} size="sm" onPress={() => diffAgainst(c, s)} testID={`diff-${c.id}`} />
+          </If>
           <If
             when={waits()}
             else={
-              <If when={comparable(c) && !props.latest && (over() || opened())}>
-                <IconButton icon="rotate-ccw-clock" label={tr('history.restore')} size="sm" onPress={() => void restoreTo(c.id)} testID={`restore-${c.id}`} />
+              <If when={!props.latest && (over() || opened())}>
+                {/* taking this one change back, or going back to it */}
+                <If when={comparable(c)}>
+                  <IconButton icon="undo-2" label={tr('history.revert')} size="sm" onPress={() => void revertChange(c, s)} testID={`revert-${c.id}`} />
+                  <IconButton
+                    icon="rotate-ccw-clock"
+                    label={tr('history.restore')}
+                    size="sm"
+                    onPress={() => void restoreIn(s, c.id)}
+                    testID={`restore-${c.id}`}
+                  />
+                </If>
               </If>
             }
           >
-            <IconButton icon="check" label={tr('history.accept')} size="sm" onPress={() => void decideVersion(c, 'accept')} testID={`accept-version-${c.id}`} />
-            <IconButton icon="x" label={tr('history.reject')} size="sm" onPress={() => void decideVersion(c, 'rollback')} testID={`reject-version-${c.id}`} />
+            <IconButton
+              icon="check"
+              label={tr('history.accept')}
+              size="sm"
+              onPress={() => void decideVersion(c, 'accept', s)}
+              testID={`accept-version-${c.id}`}
+            />
+            <IconButton
+              icon="x"
+              label={tr('history.reject')}
+              size="sm"
+              onPress={() => void decideVersion(c, 'rollback', s)}
+              testID={`reject-version-${c.id}`}
+            />
           </If>
         </View>
       </View>
@@ -357,7 +481,7 @@ function Looking() {
           {commitTitle(c()!)}
         </Text>
         <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c()!.at)}</Text>
-        <IconButton icon="x" label={tr('history.close_compare')} size="sm" onPress={() => closeTab(active())} testID="history-looking-close" />
+        <IconButton icon="x" label={tr('history.close_compare')} size="sm" onPress={endDiff} testID="history-looking-close" />
       </View>
     </If>
   );
@@ -377,10 +501,6 @@ export function HistoryPane() {
     once.seen = a.n;
     if (!comparing()) lookAt(newest);
   });
-  const latest = () => versions()[0]?.id;
-  // a version that only changed code is left out, unless one still waits for a look or every one is asked for
-  const list = () => shown(versions(), { all: everyVersion(), keep: waitsFor });
-  const quiet = () => shown(versions(), { keep: waitsFor }).hidden;
   return (
     <View class="flex-1" testID="history-pane">
       {/* held over the list only while a version is compared: nothing, and no room, otherwise */}
@@ -393,28 +513,82 @@ export function HistoryPane() {
           </If>
         </View>
       </If>
-      <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
-        <HistoryTools />
+      <ProjectVersions />
+    </View>
+  );
+}
+
+/** Every version of the whole project, newest first: naming one now at the head, and the code-only ones behind a press. */
+export function ProjectVersions() {
+  const latest = () => versions()[0]?.id;
+  // a version that only changed code is left out, unless one still waits for a look or every one is asked for
+  const list = () => shown(versions(), { all: everyVersion(), keep: (c) => waitsFor(c) });
+  const quiet = () => shown(versions(), { keep: (c) => waitsFor(c) }).hidden;
+  return (
+    <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
+      <HistoryTools />
+      <ListCard>
+        {list().list.map((c, i) => (
+          <Row c={c} latest={c.id === latest()} index={i} count={list().list.length} />
+        ))}
+      </ListCard>
+      <If when={quiet()}>
+        <View class="items-center">
+          <Button
+            label={everyVersion() ? tr('history.quiet_hide') : tr('history.quiet_show', { n: quiet() })}
+            variant="text"
+            size="sm"
+            onPress={() => everyVersion.set(!everyVersion())}
+            testID="history-quiet"
+          />
+        </View>
+      </If>
+      <If when={!versions().length}>
+        <Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />
+      </If>
+    </Scroll>
+  );
+}
+
+/** An element's versions, asked of the server once per element and newest version of the project (a diff per version
+ * is the server's work); a composition's are the project's that changed its file. */
+const elementLists = scoped<Record<string, Commit[]>>({});
+const asking = perScope(() => new Set<string>());
+export function versionsIn(s: NonNullable<Scope>): Commit[] | null {
+  const file = `compositions/${s.composition}.json`;
+  if (!s.element) return versions().filter((c) => c.op === 'start' || c.changes.some((x) => x.path === file));
+  const key = `${s.composition}#${s.element}@${versions()[0]?.id ?? ''}`;
+  const got = elementLists()[key];
+  const busy = asking();
+  if (!got && !busy.has(key)) {
+    busy.add(key);
+    const w = here();
+    void op<Commit[]>('history', { composition: s.composition, element: s.element, limit: 200 })
+      .then(
+        (v) => w.run(() => elementLists.set({ ...elementLists(), [key]: v })),
+        () => w.run(() => elementLists.set({ ...elementLists(), [key]: [] })),
+      )
+      .finally(() => busy.delete(key));
+  }
+  return got ?? null;
+}
+
+/** The versions of one element or composition, newest first: each looked at before and after, and that element or
+ * composition alone taken back to it, or to before it. */
+export function ScopedVersions(props: { scope: NonNullable<Scope> }) {
+  const list = () => versionsIn(props.scope);
+  return (
+    <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history-here">
+      <If when={list()?.length}>
         <ListCard>
-          {list().list.map((c, i) => (
-            <Row c={c} latest={c.id === latest()} index={i} count={list().list.length} />
+          {list()!.map((c, i) => (
+            <Row c={c} latest={i === 0} index={i} count={list()!.length} scope={props.scope} />
           ))}
         </ListCard>
-        <If when={quiet()}>
-          <View class="items-center">
-            <Button
-              label={everyVersion() ? tr('history.quiet_hide') : tr('history.quiet_show', { n: quiet() })}
-              variant="text"
-              size="sm"
-              onPress={() => everyVersion.set(!everyVersion())}
-              testID="history-quiet"
-            />
-          </View>
-        </If>
-        <If when={!versions().length}>
-          <Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />
-        </If>
-      </Scroll>
-    </View>
+      </If>
+      <If when={list() && !list()!.length}>
+        <Empty icon="rotate-ccw-clock" title={tr('history.here_empty_title')} body={tr('history.here_empty_body')} />
+      </If>
+    </Scroll>
   );
 }

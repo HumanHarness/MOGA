@@ -23,6 +23,9 @@ import { loadOrgs, myOrgs } from './orgs';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';
+import { CardSkeleton } from '../ui/skeleton';
+import { CardList, fit } from './card-list';
+import { ask as cachedAsk, kept } from '../query';
 import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
 import { goTo } from './projects';
 import { filterLabel, hasLook, isItemFilter, isMediaFilter, kindIcon, kindLabel, type PackageFilter } from './package-kinds';
@@ -48,6 +51,8 @@ export type HubCard = {
   contents?: Record<string, number>;
   publisher?: { name: string; avatar?: string };
   previews: Record<string, string>;
+  /** each cover 640 wide (WebP) by theme, for cards: a list of them decodes these, not the full covers */
+  thumbs?: { light?: string; dark?: string };
   /** each cover's blurred stand-in by theme (a ThumbHash), shown until the cover has loaded */
   placeholders?: Record<string, string>;
   imported?: { tag: string; version: string };
@@ -101,9 +106,10 @@ export type Online = {
 
 /** Whether a package is of the kind a filter shows (我的 lists every kind one published). */
 const shows = (f: PackageFilter | undefined, c: HubCard) =>
-  f === 'all' || f === undefined ? c.kind !== 'project' && c.kind !== 'media' : (c.kind ?? 'component') === f;
-/** What hub_search is asked for under a filter: 全部 is components and bundles (no kind), as on trymoga.app. */
-const searchKind = (f: PackageFilter | undefined) => (f === 'bundle' || f === 'project' ? f : undefined);
+  f === 'all' ? true : f === undefined ? c.kind !== 'project' && c.kind !== 'media' : (c.kind ?? 'component') === f;
+/** What hub_search is asked for under a filter: 全部 is every kind of package (components, bundles, projects, media);
+ * none (the library's 在线) is components and bundles only. */
+const searchKind = (f: PackageFilter | undefined) => (f === 'all' || f === 'bundle' || f === 'project' ? f : undefined);
 
 /** Asks the Hub for what matches the search words: the first page, or with `next` the page after the cards shown. */
 async function searchOnline(o: Online, q: string, next = false) {
@@ -111,26 +117,33 @@ async function searchOnline(o: Online, q: string, next = false) {
   if (isMediaFilter(o.kind()) || isItemFilter(o.kind())) return;
   const ask = next ? o.asked.n : ++o.asked.n;
   const offset = next ? (o.found()?.length ?? 0) : 0;
-  try {
-    const words = q.trim().toLowerCase();
-    const r = o.favs()
+  const words = q.trim().toLowerCase();
+  // each page is kept in the Studio's cache (query.ts) by what it was asked with: the same search again shows its
+  // first page at once, and asks the Hub only once that is older than a minute
+  const [key, read] = o.favs()
+    ? ([['hub_favorites'], () => op<{ favorites: { title: string; package?: HubCard }[] }>('hub_favorites')] as const)
+    : o.mine()
+      ? ([['hub_mine', o.space()], () => op<{ packages: HubCard[] }>('hub_mine', o.space() ? { space: o.space() } : {})] as const)
+      : ([
+          ['hub_search', q.trim(), o.limit, offset, o.sort(), searchKind(o.kind()) ?? '', o.tag()],
+          () =>
+            op<{ packages: HubCard[] }>('hub_search', {
+              query: q.trim(),
+              limit: o.limit,
+              ...(offset ? { offset } : {}),
+              ...(o.sort() === 'updated' ? {} : { sort: o.sort() }),
+              ...(searchKind(o.kind()) ? { kind: searchKind(o.kind()) } : {}),
+              ...(o.tag() ? { tag: o.tag() } : {}),
+            }),
+        ] as const);
+  // what one keeps, matching the words: a package taken off the Hub has no card left to show
+  const packagesOf = (r: { packages: HubCard[] } | { favorites: { title: string; package?: HubCard }[] }) =>
+    'favorites' in r
       ? {
-          // what one keeps, matching the words: a package taken off the Hub has no card left to show
-          packages: (await op<{ favorites: { title: string; package?: HubCard }[] }>('hub_favorites')).favorites
-            .filter((f) => !!f.package && (!words || `${f.package.name} ${f.title}`.toLowerCase().includes(words)))
-            .map((f) => f.package!),
+          packages: r.favorites.filter((f) => !!f.package && (!words || `${f.package.name} ${f.title}`.toLowerCase().includes(words))).map((f) => f.package!),
         }
-      : o.mine()
-        ? await op<{ packages: HubCard[] }>('hub_mine', o.space() ? { space: o.space() } : {})
-        : await op<{ packages: HubCard[] }>('hub_search', {
-            query: q.trim(),
-            limit: o.limit,
-            ...(offset ? { offset } : {}),
-            ...(o.sort() === 'updated' ? {} : { sort: o.sort() }),
-            ...(searchKind(o.kind()) ? { kind: searchKind(o.kind()) } : {}),
-            ...(o.tag() ? { tag: o.tag() } : {}),
-          });
-    if (ask !== o.asked.n) return;
+      : r;
+  const show = (r: { packages: HubCard[] }) => {
     o.failed.set('');
     const got = o.mine() ? r.packages.filter((c) => shows(o.kind(), c)) : r.packages;
     const had = next ? (o.found() ?? []) : [];
@@ -138,9 +151,16 @@ async function searchOnline(o: Online, q: string, next = false) {
     const seen = new Set(had.map((c) => c.name));
     o.found.set([...had, ...got.filter((c) => !seen.has(c.name))]);
     o.more.set(!o.mine() && !o.favs() && r.packages.length === o.limit);
+  };
+  const before = next ? undefined : kept<Parameters<typeof packagesOf>[0]>(key);
+  if (before) show(packagesOf(before));
+  try {
+    const r = packagesOf(await cachedAsk(key, read as () => Promise<Parameters<typeof packagesOf>[0]>));
+    if (ask !== o.asked.n) return;
+    show(r);
   } catch (e) {
     if (ask !== o.asked.n) return;
-    if (next) return o.more.set(false);
+    if (next || before) return o.more.set(false);
     o.found.set([]);
     o.more.set(false);
     o.failed.set((e as Error).message);
@@ -268,10 +288,18 @@ export function CardAction(props: { o: Online; c: HubCard; mine?: boolean }) {
   );
 }
 
-/** The package's cover in the theme on screen (its blurred stand-in until it loads), or its kind's mark. */
-export function Cover(props: { c: HubCard; radius: number }) {
+/** A cover for a card, in the theme on screen: its small picture (`thumbs`, 640 wide) when the Hub has one, else the
+ * full one; the theme on screen comes first, so a dark card never shows a light cover it could avoid. */
+export function coverOf(c: { previews?: Record<string, string>; thumbs?: { light?: string; dark?: string } }, theme: string, thumb = true): string {
+  const t = thumb ? (c.thumbs as Record<string, string | undefined> | undefined) : undefined;
+  return t?.[theme] ?? c.previews?.[theme] ?? t?.light ?? c.previews?.light ?? '';
+}
+
+/** The package's cover in the theme on screen (its blurred stand-in until it loads), or its kind's mark. On a card
+ * (`thumb`) its small picture, in its page the full one. */
+export function Cover(props: { c: HubCard; radius: number; thumb?: boolean }) {
   const c = props.c;
-  const picture = computed(() => c.previews[mode()] ?? c.previews.light ?? '');
+  const picture = computed(() => coverOf(c, mode(), !!props.thumb));
   return (
     <View class="items-center justify-center overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: props.radius }}>
       {picture() ? (
@@ -338,7 +366,7 @@ export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?:
   const open = props.o.open;
   const top = (
     <>
-      <Cover c={c} radius={PICTURE_RADIUS} />
+      <Cover c={c} radius={PICTURE_RADIUS} thumb />
       <KindChips c={c} testID={`online-contents-${c.name}`} />
       <Text class="truncate text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{c.title}</Text>
     </>
@@ -499,24 +527,27 @@ export function useOnline(props: OnlineProps): Online {
   return o;
 }
 
-/** MOGA Hub's packages matching q, as the library's 在线 section shows them. */
+/** MOGA Hub's packages matching q, as the library's 在线 section shows them, the next page as its end comes near. */
 export function OnlinePane(props: OnlineProps) {
-  return <OnlineList o={useOnline(props)} />;
+  const o = useOnline(props);
+  return <OnlineList o={o} onLoadMore={() => void loadMore(o)} />;
 }
 
 /** The account bar over a list's cards, or why it is empty (as trymoga.app/market says it), or that the Hub cannot be
- * reached. `quiet`: say nothing when it is empty (a search whose items are listed below). */
-export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
+ * reached. `quiet`: say nothing when it is empty (a search whose items are listed below). The cards are made only near
+ * the screen; `onLoadMore` asks for the next page as the end comes near. */
+export function OnlineList(props: { o: Online; quiet?: () => boolean; onLoadMore?: () => void }) {
   const o = props.o;
   const { found, failed, mine } = o;
   const width = signal(0);
-  const GAP = 8;
-  const cols = () => Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP)));
-  const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
+  const at = () => fit(width(), CARD_MIN);
+  const empty = () => !!found() && !found()!.length;
   return (
     <View class="gap-(--space-2)" testID="online">
-      {failed() ? null : <AccountBar o={o} q={o.q} />}
-      {failed() ? (
+      <If when={!failed()}>
+        <AccountBar o={o} q={o.q} />
+      </If>
+      <If when={failed()}>
         <View class="items-center gap-(--space-2)">
           <Empty icon="globe" title={tr('library.online.offline_title')} body={tr('library.online.offline_body')} />
           <Button
@@ -528,8 +559,9 @@ export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
             testID="online-retry"
           />
         </View>
-      ) : found() && !found()!.length ? (
-        props.quiet?.() ? null : mine() ? (
+      </If>
+      <If when={!failed() && empty() && !props.quiet?.()}>
+        {mine() ? (
           <Empty icon="upload" title={tr('account.mine_empty_title')} body={tr('account.mine_empty_body')} />
         ) : o.favs() ? (
           <Empty icon="heart" title={tr('market.empty_mine')} />
@@ -537,12 +569,26 @@ export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
           <Empty icon="clapperboard" title={tr('market.projects_empty_title')} body={tr('market.projects_empty_body')} />
         ) : (
           <Empty icon="search" title={tr(o.sort() === 'rising' && !o.q() ? 'market.empty_rising' : 'market.empty')} />
-        )
-      ) : (
+        )}
+      </If>
+      {/* the first page on its way: two rows of cards in outline, where they will be */}
+      <If when={!failed() && found() === null}>
         <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">
-          {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine() && !o.space()} />) : null}
+          {width() ? Array.from({ length: at().cols * 2 }, () => <CardSkeleton width={at().w} testID="online-loading" />) : null}
         </View>
-      )}
+      </If>
+      <If when={!failed() && !!found()?.length}>
+        <CardList
+          items={found() ?? []}
+          keyOf={(c: HubCard) => c.name}
+          min={CARD_MIN}
+          // a 16:9 cover, its chips and title, two lines of words, who published it and its buttons
+          height={(w) => Math.round(((w - 16) * 9) / 16) + 170}
+          onLoadMore={props.onLoadMore}
+          testID="online-grid"
+          card={(c, w) => <OnlineCard o={o} c={c()} width={w()} mine={mine() && !o.space()} />}
+        />
+      </If>
       {/* the next page on its way, under the cards */}
       {o.loadingMore() ? (
         <View class="items-center py-(--space-2)" testID="online-loading-more">

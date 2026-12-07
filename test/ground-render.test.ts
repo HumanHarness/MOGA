@@ -51,8 +51,11 @@ test('a new composition is transparent; one that names no background still paint
 });
 
 test('an MP4 shows black where the composition is transparent; a WebM keeps the transparency on its own', async () => {
-  const mp4 = await run('render', { composition: 'clear', quality: 'draft' });
-  const m = frameOf(mp4.out, 1);
+  // the few frames around 1 s that are looked at, not the whole 2 s three times over: on a busy machine three full
+  // renders took more than 90 s (#628)
+  const part = { quality: 'draft', from: 0.9, to: 1.1 };
+  const mp4 = await run('render', { composition: 'clear', ...part });
+  const m = frameOf(mp4.out, 0.1);
   assert.ok(
     at(m, 20, 20)
       .slice(0, 3)
@@ -63,14 +66,14 @@ test('an MP4 shows black where the composition is transparent; a WebM keeps the 
   assert.ok(red[0] > 200 && red[1] < 60, `the box is still red: ${red}`);
 
   // no transparent flag: the composition's own ground is what is left out
-  const webm = await run('render', { composition: 'clear', quality: 'draft', encode: { codec: 'vp9' } });
+  const webm = await run('render', { composition: 'clear', ...part, encode: { codec: 'vp9' } });
   assert.match(webm.out, /\.webm$/);
-  const w = frameOf(webm.out, 1, ['-c:v', 'libvpx-vp9']);
+  const w = frameOf(webm.out, 0.1, ['-c:v', 'libvpx-vp9']);
   assert.equal(at(w, 20, 20)[3], 0, 'the corner stays see-through');
   assert.equal(at(w, 960, 540)[3], 255);
 
   // an old composition renders as before: its surface, no alpha
-  const old = frameOf((await run('render', { composition: 'old', quality: 'draft' })).out, 1);
+  const old = frameOf((await run('render', { composition: 'old', ...part })).out, 0.1);
   assert.ok(
     at(old, 20, 20)
       .slice(0, 3)

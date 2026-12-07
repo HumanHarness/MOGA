@@ -21,7 +21,7 @@ import { thumbHashToRGBA } from 'thumbhash';
 import { backfill, MISSING, type CoverRow, type VersionRow } from '../scripts/hub-placeholders.ts';
 import { backfillItems, MISSING_ITEMS, type ItemsRow } from '../scripts/hub-items.ts';
 import { coversOf, uncovered, type CoverRow as ItemCoverRow } from '../scripts/hub-item-covers.ts';
-import { setItemCover } from '../ops/hub.ts';
+import { setItemCover } from '../ops/hub-covers.ts';
 import { fit } from '../ops/item-covers.ts';
 import { tmpProject } from './helpers.ts';
 

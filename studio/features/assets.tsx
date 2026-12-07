@@ -21,7 +21,6 @@ import { ExportPicked } from './library-export';
 import { cite, citeAll, importRow, menuOf, open, openComing, opens } from './assets-actions';
 import { TagButton, taggable, tagLine } from './assets-tags';
 import { t as tr } from 'nsh/i18n';
-import { bind } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows } from './assets-folders';
 import { codePath, linkCodebase, linking } from './assets-import';
 import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, importPickedPhotos, incoming, type Job } from './imports';
@@ -67,6 +66,7 @@ import { secondPress } from './double-press';
 import { togglesOne } from '../ui/held';
 import { CARD_IDLE, CARD_MIN, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow, type Tap } from './library-tile';
 import { CoverContent } from './library-cover';
+import { CardList } from './card-list';
 
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
@@ -358,24 +358,45 @@ function ItemCard(props: { r: Row; width: number }) {
 
 type Folder = Listing['folders'][number];
 
-/** The cards in as many columns as fit, each the same width. */
-function Grid(props: { rows: Row[]; folders: Folder[]; coming?: Job[] }) {
-  const width = signal(0);
-  const GAP = 8;
-  const cols = () => Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP)));
-  // a pixel spare, so rounding never pushes the last card of a row onto the next
-  const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
+/** What the grid lays out: folders first, as in the list; then files still coming in, where they will land; then the
+ * items. */
+type Tile = { folder: Folder } | { job: Job } | { row: Row };
+const tileKey = (t: Tile) => ('folder' in t ? `folder:${t.folder.path}` : 'job' in t ? `job:${t.job.id}` : keyOf(t.row));
+// an import is kept by its job while it comes, so its bar glides on instead of being made again at every step
+const tileSame = (t: Tile) => ('folder' in t ? t.folder : 'job' in t ? `job:${t.job.id}` : t.row);
+
+/** The cards in as many columns as fit, each the same width: only those near the screen are made. */
+function Grid(props: { rows: Row[]; folders: Folder[]; coming: Job[] }) {
+  const tiles = computed((): Tile[] => [
+    ...props.folders.map((folder) => ({ folder })),
+    ...props.coming.map((job) => ({ job })),
+    ...props.rows.map((row) => ({ row })),
+  ]);
   return (
-    <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="library-grid">
-      {/* folders first, as in the list; then files still coming in, where they will land */}
-      {width() ? props.folders.map((f) => <FolderTile f={f} grid width={w()} />) : null}
-      {/* each kept by its job while it comes, so its bar glides on instead of being made again at every step */}
-      <Each of={width() ? (props.coming ?? []) : []} key={(j: Job) => j.id}>
-        {(j: () => Job) => <ImportPlaceholder j={j()} width={w()} radius={PICTURE_RADIUS} onPress={j().path ? () => openComing(j()) : undefined} />}
-      </Each>
-      {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
-    </View>
+    <CardList
+      items={tiles()}
+      keyOf={tileKey}
+      same={tileSame}
+      min={CARD_MIN}
+      // a 16:9 picture, the title, what it is and a chip under it
+      height={(w) => Math.round(((w - 16) * 9) / 16) + 76}
+      testID="library-grid"
+      card={(t, w) => {
+        const now = t();
+        if ('folder' in now) return <FolderTile f={now.folder} grid width={w()} />;
+        if ('job' in now) {
+          const j = () => (t() as { job: Job }).job;
+          return <ImportPlaceholder j={j()} width={w()} radius={PICTURE_RADIUS} onPress={j().path ? () => openComing(j()) : undefined} />;
+        }
+        return <ItemCard r={now.row} width={w()} />;
+      }}
+    />
   );
+}
+
+/** The items as rows, under the folders and the files coming in: only those near the screen are made. */
+function Rows(props: { rows: Row[] }) {
+  return <CardList items={props.rows} keyOf={keyOf} min={0} gap={2} height={() => 56} testID="library-rows" card={(r) => <ItemRow r={r()} />} />;
 }
 
 /** Several rows picked: cite them all in the conversation, or move them into a folder together. */
@@ -452,6 +473,15 @@ export function AssetsPane() {
   const coming = () => (scope() === 'here' ? [...incoming(), ...liveComing()] : []);
   // what the list shows: the listing, narrowed to the kinds of 素材 picked (the server lists every 素材)
   const shown = computed(libraryShown);
+  // marks keep their richer card (the clip plays in place); everything else is a card or a row, made only near the
+  // screen. The rows come in once they have loaded, not in a cut
+  const marks = computed(() =>
+    shown()
+      .filter((r) => r.kind === 'example')
+      .map((r) => examples().find((x) => x.id === r.name))
+      .filter((e): e is Example => !!e),
+  );
+  const rest = computed(() => shown().filter((r) => r.kind !== 'example'));
   // a new search, filter, order or folder starts at the top, where the best matches and the first items are
   let box: ScrollRef | undefined;
   effect(() => {
@@ -608,8 +638,6 @@ export function AssetsPane() {
         </If>
         {/* in the list, folders are rows above the items; in the grid, cards before them */}
         {view() === 'grid' ? null : folders().map((f) => <FolderTile f={f} />)}
-        {/* marks keep their richer card (the clip plays in place); everything else is a row. The rows come in once
-            they have loaded, not in a cut */}
         <If when={scope() === 'online'}>
           <OnlinePane q={online} limit={60} />
         </If>
@@ -619,33 +647,22 @@ export function AssetsPane() {
         </If>
         <If when={!!listing() && !onHub()}>
           <Enter class="gap-(--space-1)">
-            {(() => {
-              const rows = shown();
-              const marks = rows
-                .filter((r) => r.kind === 'example')
-                .map((r) => examples().find((x) => x.id === r.name))
-                .filter((e): e is Example => !!e);
-              const rest = rows.filter((r) => r.kind !== 'example');
-              return (
+            {marks().map((e) => (
+              <ExampleCard e={e} />
+            ))}
+            <If
+              when={view() === 'grid'}
+              else={
                 <>
-                  {marks.map((e) => (
-                    <ExampleCard e={e} />
-                  ))}
-                  {view() === 'grid' ? (
-                    <Grid rows={rest} folders={folders()} coming={coming()} />
-                  ) : (
-                    <>
-                      <Each of={coming()} key={(j: Job) => j.id}>
-                        {(j: () => Job) => <ImportingRow j={j()} onPress={j().path ? () => openComing(j()) : undefined} />}
-                      </Each>
-                      {rest.map((r) => (
-                        <ItemRow r={r} />
-                      ))}
-                    </>
-                  )}
+                  <Each of={coming()} key={(j: Job) => j.id}>
+                    {(j: () => Job) => <ImportingRow j={j()} onPress={j().path ? () => openComing(j()) : undefined} />}
+                  </Each>
+                  <Rows rows={rest()} />
                 </>
-              );
-            })()}
+              }
+            >
+              <Grid rows={rest()} folders={folders()} coming={coming()} />
+            </If>
           </Enter>
         </If>
         <If when={!onHub() && listing() && (searching() || !listing()!.folders.length) && !shown().length && !coming().length}>

@@ -130,6 +130,7 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   const components = ctx.project.components();
   let issues = lintDoc(c, {
     components,
+    packaged: Object.keys((ctx.project.config as { packages?: object }).packages ?? {}),
     maxHold: taste.maxHold,
     limits: taste.limits,
     product: { name: ctx.project.name, forbiddenNames: ctx.project.config.forbiddenNames },

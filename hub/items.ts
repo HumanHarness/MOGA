@@ -16,10 +16,14 @@
 //   POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   sets it: a PNG body up to 2 MB, x-moga-placeholder its
 //                                                 ThumbHash; the package's publisher or MOGA. Outside the hash, as a
 //                                                 package's covers are, so a version published before can get them
+//   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.640.webp   that cover 640 pixels wide, as a card shows it
+//                                                 (ops/thumb.ts): a WebP up to 256 KB, sent after the cover; a new
+//                                                 cover drops it. Cached for good: thumbs' URLs name their content (?v=)
 import { checkMediaInfo, MEDIA_EXTENSIONS, MEDIA_FILE_TYPES, MEDIA_USES, mediaTypeOf, type MediaInfo } from '../ops/media-meta.ts';
 import { BUNDLE_KINDS, CHUNK, isMediaName, type PackageItem } from '../ops/package-format.ts';
 import { itemUrl } from './registry.ts';
-import { cors, fail, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
+import { cors, fail, hexBytes, imageType, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
+import { MAX_THUMB, thumbFile } from '../ops/thumb-file.ts';
 import { may } from './who.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 
@@ -47,7 +51,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
   const r = rankedJoin(sort);
   const f = (k: string) => `lower(coalesce(json_extract(j.value, '$.${k}'), '')) LIKE ? ESCAPE '\\'`;
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}${r.cols}, j.value AS item
+    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}${r.cols}, j.value AS item
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      JOIN json_each(coalesce(v.items, '[]')) j
      LEFT JOIN users u ON u.id = p.owner
@@ -99,12 +103,19 @@ export async function items(env: Env, u: URL): Promise<Response> {
                 .replace(/\.json$/, '.js'),
             }
           : {};
-      return { ...own, ...(whole && !own.previews ? { previews: pkg.previews } : {}), ...outside, whole, package: pkg };
+      return {
+        ...own,
+        ...(whole && !own.previews ? { previews: pkg.previews, ...(pkg.thumbs ? { thumbs: pkg.thumbs } : {}) } : {}),
+        ...outside,
+        whole,
+        package: pkg,
+      };
     }),
   });
 }
 
-type Item = PackageItem & { placeholders?: Record<string, string> };
+/** An item as versions.items keeps it: with its covers' placeholders and thumbnails (each theme's ?v=). */
+type Item = PackageItem & { placeholders?: Record<string, string>; thumbs?: Record<string, string> };
 
 /** A media item says at least what type of file it is: its manifest's, else its name's. */
 export const withType = (it: Item): Item => {
@@ -117,12 +128,16 @@ export const withType = (it: Item): Item => {
  * the covers' placeholders beside them. */
 export function itemOut(item: Item, hash: string, origin: string) {
   const it = withType(item);
-  const { previews, placeholders, audio, sprite, ...rest } = it;
+  const { previews, placeholders, thumbs, audio, sprite, ...rest } = it;
   const at = (file: string) => `${origin}/v1/items/${hash}/${it.kind}/${encodeURIComponent(it.name)}/${file}`;
   return {
     ...rest,
     ...(previews?.length ? { previews: Object.fromEntries(previews.map((t) => [t, at(`${t}.png`)])) } : {}),
     ...(placeholders && Object.keys(placeholders).length ? { placeholders } : {}),
+    // the covers 640 pixels wide as WebP, for a card; none for one published before them
+    ...(thumbs && Object.keys(thumbs).length
+      ? { thumbs: Object.fromEntries(Object.entries(thumbs).map(([t, v]) => [t, `${at(thumbFile(t))}?v=${v}`])) as { light?: string; dark?: string } }
+      : {}),
     ...(audio ? { audio: at(PREVIEW_FILES.audio) } : {}),
     ...(sprite ? { sprite: at(PREVIEW_FILES.sprite) } : {}),
     // the file itself, whole, for use outside MOGA
@@ -134,13 +149,22 @@ export function itemOut(item: Item, hash: string, origin: string) {
 const PREVIEW_FILES = { audio: 'preview.m4a', sprite: 'sprite.jpg' } as const;
 /** A sound to hear or a strip of frames is small: at most this. */
 export const MAX_MEDIA_PREVIEW = 512 * 1024;
-type PreviewFile = 'light.png' | 'dark.png' | (typeof PREVIEW_FILES)[keyof typeof PREVIEW_FILES];
-const TYPES: Record<PreviewFile, string> = { 'light.png': 'image/png', 'dark.png': 'image/png', 'preview.m4a': 'audio/mp4', 'sprite.jpg': 'image/jpeg' };
+type PreviewFile = 'light.png' | 'dark.png' | 'light.640.webp' | 'dark.640.webp' | (typeof PREVIEW_FILES)[keyof typeof PREVIEW_FILES];
+const TYPES: Record<PreviewFile, string> = {
+  'light.png': 'image/png',
+  'dark.png': 'image/png',
+  'light.640.webp': 'image/webp',
+  'dark.640.webp': 'image/webp',
+  'preview.m4a': 'audio/mp4',
+  'sprite.jpg': 'image/jpeg',
+};
 
 /** /v1/items/<hash>/<kind>/<name>/<light|dark>.png, or a media item's preview.m4a or sprite.jpg, parsed; null for
  * anything else. A media item's name is its path under media/ (sfx/whoosh/whoosh-fast-01.ogg). */
 export function itemPreviewPath(pathname: string): { hash: string; kind: string; name: string; file: PreviewFile } | null {
-  const m = /^\/v1\/items\/(sha256-[0-9a-f]{64})\/([a-z]+)\/([^/]+)\/(light\.png|dark\.png|preview\.m4a|sprite\.jpg)$/.exec(pathname);
+  const m = /^\/v1\/items\/(sha256-[0-9a-f]{64})\/([a-z]+)\/([^/]+)\/(light\.png|dark\.png|light\.640\.webp|dark\.640\.webp|preview\.m4a|sprite\.jpg)$/.exec(
+    pathname,
+  );
   if (!m) return null;
   let name: string;
   try {
@@ -151,7 +175,7 @@ export function itemPreviewPath(pathname: string): { hash: string; kind: string;
   const file = m[4] as PreviewFile;
   if (!(BUNDLE_KINDS as readonly string[]).includes(m[2])) return null;
   if (m[2] === 'media' ? !isMediaName(name) : !/^[\w.-]{1,100}$/.test(name)) return null;
-  if (m[2] !== 'media' && !file.endsWith('.png')) return null;
+  if (m[2] !== 'media' && file !== 'light.png' && file !== 'dark.png' && !file.endsWith('.webp')) return null;
   return { hash: m[1], kind: m[2], name, file };
 }
 
@@ -161,8 +185,10 @@ export async function itemPreview(env: Env, req: Request, p: NonNullable<ReturnT
   const o = await env.BLOBS.get(previewKey(p));
   if (!o) return fail(404, 'no such preview');
   const b = await o.arrayBuffer();
-  // replaceable (outside the hash), so an hour, as a package's covers; a sound plays from where it is asked
-  const head = { 'content-type': TYPES[p.file], 'cache-control': 'public, max-age=3600', 'accept-ranges': 'bytes', ...cors };
+  // replaceable (outside the hash), so an hour, as a package's covers; a thumbnail's URL names its content (?v=), so for
+  // good; a sound plays from where it is asked
+  const cache = p.file.endsWith('.webp') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
+  const head = { 'content-type': TYPES[p.file], 'cache-control': cache, 'accept-ranges': 'bytes', ...cors };
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');
   if (range && (range[1] || range[2])) {
     const from = range[1] ? Number(range[1]) : Math.max(0, b.byteLength - Number(range[2]));
@@ -198,6 +224,12 @@ export async function setItemPreview(env: Env, req: Request, who: Who, p: NonNul
     await env.BLOBS.put(previewKey(p), b, { httpMetadata: { contentType: TYPES[p.file] } });
     if (p.file === 'preview.m4a') it.audio = true;
     else it.sprite = true;
+  } else if (p.file.endsWith('.webp')) {
+    const theme = p.file.split('.')[0]!;
+    if (!it.previews?.includes(theme)) return fail(409, `${p.name} has no ${theme} cover`);
+    if (b.length > MAX_THUMB || imageType(b) !== 'webp') return fail(400, `a thumbnail is a WebP of at most ${MAX_THUMB / 1024} KB`);
+    await env.BLOBS.put(previewKey(p), b, { httpMetadata: { contentType: 'image/webp' } });
+    it.thumbs = { ...it.thumbs, [theme]: (await hexBytes(b)).slice(0, 12) };
   } else {
     const theme = p.file.replace('.png', '');
     if (b.length > MAX_COVER) return fail(413, 'a cover is at most 2 MB');
@@ -208,6 +240,12 @@ export async function setItemPreview(env: Env, req: Request, who: Who, p: NonNul
     const { [theme]: _, ...others } = it.placeholders ?? {};
     it.placeholders = ph && /^[A-Za-z0-9+/=]{1,200}$/.test(ph) ? { ...others, [theme]: ph } : others;
     if (!Object.keys(it.placeholders).length) delete it.placeholders;
+    // its thumbnail was of the old cover: none until one of the new one comes
+    if (it.thumbs) {
+      const { [theme]: _old, ...rest } = it.thumbs;
+      if (Object.keys(rest).length) it.thumbs = rest;
+      else delete it.thumbs;
+    }
   }
   // every version with this content holds the same items
   await env.DB.prepare(`UPDATE versions SET items = ? WHERE hash = ?`).bind(JSON.stringify(list), p.hash).run();
@@ -221,17 +259,26 @@ export function refreshedItems(before: string | null, now: PackageItem[]): Item[
   return now.map((it) => {
     const old = had.get(`${it.kind}:${it.name}`);
     if (!old) return it;
-    const { previews, placeholders, audio, sprite } = old;
-    return { ...it, ...(previews ? { previews } : {}), ...(placeholders ? { placeholders } : {}), ...(audio ? { audio } : {}), ...(sprite ? { sprite } : {}) };
+    const { previews, placeholders, thumbs, audio, sprite } = old;
+    return {
+      ...it,
+      ...(previews ? { previews } : {}),
+      ...(placeholders ? { placeholders } : {}),
+      ...(thumbs ? { thumbs } : {}),
+      ...(audio ? { audio } : {}),
+      ...(sprite ? { sprite } : {}),
+    };
   });
 }
 
 /** The R2 keys of a version's item covers and media previews, to delete with it. */
 export const itemPreviewKeys = (hash: string, items: string | null) =>
   (JSON.parse(items ?? '[]') as Item[]).flatMap((it) =>
-    [...(it.previews ?? []).map((theme) => `${theme}.png`), ...(it.audio ? [PREVIEW_FILES.audio] : []), ...(it.sprite ? [PREVIEW_FILES.sprite] : [])].map(
-      (file) => previewKey({ hash, kind: it.kind, name: it.name, file }),
-    ),
+    [
+      ...(it.previews ?? []).flatMap((theme) => [`${theme}.png`, thumbFile(theme)]),
+      ...(it.audio ? [PREVIEW_FILES.audio] : []),
+      ...(it.sprite ? [PREVIEW_FILES.sprite] : []),
+    ].map((file) => previewKey({ hash, kind: it.kind, name: it.name, file })),
   );
 
 const MIME: Record<string, string> = {

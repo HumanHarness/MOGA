@@ -3,9 +3,8 @@
 // sections, and a section's page in place of the list, each with a way back (and Android's back). What needs a
 // project (its rating dimensions, its preview language, the guide that runs in it) is left out until one is open.
 import { cleanup, signal, View } from 'nsh';
-import { BackHandler } from 'nsh/mobile';
 import { bind } from '../scope';
-import { phone } from './phone-mode';
+import { onBack, phone } from './phone-mode';
 import { PhoneSettings, PhoneSettingsPage } from './phone-settings';
 import { SettingsScreen, type Section } from './settings';
 import { settingsOpen } from './settings-open';
@@ -20,19 +19,15 @@ export function HomeSettings() {
   // Settings left open in a project do not cover the start screen as it comes, nor the project as it opens
   settingsOpen.set(false);
   cleanup(() => settingsOpen.set(false));
-  // Android's back: the page to the list, the list to the start screen (a phone only: nsh/mobile is not on the web)
-  if (phone())
-    cleanup(
-      BackHandler.on(
-        'press',
-        bind(() => {
-          if (!settingsOpen()) return false;
-          if (at()) at.set(null);
-          else close();
-          return true;
-        }),
-      ),
-    );
+  // Android's back: the page to the list, the list to the start screen
+  onBack(
+    bind(() => {
+      if (!settingsOpen()) return false;
+      if (at()) at.set(null);
+      else close();
+      return true;
+    }),
+  );
   return (
     <If when={settingsOpen()}>
       <View class="absolute inset-0 bg-surface-container-low" testID="home-settings">

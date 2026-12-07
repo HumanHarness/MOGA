@@ -3,34 +3,17 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
-import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
+import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
+import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
-import { keyLabel } from '../shortcuts';
+import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { op, WEB } from '../api';
-import {
-  asset,
-  composition,
-  setTimeUnit,
-  stamp,
-  timeUnit,
-  info,
-  reference,
-  mediaFile,
-  docItem,
-  playhead,
-  playing,
-  quote,
-  selection,
-  timeline,
-  duration,
-  refresh,
-} from '../store';
+import { asset, composition, info, reference, mediaFile, docItem, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
@@ -39,7 +22,7 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, seek, picksOf } from './feedback';
+import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, picksOf } from './feedback';
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
@@ -47,16 +30,21 @@ import { PreviewQuality } from './preview-quality-menu';
 import { BufferNote } from './bake-bar';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
+import { HistoryButton } from './history-popover';
+import { CheckCount } from './inbox';
 import { dragTime, PlayBar } from './preview-time';
-import { VisibilitySlot } from './visibility';
+import { SnapToggle } from './param-keys';
+import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
+import { Clock } from './preview-clock';
 import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
-import { PickMode, picksAlone } from './pick-mode';
-import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
+import { picksAlone } from './pick-mode';
+import { PreviewTools } from './preview-tools';
+import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaNote, fileWaiting } from './preview-media';
@@ -433,16 +421,23 @@ function CopyNote() {
 }
 
 function Toolbar() {
-  // the format is changed in Settings, what waits and what the checks found are counted in the 反馈与历史 panel's
-  // header: the preview's own header keeps the title and the tools at its right end, and export as an icon
+  // the format is changed in Settings: the header keeps the title and its tools at the right end, export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      {/* the tabs are down the preview's side (tab-column.tsx): the header is the title and the tools at its right end */}
-      <View class="flex-1" />
-      {/* how the preview draws while it plays: picked here, by the picture, and kept on this device */}
+      {/* the tabs are down the preview's side (tab-column.tsx): the header is the title, up a level to the compositions
+      that use this one (in an element's own tab, the composition holding it), and the tools at its right end */}
+      <If when={composition()}>
+        <UsedIn />
+      </If>
+      {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
+      <PreviewTools on={!!composition() && !still() && !comparing()} />
+      {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
       <If when={composition() && !still()}>
         <PreviewQuality />
+        <CheckCount />
       </If>
+      {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
+      <HistoryButton />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton
@@ -461,76 +456,6 @@ function Toolbar() {
         <ExportButton />
       </If>
     </PanelHeader>
-  );
-}
-
-/** "6.2", "6.2s", "0:06.2" or "1:02" as seconds; null when it is not a time. */
-export function parseTime(text: string): number | null {
-  const m = text
-    .trim()
-    .replace(/s$/, '')
-    .match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
-  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null;
-}
-
-/**
- * The time under the preview as one chip: the left half switches what it counts (a timestamp or frames), the right
- * half shows where the playhead is and takes a time or a frame number to go to, following as it is typed.
- */
-function Clock(props: { jump: string; onJump: (v: string) => void }) {
-  const fps = () => timeline()?.fps ?? 30;
-  const d = () => duration();
-  const frames = () => timeUnit() === 'frame';
-  const editing = signal(false);
-  let field: InputRef | undefined;
-  const now = () => (frames() ? String(Math.round(playhead() * fps())) : stamp(playhead()));
-  const go = (v: string) => {
-    const t = frames() ? (/^\d+$/.test(v.trim()) ? Number(v.trim()) / fps() : null) : parseTime(v);
-    if (t === null) return;
-    playing.set(false);
-    seek(Math.min(t, Math.max(0, d() - 1 / fps())));
-  };
-  return (
-    <View class="h-10 flex-row items-center rounded-(--radius) bg-muted" testID="clock-chip">
-      <Press
-        onPress={() => setTimeUnit(frames() ? 'time' : 'frame')}
-        accessibilityLabel={frames() ? tr('preview.in_frames') : tr('preview.in_seconds')}
-        class="h-10 flex-row items-center gap-(--space-1) rounded-l-(--radius) pl-(--space-3) pr-(--space-2) hover:bg-accent"
-        testID="clock-unit"
-      >
-        {/* the mark at the size of the unit beside it, not over it */}
-        <Icon name={frames() ? 'film' : 'clock'} size={14} tone="muted-foreground" />
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">
-          {frames() ? tr('preview.frames_unit') : tr('preview.seconds_unit')}
-        </Text>
-      </Press>
-      <Input
-        value={editing() ? props.jump : now()}
-        onChange={({ value }) => {
-          props.onJump(value);
-          // the frame follows as it is typed
-          go(value);
-        }}
-        // the time it shows stays in to edit, the caret after it: frame 30, ⌫ and 8 go to 38
-        onFocus={() => {
-          props.onJump(now());
-          editing.set(true);
-        }}
-        onBlur={() => editing.set(false)}
-        onSubmit={() => {
-          // Return goes there and gives the keys back to the shortcuts
-          props.onJump('');
-          editing.set(false);
-          field?.blur();
-        }}
-        ref={(r: InputRef) => (field = r)}
-        // only while editing: each new placeholder makes NSH rewrite the field's keyboard attributes, every playhead step
-        placeholder={editing() ? now() : ''}
-        accessibilityLabel={frames() ? tr('preview.go_frame') : tr('preview.go_time')}
-        class="h-10 w-24 px-(--space-2) tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground"
-        testID="clock"
-      />
-    </View>
   );
 }
 
@@ -662,11 +587,23 @@ function StageSkeleton() {
   );
 }
 
-/** The frame's inset from the preview's sides (--space-7), and from its top when there is room. */
-const FRAME_INSET = 24;
+/** The frame's margin under the header (--space-5), level with the tab column's pin block and as far as the play
+ * controls stand from the panel's foot. */
+const FRAME_TOP = 16;
+/** Its margin at its sides (--space-7), from the panel's edge and from the column: a comment's tick on the play bar is
+ * centred on its moment, so one at 0 s hangs half its width past the track's start and needs this room. On the right
+ * it is --space-5 here and the body's --space-3, or the column's own --space-3 (tab-column.tsx). */
+const FRAME_LEFT = 24;
+const FRAME_RIGHT = 16;
+/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
+const ROW_WORDS = 480;
+
+/** An action's name with its keys as this platform writes them, for a tooltip; the name alone when it has none. */
+const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
 
 export function PreviewPane() {
   const jump = signal('');
+  const rowWidth = signal(0);
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
   const size = computed(() => {
@@ -675,9 +612,6 @@ export function PreviewPane() {
     const k = Math.max(0, Math.min(room().width / w, room().height / h));
     return { width: Math.floor(w * k), height: Math.floor(h * k) };
   });
-  // the frame stands at the top, as far from it as from the sides (or less, when that is all the room there is): what
-  // height is left goes under it, by the play bar, where the selection toolbar and what was said open
-  const top = () => Math.min(FRAME_INSET, Math.max(0, room().height - size().height));
   const d = computed(() => duration() || 1);
   // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
   // off the button or field that had it (a header's menu button, the composer), so the keys are the preview's: Space
@@ -703,18 +637,18 @@ export function PreviewPane() {
             {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts) */}
             <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1" onWheel={aroundWheel(frameWidth, showing)}>
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
-            is the whole film, as the wheel), and a tap plays or pauses, around a compare tab's frames too; a frame keeps its presses */}
+            is the whole film, as the wheel), and a tap plays or pauses, around compare mode's frames too; a frame keeps its presses */}
               <View
-                class={`flex-1 items-center px-(--space-7) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
+                class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) => room.set({ width: e.bounds.size.width - 2 * FRAME_INSET, height: e.bounds.size.height }))}
+                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }))}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }} onStartShouldSetResponder={() => true}>
+                    <View style={{ width: size().width, height: size().height, cursor: ARROW }} onStartShouldSetResponder={() => true}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
                           <StageView />
@@ -737,51 +671,83 @@ export function PreviewPane() {
                     </View>
                   </If>
                 </If>
-                {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
+                {/* what was said, opened from its icon on the play bar (or its row in 历史): its thread, over the frame's foot */}
                 <SaidCard />
               </View>
               <If when={showing()}>
-                <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
-                  {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
+                <View class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)">
+                  {/* compare mode: how the two versions are looked at, over the bar they play on, and going back to before */}
                   <CompareBar end={<RevertButton />} />
-                  {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
-                  <View class="flex-row items-center gap-(--space-3)">
+                  {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}
+                  <View class="flex-row">
                     <PlayBar d={d()} onDown={takeKeys} badge />
-                    {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is */}
-                    <If when={composition()}>
-                      {/* its hint names its key (C, or what the person set in Settings) */}
-                      <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
-                        <Button
-                          label={tr('common.comment')}
-                          icon="message-square-plus"
-                          variant="tonal"
-                          size="sm"
-                          onPress={commentOnPreviewed}
-                          testID="comment-frame"
+                  </View>
+                  {/* an element's tab: the curve of the value picked, right under the track, its time lined up with it (curve-area.tsx) */}
+                  <CurveArea />
+                  {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
+                  heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
+                  <View class="flex-row flex-wrap items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
+                    <View class="flex-row items-center gap-(--space-3)" testID="tool-row-start">
+                      <IconButton
+                        icon={playing() ? 'pause' : 'play'}
+                        label={playing() ? tr('preview.pause') : tr('preview.play')}
+                        variant="filled"
+                        onPress={() => playing.set(!playing())}
+                        testID="play"
+                      />
+                      {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is; its hint names
+                    its key (C, or what the person set in Settings); as tall as play, and in a narrow row its icon alone */}
+                      <If when={composition()}>
+                        <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
+                          <If
+                            when={rowWidth() >= ROW_WORDS}
+                            else={
+                              <IconButton
+                                icon="message-square-plus"
+                                label={tr('common.comment')}
+                                variant="tonal"
+                                onPress={commentOnPreviewed}
+                                testID="comment-frame"
+                              />
+                            }
+                          >
+                            <Button
+                              label={tr('common.comment')}
+                              icon="message-square-plus"
+                              variant="tonal"
+                              onPress={commentOnPreviewed}
+                              testID="comment-frame"
+                            />
+                          </If>
+                        </View>
+                      </If>
+                      {/* undo and redo the project's last change, as their keys do; each names its keys on hover */}
+                      <View class="flex-row items-center gap-(--space-1)">
+                        <IconButton
+                          icon="undo-2"
+                          label={tr('shortcut.undo')}
+                          hint={withKeys(tr('shortcut.undo'), 'undo')}
+                          onPress={() => void step('undo')}
+                          testID="playbar-undo"
+                        />
+                        <IconButton
+                          icon="redo-2"
+                          label={tr('shortcut.redo')}
+                          hint={withKeys(tr('shortcut.redo'), 'redo')}
+                          onPress={() => void step('redo')}
+                          testID="playbar-redo"
                         />
                       </View>
-                    </If>
-                  </View>
-                  {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
-                  <View class="flex-row flex-wrap items-center gap-(--space-4)" testID="tool-row">
-                    <IconButton
-                      icon={playing() ? 'pause' : 'play'}
-                      label={playing() ? tr('preview.pause') : tr('preview.play')}
-                      variant="filled"
-                      onPress={() => playing.set(!playing())}
-                      testID="play"
-                    />
-                    <Clock jump={jump()} onJump={jump.set} />
-                    {/* looping, and how loud it is heard here (never what is exported) */}
-                    <PlayOptions />
-                    {/* the compositions that use this one: up a level, to the element that shows it (in an element's own tab, the composition holding it) */}
-                    <If when={composition()}>
-                      <UsedIn />
-                    </If>
-                    {/* what this tab hides or shows alone, in room already free; then the frame's tools at the row's right end (Segmented's self-start keeps it centred) */}
-                    <VisibilitySlot />
-                    <PickMode />
-                    <PickTool />
+                    </View>
+                    <View class="min-w-0 shrink grow flex-row flex-wrap items-center justify-end gap-(--space-3)" testID="tool-row-rest">
+                      {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
+                      <SnapToggle />
+                      {/* the curve area under the track opened and shut (curve-area.tsx) */}
+                      <CurveToggle />
+                      <Clock jump={jump()} onJump={jump.set} />
+                      {/* how loud it is heard here (never what is exported), and looping */}
+                      <PlayOptions />
+                    </View>
                   </View>
                 </View>
               </If>

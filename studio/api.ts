@@ -1,4 +1,5 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
+import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
 import { here, scoped, scopedComputed, type Win } from './scope';
@@ -46,6 +47,7 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
     if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself
     if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
+    afterOp(name);
     return body.result;
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
@@ -101,6 +103,8 @@ export type Note = {
   to?: number;
   text: string;
   author: string;
+  /** Who wrote it: a person or an agent, their account, device and program. */
+  by?: Who;
   status: 'open' | 'resolved';
   resolution?: string;
   scene?: string;
@@ -114,7 +118,9 @@ export type Note = {
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
   mark?: boolean;
   /** The conversation on the note: fixes (with the change each made) and follow-ups. */
-  thread?: { author: 'person' | 'agent'; text: string; at: string; commit?: string }[];
+  thread?: { id?: string; author: 'person' | 'agent'; by?: Who; text: string; at: string; commit?: string; status?: 'resolved' | 'open' | 'accepted' }[];
+  /** How many of its messages this person has not read (inbox, mark_read). */
+  unread?: number;
   /** The person's verdict on the last fix. */
   review?: 'waiting' | 'accepted' | 'rejected';
   /** What an accepted fix set: an agent may not set it back. */
@@ -128,6 +134,8 @@ export type Note = {
   /** What it is about is gone: it has no place on the timeline. */
   lost?: boolean;
 };
+/** Who wrote a note or a reply (core/types.ts Who). */
+export type Who = { kind: 'person' | 'agent'; user?: { id: string; name: string }; device?: { id: string; name: string }; client?: string; chat?: string };
 export type Origin = { project: string; projectName?: string; name: string; version?: string };
 export type Timeline = {
   /** Where this copy came from, when it was taken from another project. */
@@ -327,6 +335,12 @@ export type ContextUsage = {
     subscription: boolean;
   };
 };
+/** The run of versions a tab in compare mode steps through one edit at a time (an agent's turn): features/compare-edits.tsx. */
+export type Turn = { from: string; to: string; title: string };
+/** A tab's compare mode (store.ts Tab): the change it shows before and after (from..to), what it is shown on, and the
+ * turn it is a step of. `against`: the tab's own element or composition as it is now against version `from` (the
+ * history popover's diff), not a change. */
+export type CompareView = { from: string; to: string; title: string; composition?: string; asset?: string; chat?: boolean; turn?: Turn; against?: boolean };
 /** One change in the version history (op history). */
 export type Commit = {
   id: string;
@@ -374,6 +388,8 @@ export type Unit = {
   plays?: { from: number; to: number; status: 'added' | 'removed' | 'changed' }[];
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
+  /** Fields a later edit changed again: taking the element back leaves them as they are unless forced (ops/review.ts). */
+  conflicts?: { path: string; before: unknown; after: unknown; now: unknown }[];
 };
 export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
 /** One change an agent made for a piece of feedback, and what the person made of it. */

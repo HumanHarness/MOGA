@@ -37,9 +37,11 @@ const opened = async (colorScheme: 'light' | 'dark', settings = ZH, height = 900
 for (const colorScheme of ['light', 'dark'] as const)
   test(`reply steps ${colorScheme}`, async () => {
     const app = await opened(colorScheme);
-    // the default list: a finished reply shows its thoughts and a row per call above the answer, each call by its
-    // Chinese name with what it was about; the line over them folds them away
+    // the default list: a finished reply's thoughts and a row per call above the answer, folded into the line over
+    // them once it has answered (as Claude Code folds a turn); pressed, each call by its Chinese name with what it was about
     await app.waitFor('id:reply-work');
+    expect(app.shows('id:thinking')).toBe(false);
+    await app.press('id:reply-work-toggle >> nth=0');
     await app.waitFor('id:thinking');
     await app.waitFor('text:记录例子');
     await app.waitFor('text:改文档');
@@ -54,7 +56,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // pressed, a row shows what the call was given
     await app.press('id:tool-call-press >> nth=0');
     await app.waitFor('id:tool-call-input');
-    await app.press('id:reply-work-toggle');
+    await app.press('id:reply-work-toggle >> nth=0');
     expect(app.shows('id:thinking')).toBe(false);
     await app.screenshot(out(`chat-folded-${colorScheme}`));
   }, 90000);
@@ -64,6 +66,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // Settings' other way: calls one after another that all look, or all change, fold into a group each
     const app = await opened(colorScheme, JSON.stringify({ ui: 'zh-CN', steps: 'groups' }));
     await app.waitFor('id:reply-work', { timeout: 10000 });
+    await app.press('id:reply-work-toggle >> nth=0');
     await app.waitFor('id:thinking');
     await app.waitFor('id:tool-call-group');
     await app.screenshot(out(`chat-groups-${colorScheme}`));
@@ -79,6 +82,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a window short enough that the conversation scrolls
     const app = await opened(colorScheme, ZH, 600);
     await app.waitFor('id:reply-stats');
+    // the reply's steps open, so there is more than the window holds
+    await app.press('id:reply-work-toggle >> nth=0');
     await app.wait(1500);
     // scrolled back up, it stays there with a way back down; pressing it goes to the end again
     await app.scroll('id:messages', -2000);

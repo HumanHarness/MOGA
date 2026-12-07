@@ -14,7 +14,7 @@ Units move in reading order: a word in Latin, a character in Chinese. Each leave
 
 ```
 node scripts/official-package.ts kinetic-type [project…]     # pack out/packages/moga-kinetic-type-<v>.mogapkg, import it into each project
-node scripts/official-package.ts kinetic-type --publish      # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/official-package.ts kinetic-type --publish      # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render showcase --project examples/kinetic-type
 node cli/moga.ts ci --project examples/kinetic-type
 ```
