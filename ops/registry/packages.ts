@@ -18,6 +18,7 @@ import { folders } from '../organize.ts';
 import { HOT_TAGS_OPERATION, PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './library-filing.ts';
 import { describedOf, tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
+export { ACCOUNT_ANYWHERE } from './cloud.ts';
 import { HUB_REVIEW_OPERATIONS } from './hub-review.ts';
 import { AS, HUB_LISTING_OPERATIONS, HUB_YANK } from './hub-manage.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
