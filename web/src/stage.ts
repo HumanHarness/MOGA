@@ -64,7 +64,13 @@ export class StagePage implements Stage {
     page.scale = scale;
     page.base = payload.base ?? '';
     addEventListener('message', page.listen);
-    const hello = page.until('hello');
+    // a stage that never says hello says what it got to: its page loaded or not, and the errors it threw
+    let loaded = false;
+    frame.addEventListener('load', () => (loaded = true), { once: true });
+    const hello = page.until('hello').catch(async (e: Error) => {
+      await page.close();
+      throw new Error(`${e.message} (its page ${loaded ? 'loaded' : 'never loaded'}${page.errors.length ? `; it threw: ${page.errors.join('; ')}` : ''})`);
+    });
     // its relative paths (../footage, the stage's scripts) resolve where the tab serves this project's stage
     frame.srcdoc = (await stageHtml()).replace(/<head>/i, `<head><base href="${location.origin}${page.base}/runtime/stage.html">`);
     document.body.appendChild(frame);
