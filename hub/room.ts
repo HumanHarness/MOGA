@@ -62,7 +62,7 @@ import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
 import { alive, deviceRoom, devicesOf, pastLimit } from './plans.ts';
-import { devicesFull } from '../core/sync-patch.ts';
+import { isNoteFile, readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import type { SharePart } from '../ops/package-format.ts';
 
@@ -391,6 +391,8 @@ type Attachment = {
   joined?: number;
   seen?: number;
   checked?: number;
+  /** past the plan's limit: it views the project and takes notes, and changes nothing else (readOnly) */
+  read?: boolean;
 };
 /** How often a joined copy's plan is read again: a downgrade turns away the devices past the new limit. */
 const PLAN_CHECK_MS = 60_000;
@@ -534,15 +536,15 @@ export class Room {
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
       const limit = a.who ? await this.limit() : null;
-      const others = this.editing().filter((o) => o.ws !== ws);
-      if (
-        !deviceRoom(
-          others.map((o) => o.device),
-          a.device,
-          limit,
-        )
-      )
-        return this.refuse(ws, a, limit!);
+      // readers take no device's place
+      const others = this.editing().filter((o) => o.ws !== ws && !o.read);
+      // one more device than the plan allows joins as a reader: it sees every change and takes notes, but changes
+      // nothing else, so the person reviewing in a browser while their agent edits elsewhere is never shut out
+      a.read = !deviceRoom(
+        others.map((o) => o.device),
+        a.device,
+        limit,
+      );
       a.joined = Date.now();
       a.checked = Date.now();
       ws.serializeAttachment(a);
@@ -552,13 +554,19 @@ export class Room {
       a.checked = Date.now();
       ws.serializeAttachment(a);
       if (
+        !a.read &&
         pastLimit(
-          this.editing().map((o) => ({ device: o.device, joined: o.joined ?? 0 })),
+          this.editing()
+            .filter((o) => !o.read)
+            .map((o) => ({ device: o.device, joined: o.joined ?? 0 })),
           limit,
         ).has(a.device)
       )
-        return this.refuse(ws, a, limit!);
+        this.demote(ws, a, limit!);
     }
+    // a reader's change keeps only its notes; asks to a chat run edits on another device, so a reader sends none
+    if (a.read && m.t === 'change' && Array.isArray(m.changes)) m = { ...m, changes: m.changes.filter((c) => isNoteFile(c.file)) };
+    if (a.read && m.t === 'ask') return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0), code: 'read' } satisfies FromRoom));
     const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
     const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, (device) => here().some((x) => x.who && x.device === device));
     // a copy the room turned away hears nothing more of the project
@@ -568,6 +576,8 @@ export class Room {
     } else if (m.t === 'hello') {
       a.copy = joinedAs(out) ?? null;
       ws.serializeAttachment(a);
+      // before its project: whether this copy only views and takes notes (and after a reconnect, whether it edits again)
+      out.unshift({ to: a.copy ?? a.id, msg: { t: 'read', limit: a.read ? ((await this.limit()) ?? 0) : null } });
     }
     for (const { to, msg, legacy } of out) {
       const text = JSON.stringify(msg);
@@ -606,11 +616,35 @@ export class Room {
     return out;
   }
 
-  /** Turns a copy away, one device past the plan's limit: it hears nothing more and keeps its project read-only. */
-  private refuse(ws: Socket, a: Attachment, limit: number) {
-    a.who = null;
+  /** Makes a copy a reader, its device past the plan's limit after a downgrade: it keeps hearing the project and takes
+   * notes, and changes nothing else (readOnly). */
+  private demote(ws: Socket, a: Attachment, limit: number) {
+    a.read = true;
     ws.serializeAttachment(a);
-    ws.send(JSON.stringify({ t: 'error', error: devicesFull(limit), code: 'devices' } satisfies FromRoom));
+    ws.send(JSON.stringify({ t: 'read', limit } satisfies FromRoom));
+  }
+
+  /** A device's place freed (a copy closed): the reader that joined first edits again, when the plan has room for it. */
+  private async promote() {
+    const readers = this.editing()
+      .filter((x) => x.read)
+      .sort((x, y) => (x.joined ?? 0) - (y.joined ?? 0));
+    if (!readers.length) return;
+    const limit = await this.limit();
+    for (const r of readers) {
+      const others = this.editing().filter((o) => !o.read && o.ws !== r.ws);
+      if (
+        !deviceRoom(
+          others.map((o) => o.device),
+          r.device,
+          limit,
+        )
+      )
+        continue;
+      const { ws, ...a } = r;
+      ws.serializeAttachment({ ...a, read: false, checked: Date.now() });
+      ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
+    }
   }
 
   /** A change, as a public link's viewer may hear it (every change, so its revisions have no gap; those to parts it does
@@ -634,5 +668,10 @@ export class Room {
 
   webSocketClose(ws: Socket) {
     ws.close();
+    // its device's place may be free now: a reader takes it, in turn with the room's other messages
+    const x = ws.deserializeAttachment() as Attachment;
+    ws.serializeAttachment({ ...x, who: null });
+    if (x.who && !x.read) this.turn = this.turn.then(() => this.promote()).catch(() => {});
+    return this.turn;
   }
 }
