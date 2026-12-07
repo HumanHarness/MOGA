@@ -154,8 +154,20 @@ _Avoid_: preset (for this), symbol, prefab
 A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
+**Proxy** (代理):
+A small copy of a large video (720p H.264) made where the video was added and kept in the cloud beside it, so another device can look, trim and keyframe before the original arrives, or when it never will. Never rendered or exported from.
+_Avoid_: preview file, low-res, thumbnail (a still)
+
+**Only on A** (只在 A 上):
+A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
+_Avoid_: half-synced, partial sync, missing (for this)
+
+**Reservation**:
+Room in a space taken for one upload before its first chunk is sent: the whole file's size, counted in the quota until the room links the file or the reservation lapses (a day without a chunk). An upload that does not fit is refused before it starts.
+_Avoid_: hold, lock, quota check (for this)
+
 **Missing file**:
-A media file an element shows that is no longer where it was (deleted or moved by hand, lost from the browser's storage, a linked video moved away) and is not still coming. It keeps its id, so the elements that show it are unchanged; they show nothing until it is relinked or downloaded again.
+A media file an element shows that is no longer where it was (deleted or moved by hand, lost from the browser's storage, a linked video moved away), is not still coming and is not only on another device. It keeps its id, so the elements that show it are unchanged; they show nothing until it is relinked or downloaded again.
 _Avoid_: offline media, broken file, lost asset
 
 **Relink**:

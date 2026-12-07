@@ -35,6 +35,7 @@
     "verify:stage": "node formal/stage/check.mjs",
     "verify:sync": "node formal/sync/check.mjs",
     "verify:keys": "node formal/keys/check.mjs",
+    "verify:media": "node formal/media/check.mjs",
     "studio:release": "node scripts/studio-release.ts",
     "studio:web": "node scripts/studio-web.ts",
     "npm:package": "node scripts/npm-package.ts",
