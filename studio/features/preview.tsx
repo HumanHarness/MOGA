@@ -26,8 +26,8 @@ import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, pick
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
+import { BakePlayButton } from './bake-play';
 import { PreviewQuality } from './preview-quality-menu';
-import { BufferNote } from './bake-bar';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
 import { HistoryButton } from './history-popover';
@@ -598,8 +598,9 @@ const FRAME_TOP = 16;
  * it is --space-5 here and the body's --space-3, or the column's own --space-3 (tab-column.tsx). */
 const FRAME_LEFT = 24;
 const FRAME_RIGHT = 16;
-/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
-const ROW_WORDS = 480;
+/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. Where
+ * the preview bakes, bake, then play sits between them (40 px and a gap). */
+const ROW_WORDS = WEB ? 480 : 532;
 
 /** An action's name with its keys as this platform writes them, for a tooltip; the name alone when it has none. */
 const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
@@ -628,7 +629,6 @@ export function PreviewPane() {
       <Toolbar />
       <CopyNote />
       <MediaNote />
-      <BufferNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>
@@ -698,6 +698,8 @@ export function PreviewPane() {
                         onPress={() => playing.set(!playing())}
                         testID="play"
                       />
+                      {/* bake the seconds from here on, then play them at the film's rate (bake-play.tsx) */}
+                      <BakePlayButton />
                       {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is; its hint names
                     its key (C, or what the person set in Settings); as tall as play, and in a narrow row its icon alone */}
                       <If when={composition()}>

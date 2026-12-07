@@ -5,6 +5,8 @@
 // just asked for (a project just opened asks for its covers all at once, and its first seconds of play are the ones a
 // person sees). The most wanted piece goes first. When a window plays or scrubs,
 // the piece running is told to stop through its signal; one that stops is asked again later, one that cannot finishes.
+// A piece that may run alongside playing (`alongside`: baking the seconds ahead of the playhead, so they play as video
+// when it gets there) keeps going while a window plays, and only it starts then; scrubbing and holds still stop it.
 import { playhead, playing } from './store';
 import { scopes } from './scope';
 
@@ -13,6 +15,8 @@ export type Chore = {
   priority?: () => number;
   /** Does the piece; when `signal` aborts it may stop early by rejecting, and is then asked again later. */
   run: (signal: AbortSignal) => Promise<unknown>;
+  /** True while this piece may run as a window plays. */
+  alongside?: () => boolean;
 };
 
 const QUIET_MS = 2000;
@@ -28,53 +32,64 @@ let quietSince = Date.now();
 let heads = '';
 let looping = false;
 
-/** Whether any window plays or moved its playhead since the last look. */
-function busy(): boolean {
+/** Whether any window plays, holds (holdWhile), or moved its playhead since the last look. */
+function state() {
   const open = scopes().filter((s) => !s.closed);
   const now = open.map((s) => s.run(() => playhead())).join();
   const moved = now !== heads;
   heads = now;
-  return moved || open.some((s) => s.run(() => playing() || holds.some((h) => h())));
+  return {
+    moved,
+    playing: open.some((s) => s.run(() => playing())),
+    held: open.some((s) => s.run(() => holds.some((h) => h()))),
+    rush: open.some((s) => s.run(() => rushes.some((r) => r()))),
+  };
 }
 
 /** What has work start at once, asked in each open window (rushWhile). */
 const rushes: (() => boolean)[] = [];
-/** While `urgent` is true in a window (playing waits there for seconds to bake), work starts at once instead of after the
- * Studio has been quiet a while, unless a window plays or holds it (holdWhile). */
+/** While `urgent` is true in a window (bake, then play waits there for seconds to bake), work starts at once instead of
+ * after the Studio has been quiet a while, unless a window plays or holds it (holdWhile). */
 export function rushWhile(urgent: () => boolean) {
   rushes.push(urgent);
 }
 
-function look(): boolean {
-  if (busy()) quietSince = Date.now();
+/** Whether a piece may run now: `chore` undefined asks for any piece (one that may not run alongside playing). */
+function look(chore?: Chore): boolean {
+  const st = state();
+  if (st.moved || st.playing || st.held) quietSince = Date.now();
+  if (st.held) return false;
+  // playing: only a piece that runs alongside it
+  if (st.playing) return !!chore?.alongside?.();
   // a rush skips the wait for quiet, never a hold (a preview still loading what it shows keeps everything waiting)
-  const open = scopes().filter((s) => !s.closed);
-  if (open.some((s) => s.run(() => rushes.some((r) => r()))) && !open.some((s) => s.run(() => playing() || holds.some((h) => h())))) return true;
+  if (st.rush) return true;
   return Date.now() - quietSince >= QUIET_MS;
 }
 
 const pause = () => new Promise((r) => setTimeout(r, LOOK_MS));
 
-function pick(): Chore {
-  let best = 0;
-  for (let i = 1; i < waiting.length; i++) if ((waiting[i]!.priority?.() ?? 0) > (waiting[best]!.priority?.() ?? 0)) best = i;
-  return waiting.splice(best, 1)[0]!;
+/** The most wanted piece of those `ok` lets run, or null. */
+function pick(ok: (c: Chore) => boolean): Chore | null {
+  let best = -1;
+  for (let i = 0; i < waiting.length; i++) if (ok(waiting[i]!) && (best < 0 || (waiting[i]!.priority?.() ?? 0) > (waiting[best]!.priority?.() ?? 0))) best = i;
+  return best < 0 ? null : waiting.splice(best, 1)[0]!;
 }
 
 async function work() {
   looping = true;
   while (waiting.length) {
-    if (!look()) {
+    // while a window plays, only a piece that runs alongside it
+    const chore = look() ? pick(() => true) : pick((c) => !!c.alongside?.() && look(c));
+    if (!chore) {
       await pause();
       continue;
     }
-    const chore = pick();
     const stop = new AbortController();
     let done = false;
     void (async () => {
       while (!done) {
         await pause();
-        if (!done && !look()) stop.abort();
+        if (!done && !look(chore)) stop.abort();
       }
     })();
     const stopped = await chore.run(stop.signal).then(

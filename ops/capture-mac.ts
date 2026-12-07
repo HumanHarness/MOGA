@@ -121,7 +121,12 @@ class Capture {
         this.held = true;
         this.proc.stdout.pause();
         void Promise.resolve(wait)
-          .catch(() => {})
+          .catch((e: Error) => {
+            // the asker gave up (its encoder stopped): the rest of its frames are passed over
+            if (this.asked.get(id) !== a) return;
+            this.asked.delete(id);
+            a.reject(e);
+          })
           .then(() => {
             this.held = false;
             this.proc.stdout.resume();
@@ -132,12 +137,13 @@ class Capture {
   }
   /** Paints `frames` of the stage at `url` and hands each one's pixels to onFrame, in order. */
   /** `fit`: the stage is laid out at the composition's size and scaled down whole to width × height. */
-  frames(url: string, width: number, height: number, fit: boolean, frames: number[], onFrame: Asked['onFrame']): Promise<void> {
+  /** `views`: paint with at most this many of its views (all by default). */
+  frames(url: string, width: number, height: number, fit: boolean, frames: number[], views: number | undefined, onFrame: Asked['onFrame']): Promise<void> {
     clearTimeout(this.idle);
     this.hold(true);
     const id = ++this.id;
     const done = new Promise<void>((resolve, reject) => this.asked.set(id, { onFrame, resolve, reject }));
-    this.proc.stdin.write(JSON.stringify({ id, url, width, height, fit, frames }) + '\n');
+    this.proc.stdin.write(JSON.stringify({ id, url, width, height, fit, frames, ...(views ? { views } : {}) }) + '\n');
     return done.finally(() => {
       if (this.asked.size) return;
       // idle, it keeps no MOGA running: a CLI that baked ends at once

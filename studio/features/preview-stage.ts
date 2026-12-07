@@ -31,8 +31,7 @@ import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { holdWhile } from '../background';
-import { heardPace } from './bake-preview';
-import { stall, stallAt } from './bake-buffer';
+import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
@@ -426,9 +425,6 @@ export function onMessage(data: string) {
       post({ type: 'play', t: span.from });
       return;
     }
-    // 等烘焙: a heavy second not baked yet stops playing before it until it is (bake-buffer.ts)
-    const wait = stallAt(composition(), t);
-    if (wait !== null) return stall(composition(), wait);
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);
     // the stage plays on its own clock; the Studio's playhead follows it 15 times a second, not on every frame, which
@@ -442,7 +438,6 @@ export function onMessage(data: string) {
   } else if (m.type === 'sound') onStageSound(m as SoundMsg);
   else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
-    heardPace(composition(), timeline()?.fps ?? 30, m as unknown as { t: number; frames: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
@@ -564,6 +559,8 @@ scopeEffect(() => {
     }
     own.playAt = 0;
     own.playFrames = 0;
+    // what bake, then play baked is played once: pausing ends it, and baking alongside playing goes on next time
+    bakePlayed.set(false);
     // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
     if (own.lastT >= 0 && untracked(playhead) === own.headT) playhead.set(own.lastT);
     own.headT = own.lastT = -1;
