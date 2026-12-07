@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Buffer } from 'buffer';
 import fs from './node/fs.ts';
 import { clipIndex } from './clip-index.ts';
+import { readRange } from './node/handles.ts';
 
 type Res = { writeHead(code: number, headers: Record<string, string>): unknown; end(b?: string | Uint8Array): unknown };
 
@@ -39,15 +40,21 @@ export function serveBaked(f: string, u: URL, range: string | undefined, res: Re
     );
     return;
   }
-  const all = fs.readFileSync(f) as Uint8Array;
+  // a second's bytes stay in browser storage (store.ts keepCold): only the range asked for is read
+  const size = fs.statSync(f).size;
   const type = f.endsWith('.json') ? 'application/json' : 'video/mp4';
   const r = /^bytes=(\d+)-(\d*)$/.exec(range ?? '');
-  if (!r) {
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
-    return res.end(Buffer.from(all));
-  }
-  const lo = Number(r[1]);
-  const hi = Math.min(all.length - 1, r[2] ? Number(r[2]) : all.length - 1);
-  res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${lo}-${hi}/${all.length}` });
-  res.end(Buffer.from(all.subarray(lo, hi + 1)));
+  const lo = r ? Number(r[1]) : 0;
+  const hi = Math.min(size - 1, r?.[2] ? Number(r[2]) : size - 1);
+  void readRange(fs, f, lo, hi).then(
+    (b) => {
+      if (r) res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${lo}-${hi}/${size}` });
+      else res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+      res.end(Buffer.from(b));
+    },
+    (e: Error) => {
+      res.writeHead(500, { 'content-type': 'text/plain' });
+      res.end(e.message);
+    },
+  );
 }
