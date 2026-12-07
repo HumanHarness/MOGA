@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createHandler } from '../../server/http.ts';
 import { onClosed, projectById } from '../../ops/projects.ts';
 import { footage, ready } from './media.ts';
+import { bakedFile, serveBaked } from './serve-baked.ts';
 import { dataUrl, inlineMedia, mediaPaths } from './inline.ts';
 import { inlineCode } from './stage.ts';
 import fs, { written } from './node/fs.ts';
@@ -273,6 +274,10 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       live.add(res);
       return;
     }
+    // baked seconds of the preview (ops/registry/bake.ts): out/baked/, its index.json and its videos, which the preview
+    // plays (runtime/baked.ts, asking the app: runtime/app-fetch.ts) by the index and byte ranges below
+    const baked = bakedFile(u, o.projectDir);
+    if (baked) return serveBaked(baked, u, req.headers.range, res);
     if (u.pathname === '/footage') {
       // a video layer's still for one frame, decoded here (media.ts)
       const src = (u.searchParams.get('src') ?? '').replace(/^\//, '');

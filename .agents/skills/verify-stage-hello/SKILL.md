@@ -70,7 +70,7 @@ By default this replays the late-open path that `PR574` finds. It opens the tab 
 | `Fetch` | `preview-stage.ts`: the effect that fetches `${base}/runtime/stage.html`, sets `startedAt` and `stageHtml` |
 | `Mount`, `Unmount`, `Release` | `StageView` (`studio/features/stage-view.tsx`) (`attachStage`, `releaseStage` on cleanup), `detachStage` and `phone-stage.tsx`; `view` is the web view in the page, `mounted` is `st().web` |
 | `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`) |
-| `Answer`, `Edit` | `onMessage` loaded for the newest `seq` (`restarts = 0`), and the effect on `revision()` that calls `load()` (`send` sets `sentSeq`, `sentAt`) |
+| `Answer`, `Edit`, `KeepFrame` | `onMessage` loaded for the newest `seq` (`restarts = 0`), and the effect on `revision()` that calls `reload()`: the same target already drawn loads again over its frame (`ready` stays, `refreshing`), anything else covers it (`send` sets `sentSeq`, `sentAt`) |
 | `Watchdog`, `Owes`, `TooQuiet`, `Grow`, `ResetAtHello` | the watchdog effect (`WATCH_MS`, `HELLO_MS`, `helloWait`, `owed`, `heardAt`), `retry()` |
 | `TimerFires`, `Cap`, `ArmOnMount` | the hello timer the watchdog replaced (older configs only) |
 | `ChoreStart`, `ChoreEnd`, `Hold` | `background.ts` `work`, `look`, `busy`, `holdWhile`; `library-cover.tsx` `later({ run: ask })` |

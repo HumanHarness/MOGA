@@ -130,6 +130,12 @@ async function bakeCaptured(
   }
 }
 
+/** The web version's renderer bakes a second itself (web/src/render.ts). */
+type BakeSecond = (
+  target: { composition: string },
+  o: { theme: string; scale: number; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
+) => Promise<boolean>;
+
 /** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
  * the share of its frames done, a few times a second. */
 export type BakeProgress = { project: string; composition: string; second: number; share: number };
@@ -150,6 +156,9 @@ function progressOf(ctx: Context, composition: string, second: number, frames: n
 /** How much out/baked/ may hold unless told (the Studio's Settings): about an hour of 1080p60 film at the encoder's
  * rate. Past it the segments least recently baked or asked for go first (an edit leaves the seconds it changed behind). */
 const BUDGET = 2 * 2 ** 30;
+/** The web version keeps a project's files in the tab's memory (web/src/store.ts), out/baked/ too: a few minutes of
+ * 1080p film, whatever the Settings ask, until baked seconds are read from browser storage instead. */
+const TAB_BUDGET = 128 * 2 ** 20;
 
 /** Removes the segments least recently baked or asked for until out/baked/ is within its budget, never one of `keep`. */
 export function prune(dir: string, keep: Set<string>, budget = BUDGET) {
@@ -255,7 +264,18 @@ export const BAKE_OPERATIONS: Operation[] = [
           const tmp = `${file}.${process.pid}.part`;
           const told = progressOf(ctx, i.composition, s, to - from);
           try {
-            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale, views: i.views }, from, to, tmp, told))) {
+            // the web version: the tab's stage draws, the engine's worker encodes (web/src/render.ts bakeSecond); motion
+            // blur in full only, as the render's pages draw it
+            const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
+            if (inTab) {
+              if (
+                motion !== 'full' ||
+                !(await inTab({ composition: i.composition }, { theme, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told }))
+              ) {
+                skipped++;
+                continue;
+              }
+            } else if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale, views: i.views }, from, to, tmp, told))) {
               // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
               // seconds live
               if (motion !== 'full' || scale !== 1) {
@@ -306,7 +326,8 @@ export const BAKE_OPERATIONS: Operation[] = [
         }
       } finally {
         // what was baked before a stop counts too
-        prune(dir, touched, i.keep ? i.keep * 2 ** 30 : BUDGET);
+        const keep = i.keep ? i.keep * 2 ** 30 : BUDGET;
+        prune(dir, touched, (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond ? Math.min(keep, TAB_BUDGET) : keep);
         writeIndex(dir);
       }
       return {

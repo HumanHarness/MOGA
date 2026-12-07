@@ -32,6 +32,7 @@ import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
 import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
+import { StageRefresh } from './stage-refresh';
 import { dragTime, PlayBar } from './preview-time';
 import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
@@ -45,7 +46,8 @@ import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
 import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
-import { OthersOnStage } from './presence-stage';
+import { FollowChip } from './follow';
+import { JustChanged, OthersOnStage } from './presence-stage';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -366,6 +368,7 @@ function Outlines(props: { width: number }) {
       ))}
       {/* where the others on this composition are: their picks outlined in their colour (presence-stage.tsx) */}
       <OthersOnStage boxes={all()} k={k()} frame={frame()} />
+      <JustChanged boxes={all()} k={k()} frame={frame()} />
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
         <Box box={b} name={name} icon={elementIcon(name)} strong k={k()} frame={frame()} label={elementLabel(name)} testID={`region-now-${name}`} />
@@ -436,7 +439,11 @@ function Toolbar() {
       <If when={composition()}>
         <UsedIn />
       </If>
-      {/* who else is on the project: the other windows and the agents at work (presence.tsx) */}
+      {/* a refresh of the frame that takes a while, or failed (stage-refresh.tsx): never a cover over the frame */}
+      <StageRefresh />
+      {/* whom the preview follows, if anyone (follow.tsx), and who else is on the project: the other windows and the
+      agents at work (presence.tsx) */}
+      <FollowChip />
       <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
       <PreviewTools on={!!composition() && !still() && !comparing()} />

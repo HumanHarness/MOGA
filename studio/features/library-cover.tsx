@@ -5,6 +5,7 @@ import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
+import { Chip } from '../ui/chip';
 import { base, op, fileUrl, outUrl, WEB } from '../api';
 import { mode } from '../store';
 import { later } from '../background';
@@ -65,6 +66,8 @@ export function CoverContent(props: { r: Row }) {
   const r = props.r;
   // read in the markup, so the frame shows once it is in
   if (r.missing) return <MissingCover />;
+  // a file in the cloud: no frame is asked for (that would download it); its kind's icon and where it is
+  if (r.cloud) return <CloudCover r={r} />;
   return (
     <>
       {r.swatches?.length ? (
@@ -92,6 +95,19 @@ function MissingCover() {
     <View class="absolute inset-0 items-center justify-center gap-(--space-1) bg-bad/40" testID="missing-cover">
       <Icon name="unlink" size={24} tone="bad-foreground" />
       <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-bad-foreground">{tr('missing.badge')}</Text>
+    </View>
+  );
+}
+
+/** A file kept in the cloud (the web version): its kind's icon, and 在云端 as a chip in the corner, clear of the play
+ * button. */
+function CloudCover(props: { r: Row }) {
+  return (
+    <View class="absolute inset-0 items-center justify-center bg-muted" testID={`cloud-cover-${props.r.name}`}>
+      <Icon name={iconOf(props.r)} size={24} tone={inkOf(props.r)} />
+      <View class="absolute left-(--space-2) top-(--space-2)">
+        <Chip label={tr('library.in_cloud')} icon="cloud-download" size="sm" />
+      </View>
     </View>
   );
 }

@@ -205,6 +205,26 @@ export class Renderer extends EventEmitter {
       return out;
     };
   }
+  /** A second of the preview baked (ops/registry/bake.ts): frames [fromFrame, toFrame) drawn by the stage at `scale`,
+   * H.264 in an MP4 (a key frame first, no sound) written to `out`; false where this browser encodes no H.264. */
+  async bakeSecond(
+    target: Target,
+    o: { theme?: Theme; scale: number; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
+  ): Promise<boolean> {
+    const r = await exportVideo(this.project, target, {
+      theme: o.theme,
+      range: { fromFrame: o.fromFrame, toFrame: o.toFrame },
+      scale: o.scale,
+      silent: true,
+      encode: { codec: 'h264', keyframe: 1 },
+      signal: o.signal,
+      onProgress: (d) => o.onFrame?.(d),
+    });
+    if (r.ext !== 'mp4') return false;
+    fs.mkdirSync(path.dirname(o.out), { recursive: true });
+    fs.writeFileSync(o.out, Buffer.from(await r.blob.arrayBuffer()));
+    return true;
+  }
   private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
   private seq = 0;
   // shape makes the result an answer, end runs once the job has ended (as the desktop's JobRunner)

@@ -61,23 +61,37 @@ test('a backed file keeps no bytes in memory, and reads whole, by range and by s
   assert.ok(h.closed);
 });
 
-test('a copy carries the bytes; a move keeps the handle; a write or a removal lets it go', () => {
+test('a copy carries the bytes; a move takes them into memory; a write or a removal lets the handle go', () => {
   const { f, h } = setUp('a.mp4');
   fs.copyFileSync(f, `${P}/media/copy.mp4`);
   assert.deepEqual(new Uint8Array(vol.readFileSync(`${P}/media/copy.mp4`) as Buffer), bytes);
   fs.cpSync(`${P}/media`, '/moga/other/media', { recursive: true });
   assert.deepEqual(new Uint8Array(vol.readFileSync('/moga/other/media/a.mp4') as Buffer), bytes);
+  // moved: its stored copy goes when the move is mirrored, which storage refuses while a handle holds it open
   fs.renameSync(f, `${P}/media/b.mp4`);
-  assert.ok(backed().includes(`${P}/media/b.mp4`) && !backed().includes(f));
-  assert.equal(fs.statSync(`${P}/media/b.mp4`).size, 5000);
-  // written anew: memory holds the new bytes, the handle is closed
-  fs.writeFileSync(`${P}/media/b.mp4`, 'new');
-  assert.ok(h.closed);
-  assert.equal(fs.readFileSync(`${P}/media/b.mp4`, 'utf8'), 'new');
+  assert.ok(h.closed && !backed().includes(f) && !backed().includes(`${P}/media/b.mp4`));
+  assert.deepEqual(new Uint8Array(fs.readFileSync(`${P}/media/b.mp4`) as Buffer), bytes);
+  // written anew: memory holds the new bytes
+  const again = setUp('d.mp4');
+  fs.writeFileSync(again.f, 'new');
+  assert.ok(again.h.closed);
+  assert.equal(fs.readFileSync(again.f, 'utf8'), 'new');
   const second = setUp('c.mp4');
   fs.rmSync(`${P}/media`, { recursive: true, force: true });
   assert.ok(second.h.closed);
   assert.deepEqual(backed(), []);
+});
+
+test('a backed file streams from its handle, whole or a range, and reads as a promise', async () => {
+  const { f } = setUp('s.mp4');
+  const read = async (o?: { start?: number; end?: number; highWaterMark?: number }) => {
+    const parts: Buffer[] = [];
+    for await (const c of fs.createReadStream(f, o)) parts.push(c as Buffer);
+    return new Uint8Array(Buffer.concat(parts));
+  };
+  assert.deepEqual(await read({ highWaterMark: 777 }), bytes);
+  assert.deepEqual(await read({ start: 100, end: 1099 }), bytes.subarray(100, 1100));
+  assert.deepEqual(new Uint8Array((await fs.promises.readFile(f)) as Buffer), bytes);
 });
 
 test('opened to write, a backed file lets its handle go and is written in memory', () => {

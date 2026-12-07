@@ -703,6 +703,35 @@ export class LiveSync {
     return fs.existsSync(path.join(this.dir, rel));
   }
 
+  /** Lets a file go from this device, a lazy copy's (the web version, short of storage): only while its bytes here are
+   * the very ones the room names, which the cloud has whole (sync.md#media-quota, MediaQuota.tla BEvicts), and nothing
+   * here changed it since. Then it is left in the cloud as another device's file is, and brought again when played.
+   * True when it went. */
+  async evict(rel: string): Promise<boolean> {
+    if (!this.o.media?.lazy || !this.shadow) return false;
+    return this.lock(() => {
+      const want = this.shadow?.[rel];
+      const p = path.join(this.dir, rel);
+      if (!isBytes(want) || this.dirty.has(rel) || this.fetching.has(rel) || !fs.existsSync(p)) return false;
+      let here: { size: number; sha256: string };
+      try {
+        here = hashFile(p, rel, this.hashes);
+      } catch {
+        return false;
+      }
+      if (here.size !== want.$bytes.size || here.sha256 !== want.$bytes.sha256) return false;
+      this.away.set(rel, want);
+      this.writing = true;
+      try {
+        fs.rmSync(p, { force: true });
+      } finally {
+        this.writing = false;
+      }
+      this.emit();
+      return true;
+    });
+  }
+
   /** Makes these paths on disk what `want` says (absent: removed), touching only those that differ; one commit from `from` when `record`. */
   private writeLocal(files: Set<string>, want: Files, record: boolean, from?: Origin) {
     const have = this.read(files);

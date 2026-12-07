@@ -102,6 +102,9 @@ export function floating(o: { key: string; size: () => Size; start: (area: Size,
     place,
     dragging,
     area,
+    /** Puts it somewhere at once (place() still keeps it inside: a resize by a corner moves it too), and keeps where it is. */
+    moveTo: (p: At) => at.set(p),
+    keep,
     /** The place it floats in: its layout. */
     onArea: (e: { bounds: { size: { width: number; height: number } } }) => area.set({ w: e.bounds.size.width, h: e.bounds.size.height }),
     grip,
