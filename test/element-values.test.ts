@@ -37,7 +37,8 @@ test('every element on screen: where it sits, how it shows, then its own', () =>
 
   const video = paramsOf('video', { src: 'media:a', rate: 0.5 });
   assert.deepEqual(names(video, 'video'), ['rate', 'radius', 'fill', 'stroke', 'strokeWidth', 'src', 'fit', 'shadow']);
-  assert.deepEqual(fixed(video), ['src', 'fit', 'shadow']);
+  // a keyed rate would jump the picture (time is not integrated over it), so it is set where it rests
+  assert.deepEqual(fixed(video), ['rate', 'src', 'fit', 'shadow']);
   assert.equal(video.find((p) => p.name === 'rate')!.value, 0.5);
   assert.deepEqual(names(paramsOf('image', { src: 'media:b' }), 'image'), ['radius', 'fill', 'stroke', 'strokeWidth', 'src', 'fit', 'shadow']);
 
@@ -45,6 +46,7 @@ test('every element on screen: where it sits, how it shows, then its own', () =>
   const nested = paramsOf('composition', { composition: 'intro' });
   assert.deepEqual(groups(nested), ['transform', 'look', 'composition']);
   assert.deepEqual(names(nested, 'composition'), ['radius', 'rate', 'fit', 'shadow']);
+  assert.deepEqual(fixed(nested), ['rate', 'fit', 'shadow']);
   assert.deepEqual(names(paramsOf('html', { src: '/sites/a/html/part-1.html' }), 'html'), ['radius', 'src']);
 
   // an adjustment has no box: its opacity (how much of the grade) and the grade

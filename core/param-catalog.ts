@@ -88,7 +88,9 @@ const box = (fit: string): BuiltIn[] => [
   fixed('fit', 'Fit', 'choice', { options: FITS, rest: fit }),
   fixed('shadow', 'Shadow', 'boolean', { rest: false }),
 ];
-const RATE = num('rate', 'Speed', { min: 0, step: 0.01, rest: 1 });
+// the engine plays at in + (lt − start) × rate(lt), so a keyed rate jumps the picture rather than ramping its speed:
+// set where it rests until time is integrated over the rate
+const RATE = fixed('rate', 'Speed', 'number', { min: 0, step: 0.01, rest: 1 });
 
 /** Each type's own values, past where it sits and how it shows. */
 export const OWN: Partial<Record<ParamGroup, BuiltIn[]>> = {
