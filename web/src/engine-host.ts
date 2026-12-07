@@ -12,6 +12,9 @@ import { settingsText } from './words.ts';
 /** A request as serve.ts takes it; its answer streams on the port that comes with it. */
 export type EngineAsk = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
 
+/** The worker itself could not run (its script did not load or threw at the top), not MOGA failing to start in it. */
+export class WorkerUnavailable extends Error {}
+
 /** Whether the engine runs in a worker: not where the page asks for it in itself (?engine=page) or has no workers. */
 export const engineInWorker = () => new URLSearchParams(location.search).get('engine') !== 'page' && typeof Worker !== 'undefined';
 
@@ -35,7 +38,7 @@ export async function startEngineWorker({ app = false, starting }: { app?: boole
       worker.removeEventListener('message', on);
     };
     worker.addEventListener('message', on);
-    worker.addEventListener('error', (e) => fail(new Error(e.message || 'the engine worker failed to start')), { once: true });
+    worker.addEventListener('error', (e) => fail(new WorkerUnavailable(e.message || 'the engine worker failed to start')), { once: true });
   });
   worker.postMessage({ moga: 'start', search: location.search, settings: settingsText(), app });
   // the Studio's language, picked in Settings (its frame writes localStorage; this page hears it)

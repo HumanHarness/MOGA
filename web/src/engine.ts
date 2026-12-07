@@ -11,7 +11,7 @@
 // browser storage a range at a time instead of held in the web view's memory, which iOS ends a web view for. A web view
 // without module workers, or ?engine=page, runs it in the page.
 import { setSource } from '../../core/log.ts';
-import { askEngine, engineInWorker, startEngineWorker } from './engine-host.ts';
+import { askEngine, engineInWorker, startEngineWorker, WorkerUnavailable } from './engine-host.ts';
 
 type Ask = { id: number; method?: string; url?: string; headers?: Record<string, string>; body?: string; close?: true };
 type Host = { nsh?: { postMessage(s: string): void } };
@@ -50,8 +50,14 @@ type Answer = (r: Request, to: To, closed: AbortSignal) => void;
 /** MOGA, started in a worker of this page or in the page, as what answers a request. */
 async function engine(): Promise<Answer> {
   if (engineInWorker()) {
-    const worker = await startEngineWorker({ app: true });
-    return (r, to, closed) => askEngine(worker, r, to, closed);
+    try {
+      const worker = await startEngineWorker({ app: true });
+      return (r, to, closed) => askEngine(worker, r, to, closed);
+    } catch (e) {
+      // a web view whose worker cannot run MOGA's script still has the app's engine, in the page as before
+      if (!(e instanceof WorkerUnavailable)) throw e;
+      console.warn(`engine: ${e.message}; MOGA runs in the page`);
+    }
   }
   const [{ start, contextOf, registry }, { server }, { flush, PROJECT }] = await Promise.all([import('./moga.ts'), import('./serve.ts'), import('./store.ts')]);
   await start();
