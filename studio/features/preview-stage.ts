@@ -76,7 +76,14 @@ export const st = perScope(() => ({
   headAt: 0,
   headT: -1,
   lastT: -1,
+  /** The stall last noted from the stage's heartbeat (its phase), so one stall is one log entry. */
+  stalled: '',
 }));
+
+/** How long the stage may stay starting to play (opening clips, first frame, sounds), and its running clock go without
+ * drawing, before the Studio notes it stalled (ms; #679). */
+const START_STALL_MS = 3000;
+const DRAW_STALL_MS = 1500;
 
 /** How often the Studio's playhead follows the playing stage, ms. */
 const HEAD_MS = 1000 / 15;
@@ -473,7 +480,17 @@ export function onMessage(data: string) {
     tick('playhead.follow');
     playhead.set(t);
   } else if (m.type === 'sound') onStageSound(m as SoundMsg);
-  else if (m.type === 'perf') {
+  else if (m.type === 'beat') {
+    // the stage's heartbeat while it plays (runtime/host.ts): a start or a clock that stopped is noted once
+    const b = m as unknown as { phase: string; ms: number; step: number };
+    const own = st();
+    const stuck = b.phase === 'run' ? b.step > DRAW_STALL_MS : b.phase !== 'still' && b.ms > START_STALL_MS;
+    if (!stuck) own.stalled = '';
+    else if (own.stalled !== b.phase) {
+      own.stalled = b.phase;
+      note('warn', 'stage.stalled', { data: { phase: b.phase, ms: b.ms, step: b.step, t: playhead(), playing: playing() } });
+    }
+  } else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {

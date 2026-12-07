@@ -421,6 +421,18 @@ function sendBoxes() {
 /** The boxes last sent, and whether the stage is playing (each "time" carries them then). */
 let sent = '';
 let running = false;
+/** When play was asked for, and when the playing clock last drew a frame (ms; the heartbeat below). */
+let playAskedAt = 0,
+  drewAt = 0;
+// the stage's heartbeat while it plays (#679), from a timer of its own, not from the frames it draws: `start` while it
+// has not drawn a frame since play was asked for (opening clips, the first frame, sounds), `run` once it has, with how
+// long since the clock last drew; a page that stopped answering sends none, which the Studio tells apart
+setInterval(() => {
+  if (!running) return;
+  const now = performance.now();
+  const started = drewAt > playAskedAt;
+  reply({ type: 'beat', phase: started ? 'run' : 'start', ms: Math.round(now - playAskedAt), step: started ? Math.round(now - drewAt) : 0 });
+}, 1000);
 // A followed element can change shape with no new frame asked for: a transition or an animation of its own, a
 // picture or a font that lands, a component that settles. While the stage holds a frame, the boxes are looked at
 // again every few animation frames and sent when they changed, so the outline keeps framing the element.
@@ -553,12 +565,14 @@ async function handle(m: Msg) {
   } else if (m.type === 'play' && typeof m.t === 'number') {
     t = m.t;
     running = true;
+    playAskedAt = performance.now();
     window.MOGA.play(t, (at) => {
       if (at === null) {
         running = false;
         return reply({ type: 'ended' });
       }
       t = at;
+      drewAt = performance.now();
       diag.tally.frames++;
       // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
       if (solo.length || hidden.length) applySolo();
