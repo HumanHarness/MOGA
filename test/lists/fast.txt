@@ -6,6 +6,7 @@ test/analytics.test.ts
 test/backgrounds.test.ts
 test/bake-encode.test.ts
 test/bake-key.test.ts
+test/bake-probe.test.ts
 test/bake-prune.test.ts
 test/beta.test.ts
 test/bundles.test.ts

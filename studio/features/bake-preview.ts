@@ -15,6 +15,7 @@ import { bakeCache, bakeScale, previewMotion } from './preview-quality';
 import { here, scopeEffect } from '../scope';
 import { baked, baking, markSlow, slowSeconds, startView } from './bake-status';
 import { resume, waiting } from './bake-buffer';
+import { heavySeconds } from './bake-probe';
 
 let last: { composition: string; t: number; frames: number } | null = null;
 
@@ -34,13 +35,6 @@ export function heardPace(name: string, fps: number, m: { t: number; frames: num
 
 /** Seconds probed at a time (ops/registry/bake.ts probe): about a second of work on a Mac, so playing stops little. */
 const PROBE = 8;
-/** The seconds a probe found too heavy to paint live: a frame that took the film's frame time longer than the lightest
- * one probed (which is the capture's own cost of reading a frame back). */
-export function heavySeconds(probe: Record<string, number> | null | undefined, fps: number, lightest = Infinity): number[] {
-  const ms = Object.entries(probe ?? {});
-  const base = Math.min(lightest, ...ms.map(([, v]) => v));
-  return ms.filter(([, v]) => v > base + 1000 / fps).map(([s]) => Number(s));
-}
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 const generation = new Map<string, number>();
@@ -90,7 +84,7 @@ export function bakeAsShown() {
             w,
             signal,
           );
-          const heavy = heavySeconds(r.probe, tl.fps, lightest);
+          const heavy = heavySeconds(r.probe, lightest);
           lightest = Math.min(lightest, ...Object.values(r.probe ?? {}));
           if (heavy.length) w.run(() => markSlow(name, heavy));
         },
