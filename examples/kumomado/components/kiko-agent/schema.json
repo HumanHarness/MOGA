@@ -163,15 +163,7 @@
     },
     "wear": {
       "type": "string",
-      "enum": [
-        "none",
-        "headphones",
-        "cap",
-        "beanie",
-        "crown",
-        "bow",
-        "halo"
-      ],
+      "enum": ["none", "headphones", "cap", "beanie", "crown", "bow", "halo"],
       "default": "none",
       "x-moga-group": "配饰"
     },

@@ -2,8 +2,6 @@
 // or a whole desktop is far too small to read, which is the point, so it is a picture, not live text.
 const F = `font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'PingFang SC', 'Noto Sans SC', sans-serif"`;
 const url = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-const lines = (x: number, y: number, ws: number[], gap: number, h: number, c: string) =>
-  ws.map((w, i) => `<rect x="${x}" y="${y + i * gap}" width="${w}" height="${h}" rx="${h / 2}" fill="${c}"/>`).join('');
 const OCTO =
   'M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3';
 export const GH_MARK = OCTO;
@@ -35,14 +33,33 @@ export const stripeThumb = url(`<svg xmlns="http://www.w3.org/2000/svg" viewBox=
 <path d="M100 150 C130 140 140 120 165 124 S205 98 225 110 S265 70 290 84 S330 60 344 56" fill="none" stroke="#635bff" stroke-width="2.4"/>
 <path d="M100 150 C130 140 140 120 165 124 S205 98 225 110 S265 70 290 84 S330 60 344 56 V160 H100 Z" fill="#635bff" opacity=".08"/>
 <rect x="100" y="160" width="244" height="1" fill="#e3e8ee"/>
-${[['Succeeded', '$240.00', 'ada@acme.dev'], ['Succeeded', '$89.00', 'lin@kumo.app'], ['Refunded', '$19.99', 'sam@mail.io'], ['Succeeded', '$1,200.00', 'ops@team.co']].map(([s, a, e], i) => `<rect x="100" y="${176 + i * 28}" width="${s === 'Refunded' ? 50 : 54}" height="15" rx="4" fill="${s === 'Refunded' ? '#ebeef1' : '#d7f7c2'}"/><text x="105" y="${187 + i * 28}" font-size="9" fill="${s === 'Refunded' ? '#4f566b' : '#05690d'}">${s}</text><text x="166" y="${187 + i * 28}" font-size="10" font-weight="600" fill="#1a1f36">${a}</text><text x="236" y="${187 + i * 28}" font-size="10" fill="#697386">${e}</text>`).join('')}
+${[
+  ['Succeeded', '$240.00', 'ada@acme.dev'],
+  ['Succeeded', '$89.00', 'lin@kumo.app'],
+  ['Refunded', '$19.99', 'sam@mail.io'],
+  ['Succeeded', '$1,200.00', 'ops@team.co'],
+]
+  .map(
+    ([s, a, e], i) =>
+      `<rect x="100" y="${176 + i * 28}" width="${s === 'Refunded' ? 50 : 54}" height="15" rx="4" fill="${s === 'Refunded' ? '#ebeef1' : '#d7f7c2'}"/><text x="105" y="${187 + i * 28}" font-size="9" fill="${s === 'Refunded' ? '#4f566b' : '#05690d'}">${s}</text><text x="166" y="${187 + i * 28}" font-size="10" font-weight="600" fill="#1a1f36">${a}</text><text x="236" y="${187 + i * 28}" font-size="10" fill="#697386">${e}</text>`,
+  )
+  .join('')}
 </svg>`);
 
 /** X: a timeline. */
 export const xThumb = url(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300" ${F}>
 <rect width="360" height="300" fill="#000"/><text x="16" y="30" font-size="15" font-weight="700" fill="#e7e9ea">Home</text>
 <g font-size="11" fill="#71767b"><text x="60" y="62">For you</text><text x="210" y="62" fill="#e7e9ea" font-weight="700">Following</text></g><rect x="206" y="70" width="58" height="3" rx="1.5" fill="#1d9bf0"/><rect y="74" width="360" height="1" fill="#2f3336"/>
-${[['#ff7a59', 'Kumomado', 'Every agent gets its own browser, and you can take over from your phone.'], ['#7c5bff', 'Muse', 'Signed in once. Works in every agent. Wild.'], ['#30d158', 'Codex', 'Shipped the fix from a cloud browser in 2 min.']].map(([c, n, s], i) => `<circle cx="34" cy="${102 + i * 74}" r="15" fill="${c}"/><text x="58" y="${98 + i * 74}" font-size="11" font-weight="700" fill="#e7e9ea">${n}</text><text x="${62 + n.length * 7}" y="${98 + i * 74}" font-size="10" fill="#71767b">@${n.toLowerCase()} · ${i + 1}h</text><text x="58" y="${115 + i * 74}" font-size="10.5" fill="#e7e9ea">${s.slice(0, 44)}</text><text x="58" y="${130 + i * 74}" font-size="10.5" fill="#e7e9ea">${s.slice(44)}</text><g font-size="9" fill="#71767b"><text x="58" y="${150 + i * 74}">♡ ${120 * (i + 1)}</text><text x="120" y="${150 + i * 74}">↻ ${14 * (i + 2)}</text></g><rect y="${162 + i * 74}" width="360" height="1" fill="#2f3336"/>`).join('')}
+${[
+  ['#ff7a59', 'Kumomado', 'Every agent gets its own browser, and you can take over from your phone.'],
+  ['#7c5bff', 'Muse', 'Signed in once. Works in every agent. Wild.'],
+  ['#30d158', 'Codex', 'Shipped the fix from a cloud browser in 2 min.'],
+]
+  .map(
+    ([c, n, s], i) =>
+      `<circle cx="34" cy="${102 + i * 74}" r="15" fill="${c}"/><text x="58" y="${98 + i * 74}" font-size="11" font-weight="700" fill="#e7e9ea">${n}</text><text x="${62 + n.length * 7}" y="${98 + i * 74}" font-size="10" fill="#71767b">@${n.toLowerCase()} · ${i + 1}h</text><text x="58" y="${115 + i * 74}" font-size="10.5" fill="#e7e9ea">${s.slice(0, 44)}</text><text x="58" y="${130 + i * 74}" font-size="10.5" fill="#e7e9ea">${s.slice(44)}</text><g font-size="9" fill="#71767b"><text x="58" y="${150 + i * 74}">♡ ${120 * (i + 1)}</text><text x="120" y="${150 + i * 74}">↻ ${14 * (i + 2)}</text></g><rect y="${162 + i * 74}" width="360" height="1" fill="#2f3336"/>`,
+  )
+  .join('')}
 </svg>`);
 
 /** Notion: a doc page. */

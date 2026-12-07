@@ -11,7 +11,15 @@ export default class KmPic extends HTMLElement {
   renderAt(_t: number, p: Props, _ctx: Ctx) {
     if (!this.img) {
       this.img = h('img', 'im') as HTMLImageElement;
-      this.replaceChildren(h('style', '', BASE('km-pic') + 'km-pic .im { position: absolute; inset: 0; width: 100%; height: 100%; display: block; box-shadow: 0 40px 90px -30px rgba(0,0,0,.9); }'), this.img as unknown as HTMLElement);
+      this.replaceChildren(
+        h(
+          'style',
+          '',
+          BASE('km-pic') +
+            'km-pic .im { position: absolute; inset: 0; width: 100%; height: 100%; display: block; box-shadow: 0 40px 90px -30px rgba(0,0,0,.9); }',
+        ),
+        this.img as unknown as HTMLElement,
+      );
     }
     if (this.pic !== p.pic) {
       this.img.src = PICS[p.pic] ?? desktop;

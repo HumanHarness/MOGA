@@ -74,14 +74,7 @@ export default class KmPhone extends HTMLElement {
     cards.forEach(([name, site, pic], i) => {
       const dot = h('span', 'dot');
       const badge = h('span', 'need', '需要你');
-      const card = h(
-        'div',
-        'bcard',
-        h('div', 'thumb', img(pic, 'timg')),
-        h('div', 'nm', dot, name),
-        h('div', 'site', site),
-        badge,
-      );
+      const card = h('div', 'bcard', h('div', 'thumb', img(pic, 'timg')), h('div', 'nm', dot, name), h('div', 'site', site), badge);
       r['card' + i] = card;
       r['dot' + i] = dot;
       r['need' + i] = badge;
@@ -114,7 +107,17 @@ export default class KmPhone extends HTMLElement {
     r.f2 = h('div', 'field', r.pass);
     r.go = h('div', 'go', '登录');
     s.append(
-      h('div', 'page', svg(`<svg viewBox="0 0 24 24"><path d="${GH_MARK}" fill="#1f2328"/></svg>`, 'gh') as unknown as HTMLElement, h('div', 'ptitle', '登录 GitHub'), h('div', 'lab', '用户名或电子邮件地址'), r.f1, h('div', 'lab', '密码'), r.f2, r.go),
+      h(
+        'div',
+        'page',
+        svg(`<svg viewBox="0 0 24 24"><path d="${GH_MARK}" fill="#1f2328"/></svg>`, 'gh') as unknown as HTMLElement,
+        h('div', 'ptitle', '登录 GitHub'),
+        h('div', 'lab', '用户名或电子邮件地址'),
+        r.f1,
+        h('div', 'lab', '密码'),
+        r.f2,
+        r.go,
+      ),
     );
     s.append(h('div', 'tools', h('span', '', '‹'), h('span', 'off', '›'), h('span', '', '⤴'), h('span', '', '⧉'), h('span', '', '⋯')));
     r.tap = h('div', 'tap');

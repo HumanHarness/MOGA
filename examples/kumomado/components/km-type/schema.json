@@ -53,10 +53,7 @@
     },
     "align": {
       "type": "string",
-      "enum": [
-        "center",
-        "left"
-      ],
+      "enum": ["center", "left"],
       "default": "center"
     },
     "pill": {

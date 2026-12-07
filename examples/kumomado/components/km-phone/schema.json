@@ -4,12 +4,7 @@
   "properties": {
     "screen": {
       "type": "string",
-      "enum": [
-        "vnc",
-        "home",
-        "login",
-        "notify"
-      ],
+      "enum": ["vnc", "home", "login", "notify"],
       "default": "home"
     },
     "a": {
