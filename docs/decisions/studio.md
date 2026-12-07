@@ -256,3 +256,20 @@ Why: a separate compare tab was a second tab on the same composition, with the s
 Costs: the composition's tab cannot be played as it is now while it compares (✕ first); a change to an asset alone is shown on the composition open now, or the asset's tab when none is.
 
 Enforced by: [compare mode](../../studio/test/history-tab.test.tsx), [the agent's edits](../../studio/test/compare-edits.test.tsx), [撤回此改动](../../studio/test/element-revert.test.tsx), [an element's part taken back](../../test/element-revert.test.ts).
+
+## 13. An element's values are fetched once per version and worked out at the playhead in the Studio
+
+<a id="params-sync"></a>
+_Accepted 2026-12-07._
+
+An element's tab asks `element_params` for its values and their keyframes once per element and document version (the files' `revision` and the values set here), never per frame. Fetching is one state machine, `studio/features/params-sync.ts`, built as live sync's link is (`ops/live-link.ts`): named states (idle, loading, ready, refreshing while the last answer still shows, error) and every move checked against its table, `SYNC`. Each request carries the number its state was given, and an answer or failure is heard only by the state still waiting for that number, so a slow answer for an element or version since left behind never overwrites a newer one.
+
+The values at the playhead are worked out from the stops in the Studio (`studio/features/param-now.ts`) with core's own `easeSpec`, `easeAt` and `mixValue` over the segments `set_param` writes, each curve parsed once and a moment found by halving, in the composition's theme with the tokens the stops name, which `element_params` now sends (`theme`, `tokens`). They match the operation's own `now` at every frame for speed curves, springs, named curves, linear moves, colours and holds (`test/params-sync.test.ts`). They follow the playhead's frame, not the playhead: a move within a frame recomputes nothing, and the list of values is not asked for again. `element_params` keeps `t` and `now` for agents and takes `stops: false` for a small answer.
+
+A value with more than 200 keyframes (a baked path) unfolds to a list that makes only the rows near its window (nsh's `List`), opened at the playhead's keyframe, with a press back to it.
+
+Why not a cache keyed by moment (as before): every frame the playhead rested on was a request carrying every stop of every value, 62–196 MB per 2.5 s scrub of a baked path. Why in the Studio and not a slimmer request per frame: the stops are already there, and a value at a moment is a halving and one ease, cheaper than any round trip.
+
+On a scrub across the play bar (2.5 s, 150 moves): `element_params` requests went from 145 / 151 / 106 (baseline / 7.5k stops / 20k stops) to 0, and 0.3 / 77.5 / 153.8 MB to 0. What still blocks the main thread on a baked path is the play bar's keyframe row, drawn again each frame.
+
+Enforced by: [params sync](../../test/params-sync.test.ts), `studio/test/params-sync.test.tsx`.

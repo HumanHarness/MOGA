@@ -294,3 +294,23 @@ export function splitStop(stops: Stop[], t: number, fps: number, mix: (a: unknow
   if (b.ease === 'linear') return put({ t: at, v: num(mix(a.v, b.v, u)), ease: 'linear' }, b);
   return put({ t: at, v: here, ...(b.ease !== undefined ? { ease: b.ease } : {}) }, b);
 }
+
+/** The tokens a list of params needs to be drawn between its keyframes by anyone else (the Studio works out the values
+ * at the playhead itself): those its values and stops name, and the curve a stop that names none moves on. */
+export function paramTokens(params: { value?: unknown; stops?: Stop[] }[], tokens: Tokens): Tokens {
+  const refs = new Set<string>();
+  const put = (v: unknown) => {
+    if (typeof v === 'string' && /^\{[^{}]+\}$/.test(v)) refs.add(v.slice(1, -1));
+  };
+  for (const p of params) {
+    put(p.value);
+    for (const s of p.stops ?? []) {
+      put(s.v);
+      put(s.ease);
+      if (s.ease === undefined) put(STOP_EASE);
+    }
+  }
+  const out: Tokens = {};
+  for (const r of refs) if (tokens[r]) out[r] = tokens[r];
+  return out;
+}
