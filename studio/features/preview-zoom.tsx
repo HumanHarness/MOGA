@@ -104,8 +104,6 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     shown,
     zoomed,
     onFrame,
-    /** Around the frame: a wheel (true when taken) and a pinch, about the middle of what shows. */
-    wheel: (e: WheelEvent) => wheel(e),
     step: (dir: 1 | -1) => set(zoomAt(room(), film(), shown().view, stepZoom(shown().view.zoom, dir))),
     whole: () => set(WHOLE),
     /** The body's handlers around the frame: a wheel the zoom does not take goes to `scrub`; a pinch zooms; the pointer
