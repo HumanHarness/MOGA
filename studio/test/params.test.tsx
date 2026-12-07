@@ -62,6 +62,28 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:playbar-key-45')).toBe(true);
       expect(app.shows('id:playbar-key-45-angle')).toBe(false);
       await app.screenshot(out(`params-follow-${colorScheme}`));
+      // the line of chips over the keyframe row: 全部 and one per value with keyframes, 全部 picked
+      const chips = app.layout('id:key-chips')!;
+      expect(chips.y + chips.height <= keys.y + 1).toBe(true);
+      for (const n of ['all', 'angle', 'size', 'fade']) expect(app.shows(`id:key-chip-${n}`)).toBe(true);
+      // the playhead already on the size's 2.5 s: a press again there picks the size, its keyframe picked out
+      await app.press('id:playbar-key-75');
+      await app.wait(800);
+      expect(app.shows('id:playbar-key-75-focus')).toBe(true);
+      expect(app.shows('id:playbar-key-0-size')).toBe(true);
+      expect(app.shows('id:playbar-key-45')).toBe(false);
+      // its control pinned under its chip in the column, its row still in the list
+      expect(app.shows('id:param-pin-size')).toBe(true);
+      expect(app.shows('id:param-row-size')).toBe(true);
+      const chip = app.layout('id:param-filter-size')!;
+      const pin = app.layout('id:param-pin-size')!;
+      expect(pin.y >= chip.y + chip.height - 1).toBe(true);
+      await app.screenshot(out(`params-focus-${colorScheme}`));
+      // 全部 in the line over the row: every value's moments again
+      await app.press('id:key-chip-all');
+      await app.wait(600);
+      expect(app.shows('id:playbar-key-45')).toBe(true);
+      expect(app.shows('id:param-pin-size')).toBe(false);
 
       // the angle's chip: the row shows its keyframes alone, in its colour, nothing muted
       await app.press('id:param-filter-angle');
@@ -75,7 +97,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:param-stop-angle-45');
       await app.wait(1500);
       expect(app.texts()).toContain('90');
-      expect(app.texts()).toContain('在关键帧 B');
+      // the column's heading no longer names the keyframe at the playhead
+      expect(app.texts()).not.toContain('在关键帧 B');
       expect(app.shows('id:param-ease-angle-45')).toBe(true);
       await app.screenshot(out(`params-attr-${colorScheme}`));
       await app.press('id:param-filter-all');
