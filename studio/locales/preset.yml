@@ -59,7 +59,7 @@ preset.preview_body:
   ko: 'Claude Code 같은 MCP 클라이언트로 영상을 만들고 여기서는 미리보기만 봅니다. 채팅과 다른 패널은 사이드바에 있습니다'
   es: 'Haz el vídeo desde Claude Code u otro cliente MCP y solo míralo aquí; el chat y los demás paneles esperan en la barra lateral'
   de: 'Den Film in Claude Code oder einem anderen MCP-Client machen und hier nur ansehen; Chat und andere Panels warten in der Seitenleiste'
-  fr: "Faites le film depuis Claude Code ou un autre client MCP et regardez-le ici ; le chat et les autres panneaux attendent dans la barre latérale"
+  fr: 'Faites le film depuis Claude Code ou un autre client MCP et regardez-le ici ; le chat et les autres panneaux attendent dans la barre latérale'
   pt: 'Faça o vídeo no Claude Code ou outro cliente MCP e só assista aqui; o chat e os outros painéis ficam na barra lateral'
 preset.ask_title:
   en: 'How do you want to work?'
