@@ -427,17 +427,24 @@ export function hashFile(abs: string, rel: string, cache: Record<string, Cached>
  * Throws "the cloud space is full: …" (with used, quota and need on the error) when it does not fit; a Hub from before
  * reservations answers 404 and the upload goes on as it did. */
 export async function reserveFile(project: string, f: ManifestFile): Promise<void> {
+  let res: Response;
   try {
-    await call(`/v1/projects/${encodeURIComponent(project)}/reserve`, {
+    res = await fetch(`${hubUrl()}/v1/projects/${encodeURIComponent(project)}/reserve`, {
       method: 'POST',
-      headers: { ...authed(), 'content-type': 'application/json' },
+      headers: { 'user-agent': 'moga', ...authed(), 'content-type': 'application/json' },
       body: JSON.stringify({ sha256: f.sha256, size: f.size, chunks: f.chunks }),
     });
   } catch (e) {
-    if (/^not found$/.test((e as Error).message)) return;
-    throw e;
+    throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
   }
+  if (res.ok || res.status === 404) return;
+  const b = (await res.json().catch(() => ({}))) as { error?: string; used?: number; quota?: number | null; need?: number };
+  throw Object.assign(
+    new Error(b.error ?? `the online library answered ${res.status}`),
+    res.status === 413 ? { full: { used: b.used, quota: b.quota, need: b.need } } : {},
+  );
 }
+
 /** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk). */
 export async function uploadFile(abs: string, rel: string, f: ManifestFile, o: Progress = {}): Promise<{ sent: number; bytes: number }> {
   const st = fs.statSync(abs);

@@ -22,7 +22,7 @@ const pct = (v: number) => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
 /** Over a composition or an asset: the media it uses that are not in yet. */
 export function MediaNote() {
   const w = waiting;
-  const shows = () => w().coming.length > 0 || w().failed.length > 0;
+  const shows = () => w().coming.length > 0 || w().failed.length > 0 || w().elsewhere.length > 0;
   return (
     <If when={shows()}>
       <View
@@ -30,7 +30,11 @@ export function MediaNote() {
         testID="media-note"
       >
         <View class="flex-row flex-wrap items-center gap-(--space-3)">
-          <Icon name={w().failed.length ? 'circle-exclamation-point' : 'download'} size={16} tone="on-secondary-container" />
+          <Icon
+            name={w().failed.length ? 'circle-exclamation-point' : w().elsewhere.length && !w().coming.length ? 'cloud-off' : 'download'}
+            size={16}
+            tone="on-secondary-container"
+          />
           <Text
             class="flex-1 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container"
             testID="media-note-text"
@@ -39,7 +43,9 @@ export function MediaNote() {
               ? w().failed.every((s) => s.phase === 'missing')
                 ? tr('missing.composition_note', { n: w().failed.length })
                 : tr('preview.media_failed', { n: w().failed.length })
-              : tr('preview.media_coming', { n: w().coming.length, pct: pct(w().progress) })}
+              : w().coming.length
+                ? tr('preview.media_coming', { n: w().coming.length, pct: pct(w().progress) })
+                : tr('preview.media_elsewhere', { n: w().elsewhere.length })}
           </Text>
           {/* a file that is not there and not coming: relinked or downloaded again from the list of missing files */}
           <If when={w().failed.some((s) => s.phase === 'missing')}>
@@ -61,7 +67,7 @@ export function MediaNote() {
             />
           </If>
         </View>
-        <If when={!w().failed.length}>
+        <If when={!w().failed.length && w().coming.length > 0}>
           <LinearProgress value={() => w().progress} testID="media-note-progress" />
         </If>
       </View>
@@ -76,12 +82,22 @@ export const fileWaiting = scopedComputed((): MediaState | null => {
   return s && s.phase !== 'ready' ? s : null;
 });
 
+/** Where a file only on another device is, and why (ops/media-machine.ts `elsewhere`). */
+function onlyOn(s: MediaState): string {
+  const from = s.only?.from ?? '';
+  if (s.only?.why === 'over-quota')
+    return s.only.need ? tr('preview.media_only_full_need', { from, need: size(s.only.need) }) : tr('preview.media_only_full', { from });
+  if (s.only?.why === 'paused') return tr('preview.media_only_paused', { from });
+  return tr('preview.media_only_kept', { from });
+}
+
 /** A file's own tab while it comes: its kind, name, how far it has got, or why it did not come with a retry. */
 export function MediaWait() {
   const s = () => fileWaiting()!;
   const name = () => s().path.split('/').pop() ?? s().path;
   const failed = () => s().phase === 'failed' || s().phase === 'missing';
-  const icon = () => (failed() ? 'circle-exclamation-point' : s().kind === 'video' ? 'film' : s().kind === 'audio' ? 'mic' : 'image');
+  const away = () => s().phase === 'elsewhere';
+  const icon = () => (failed() ? 'circle-exclamation-point' : away() ? 'cloud-off' : s().kind === 'video' ? 'film' : s().kind === 'audio' ? 'mic' : 'image');
   return (
     <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-wait">
       <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)">
@@ -95,13 +111,19 @@ export function MediaWait() {
             >
               {s().phase === 'missing'
                 ? tr('preview.media_missing')
-                : s().phase === 'failed'
-                  ? tr('preview.media_file_failed', { why: s().error ?? '' })
-                  : s().uploading && s().size
-                    ? tr('preview.media_file_uploading', { from: s().uploading!.from ?? '', pct: pct(s().uploading!.done / s().size) })
-                    : s().phase === 'downloading' && s().size
-                      ? tr('preview.media_file_downloading', { done: size(s().received ?? 0), size: size(s().size), pct: pct((s().received ?? 0) / s().size) })
-                      : tr('preview.media_file_coming', { size: size(s().size) })}
+                : away()
+                  ? onlyOn(s())
+                  : s().phase === 'failed'
+                    ? tr('preview.media_file_failed', { why: s().error ?? '' })
+                    : s().uploading && s().size
+                      ? tr('preview.media_file_uploading', { from: s().uploading!.from ?? '', pct: pct(s().uploading!.done / s().size) })
+                      : s().phase === 'downloading' && s().size
+                        ? tr('preview.media_file_downloading', {
+                            done: size(s().received ?? 0),
+                            size: size(s().size),
+                            pct: pct((s().received ?? 0) / s().size),
+                          })
+                        : tr('preview.media_file_coming', { size: size(s().size) })}
             </Text>
           </View>
           <If when={s().phase === 'missing'}>
@@ -111,9 +133,14 @@ export function MediaWait() {
             <Button label={tr('preview.media_retry')} variant="tonal" size="sm" onPress={() => void bring([s()])} testID="media-wait-retry" />
           </If>
         </View>
-        <If when={!failed()}>
+        <If when={!failed() && !away()}>
           <LinearProgress value={() => (s().size ? (s().uploading?.done ?? s().received ?? 0) / s().size : null)} testID="media-wait-progress" />
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('preview.media_file_then')}</Text>
+        </If>
+        <If when={away()}>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-wait-then">
+            {s().only?.why === 'over-quota' ? tr('preview.media_only_then_full') : tr('preview.media_only_then', { from: s().only?.from ?? '' })}
+          </Text>
         </If>
       </View>
     </View>
