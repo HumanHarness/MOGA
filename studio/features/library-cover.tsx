@@ -7,7 +7,7 @@ import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { base, op, fileUrl, outUrl, WEB } from '../api';
 import { mode } from '../store';
-import { later } from '../background';
+import { later, rushWhile } from '../background';
 import { here, perScope, scoped } from '../scope';
 import { iconOf, inkOf, keyOf, type Row } from './assets-library';
 import { PICTURE_RADIUS } from './library-tile';
@@ -15,6 +15,43 @@ import { PICTURE_RADIUS } from './library-tile';
 /** Frames asked for once per row and kept: its URL, '' when it has none. */
 const frames = scoped<Record<string, string>>({});
 const asked = perScope(() => new Set<string>());
+
+// ---- what a person is looking at now goes first
+/** The pictures on screen in the palette, by the key their frame is kept under (several cards may show one): they go
+ * ahead of every other piece of background work but a bake that play waits on, and start without waiting for the
+ * Studio to be quiet. */
+const soon = perScope(() => new Map<string, number>());
+/** Above a bake ahead of the playhead (5000 and less: bake-preview.ts), under one that play waits on (10000 less). */
+export const SOON = 9000;
+/** Whether a frame kept under `k` is wanted on screen now. */
+export const isSoon = (k: string) => (soon().get(k) ?? 0) > 0;
+/** Marks the frame kept under `k` as on screen until the returned function is called. */
+export function wantSoon(k: string): () => void {
+  const m = soon();
+  m.set(k, (m.get(k) ?? 0) + 1);
+  return () => {
+    const n = (m.get(k) ?? 1) - 1;
+    if (n > 0) m.set(k, n);
+    else m.delete(k);
+  };
+}
+/** A picture wanted on screen whose frame is not in yet: background work starts at once. */
+const pending = perScope(() => new Set<string>());
+rushWhile(() => [...pending()].some((k) => isSoon(k)));
+/** Asks for a frame kept under `k` when the Studio is quiet, or first and at once while it is wanted on screen. */
+export function ask(k: string, run: () => Promise<unknown>) {
+  const w = here();
+  const p = pending();
+  p.add(k);
+  later({
+    priority: () => (!w.closed && w.run(() => isSoon(k)) ? SOON : 0),
+    run: () => run().finally(() => p.delete(k)),
+  });
+}
+
+/** The key a row's frame is kept under: its picture in the Studio's own light or dark, as the preview shows it. */
+export const frameKey = (r: Row) => (r.kind === 'reference' ? keyOf(r) : `${keyOf(r)}:${mode()}`);
+
 /** A row's picture: its own file, or a frame of it (asked for the first time this is read, '' until it is in). */
 export function frameOf(r: Row): string {
   const w = here();
@@ -25,27 +62,38 @@ export function frameOf(r: Row): string {
   if (r.kind === 'reference' && WEB && !r.project) return `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}`;
   // a composition or asset in the Studio's own light or dark, as the preview shows it
   const theme = r.kind === 'reference' ? undefined : mode();
-  const k = theme ? `${keyOf(r)}:${theme}` : keyOf(r);
+  const k = frameKey(r);
   const got = frames()[k];
   if (got !== undefined || r.project || asked().has(k)) return got ?? '';
   if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference' && r.kind !== 'component') return '';
   asked().add(k);
   // rendered frames live under out/, which the server hands out as /files/
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
-  const ask = () =>
+  const run = () =>
     (r.kind === 'reference'
       ? op<{ file: string }>('reference_frame', { reference: r.name, t })
       : r.kind === 'component'
         ? // a component on its own, as its x-moga-preview shows it, cut to what it draws: the middle of three
           // frames, where an entrance has landed and an exit has not begun
-          op<{ frames: { file: string }[] }>('preview_component', { tag: r.name, theme, frames: 3, trim: true }).then((x) => x.frames[1] ?? x.frames[0])
-        : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t], cover: true }).then((x) => x[0])
+          op<{ frames: { file: string }[] }>('preview_component', {
+            tag: r.name,
+            theme,
+            frames: 3,
+            trim: true,
+          }).then((x) => x.frames[1] ?? x.frames[0])
+        : op<{ file: string }[]>('still', {
+            [r.kind]: r.name,
+            theme,
+            t: [t],
+            cover: true,
+          }).then((x) => x[0])
     )
       .then((f) => keep(f?.file))
       .catch(() => keep());
   // one at a time and only while the Studio is quiet: each frame is a whole stage loaded in the same page, and drawing
-  // them while the film played took its first seconds on an iPad from 24 to 10 frames a second
-  later({ run: ask });
+  // them while the film played took its first seconds on an iPad from 24 to 10 frames a second. One on screen in the
+  // palette goes first (ask)
+  ask(k, run);
   return '';
 }
 
