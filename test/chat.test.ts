@@ -94,6 +94,21 @@ test('extract-taste is a guide, and {skill_dir} in a skill names its own folder 
   assert.match(s.body, /## 7\. Write into MOGA/);
 });
 
+test('reelcue and filming-software are guides that run from their own folders; their companions are skills', () => {
+  const all = ctxRef.chats.skills();
+  const reelcue = all.find((x: any) => x.name === 'reelcue');
+  assert.equal(reelcue.kind, 'guide');
+  const dir = path.join(REPO, 'skills', 'reelcue');
+  assert.ok(reelcue.body.includes(`${dir}/requirements.txt`) && !reelcue.body.includes('{skill_dir}'));
+  for (const f of ['cue.py', 'arrange.py', 'video_analyzer.py', 'kit_catalog.json.gz']) assert.ok(fs.existsSync(path.join(dir, 'scripts', f)), f);
+  assert.match(reelcue.body, /## In MOGA/);
+  assert.equal(all.find((x: any) => x.name === 'filming-software').kind, 'guide');
+  for (const n of ['photographing-software', 'device-frames']) {
+    const s = all.find((x: any) => x.name === n);
+    assert.ok(s && s.kind === undefined && s.description.length > 40, n);
+  }
+});
+
 test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA', async () => {
   const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
   const r = await run('chat_send', {

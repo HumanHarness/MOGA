@@ -15,6 +15,8 @@ Sound is planned from the same timeline as the picture, never typed as a second 
 
 When the person said nothing about sound, music plus a few effects usually help; say what you chose. When they said silent, add nothing.
 
+With no song to use, or a reference whose style the music should follow, compose one: the `reelcue` guide writes an original score and effects from this cue map.
+
 ## 2. One timing source
 
 - With a song, the song decides the timing. Set the composition's `meta.bpm` to its tempo so times can be written in beats (`"4b"`); align bar one with `at` and `in`. Timing the person gives (beats, lyric times) is used as given.
