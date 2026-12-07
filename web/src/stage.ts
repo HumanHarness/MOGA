@@ -1,11 +1,12 @@
 // A stage page in the tab (DP9): the same runtime/stage.html the desktop renders with, in a same-origin iframe, fed the
 // document directly. It stands in for the Playwright page the renderer and the checks drive: evaluate a function in
-// the page, wait for one to be true, and take a picture of a frame.
+// the page, wait for one to be true, and take a picture of a frame. An iframe needs the page's document: in the engine
+// worker a stage is the page's, driven over calls (stage-remote.ts, stage-host.ts).
 import type { Project, Target } from '../../ops/project.ts';
-import { inlineMedia } from './inline.ts';
+import { stagePayload, type Stage, type StageMeta, type Theme } from './stage-doc.ts';
+import { RemoteStage } from './stage-remote.ts';
+export { inlineCode, stagePayload, type Stage, type StageMeta, type Theme } from './stage-doc.ts';
 
-export type Theme = 'light' | 'dark';
-export type StageMeta = { duration: number; fps: number; width: number; height: number };
 type StageWindow = Window & {
   /** A promise while a video layer is still loading the frame (runtime/protocol.ts). */
   renderFrameIndex(n: number): void | Promise<void>;
@@ -14,26 +15,9 @@ type StageWindow = Window & {
   mogaSettled(): Promise<void>;
 };
 
-export const STAGE_URL = new URL('stage.html', document.baseURI).href;
+const stageUrl = () => new URL('stage.html', document.baseURI).href;
 
-/** A code element's page in a document with the files it names under /media/ as data: URLs: the page is of no origin
- * (sandboxed), so the service worker that serves this origin's /media/ never sees what it asks for. */
-export function inlineCode<T>(v: T, dir: string): T {
-  if (Array.isArray(v)) return v.map((x) => inlineCode(x, dir)) as T;
-  if (!v || typeof v !== 'object') return v;
-  const o = v as { type?: unknown; props?: { html?: unknown } };
-  if (o.type === 'code' && typeof o.props?.html === 'string') return { ...o, props: { ...o.props, html: inlineMedia(o.props.html, dir) } } as T;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, inlineCode(x, dir)])) as T;
-}
-
-/** The document and tokens the stage needs for a target, the way the desktop stage server answers /api/stage. */
-export function stagePayload(project: Project, tg: Target, theme?: Theme) {
-  const doc = inlineCode(tg.asset ? project.assetDoc(tg.asset, tg.lang) : project.stageDoc(tg.composition || '', tg.lang), project.dir);
-  if (theme) doc.meta = { ...doc.meta, theme };
-  return { doc, tokens: tg.asset ? project.tokens() : project.tokensFor(tg.composition) };
-}
-
-export class StagePage {
+export class StagePage implements Stage {
   readonly frame: HTMLIFrameElement;
   readonly errors: string[] = [];
   meta: StageMeta = { duration: 0, fps: 30, width: 1920, height: 1080 };
@@ -43,15 +27,13 @@ export class StagePage {
   }
 
   /** Opens a stage off screen at the composition's size times scale, loaded with the target. */
-  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number } = {}): Promise<StagePage> {
+  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number } = {}): Promise<Stage> {
     return StagePage.show(stagePayload(project, tg, theme), o);
   }
 
   /** Opens a stage loaded with a document and its tokens (a target's, or one made on the spot). */
-  static async show(
-    payload: { doc: { meta?: { width?: number; height?: number } }; tokens: unknown },
-    { scale = 1 }: { scale?: number } = {},
-  ): Promise<StagePage> {
+  static async show(payload: { doc: { meta?: { width?: number; height?: number } }; tokens: unknown }, { scale = 1 }: { scale?: number } = {}): Promise<Stage> {
+    if (typeof document === 'undefined') return RemoteStage.show(payload, { scale });
     // laid out at full size, so text wraps and the checks measure exactly as in a render; pictures are scaled
     const w = payload.doc.meta?.width ?? 1920;
     const h = payload.doc.meta?.height ?? 1080;
@@ -74,7 +56,7 @@ export class StagePage {
     frame.setAttribute('aria-hidden', 'true');
     // the stage answers this page by this name (runtime/host.ts), not NSH's bridge in an Android web view
     frame.name = 'moga-tab-stage';
-    frame.src = STAGE_URL;
+    frame.src = stageUrl();
     const page = new StagePage(frame);
     page.scale = scale;
     const loaded = new Promise<void>((ok) => frame.addEventListener('load', () => ok(), { once: true }));
@@ -120,7 +102,12 @@ export class StagePage {
 
   /** Runs a self-contained function inside the stage page, the way Playwright's page.evaluate does. */
   async evaluate<A, R>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
-    const inPage = (this.window as unknown as { eval(s: string): (a: A) => R }).eval(`(${fn.toString()})`);
+    return this.evaluateSource(fn.toString(), arg);
+  }
+
+  /** evaluate, with the function as its source (as the engine worker sends it). */
+  async evaluateSource<A, R>(source: string, arg?: A): Promise<R> {
+    const inPage = (this.window as unknown as { eval(s: string): (a: A) => R }).eval(`(${source})`);
     return await inPage(arg as A);
   }
 
@@ -148,7 +135,11 @@ export class StagePage {
   }
 }
 
-export async function canvasPng(c: HTMLCanvasElement): Promise<Uint8Array> {
-  const blob = await new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error('could not encode PNG'))), 'image/png'));
+/** A picture of a frame as PNG bytes. */
+export async function canvasPng(c: HTMLCanvasElement | OffscreenCanvas): Promise<Uint8Array> {
+  const blob =
+    'convertToBlob' in c
+      ? await c.convertToBlob({ type: 'image/png' })
+      : await new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error('could not encode PNG'))), 'image/png'));
   return new Uint8Array(await blob.arrayBuffer());
 }

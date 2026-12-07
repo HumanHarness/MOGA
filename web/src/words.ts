@@ -13,8 +13,14 @@ const SETTINGS = 'nsh:app.moga.studio:moga.settings';
 /** The languages there are words for. */
 const LANGUAGES = Object.keys(words['web.title'] ?? { en: '' });
 
+/** The Studio's settings as the page read them, for the engine worker, which has no localStorage. */
+let given: string | null | undefined;
+export const setSettings = (v: string | null) => void (given = v);
+export const settingsText = () => (typeof localStorage === 'undefined' ? null : localStorage.getItem(SETTINGS));
+
 function chosen(): string | null {
   try {
+    if (given !== undefined) return given ? ((JSON.parse(given) as { ui?: string | null }).ui ?? null) : null;
     const v = localStorage.getItem(SETTINGS);
     return v ? ((JSON.parse(v) as { ui?: string | null }).ui ?? null) : null;
   } catch {

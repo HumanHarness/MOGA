@@ -66,11 +66,16 @@ export function Button(props: {
       style={props.disabled ? { cursor: DISABLED } : undefined}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
-      class={`flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : props.size === 'lg' ? 'h-11 px-(--space-6)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
+      class={`max-w-full min-w-0 flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : props.size === 'lg' ? 'h-11 px-(--space-6)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
-      {props.icon ? <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} /> : null}
+      {props.icon ? (
+        <View class="shrink-0">
+          <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} />
+        </View>
+      ) : null}
+      {/* a label longer than the room it has (回到 and a long project's name) ends in …, the button no wider than its row */}
       <Text
-        class={`${sm ? 'text-(length:--type-body-small) leading-(--type-body-small-line)' : 'text-(length:--type-body-medium) leading-(--type-body-medium-line)'} font-medium ${LABEL[v()]}`}
+        class={`min-w-0 shrink truncate ${sm ? 'text-(length:--type-body-small) leading-(--type-body-small-line)' : 'text-(length:--type-body-medium) leading-(--type-body-medium-line)'} font-medium ${LABEL[v()]}`}
       >
         {props.label}
       </Text>

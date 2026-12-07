@@ -108,6 +108,9 @@ export function Player(props: {
   title: string;
   ready?: boolean;
   children: JSX.Element;
+  /** In a page that scrolls (an item's or a package's own view): the frame as wide as the page, its height from its
+   * aspect, rather than the largest that fits the room. */
+  inline?: boolean;
   /** Hands the tab the body's wheel listener. */
   bodyWheel?: (wheel: ReturnType<typeof scrubbing>['aroundWheel']) => void;
   testID: string;
@@ -115,16 +118,17 @@ export function Player(props: {
   const room = signal({ width: 0, height: 0 });
   const frame = () => {
     const { width, height } = room();
+    if (props.inline) return { width: Math.floor(width), height: Math.floor(width / props.aspect) };
     const h = Math.max(0, Math.min(height, width / props.aspect));
     return { width: Math.floor(h * props.aspect), height: Math.floor(h) };
   };
   const g = scrubbing(props.time, () => frame().width);
   props.bodyWheel?.(g.aroundWheel);
   return (
-    <View class="flex-1 gap-(--space-3)">
+    <View class={props.inline ? 'gap-(--space-2)' : 'flex-1 gap-(--space-3)'}>
       <View
-        class="flex-1 items-center justify-start"
-        style={{ cursor: scrubCursor(g.held()) }}
+        class={props.inline ? 'w-full' : 'flex-1 items-center justify-start'}
+        style={{ cursor: scrubCursor(g.held()), ...(props.inline ? { aspectRatio: props.aspect } : {}) }}
         onLayout={bind((e) => room.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
         {...g.drag}
         testID={`${props.testID}-room`}
@@ -132,7 +136,8 @@ export function Player(props: {
         <View class="overflow-hidden rounded-(--radius-lg) bg-surface-container-lowest" style={frame()} testID={`${props.testID}-frame`}>
           {props.children}
           {/* over the clip or the stage's web view, so its presses and wheel come here rather than to the player inside */}
-          <View class="absolute inset-0" style={{ cursor: scrubCursor(g.held()) }} onWheel={g.frameWheel} />
+          {/* inline, in a page that scrolls: only a sideways swipe scrubs, so the wheel up and down scrolls the page */}
+          <View class="absolute inset-0" style={{ cursor: scrubCursor(g.held()) }} onWheel={props.inline ? g.aroundWheel : g.frameWheel} />
         </View>
       </View>
       <MediaBar time={props.time} title={props.title} disabled={props.ready === false} testID={props.testID} />
