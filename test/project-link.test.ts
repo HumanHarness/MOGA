@@ -43,16 +43,16 @@ test('turning sync on goes local, joining, live; a failed save leaves it local',
   const dir = tmpProject();
   assert.equal(linkState(dir), 'local');
   process.env.MOGA_HUB_URL = 'http://127.0.0.1:9';
-  await assert.rejects(run(dir, 'live_sync', { on: true }));
+  await assert.rejects(run(dir, 'live_sync', { on: true, fresh: true }));
   process.env.MOGA_HUB_URL = url;
   assert.equal(linkState(dir), 'local', 'joining went back to local');
-  await run(dir, 'live_sync', { on: true });
+  await run(dir, 'live_sync', { on: true, fresh: true });
   assert.equal(linkState(dir), 'live');
 });
 
 test('a folder told its cloud project was deleted stays left after a restart, says so once, then is local', async () => {
   const dir = tmpProject();
-  const { room } = await run(dir, 'live_sync', { on: true });
+  const { room } = await run(dir, 'live_sync', { on: true, fresh: true });
   leftCloud(dir, room);
   assert.equal(linkState(dir), 'left');
   // a restart: nothing in memory, only what the MOGA home keeps
@@ -78,7 +78,7 @@ test('a viewer whose link’s project was deleted is a project of its own', () =
 
 test('deleting from here: leaving while the Hub deletes, local after; refused, live again', async () => {
   const dir = tmpProject();
-  const { room } = await run(dir, 'live_sync', { on: true });
+  const { room } = await run(dir, 'live_sync', { on: true, fresh: true });
   await assert.rejects(
     leaveCloud(room, [dir], async () => {
       assert.equal(linkState(dir), 'leaving', 'kept as leaving while the Hub works');
@@ -94,7 +94,7 @@ test('deleting from here: leaving while the Hub deletes, local after; refused, l
 
 test('a folder cut off while leaving is live again, so deleting again carries it on', async () => {
   const dir = tmpProject();
-  const { room } = await run(dir, 'live_sync', { on: true });
+  const { room } = await run(dir, 'live_sync', { on: true, fresh: true });
   moveLink(dir, 'live', 'leaving', room);
   assert.equal(linkState(dir), 'leaving', 'a deletion may still be under way');
   const k = JSON.parse(fs.readFileSync(linksFile(), 'utf8'));
@@ -120,13 +120,13 @@ test('a turn-on that made its cloud project and failed to fill it deletes it: no
   const dir = tmpProject();
   const before = await cloudIds();
   const back = cut(/\/snapshots$/);
-  await assert.rejects(run(dir, 'live_sync', { on: true }), /offline/);
+  await assert.rejects(run(dir, 'live_sync', { on: true, fresh: true }), /offline/);
   back();
   assert.equal(linkState(dir), 'local');
   assert.deepEqual(await cloudIds(), before, 'the half-made cloud project is gone');
   assert.deepEqual(unmade(), []);
   // on again: a cloud project of its own, filled
-  await run(dir, 'live_sync', { on: true });
+  await run(dir, 'live_sync', { on: true, fresh: true });
   assert.equal(linkState(dir), 'live');
   assert.equal((await cloudIds()).length, before.length + 1);
 });
@@ -135,7 +135,7 @@ test('one the Hub cannot delete then is kept, and deleted once the Hub answers',
   const dir = tmpProject();
   const before = await cloudIds();
   const back = cut(/\/snapshots$|\/v1\/projects\/[^/]+$/);
-  await assert.rejects(run(dir, 'live_sync', { on: true }), /offline/);
+  await assert.rejects(run(dir, 'live_sync', { on: true, fresh: true }), /offline/);
   back();
   assert.equal(linkState(dir), 'local');
   assert.equal(unmade().length, 1, 'kept for later');
@@ -155,4 +155,42 @@ test('whether a project may change is said in one place: a link’s view changes
   assert.match(ro!.why, /view of a public link/);
   leftCloud(dir, 'pjviewed1111');
   assert.equal(readOnlyWhy(dir), null, 'left: a project of its own, its edits stay here');
+});
+
+test('turning on a folder whose name a cloud project of theirs has makes no second one unless asked for one', async () => {
+  const dir = tmpProject();
+  const f = path.join(dir, 'moga.json');
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), name: 'Promo' }));
+  const first = await run(dir, 'live_sync', { on: true, fresh: true });
+  // a copy of it that lost its binding (or another computer's copy): not a second "Promo"
+  const copy = tmpProject();
+  fs.writeFileSync(path.join(copy, 'moga.json'), fs.readFileSync(f));
+  const before = await cloudIds();
+  await assert.rejects(run(copy, 'live_sync', { on: true }), new RegExp(`named "Promo" already exists \\(${first.room}\\)`));
+  assert.equal(linkState(copy), 'local');
+  assert.deepEqual(await cloudIds(), before, 'nothing made');
+  // the Hub away: no list, so nothing made either
+  const back = cut(/\/v1\/me\/projects/);
+  const other = tmpProject();
+  await assert.rejects(run(other, 'live_sync', { on: true }));
+  back();
+  assert.deepEqual(await cloudIds(), before);
+  // joining it instead makes this folder that project
+  assert.equal((await run(copy, 'live_sync', { on: true, room: first.room })).room, first.room);
+});
+
+test('a cloud project opens in the folder bound to it, never in one a stale binding still names', async () => {
+  const dir = tmpProject();
+  const { room } = await run(dir, 'live_sync', { on: true, fresh: true });
+  const other = tmpProject();
+  const { room: theirs } = await run(other, 'live_sync', { on: true, fresh: true });
+  // a binding left from before (another file for the same folder, as a changed path leaves): it names `other`
+  fs.writeFileSync(
+    path.join(process.env.MOGA_HOME!, 'cloud', 'pstale00000.json'),
+    JSON.stringify({ hub: url, dir: other, project: room, base: null, baseFiles: {}, cache: {} }),
+  );
+  const { projects } = await run(dir, 'cloud_projects', { space: 'all' });
+  const dirOf = (id: string) => projects.find((p: { id: string }) => p.id === id)?.dir;
+  assert.equal(dirOf(room), dir);
+  assert.equal(dirOf(theirs), other);
 });
