@@ -93,11 +93,13 @@ export class Presence {
     }
     const before = shown(p);
     Object.assign(p, said);
+    // a file read again unchanged (another one changed) is no news: only a later report brings one back from away
+    const newer = now > p.seen;
     p.seen = Math.max(p.seen, now);
     const fresh = !!r.state && stateAt > p.at;
     if (fresh) p.at = stateAt;
     // heard again after going quiet: here, unless it says more
-    this.go(p, fresh ? r.state! : p.state === 'away' ? 'here' : p.state);
+    this.go(p, fresh ? r.state! : p.state === 'away' && newer ? 'here' : p.state);
     return shown(p) !== before;
   }
 

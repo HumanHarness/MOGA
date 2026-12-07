@@ -156,6 +156,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           if (dir === mine) res.write(`data: ${JSON.stringify({ presence })}\n\n`);
         };
         presenceEvents.on('presence', onPresence);
+        readFiles(mine);
         res.write(`data: ${JSON.stringify({ presence: participants(mine) })}\n\n`);
         // and live sync's: a chat whose reply another device is making, a media file on its way (no write seen here)
         const onHeard = (dir: string, file: string) => {

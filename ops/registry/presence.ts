@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Operation } from '../operation.ts';
 import { S } from './inputs.ts';
-import { participants, reportHere, type Report } from '../presence.ts';
+import { participants, readFiles, reportHere, type Report } from '../presence.ts';
 
 export { callStarts } from '../presence-agent.ts';
 
@@ -25,7 +25,11 @@ export const PRESENCE_OPERATIONS: Operation[] = [
     description:
       "Who is on this project on this computer now: each Studio window (a person) and each agent calling operations (a chat's agent, Claude Code or Codex through moga mcp, a moga command), with its state (here, looking, editing, away) and where it is (composition, elements, playhead). Nothing of it is in the project: it lives only while they do.",
     input: { type: 'object', properties: {} },
-    run: (ctx) => participants(ctx.project.dir),
+    run: (ctx) => {
+      // what agents in other processes said, read now: a process with no Studio open watches no files
+      readFiles(ctx.project.dir);
+      return participants(ctx.project.dir);
+    },
   },
   {
     name: 'presence_set',

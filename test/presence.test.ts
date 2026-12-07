@@ -33,12 +33,15 @@ test('a participant moves only through the table: looking, editing, back to look
   assert.match(said[0]!, /presence \(mcp-s1\): cannot go from editing to here/);
 });
 
-test('quiet for 30 s is away, mid-write too; a minute more and it is gone; heard again, it is back', () => {
+test('quiet for 30 s is away, mid-write too; a minute more and it is gone; heard again (not the same report read again), it is back', () => {
   const p = new Presence();
   p.report({ ...agent, state: 'editing' }, 0);
   p.tick(SILENT_MS - 1);
   assert.deepEqual(states(p), [['mcp-s1', 'editing']]);
   p.tick(SILENT_MS);
+  assert.deepEqual(states(p), [['mcp-s1', 'away']]);
+  // its file read again unchanged, as another file changed: still away
+  p.report({ ...agent, state: 'editing' }, 0, 0);
   assert.deepEqual(states(p), [['mcp-s1', 'away']]);
   p.report({ ...agent }, SILENT_MS + 10);
   assert.deepEqual(states(p), [['mcp-s1', 'here']]);
