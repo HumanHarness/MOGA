@@ -257,7 +257,10 @@ export function ElementList() {
                     </Press>
                     {/* the others who picked it or are changing it (presence-rows.tsx) */}
                     <If when={!r.removed && !iconsOnly() && composition()}>
-                      <RowFaces who={othersAt(composition()!, (e) => e === r.id || (r.inline && groupOf().get(e) === r.id))} testID={`element-presence-${r.id}`} />
+                      <RowFaces
+                        who={othersAt(composition()!, (e) => e === r.id || (r.inline && groupOf().get(e) === r.id))}
+                        testID={`element-presence-${r.id}`}
+                      />
                     </If>
                     {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
                     <If when={!r.inline && !r.removed && !iconsOnly()}>
