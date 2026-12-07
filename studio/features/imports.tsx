@@ -18,6 +18,7 @@ import { here, scoped, type Win } from '../scope';
 import { tellError } from '../error-notice';
 import { tell } from '../store';
 import { follows } from './download-key';
+import { moveJob, over, type JobState } from './import-job';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
 export type Imported = {
@@ -46,7 +47,8 @@ export type Job = {
   via: Via;
   bytes: number;
   done: number;
-  state: 'waiting' | 'sending' | 'downloading' | 'retrying' | 'saving' | 'done' | 'failed' | 'cancelled';
+  /** where its work is (import-job.ts JOB: each move checked) */
+  state: JobState;
   attempt?: number;
   error?: string;
   /** What it became, once in. */
@@ -105,7 +107,8 @@ const LINGER = 1500;
 
 let seq = 0;
 const newId = () => `im${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-const patch = (w: Win, id: string, p: Partial<Job>) => w.run(() => jobs.update((all) => all.map((j) => (j.id === id ? { ...j, ...p } : j))));
+const patch = (w: Win, id: string, p: Partial<Job>) =>
+  w.run(() => jobs.update((all) => all.map((j) => (j.id === id ? { ...j, ...p, ...(p.state ? { state: moveJob(j.name, j.state, p.state) } : {}) } : j))));
 const lingering = new Map<string, ReturnType<typeof setTimeout>>();
 /** Once nothing is coming in, what came in is let go a moment later (failures stay, in the library). */
 function settle(w: Win) {
@@ -152,7 +155,8 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
   patch(w, id, { error: undefined, done: 0 });
   try {
     const got = await work(p);
-    patch(w, id, { state: 'done', kind: kindOf(got) });
+    // stopped meanwhile (its work came back anyway): it stays cancelled
+    if (w.run(jobs).find((j) => j.id === id)?.state !== 'cancelled') patch(w, id, { state: 'done', kind: kindOf(got) });
     retries.delete(id);
     stops.delete(id);
     return got;
@@ -311,7 +315,9 @@ export type DownloadState = {
 const followed = new Map<string, { w: Win; id: string; download?: string }>();
 const apply = (key: string, d: DownloadState) => {
   const f = followed.get(key);
-  if (!f) return;
+  // a job that ended (done, or stopped) hears nothing more: a late event must not move it back
+  const j = f && f.w.run(jobs).find((x) => x.id === f.id);
+  if (!f || !j || over(j.state)) return;
   f.download = d.id;
   if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
   else if (d.status !== 'failed')

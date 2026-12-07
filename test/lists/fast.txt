@@ -78,6 +78,7 @@ test/hub-tags.test.ts
 test/hub-thumbs.test.ts
 test/hub-web-import.test.ts
 test/hub.test.ts
+test/import-job.test.ts
 test/import.test.ts
 test/inbox.test.ts
 test/industrial-ui.test.ts

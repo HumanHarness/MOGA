@@ -219,6 +219,8 @@ Each project folder is in one of six states (`ops/project-link.ts`, table `PROJE
 
 Whether a project may change is said in one place, `readOnlyWhy` (`ops/live-sync.ts`), which `agent/claims.ts` and every mutating operation go by: a public link's view changes nothing; a device its room made a reader takes notes only, whether it is past its plan's devices or its project belongs to an organization that may not edit now (unpaid or suspended: `devicesOf` is 0, and the room says `READ_ONLY_ORG`, not a device limit); a folder that is `local`, `leaving` or `left` may change, its edits staying on this computer. A reader edits again by itself when a device closes the project, or at the room's next look at the plan (an organization paid again).
 
+A file coming in has a machine of its own, its import job (`studio/features/import-job.ts`, table `JOB`): waiting, then sending, downloading (and retrying) or saving, then done; failed keeps it with a retry, and cancelled stops it. A job that is done or cancelled hears nothing more, so a download's late "done" or a progress tick after a stop never moves it back.
+
 Why in this order: each guard closes a case the model finds without it (`formal/delete`, `pnpm verify:delete`). Without the mark, a copy joins again after the purge and links a file after the space let go, or is still in the room when the row goes; without the turn, a message that read the project before the purge links its file after the unlink (the quota it returned is charged again, to a project nobody can delete); without the fence, a hello to the deleted project's room takes it over and fills its storage again; without the purge, the copies stay connected and the Durable Object keeps the project for good.
 
 <a id="chats"></a>
