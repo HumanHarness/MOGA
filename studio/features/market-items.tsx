@@ -23,7 +23,8 @@ import { importFromHub, importItemFromHub } from './imports';
 import { heard, sounding, toggleSound } from './listen';
 import { openMarketPreview } from './market-preview-open';
 import { filterLabel, isMediaFilter, itemLook, kindIcon, kindLabel, MEDIA_FILTERS, type ItemFilter, type MediaFilter } from './package-kinds';
-import type { HubCard, HubSort } from './online';
+import { coverOf, type HubCard, type HubSort } from './online';
+import { CardList } from './card-list';
 
 /** What a media file says about itself on the Hub (ops/media-meta.ts MediaInfo). */
 export type MediaInfo = {
@@ -50,6 +51,8 @@ export type HubItem = {
   whole?: boolean;
   media?: MediaInfo;
   previews?: Record<string, string>;
+  /** each cover 640 wide (WebP) by theme, for cards */
+  thumbs?: { light?: string; dark?: string };
   placeholders?: Record<string, string>;
   /** a sound to hear (an .m4a), a video's ten frames side by side (a JPEG), the file itself */
   audio?: string;
@@ -241,7 +244,7 @@ export function Badge(props: { text: string; testID?: string }) {
  * as the site draws an item with no cover (a skill, a rule). */
 function CoverTop(props: { i: HubItem }) {
   const i = props.i;
-  const src = i.previews?.[mode()] ?? i.previews?.light ?? '';
+  const src = coverOf(i, mode());
   const label = kindLabel(itemLook(i));
   const tint = !src && label ? LOOK[label] : undefined;
   return (
@@ -264,7 +267,7 @@ function VideoTop(props: { i: HubItem; width: number }) {
   const i = props.i;
   const frame = signal(-1);
   const box = props.width;
-  const poster = i.previews?.[mode()] ?? i.previews?.light ?? '';
+  const poster = coverOf(i, mode());
   return (
     <View
       class="overflow-hidden bg-surface-container-lowest"
@@ -451,38 +454,48 @@ export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen
   );
 }
 
-/** A grid of item cards that fits the width it has: a sound's card two to a row where pictures fit three. */
-export function ItemGrid(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen'>; items: HubItem[]; from?: boolean; testID: string }) {
-  const width = signal(0);
-  const GAP = 8;
+/** A grid of item cards that fits the width it has: a sound's card two to a row where pictures fit three. Only the
+ * cards near the screen are made; `onLoadMore` asks for the next page as the end comes near. */
+export function ItemGrid(props: {
+  m: Pick<Items, 'importing' | 'found' | 'onOpen'>;
+  items: HubItem[];
+  from?: boolean;
+  onLoadMore?: () => void;
+  testID: string;
+}) {
   const sounds = () => props.items.length > 0 && props.items.every((i) => ['music', 'sfx'].includes(itemLook(i)));
-  const min = () => (sounds() ? CARD_MIN * 1.5 : CARD_MIN);
-  const cols = () => Math.max(1, Math.floor((width() + GAP) / (min() + GAP)));
-  const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
   return (
-    <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID={props.testID}>
-      {width() ? props.items.map((i) => <ItemCard m={props.m} i={i} width={w()} from={props.from} />) : null}
-    </View>
+    <CardList
+      items={props.items}
+      keyOf={keyOf}
+      min={sounds() ? CARD_MIN * 1.5 : CARD_MIN}
+      // a sound's waveform, or a 16:9 cover; its chip and title, its words, who published it and 导入
+      height={(w) => (sounds() ? WAVE_H + 16 : Math.round(((w - 24) * 9) / 16)) + 150}
+      onLoadMore={props.onLoadMore}
+      testID={props.testID}
+      card={(i, w) => <ItemCard m={props.m} i={i()} width={w()} from={props.from} />}
+    />
   );
 }
 
 /** The items under one chip, as cards; or why there are none, or that the Hub cannot be reached. */
-export function ItemList(props: { m: Items; empty?: { title: string; body?: string } }) {
+export function ItemList(props: { m: Items; empty?: { title: string; body?: string }; onLoadMore?: () => void }) {
   const m = props.m;
   return (
     <View class="gap-(--space-2)" testID="items">
-      {m.failed() ? (
+      <If when={m.failed()}>
         <View class="items-center gap-(--space-2)">
           <Empty icon="globe" title={tr('library.online.offline_title')} body={tr('library.online.offline_body')} />
           <Button label={tr('library.online.retry')} icon="refresh-cw" variant="tonal" size="sm" onPress={() => void searchItems(m)} testID="items-retry" />
         </View>
-      ) : m.found() && !m.found()!.length ? (
-        props.empty ? (
-          <Empty icon={m.filter() === 'any' ? 'search' : kindIcon(m.filter())} title={props.empty.title} body={props.empty.body} />
-        ) : null
-      ) : (
-        <ItemGrid m={m} items={m.found() ?? []} testID="items-grid" />
-      )}
+      </If>
+      <If when={!m.failed() && !!m.found() && !m.found()!.length && !!props.empty}>
+        <Empty icon={m.filter() === 'any' ? 'search' : kindIcon(m.filter())} title={props.empty?.title ?? ''} body={props.empty?.body} />
+      </If>
+      {/* kept while pages come in, so the cards already made stay as they are */}
+      <If when={!m.failed() && !(m.found() && !m.found()!.length)}>
+        <ItemGrid m={m} items={m.found() ?? []} onLoadMore={props.onLoadMore} testID="items-grid" />
+      </If>
       {m.loadingMore() ? (
         <View class="items-center py-(--space-2)" testID="items-loading-more">
           <CircularProgress size={24} />

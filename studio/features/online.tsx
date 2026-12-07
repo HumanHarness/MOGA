@@ -24,6 +24,7 @@ import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { CardSkeleton } from '../ui/skeleton';
+import { CardList, fit } from './card-list';
 import { ask as cachedAsk, kept } from '../query';
 import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
 import { goTo } from './projects';
@@ -50,6 +51,8 @@ export type HubCard = {
   contents?: Record<string, number>;
   publisher?: { name: string; avatar?: string };
   previews: Record<string, string>;
+  /** each cover 640 wide (WebP) by theme, for cards: a list of them decodes these, not the full covers */
+  thumbs?: { light?: string; dark?: string };
   /** each cover's blurred stand-in by theme (a ThumbHash), shown until the cover has loaded */
   placeholders?: Record<string, string>;
   imported?: { tag: string; version: string };
@@ -285,10 +288,18 @@ export function CardAction(props: { o: Online; c: HubCard; mine?: boolean }) {
   );
 }
 
-/** The package's cover in the theme on screen (its blurred stand-in until it loads), or its kind's mark. */
-export function Cover(props: { c: HubCard; radius: number }) {
+/** A cover for a card, in the theme on screen: its small picture (`thumbs`, 640 wide) when the Hub has one, else the
+ * full one; the theme on screen comes first, so a dark card never shows a light cover it could avoid. */
+export function coverOf(c: { previews?: Record<string, string>; thumbs?: { light?: string; dark?: string } }, theme: string, thumb = true): string {
+  const t = thumb ? (c.thumbs as Record<string, string | undefined> | undefined) : undefined;
+  return t?.[theme] ?? c.previews?.[theme] ?? t?.light ?? c.previews?.light ?? '';
+}
+
+/** The package's cover in the theme on screen (its blurred stand-in until it loads), or its kind's mark. On a card
+ * (`thumb`) its small picture, in its page the full one. */
+export function Cover(props: { c: HubCard; radius: number; thumb?: boolean }) {
   const c = props.c;
-  const picture = computed(() => c.previews[mode()] ?? c.previews.light ?? '');
+  const picture = computed(() => coverOf(c, mode(), !!props.thumb));
   return (
     <View class="items-center justify-center overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: props.radius }}>
       {picture() ? (
@@ -355,7 +366,7 @@ export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?:
   const open = props.o.open;
   const top = (
     <>
-      <Cover c={c} radius={PICTURE_RADIUS} />
+      <Cover c={c} radius={PICTURE_RADIUS} thumb />
       <KindChips c={c} testID={`online-contents-${c.name}`} />
       <Text class="truncate text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{c.title}</Text>
     </>
@@ -516,24 +527,27 @@ export function useOnline(props: OnlineProps): Online {
   return o;
 }
 
-/** MOGA Hub's packages matching q, as the library's 在线 section shows them. */
+/** MOGA Hub's packages matching q, as the library's 在线 section shows them, the next page as its end comes near. */
 export function OnlinePane(props: OnlineProps) {
-  return <OnlineList o={useOnline(props)} />;
+  const o = useOnline(props);
+  return <OnlineList o={o} onLoadMore={() => void loadMore(o)} />;
 }
 
 /** The account bar over a list's cards, or why it is empty (as trymoga.app/market says it), or that the Hub cannot be
- * reached. `quiet`: say nothing when it is empty (a search whose items are listed below). */
-export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
+ * reached. `quiet`: say nothing when it is empty (a search whose items are listed below). The cards are made only near
+ * the screen; `onLoadMore` asks for the next page as the end comes near. */
+export function OnlineList(props: { o: Online; quiet?: () => boolean; onLoadMore?: () => void }) {
   const o = props.o;
   const { found, failed, mine } = o;
   const width = signal(0);
-  const GAP = 8;
-  const cols = () => Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP)));
-  const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
+  const at = () => fit(width(), CARD_MIN);
+  const empty = () => !!found() && !found()!.length;
   return (
     <View class="gap-(--space-2)" testID="online">
-      {failed() ? null : <AccountBar o={o} q={o.q} />}
-      {failed() ? (
+      <If when={!failed()}>
+        <AccountBar o={o} q={o.q} />
+      </If>
+      <If when={failed()}>
         <View class="items-center gap-(--space-2)">
           <Empty icon="globe" title={tr('library.online.offline_title')} body={tr('library.online.offline_body')} />
           <Button
@@ -545,8 +559,9 @@ export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
             testID="online-retry"
           />
         </View>
-      ) : found() && !found()!.length ? (
-        props.quiet?.() ? null : mine() ? (
+      </If>
+      <If when={!failed() && empty() && !props.quiet?.()}>
+        {mine() ? (
           <Empty icon="upload" title={tr('account.mine_empty_title')} body={tr('account.mine_empty_body')} />
         ) : o.favs() ? (
           <Empty icon="heart" title={tr('market.empty_mine')} />
@@ -554,17 +569,26 @@ export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
           <Empty icon="clapperboard" title={tr('market.projects_empty_title')} body={tr('market.projects_empty_body')} />
         ) : (
           <Empty icon="search" title={tr(o.sort() === 'rising' && !o.q() ? 'market.empty_rising' : 'market.empty')} />
-        )
-      ) : (
+        )}
+      </If>
+      {/* the first page on its way: two rows of cards in outline, where they will be */}
+      <If when={!failed() && found() === null}>
         <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">
-          {/* the first page on its way: two rows of cards in outline, where they will be */}
-          {width() && found() === null
-            ? Array.from({ length: cols() * 2 }, () => <CardSkeleton width={w()} testID="online-loading" />)
-            : width()
-              ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine() && !o.space()} />)
-              : null}
+          {width() ? Array.from({ length: at().cols * 2 }, () => <CardSkeleton width={at().w} testID="online-loading" />) : null}
         </View>
-      )}
+      </If>
+      <If when={!failed() && !!found()?.length}>
+        <CardList
+          items={found() ?? []}
+          keyOf={(c: HubCard) => c.name}
+          min={CARD_MIN}
+          // a 16:9 cover, its chips and title, two lines of words, who published it and its buttons
+          height={(w) => Math.round(((w - 16) * 9) / 16) + 170}
+          onLoadMore={props.onLoadMore}
+          testID="online-grid"
+          card={(c, w) => <OnlineCard o={o} c={c()} width={w()} mine={mine() && !o.space()} />}
+        />
+      </If>
       {/* the next page on its way, under the cards */}
       {o.loadingMore() ? (
         <View class="items-center py-(--space-2)" testID="online-loading-more">
