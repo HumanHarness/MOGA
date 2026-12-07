@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
-import { PACKAGE_OPERATIONS } from './registry/packages.ts';
+import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
 import { PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
@@ -3811,8 +3811,8 @@ export const ANY_PROJECT = new Set([
   ...PROJECT_OPERATIONS.map((o) => o.name),
   'indexed_folders',
   'index_folder',
-  // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)
-  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name),
+  // what MOGA keeps for the person (usage, the log, analytics, the beta), what it needs on the computer (doctor), and the account
+  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name).concat(ACCOUNT_ANYWHERE),
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
