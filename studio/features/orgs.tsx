@@ -2,8 +2,9 @@
 // where its people are managed: one's organizations (hub_orgs), making one (hub_org_create), and under the one opened its
 // members and their roles, inviting by email and taking an invitation back, removing someone, leaving, deleting. What
 // it keeps (its cloud projects and packages) shows where one's own do: the start screen and the 素材 panel.
-// What a person may do follows their role: admins and the owner invite, remove and change roles; the owner hands it
-// on and deletes it.
+// What a person may do follows their role and the organization's state (org-billing.tsx, hub/org-life.ts): admins and
+// the owner invite while it is paid, remove and change roles; the owner pays for it, hands it on and deletes it. A new
+// one waits for its owner to pay before anyone can use it.
 import { computed, signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
@@ -15,11 +16,22 @@ import { op } from '../api';
 import { ask as cachedAsk } from '../query';
 import { tell, tellError } from '../store';
 import { size } from './imports';
+import { OrgBilling, OrgStateNote, type OrgPay, type OrgState } from './org-billing';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
 export type OrgPlan = 'team' | 'enterprise';
-export type OrgCard = { id: string; name: string; role: OrgRole; seats: number; members: number; used: number; quota: number; plan: OrgPlan | null };
-export type Org = {
+export type OrgCard = {
+  id: string;
+  name: string;
+  role: OrgRole;
+  state: OrgState;
+  seats: number;
+  members: number;
+  used: number;
+  quota: number;
+  plan: OrgPlan | null;
+};
+export type Org = OrgPay & {
   id: string;
   name: string;
   owner: string;
@@ -79,20 +91,26 @@ function OrgMembers(props: { o: Org; me: string | undefined }) {
   const o = () => props.o;
   const me = () => o().members.find((m) => m.id === props.me);
   const admin = () => me()?.role === 'owner' || me()?.role === 'admin';
+  // invitations while it is paid and not behind on a charge (hub/org-life.ts ORG_ALLOWS)
+  const open = () => o().state === 'active' || o().state === 'canceling';
   const roleName = (r: OrgRole) => tr(`orgs.role_${r}`);
   return (
     <View class="gap-(--space-3) rounded-b-(--radius-lg) bg-surface-container-high p-(--space-3)" testID={`org-detail-${o().id}`}>
-      <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-        {o().plan
-          ? tr('orgs.seats_line', {
-              plan: tr(o().plan === 'enterprise' ? 'orgs.plan_enterprise' : 'orgs.plan_team'),
-              taken: o().taken,
-              seats: o().seats,
-              used: bytes(o().used),
-              quota: bytes(o().quota),
-            })
-          : tr('orgs.unpaid')}
-      </Text>
+      {o().state === 'pending' ? null : (
+        <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          {o().plan
+            ? tr('orgs.seats_line', {
+                plan: tr(o().plan === 'enterprise' ? 'orgs.plan_enterprise' : 'orgs.plan_team'),
+                taken: o().taken,
+                seats: o().seats,
+                used: bytes(o().used),
+                quota: bytes(o().quota),
+              })
+            : tr('orgs.unpaid')}
+        </Text>
+      )}
+      <OrgStateNote o={o()} />
+      {me()?.role === 'owner' ? <OrgBilling o={o()} busy={busy} act={act} done={() => void openOrg(o().id)} /> : null}
       <ListCard testID={`org-members-${o().id}`}>
         {o().members.map((m, k, all) => (
           <ListRow
@@ -161,7 +179,7 @@ function OrgMembers(props: { o: Org; me: string | undefined }) {
           />
         ))}
       </ListCard>
-      {admin() && o().plan ? (
+      {admin() && open() ? (
         <View class="flex-row items-end gap-(--space-2)">
           <View class="flex-1">
             <TextField value={email()} onChange={email.set} label={tr('orgs.invite_label')} placeholder="name@example.com" testID="org-invite-email" />
@@ -181,7 +199,7 @@ function OrgMembers(props: { o: Org; me: string | undefined }) {
           />
         </View>
       ) : null}
-      {admin() && o().plan && o().taken >= o().seats ? (
+      {admin() && open() && o().taken >= o().seats ? (
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('orgs.full', { seats: o().seats })}</Text>
       ) : null}
       <View class="flex-row justify-end gap-(--space-2)">
@@ -240,13 +258,16 @@ export function OrgsSection(props: { me: string | undefined; Row: (p: { title: s
                   count={all.length}
                   icon="users"
                   headline={c.name}
-                  supporting={tr(c.plan ? 'orgs.row' : 'orgs.row_unpaid', {
-                    role: tr(`orgs.role_${c.role}`),
-                    members: c.members,
-                    seats: c.seats,
-                    used: bytes(c.used),
-                    quota: bytes(c.quota),
-                  })}
+                  supporting={tr(
+                    c.state === 'pending' ? 'orgs.row_pending' : c.state === 'suspended' ? 'orgs.row_suspended' : c.plan ? 'orgs.row' : 'orgs.row_unpaid',
+                    {
+                      role: tr(`orgs.role_${c.role}`),
+                      members: c.members,
+                      seats: c.seats,
+                      used: bytes(c.used),
+                      quota: bytes(c.quota),
+                    },
+                  )}
                   selected={shown()?.id === c.id}
                   joined={shown()?.id === c.id}
                   fill="highest"

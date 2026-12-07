@@ -19,7 +19,7 @@ test('a new account tries Plus for 14 days, then is on Free', () => {
   // a second sign-in does not start it again
   core.answer({ op: 'login', hash: 'h2' });
   assert.equal(core.answer({ op: 'plan' }).plan!.trial, r.trial);
-  assert.deepEqual(personPlan(r, at(15)), { plan: 'free', trial: null, until: null, quota: 1 * GB, devices: 1 });
+  assert.deepEqual(personPlan(r, at(15)), { plan: 'free', state: 'free', trial: null, until: null, quota: 1 * GB, devices: 1 });
 });
 
 test('a paid plan holds until it ends; storage bought for a while stacks on it, then goes', () => {

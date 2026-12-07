@@ -65,6 +65,7 @@ test/home-account.test.ts
 test/hub-admins.test.ts
 test/hub-billing.test.ts
 test/hub-counts.test.ts
+test/hub-org-billing.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-review.test.ts
@@ -110,6 +111,7 @@ test/notes.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
 test/orchestrate.test.ts
+test/org-life.test.ts
 test/packages.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts

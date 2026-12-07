@@ -1,14 +1,13 @@
-// Waffo Pancake Test Mode personal billing (docs/decisions/hub.md#billing-test):
-//   POST /v1/billing/test/checkout   create a Waffo Test Mode checkout session for Plus, Pro or Studio (monthly/yearly,
-//                                    USD), bound server-side to the signed-in Hub user id (withTrial: false: MOGA owns
-//                                    its 14-day Plus trial). Test-only: 503 unless WAFFO_TEST_MODE is enabled.
+// Waffo Pancake Test Mode billing (docs/decisions/hub.md#billing-test, #lifecycle): its config, prices, signed calls,
+// the checkout binding, and the webhook. What may be bought, and its routes, are billing-pay.ts.
 //   POST /v1/webhooks/waffo/test     verify raw-body RSA-SHA256 signature, test environment, store, server-side order
-//                                    binding and mapped product, then apply subscription lifecycle transitions
-//                                    atomically in the user's Space Durable Object. Never mutates live/production plans.
+//                                    binding and mapped product, then apply the event atomically in the space it pays
+//                                    for: a person's subscription or prepaid period, or an organization's seats.
+//                                    Never mutates live/production plans.
 import { createHash, randomBytes, sign, verify } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
-import { planAsk, testSubAsk, type BillingInterval, type PaidPlan, type PlanRecord, type TestSubEvent } from './space.ts';
-import { whoIs } from './who.ts';
+import { orgEventAsk, prepaidAsk, testSubAsk, type BillingInterval, type PaidPlan, type PayKind, type PlanRecord, type TestSubEvent } from './space.ts';
+import { orgStateOf } from './org-life.ts';
 
 export const PERSONAL_OFFERS = {
   plus: { monthly: { usd: 6 }, yearly: { usd: 60 } },
@@ -18,7 +17,7 @@ export const PERSONAL_OFFERS = {
 
 const SKU_KEYS = ['plus_monthly', 'plus_yearly', 'pro_monthly', 'pro_yearly', 'studio_monthly', 'studio_yearly'] as const;
 type SkuKey = (typeof SKU_KEYS)[number];
-const skuKey = (plan: PaidPlan, interval: BillingInterval): SkuKey => `${plan}_${interval}`;
+export const skuKey = (plan: PaidPlan, interval: BillingInterval): SkuKey => `${plan}_${interval}`;
 const skuParts = (k: SkuKey): { plan: PaidPlan; interval: BillingInterval } => {
   const [plan, interval] = k.split('_') as [PaidPlan, BillingInterval];
   return { plan, interval };
@@ -29,6 +28,7 @@ const STORE_ID = /^STO_[A-Za-z0-9]+$/;
 const MERCHANT_ID = /^MER_[A-Za-z0-9]+$/;
 const DEFAULT_API = 'https://api.waffo.ai';
 const CREATE_SESSION_PATH = '/v1/actions/checkout/create-session';
+export const CANCEL_PATH = '/v1/actions/subscription-order/cancel-order';
 /** Retries replay the original signature header up to 31+ minutes after first delivery (Waffo webhook docs). */
 export const WEBHOOK_TOLERANCE_MS = 45 * 60 * 1000;
 
@@ -90,7 +90,32 @@ export function testAllowedFor(env: Env, userId: string): boolean {
 type ProductsConfig = {
   bySku: Record<SkuKey, string>;
   byProductId: Map<string, { plan: PaidPlan; interval: BillingInterval }>;
+  /** optional: Team seats by subscription, and one-time products for prepaid periods (WeChat Pay works only for these) */
+  extra: Partial<Record<ExtraKey, string>>;
 };
+
+/** Optional products beyond the six personal subscriptions: Team seats by the month or the year (a subscription priced
+ * per seat), and one product per plan sold once for a prepaid period (priced per month, per seat for Team). */
+const EXTRA_KEYS = ['team_monthly', 'team_yearly', 'onetime_plus', 'onetime_pro', 'onetime_studio', 'onetime_team'] as const;
+export type ExtraKey = (typeof EXTRA_KEYS)[number];
+
+/** Team's price per seat (a placeholder until MOGA sets it: docs/decisions/hub.md#lifecycle). */
+export const TEAM_OFFER = { monthly: { usd: 10 }, yearly: { usd: 100 } } as const;
+/** The prepaid periods sold once: 1, 3 or 12 months (12 at the yearly price). */
+export const PREPAID_MONTHS = [1, 3, 12] as const;
+type AnyPlan = PaidPlan | 'team';
+export const offer = (plan: AnyPlan) => (plan === 'team' ? TEAM_OFFER : PERSONAL_OFFERS[plan]);
+const cents = (usd: number) => Math.round(usd * 100) / 100;
+/** What a prepaid period costs: monthly price × months, or the yearly price for 12; × seats for Team. */
+export const prepaidUsd = (plan: AnyPlan, months: number, seats = 1) =>
+  cents((months === 12 ? offer(plan).yearly.usd : offer(plan).monthly.usd * months) * seats);
+/** What a subscription period costs: × seats for Team. */
+export const periodUsd = (plan: AnyPlan, interval: BillingInterval, seats = 1) => cents(offer(plan)[interval].usd * seats);
+/** What `usdPerMonth` more costs for the days left until `until`, at 30 days a month; at least 0.5 (a payment's floor). */
+export function prorateUsd(usdPerMonth: number, until: string, now = new Date().toISOString()) {
+  const days = Math.max(0, (Date.parse(until) - Date.parse(now)) / 86_400_000);
+  return Math.max(0.5, cents((usdPerMonth * days) / 30));
+}
 
 function parseProducts(env: Env): ProductsConfig | null {
   const raw: Partial<Record<SkuKey, string>> = {};
@@ -117,7 +142,32 @@ function parseProducts(env: Env): ProductsConfig | null {
     if (!id || !PRODUCT_ID.test(id) || byProductId.has(id)) return null;
     byProductId.set(id, skuParts(k));
   }
-  return { bySku: raw as Record<SkuKey, string>, byProductId };
+  const extra: Partial<Record<ExtraKey, string>> = {};
+  const fromJson = (() => {
+    try {
+      return env.WAFFO_TEST_PRODUCTS?.trim() ? (JSON.parse(env.WAFFO_TEST_PRODUCTS) as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  })();
+  const envOf: Record<ExtraKey, string | undefined> = {
+    team_monthly: env.WAFFO_TEST_PRODUCT_TEAM_MONTHLY,
+    team_yearly: env.WAFFO_TEST_PRODUCT_TEAM_YEARLY,
+    onetime_plus: env.WAFFO_TEST_PRODUCT_ONETIME_PLUS,
+    onetime_pro: env.WAFFO_TEST_PRODUCT_ONETIME_PRO,
+    onetime_studio: env.WAFFO_TEST_PRODUCT_ONETIME_STUDIO,
+    onetime_team: env.WAFFO_TEST_PRODUCT_ONETIME_TEAM,
+  };
+  const seen = new Set(byProductId.keys());
+  for (const k of EXTRA_KEYS) {
+    const id = (envOf[k] ?? (typeof fromJson[k] === 'string' ? (fromJson[k] as string) : '')).trim();
+    // an extra product badly set or reused is left out: what it sells is then not offered, the rest still is
+    if (id && PRODUCT_ID.test(id) && !seen.has(id)) {
+      extra[k] = id;
+      seen.add(id);
+    }
+  }
+  return { bySku: raw as Record<SkuKey, string>, byProductId, extra };
 }
 
 type WebhookConfig = {
@@ -125,7 +175,7 @@ type WebhookConfig = {
   webhookPublicKey: string;
   products: ProductsConfig;
 };
-type CheckoutConfig = WebhookConfig & {
+export type CheckoutConfig = WebhookConfig & {
   apiBase: string;
   merchantId: string;
   privateKey: string;
@@ -140,7 +190,7 @@ function webhookConfig(env: Env): WebhookConfig | null {
   return { storeId, webhookPublicKey, products };
 }
 
-function checkoutConfig(env: Env): CheckoutConfig | null {
+export function checkoutConfig(env: Env): CheckoutConfig | null {
   const wh = webhookConfig(env);
   if (!wh) return null;
   const merchantId = env.WAFFO_TEST_MERCHANT_ID?.trim() ?? '';
@@ -215,106 +265,151 @@ function normalizeTimestamp(raw: unknown): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-type CheckoutBody = { plan?: unknown; interval?: unknown; success_url?: unknown; dark_mode?: unknown; language?: unknown };
+export type CheckoutBody = {
+  plan?: unknown;
+  interval?: unknown;
+  months?: unknown;
+  success_url?: unknown;
+  dark_mode?: unknown;
+  language?: unknown;
+};
 
-async function startTestCheckout(req: Request, env: Env): Promise<Response> {
-  if (req.method !== 'POST') return fail(405, 'method not allowed');
-  const cfg = checkoutConfig(env);
-  if (!cfg || !env.SPACES) return fail(503, 'test billing is not set up on this hub');
-  const who = await whoIs(req, env);
-  if (!who) return fail(401, 'sign in first');
-  if (who.admin) return fail(403, 'test checkout is for a personal account');
-  if (!testAllowedFor(env, who.id)) return fail(403, 'test billing is not enabled for this account');
-  const user = await env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`).bind(who.id).first<{ id: string; email: string | null }>();
-  if (!user) return fail(404, 'no such account');
-  const current = await planAsk(env, who.id);
-  if (hasActiveLivePlan(current.plan)) return fail(409, 'this account already has a live plan; test checkout cannot replace it');
-
-  const body = (await req.json().catch(() => null)) as CheckoutBody | null;
-  if (!body || typeof body !== 'object') return fail(400, 'invalid JSON body');
-  const plan = body.plan;
-  const interval = body.interval;
-  if (plan !== 'plus' && plan !== 'pro' && plan !== 'studio') return fail(400, 'plan must be plus, pro or studio');
-  if (interval !== 'monthly' && interval !== 'yearly') return fail(400, 'interval must be monthly or yearly');
-
+/** The look of a checkout page, from what the person's client asked for (checked). */
+export type Look = { successUrl?: string; darkMode?: boolean; language?: string };
+export function lookOf(body: CheckoutBody): Look | { error: string } {
   let successUrl: string | undefined;
   if (body.success_url !== undefined && body.success_url !== null && body.success_url !== '') {
-    if (typeof body.success_url !== 'string') return fail(400, 'success_url must be an https:// URL');
+    if (typeof body.success_url !== 'string') return { error: 'success_url must be an https:// URL' };
     try {
       const parsed = new URL(body.success_url);
-      if (parsed.protocol !== 'https:') return fail(400, 'success_url must be an absolute https:// URL');
+      if (parsed.protocol !== 'https:') return { error: 'success_url must be an absolute https:// URL' };
       successUrl = parsed.toString();
     } catch {
-      return fail(400, 'success_url must be an absolute https:// URL');
+      return { error: 'success_url must be an absolute https:// URL' };
     }
   }
-  const darkMode = typeof body.dark_mode === 'boolean' ? body.dark_mode : undefined;
-  const language = typeof body.language === 'string' ? mapLanguage(body.language) : undefined;
-  const productId = cfg.products.bySku[skuKey(plan, interval)];
-  const externalId = `moga_test_${randomBytes(16).toString('hex')}`;
+  return {
+    ...(successUrl ? { successUrl } : {}),
+    ...(typeof body.dark_mode === 'boolean' ? { darkMode: body.dark_mode } : {}),
+    ...(typeof body.language === 'string' && mapLanguage(body.language) ? { language: mapLanguage(body.language) } : {}),
+  };
+}
 
-  // MOGA grants its own 14-day Plus trial; explicitly withhold any Pancake trial (withTrial: false).
-  const reqPayload: Record<string, unknown> = {
-    productId,
+/** Signs and sends one Waffo action with the merchant key; its `data`, or why it failed. */
+export async function waffo<T>(
+  cfg: CheckoutConfig,
+  path: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: true; data: T } | { ok: false; status: number; message: string }> {
+  const body = JSON.stringify(payload);
+  const { timestamp, signature } = signWaffoRequest('POST', path, body, cfg.privateKey);
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.apiBase}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-merchant-id': cfg.merchantId, 'x-timestamp': timestamp, 'x-signature': signature },
+      body,
+    });
+  } catch {
+    return { ok: false, status: 502, message: 'could not reach payment provider' };
+  }
+  const resp = (await res.json().catch(() => ({}))) as { data?: T; errors?: { message?: string }[] };
+  if (!res.ok || !resp.data) return { ok: false, status: res.status || 502, message: resp.errors?.[0]?.message ?? `payment provider answered ${res.status}` };
+  return { ok: true, data: resp.data };
+}
+
+/** What one checkout buys (bound server-side to who pays and what for, so a webhook can only ever apply that). */
+export type Purchase = {
+  user: string;
+  email: string | null;
+  /** the organization it pays for; null: the person's own plan */
+  org: string | null;
+  kind: PayKind;
+  plan: PaidPlan | 'team';
+  interval: BillingInterval | null;
+  months: number | null;
+  seats: number | null;
+  productId: string;
+  /** the price of the period (seats × price, months × price), sent as the price snapshot; null: the product's own */
+  amountUsd: number | null;
+  /** a change to a subscription: the order it changes, when, and what to charge now */
+  originOrderId?: string;
+  changeTiming?: 'immediate' | 'next_period';
+  changeAmountUsd?: number;
+};
+
+/** Opens a Waffo Test Mode checkout for a purchase and binds it to who pays and what for; the checkout to send them to. */
+export async function openCheckout(env: Env, cfg: CheckoutConfig, p: Purchase, look: Look): Promise<Response> {
+  const externalId = `moga_test_${randomBytes(16).toString('hex')}`;
+  const change = p.kind === 'change';
+  const payload: Record<string, unknown> = {
+    productId: p.productId,
     currency: 'USD',
-    withTrial: false,
     orderMerchantExternalId: externalId,
     metadata: {
-      moga_user_id: who.id,
-      moga_plan: plan,
-      moga_interval: interval,
-      moga_product_id: productId,
+      moga_user_id: p.user,
+      ...(p.org ? { moga_org_id: p.org } : {}),
+      moga_plan: p.plan,
+      moga_kind: p.kind,
+      ...(p.interval ? { moga_interval: p.interval } : {}),
+      ...(p.months ? { moga_months: String(p.months) } : {}),
+      ...(p.seats ? { moga_seats: String(p.seats) } : {}),
+      moga_product_id: p.productId,
       moga_store_id: cfg.storeId,
       moga_env: 'test',
     },
-    ...(user.email ? { buyerEmail: user.email } : {}),
-    ...(successUrl ? { successUrl } : {}),
-    ...(darkMode !== undefined ? { darkMode } : {}),
-    ...(language ? { language } : {}),
+    ...(p.amountUsd !== null ? { priceSnapshot: { amount: p.amountUsd.toFixed(2), taxCategory: 'saas' } } : {}),
+    ...(change
+      ? {
+          originOrderId: p.originOrderId,
+          ...(p.changeTiming ? { changeTiming: p.changeTiming } : {}),
+          ...(p.changeAmountUsd !== undefined ? { changeAmount: p.changeAmountUsd.toFixed(2) } : {}),
+        }
+      : { ...(p.kind === 'subscription' ? { withTrial: false } : {}), ...(p.email ? { buyerEmail: p.email } : {}) }),
+    ...(look.successUrl ? { successUrl: look.successUrl } : {}),
+    ...(look.darkMode !== undefined ? { darkMode: look.darkMode } : {}),
+    ...(look.language ? { language: look.language } : {}),
   };
-  const bodyStr = JSON.stringify(reqPayload);
-  const { timestamp, signature } = signWaffoRequest('POST', CREATE_SESSION_PATH, bodyStr, cfg.privateKey);
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.apiBase}${CREATE_SESSION_PATH}`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-merchant-id': cfg.merchantId,
-        'x-timestamp': timestamp,
-        'x-signature': signature,
-      },
-      body: bodyStr,
-    });
-  } catch {
-    return fail(502, 'could not reach payment provider');
-  }
-  const resp = (await res.json().catch(() => ({}))) as {
-    data?: { sessionId?: string; checkoutUrl?: string; expiresAt?: string };
-    errors?: { message?: string }[];
-  };
-  const sessionId = resp.data?.sessionId;
-  const checkoutUrl = resp.data?.checkoutUrl;
-  const expiresAt = resp.data?.expiresAt ?? null;
-  if (!res.ok || typeof sessionId !== 'string' || !sessionId || typeof checkoutUrl !== 'string' || !/^https?:\/\//.test(checkoutUrl)) {
-    return fail(502, `checkout session failed (${res.status})`);
-  }
-
+  const r = await waffo<{ sessionId?: string; checkoutUrl?: string; expiresAt?: string }>(cfg, CREATE_SESSION_PATH, payload);
+  const sessionId = r.ok ? r.data.sessionId : undefined;
+  const checkoutUrl = r.ok ? r.data.checkoutUrl : undefined;
+  if (!r.ok || typeof sessionId !== 'string' || !sessionId || typeof checkoutUrl !== 'string' || !/^https?:\/\//.test(checkoutUrl))
+    return fail(502, `checkout session failed (${r.ok ? 'no session' : r.status})`);
+  const expiresAt = r.data.expiresAt ?? null;
   const t = now();
   await env.DB.prepare(
-    `INSERT INTO billing_test_checkouts (external_id, user_id, env, store_id, plan, interval, product_id, currency, session_id, status, created_at, expires_at, updated_at)
-     VALUES (?, ?, 'test', ?, ?, ?, ?, 'USD', ?, 'pending', ?, ?, ?)`,
+    `INSERT INTO billing_test_checkouts (external_id, user_id, env, store_id, plan, interval, product_id, currency, session_id, status, created_at, expires_at, updated_at, org_id, seats, kind, months, origin_order_id)
+     VALUES (?, ?, 'test', ?, ?, ?, ?, 'USD', ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(externalId, who.id, cfg.storeId, plan, interval, productId, sessionId, t, expiresAt, t)
+    .bind(
+      externalId,
+      p.user,
+      cfg.storeId,
+      p.plan,
+      p.interval ?? 'prepaid',
+      p.productId,
+      sessionId,
+      t,
+      expiresAt,
+      t,
+      p.org,
+      p.seats,
+      p.kind,
+      p.months,
+      p.originOrderId ?? null,
+    )
     .run();
-
   return json(
     {
       mode: 'test',
-      plan,
-      interval,
+      kind: p.kind,
+      plan: p.plan,
+      interval: p.interval,
+      ...(p.months ? { months: p.months } : {}),
+      ...(p.seats ? { seats: p.seats } : {}),
+      ...(p.org ? { org: p.org } : {}),
       currency: 'USD',
-      amount: PERSONAL_OFFERS[plan][interval].usd,
+      amount: p.changeAmountUsd ?? p.amountUsd ?? (p.interval && p.plan !== 'team' ? PERSONAL_OFFERS[p.plan][p.interval].usd : null),
       checkout_id: externalId,
       session_id: sessionId,
       checkout_url: checkoutUrl,
@@ -325,7 +420,9 @@ async function startTestCheckout(req: Request, env: Env): Promise<Response> {
   );
 }
 
-const LIFECYCLE_EVENTS = new Set<TestSubEvent['eventType']>([
+/** Events that change what someone may use; every other event is recorded and acknowledged. */
+const LIFECYCLE_EVENTS = new Set<string>([
+  'order.completed',
   'subscription.activated',
   'subscription.renewed',
   'subscription.recovered',
@@ -333,29 +430,48 @@ const LIFECYCLE_EVENTS = new Set<TestSubEvent['eventType']>([
   'subscription.uncanceled',
   'subscription.past_due',
   'subscription.canceled',
+  'subscription.plan_changed',
 ]);
-const EXPECTED_ORDER_STATUS: Record<TestSubEvent['eventType'], string> = {
+const EXPECTED_ORDER_STATUS: Record<string, string> = {
   'subscription.activated': 'active',
   'subscription.renewed': 'active',
   'subscription.recovered': 'active',
   'subscription.uncanceled': 'active',
+  'subscription.plan_changed': 'active',
   'subscription.canceling': 'canceling',
   'subscription.past_due': 'past_due',
   'subscription.canceled': 'canceled',
 };
+/** Kinds paid once (order.completed) rather than by a subscription's events. */
+const ONCE = new Set<string>(['prepaid', 'upgrade', 'seats']);
 
 type CheckoutRow = {
   external_id: string;
   user_id: string;
   env: string;
   store_id: string;
-  plan: PaidPlan;
-  interval: BillingInterval;
+  plan: PaidPlan | 'team';
+  /** monthly or yearly; 'prepaid' for a checkout paid once */
+  interval: BillingInterval | 'prepaid';
   product_id: string;
   currency: string;
   order_id: string | null;
   status: string;
+  org_id: string | null;
+  seats: number | null;
+  kind: PayKind | null;
+  months: number | null;
+  origin_order_id: string | null;
 };
+
+/** Whether a checkout's product is still the one this Hub's config names for what it bought. */
+function productFits(cfg: WebhookConfig, row: CheckoutRow, kind: PayKind): boolean {
+  if (ONCE.has(kind)) return row.product_id === cfg.products.extra[`onetime_${row.plan}` as ExtraKey];
+  if (row.interval === 'prepaid') return false;
+  if (row.plan === 'team') return row.product_id === cfg.products.extra[`team_${row.interval}` as ExtraKey];
+  const mapped = cfg.products.byProductId.get(row.product_id);
+  return !!mapped && mapped.plan === row.plan && mapped.interval === row.interval;
+}
 
 type WebhookEnvelope = {
   id?: unknown;
@@ -389,7 +505,7 @@ async function recordEvent(
     .run();
 }
 
-async function receiveTestWebhook(req: Request, env: Env): Promise<Response> {
+export async function receiveTestWebhook(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'POST') return fail(405, 'method not allowed');
   const cfg = webhookConfig(env);
   if (!cfg || !env.SPACES) return fail(503, 'test billing webhook is not set up on this hub');
@@ -424,44 +540,71 @@ async function receiveTestWebhook(req: Request, env: Env): Promise<Response> {
 
   // Non-entitlement events (pure payment receipts, scheduled/failed plan changes, one-time, refunds, store events):
   // acknowledge without mutating subscription entitlements.
-  if (!LIFECYCLE_EVENTS.has(eventType as TestSubEvent['eventType'])) {
+  if (!LIFECYCLE_EVENTS.has(eventType)) {
     const orderId = typeof data.orderId === 'string' && data.orderId.trim() ? data.orderId.trim() : null;
     const externalId = typeof data.orderMerchantExternalId === 'string' && data.orderMerchantExternalId.trim() ? data.orderMerchantExternalId.trim() : null;
     await recordEvent(env, { mode: 'test', storeId: cfg.storeId, eventType, eventId, orderId, externalId, userId: null, eventAt, outcome: 'ignored' });
     return json({ ok: true, ignored: true }, 200, 'no-store');
   }
 
-  const lifecycle = eventType as TestSubEvent['eventType'];
+  const lifecycle = eventType;
   const orderId = typeof data.orderId === 'string' ? data.orderId.trim() : '';
   if (!orderId) return fail(400, 'missing orderId');
   const orderStatus = typeof data.orderStatus === 'string' ? data.orderStatus.trim() : '';
-  if (orderStatus && orderStatus !== EXPECTED_ORDER_STATUS[lifecycle]) return fail(400, 'unexpected orderStatus for event');
+  const want = EXPECTED_ORDER_STATUS[lifecycle];
+  if (orderStatus && want && orderStatus !== want) return fail(400, 'unexpected orderStatus for event');
 
   const externalId = typeof data.orderMerchantExternalId === 'string' ? data.orderMerchantExternalId.trim() : '';
   const byExternal = externalId
     ? await env.DB.prepare(`SELECT * FROM billing_test_checkouts WHERE external_id = ?`).bind(externalId).first<CheckoutRow>()
     : null;
   const byOrder = await env.DB.prepare(`SELECT * FROM billing_test_checkouts WHERE order_id = ?`).bind(orderId).first<CheckoutRow>();
-  if (byExternal && byOrder && byExternal.external_id !== byOrder.external_id) return fail(403, 'order binding conflict');
-  const binding = byExternal ?? byOrder;
+  if (byExternal && byOrder && byExternal.external_id !== byOrder.external_id && byExternal.origin_order_id !== orderId)
+    return fail(403, 'order binding conflict');
+  let binding = byExternal ?? byOrder;
+  // a plan change keeps the order it changes; its event may name that order's first checkout, so find the change
+  if (lifecycle === 'subscription.plan_changed' && binding && binding.kind !== 'change') {
+    binding = await env.DB.prepare(
+      `SELECT * FROM billing_test_checkouts WHERE kind = 'change' AND (origin_order_id = ? OR order_id = ?) AND status = 'pending' ORDER BY created_at DESC LIMIT 1`,
+    )
+      .bind(orderId, orderId)
+      .first<CheckoutRow>();
+  }
   if (!binding) return fail(403, 'order is not bound to a MOGA test checkout');
-  if (binding.order_id && binding.order_id !== orderId) return fail(403, 'order id does not match checkout binding');
+  const kind: PayKind = binding.kind ?? 'subscription';
+  const sameOrder = binding.order_id === orderId || (kind === 'change' && binding.origin_order_id === orderId);
+  if (binding.order_id && !sameOrder) return fail(403, 'order id does not match checkout binding');
   if (binding.env !== 'test' || binding.store_id !== cfg.storeId) return fail(403, 'checkout binding environment or store mismatch');
 
+  // an order paid once answers order.completed; a subscription its own events: the other kind is only a receipt
+  if (ONCE.has(kind) !== (lifecycle === 'order.completed')) {
+    await recordEvent(env, {
+      mode: 'test',
+      storeId: cfg.storeId,
+      eventType,
+      eventId,
+      orderId,
+      externalId: binding.external_id,
+      userId: binding.user_id,
+      eventAt,
+      outcome: 'ignored',
+    });
+    return json({ ok: true, ignored: true }, 200, 'no-store');
+  }
+
   // Verify the bound product is still mapped in server-side test config.
-  const mapped = cfg.products.byProductId.get(binding.product_id);
-  if (!mapped || mapped.plan !== binding.plan || mapped.interval !== binding.interval) return fail(403, 'product is not a mapped test subscription');
+  if (!productFits(cfg, binding, kind)) return fail(403, 'product is not a mapped test product');
 
   // Cross-check currency, billing period, and metadata if present.
   if (typeof data.currency === 'string' && data.currency.trim() !== 'USD') return fail(403, 'unexpected currency');
-  if (typeof data.billingPeriod === 'string' && data.billingPeriod.trim() && data.billingPeriod.trim() !== binding.interval) {
+  if (binding.interval !== 'prepaid' && typeof data.billingPeriod === 'string' && data.billingPeriod.trim() && data.billingPeriod.trim() !== binding.interval) {
     return fail(403, 'billing period does not match bound product');
   }
   const meta = data.orderMetadata && typeof data.orderMetadata === 'object' ? (data.orderMetadata as Record<string, unknown>) : null;
   if (meta) {
     if (typeof meta.moga_user_id === 'string' && meta.moga_user_id !== binding.user_id) return fail(403, 'order metadata user mismatch');
-    if (typeof meta.moga_product_id === 'string' && meta.moga_product_id !== binding.product_id) return fail(403, 'order metadata product mismatch');
     if (typeof meta.moga_env === 'string' && meta.moga_env !== 'test') return fail(403, 'order metadata environment mismatch');
+    if (binding.org_id && typeof meta.moga_org_id === 'string' && meta.moga_org_id !== binding.org_id) return fail(403, 'order metadata organization mismatch');
   }
 
   if (!testAllowedFor(env, binding.user_id)) return fail(403, 'test billing is not enabled for this account');
@@ -476,8 +619,8 @@ async function receiveTestWebhook(req: Request, env: Env): Promise<Response> {
   const canceledAt = normalizeTimestamp(data.canceledAt);
   const periodNumber = typeof data.periodNumber === 'number' && Number.isInteger(data.periodNumber) && data.periodNumber >= 0 ? data.periodNumber : null;
 
-  // Bind Waffo's orderId to our server-side checkout record on first verified delivery.
-  if (!binding.order_id) {
+  // Bind Waffo's orderId to our server-side checkout record on first verified delivery (a change keeps its origin's).
+  if (!binding.order_id && !(kind === 'change' && binding.origin_order_id === orderId)) {
     await env.DB.prepare(`UPDATE billing_test_checkouts SET order_id = ?, updated_at = ? WHERE external_id = ? AND order_id IS NULL`)
       .bind(orderId, now(), binding.external_id)
       .run();
@@ -504,30 +647,77 @@ async function receiveTestWebhook(req: Request, env: Env): Promise<Response> {
   }
 
   const dedupKey = `test:${cfg.storeId}:${lifecycle}:${eventId}`;
-  const ans = await testSubAsk(env, binding.user_id, {
-    dedupKey,
-    eventType: lifecycle,
-    storeId: cfg.storeId,
-    orderId,
-    externalId: binding.external_id,
-    productId: binding.product_id,
-    plan: binding.plan,
-    interval: binding.interval,
-    periodNumber,
-    periodStart,
-    periodEnd,
-    canceledAt,
-    eventAt,
-    now: now(),
-  });
+  let outcome: string;
+  let rowStatus: string;
+  let result: Record<string, unknown>;
+  if (binding.org_id) {
+    const ans = await orgEventAsk(env, binding.org_id, {
+      dedupKey,
+      eventType: lifecycle,
+      kind,
+      months: binding.months,
+      mode: 'test',
+      orderId,
+      externalId: binding.external_id,
+      seats: binding.seats ?? 1,
+      interval: binding.interval === 'prepaid' ? 'monthly' : binding.interval,
+      plan: 'team',
+      periodEnd,
+      eventAt,
+      now: now(),
+    });
+    outcome = ans.billingOutcome ?? 'applied';
+    const o = ans.org;
+    rowStatus = lifecycle === 'subscription.canceled' ? 'canceled' : ONCE.has(kind) ? 'paid' : (o?.sub?.status ?? binding.status);
+    result = { org: binding.org_id, state: o ? orgStateOf(o) : null, seats: o?.sub?.seats ?? null, until: o?.sub?.periodEnd ?? null };
+  } else if (ONCE.has(kind)) {
+    if (binding.plan === 'team' || (kind === 'prepaid' && !binding.months)) return fail(403, 'checkout binding is not a personal prepaid period');
+    const ans = await prepaidAsk(env, binding.user_id, {
+      dedupKey,
+      kind: kind === 'upgrade' ? 'upgrade' : 'prepaid',
+      plan: binding.plan,
+      months: binding.months ?? 0,
+      orderId,
+      now: now(),
+    });
+    outcome = ans.billingOutcome ?? 'applied';
+    rowStatus = 'paid';
+    result = { plan: ans.prepaid?.plan ?? null, until: ans.prepaid?.until ?? null };
+  } else {
+    if (binding.plan === 'team' || binding.interval === 'prepaid') return fail(403, 'checkout binding is not a personal subscription');
+    const ans = await testSubAsk(env, binding.user_id, {
+      dedupKey,
+      eventType: lifecycle as TestSubEvent['eventType'],
+      storeId: cfg.storeId,
+      orderId,
+      externalId: binding.external_id,
+      productId: binding.product_id,
+      plan: binding.plan,
+      interval: binding.interval,
+      periodNumber,
+      periodStart,
+      periodEnd,
+      canceledAt,
+      eventAt,
+      now: now(),
+    });
+    if (ans.billingOutcome === 'live_plan') return fail(409, 'test events cannot change a live plan');
+    outcome = ans.billingOutcome ?? 'applied';
+    rowStatus = lifecycle === 'subscription.canceled' ? 'canceled' : (ans.testSub?.status ?? binding.status);
+    result = { plan: ans.testSub?.plan ?? null, status: ans.testSub?.status ?? null, until: ans.testSub?.periodEnd ?? null };
+  }
 
-  if (ans.billingOutcome === 'live_plan') return fail(409, 'test events cannot change a live plan');
-
-  const outcome = ans.billingOutcome ?? 'applied';
   if (outcome === 'applied' || lifecycle === 'subscription.canceled') {
-    const rowStatus = lifecycle === 'subscription.canceled' ? 'canceled' : (ans.testSub?.status ?? binding.status);
     await env.DB.prepare(`UPDATE billing_test_checkouts SET status = ?, updated_at = ? WHERE external_id = ?`)
       .bind(rowStatus, now(), binding.external_id)
+      .run();
+  }
+  // a change applied: the order it changed now sells what the change bought, so its later renewals say so too
+  if (outcome === 'applied' && kind === 'change' && binding.origin_order_id) {
+    await env.DB.prepare(
+      `UPDATE billing_test_checkouts SET plan = ?, interval = ?, product_id = ?, seats = ?, updated_at = ? WHERE order_id = ? AND external_id != ?`,
+    )
+      .bind(binding.plan, binding.interval, binding.product_id, binding.seats, now(), binding.origin_order_id, binding.external_id)
       .run();
   }
   await recordEvent(env, {
@@ -542,23 +732,5 @@ async function receiveTestWebhook(req: Request, env: Env): Promise<Response> {
     outcome,
   });
 
-  return json(
-    {
-      ok: true,
-      outcome,
-      ...(outcome === 'duplicate' ? { duplicate: true } : {}),
-      plan: ans.testSub?.plan ?? null,
-      status: ans.testSub?.status ?? null,
-      until: ans.testSub?.periodEnd ?? null,
-    },
-    200,
-    'no-store',
-  );
-}
-
-/** Routes for Waffo Pancake Test Mode billing; null for any other request. */
-export async function billingRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
-  if (u.pathname === '/v1/billing/test/checkout') return startTestCheckout(req, env);
-  if (u.pathname === '/v1/webhooks/waffo/test') return receiveTestWebhook(req, env);
-  return null;
+  return json({ ok: true, outcome, ...(outcome === 'duplicate' ? { duplicate: true } : {}), ...result }, 200, 'no-store');
 }
