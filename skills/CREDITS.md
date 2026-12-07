@@ -13,4 +13,3 @@ The guide skills (`kind: guide`: brief, elements, depth, three-d, explainer, pro
 ## filming-software, photographing-software, device-frames
 
 `skills/filming-software/`, `skills/photographing-software/` and `skills/device-frames/` are from [ibelick/skills](https://github.com/ibelick/skills) by Julien Thibeaut (@ibelick), MIT (its licence beside each, `LICENSE`), taken at `aa3806d`. MOGA rewrote their descriptions for its agent, pointed their links at each other here, and added "In MOGA" to filming-software (one code element or `device-3d`, `look`, `render`) and a note on MOGA's elements to the other two.
-
