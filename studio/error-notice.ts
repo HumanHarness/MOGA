@@ -19,10 +19,14 @@ export type ErrorNotice = {
   at: string;
 };
 export const errorNotice = scoped<ErrorNotice | null>(null);
+/** Errors said already in other words (features/read-only.tsx: a change refused on a project this device only views),
+ * not said again as an error. */
+export const toldElsewhere: { is?: (e: Error) => boolean } = {};
 
 /** Says an error until it is closed. `err` is what was thrown (an operation's error keeps MOGA's reference), or a
  * message; without one the text is the error. */
 export function tellError(text: string, err?: unknown, details?: () => string) {
+  if (err instanceof Error && toldElsewhere.is?.(err)) return;
   const e = err instanceof Error ? (err as RefError) : new Error(err === undefined ? text : String(err));
   const ref = (e as RefError).ref ?? noteError('studio.error', e);
   errorNotice.set({ text, message: e.message, ref, details, at: new Date().toISOString() });

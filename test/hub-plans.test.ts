@@ -199,6 +199,14 @@ test('a device past the limit joins as a reader: nothing of it goes through, not
   );
   await r.webSocketMessage(tab, JSON.stringify({ t: 'ask', ask: { id: 'a1', chat: 'c', home: { id: 'mac', name: 'mac' }, input: {}, at: '' } }));
   assert.equal(said(tab).at(-1)?.code, 'read', 'a reader sends no asks');
+  // nor stops the editor's turn, nor says a turn or an ask's end (formal/access Allow)
+  for (const m of [
+    { t: 'stop', chat: 'c' },
+    { t: 'turn', chat: 'c', messages: [] },
+    { t: 'done', id: 'a0' },
+  ])
+    await r.webSocketMessage(tab, JSON.stringify(m));
+  assert.ok(!said(mac).some((m) => m.t === 'stop' || m.t === 'turn' || m.t === 'done'), "nothing of a reader's reaches the editor");
 
   // the Mac closes the project: the reader edits now
   sockets.splice(sockets.indexOf(mac), 1);
@@ -207,6 +215,56 @@ test('a device past the limit joins as a reader: nothing of it goes through, not
   assert.ok(!tab.att.read);
 });
 
+test('hellos that name no device are a device each: the second of them only views', async () => {
+  const { Room } = await import('../hub/room.ts');
+  type Sock = {
+    att: Record<string, unknown>;
+    sent: string[];
+    send(t: string): void;
+    close(): void;
+    serializeAttachment(v: unknown): void;
+    deserializeAttachment(): unknown;
+  };
+  const sock = (att: Record<string, unknown>): Sock => ({
+    att,
+    sent: [],
+    send(t) {
+      this.sent.push(t);
+    },
+    close() {},
+    serializeAttachment(v) {
+      this.att = structuredClone(v) as Record<string, unknown>;
+    },
+    deserializeAttachment() {
+      return structuredClone(this.att);
+    },
+  });
+  const sockets: Sock[] = [];
+  const kept = new Map<string, unknown>();
+  const storage = {
+    get: async (k: string) => kept.get(k),
+    list: async () => new Map(),
+    put: async (o: Record<string, unknown>) => {
+      for (const [k, v] of Object.entries(o)) kept.set(k, v);
+    },
+    delete: async () => 0,
+  };
+  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => sockets, storage } as never, { HUB_ADMIN_TOKEN: 'secret' } as never);
+  const r = room as unknown as {
+    limit(): Promise<number | null>;
+    webSocketMessage(ws: unknown, d: string): Promise<unknown>;
+    webSocketClose(ws: unknown): Promise<unknown>;
+  };
+  r.limit = async () => 1;
+  // the Hub's admin token signs both in: the limit is the test's own
+  const said = (s: Sock) => s.sent.map((t) => JSON.parse(t) as { t: string; limit?: number | null; changes?: { file: string }[]; code?: string });
+  const one = sock({ id: 'a', who: null, device: null });
+  const two = sock({ id: 'b', who: null, device: null });
+  sockets.push(one, two);
+  for (const s of [one, two]) await r.webSocketMessage(s, JSON.stringify({ t: 'hello', token: 'secret', copy: `copy-${s.att.id}`, seq: 0, keys: true }));
+  assert.deepEqual(said(one)[0], { t: 'read', limit: null }, 'the first edits');
+  assert.deepEqual(said(two)[0], { t: 'read', limit: 1 }, 'the second, naming no device either, only views');
+});
 test('an organization that may not edit makes every device a reader that says why; paid again, they edit by themselves', async () => {
   const { Room } = await import('../hub/room.ts');
   const { READ_ONLY_ORG } = await import('../core/sync-patch.ts');

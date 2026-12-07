@@ -40,6 +40,10 @@ export const fileUrl = (p: string) => `${base()}/${urlPath(p)}`;
 /** A rendered file (out/…) at its URL: the server hands out/ out at /files/. */
 export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 
+/** Told every operation's failure, with the window it was asked from (read-only.ts: a project this device only views
+ * says so once, whoever asked). */
+export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
+
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
 export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
   const t0 = Date.now();
@@ -57,6 +61,7 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
     // never reached MOGA (the server is down, the network failed) gets a reference here
     // one the caller dropped on purpose is no failure
     if (!signal?.aborted) noteError(`studio.op.${name}`, e, { ms: Date.now() - t0 });
+    if (e instanceof Error) opFailed.hear?.(e, s);
     throw e;
   }
 }
