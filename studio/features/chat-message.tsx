@@ -3,7 +3,7 @@
 import { refLook } from './labels';
 import { signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
-import { MENTIONS, renderMention } from './reply-mentions';
+import { ReplyText } from './reply-mentions';
 import { Button, Hint, IconButton } from '../ui/button';
 import { BrandIcon } from '../ui/brand';
 import { Chip } from '../ui/chip';
@@ -187,14 +187,12 @@ export function StepList(props: { m: Message; steps: Step[]; running: boolean })
         ) : step.kind === 'thinking' ? (
           <Thought text={step.text} running={props.running} />
         ) : (
-          <TextView
+          <ReplyText
             markdown={step.text}
             options={{ streaming: props.running }}
             class={`${ANSWER} text-foreground`}
             classes={MD}
             codeBlockActions={CODE_ACTIONS}
-            extensions={MENTIONS}
-            renderCustom={renderMention}
           />
         ),
       )}
@@ -278,14 +276,12 @@ export function Reply(props: { m: Message }) {
         <Text class={`${ANSWER} text-muted-foreground`}>{tr('chat.thinking')}</Text>
       </If>
       {partsOf(m).answer.map((step, k, all) => (
-        <TextView
+        <ReplyText
           markdown={step.kind === 'text' ? step.text : ''}
           options={{ streaming: m.status === 'running' && k === all.length - 1 }}
           class={`${ANSWER} text-foreground`}
           classes={MD}
           codeBlockActions={CODE_ACTIONS}
-          extensions={MENTIONS}
-          renderCustom={renderMention}
         />
       ))}
     </View>
