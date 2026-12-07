@@ -12,7 +12,7 @@
 // never holds the preview still.
 import { bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
-import { Footage } from './footage.ts';
+import { Footage, SERVED } from './footage.ts';
 import { motionLevel } from './depth.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
@@ -103,6 +103,8 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
   }
   async function look() {
     looked = Date.now();
+    // nothing is baked for a page that cannot ask for it (the web version bakes nothing)
+    if (!SERVED) return;
     const mine = gen;
     const ix = (await fetch(local('/baked/index.json'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))

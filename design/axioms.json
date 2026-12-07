@@ -113,6 +113,7 @@
         "ops/cloud-share.ts",
         "ops/cloud-sync.ts",
         "ops/live-sync.ts",
+        "ops/project-link.ts",
         "ops/live-copy.ts",
         "ops/live-link.ts",
         "ops/live-options.ts",

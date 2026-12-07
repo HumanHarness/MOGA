@@ -14,6 +14,7 @@ import { Ticks } from './playbar-ticks';
 import { KeyRow, SNAP_PX } from './param-keys';
 import { snapTo } from './params';
 import { bakedRanges, bakeView } from './bake-status';
+import { bakingRanges } from './bake-buffer';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
 import { VisibilityBadge } from './visibility';
@@ -90,6 +91,8 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           ranges={changedRanges()}
           // the baked seconds, so how far ahead the preview is ready shows as it plays
           buffered={bakedRanges(bakeView(), composition())}
+          // what a bake, then play has baked so far, growing in the accent colour until it plays (bake-buffer.ts)
+          making={bakingRanges()}
           testID="playbar"
           handleTestID="playbar-handle"
           // a layer's tab plays its element's stretch over and over: the bar glides there too

@@ -15,6 +15,7 @@ import { downloadHeard, type DownloadState } from './imports';
 import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, presence, type Participant } from './presence';
+import { heardBake, type BakeProgress } from './bake-status';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -115,9 +116,13 @@ export function followProject() {
                 .map((l) => l.slice(6))
                 .join('\n');
               if (!data) continue;
-              const e = JSON.parse(data) as { file?: string; show?: Show; download?: DownloadState; presence?: Participant[] };
+              const e = JSON.parse(data) as { file?: string; show?: Show; download?: DownloadState; presence?: Participant[]; bake?: BakeProgress };
               if (e.presence) {
                 w.run(() => presence.set(e.presence!));
+                continue;
+              }
+              if (e.bake) {
+                w.run(() => heardBake(e.bake!));
                 continue;
               }
               w.run(() =>
