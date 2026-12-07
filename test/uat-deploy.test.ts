@@ -60,9 +60,7 @@ test('web hub config defaults to prod outside UAT and refuses any prod fallback 
 
 test('setHubUrl + configureWebHub wires ops/hub-session and ops/live-sync to UAT Hub', () => {
   const prevHub = process.env.MOGA_HUB_URL;
-  const prevPh = process.env.MOGA_POSTHOG_KEY;
   const prevGlobal = (globalThis as { mogaHubUrl?: string }).mogaHubUrl;
-  delete process.env.MOGA_POSTHOG_KEY;
   try {
     const url = configureWebHub({ configuredHubUrl: UAT_HUB_URL, appEnv: 'uat', hostname: UAT_WEB_HOST });
     setHubUrl(url);
@@ -70,13 +68,10 @@ test('setHubUrl + configureWebHub wires ops/hub-session and ops/live-sync to UAT
     assert.equal(hubUrl(), UAT_HUB_URL);
     assert.equal(roomUrl('room12345678'), `${UAT_HUB_URL.replace(/^https/, 'wss')}/v1/rooms/room12345678`);
     assert.equal((globalThis as { mogaHubUrl?: string }).mogaHubUrl, UAT_HUB_URL);
-    assert.equal(process.env.MOGA_POSTHOG_KEY, '');
   } finally {
     setHubUrl(undefined);
     if (prevHub === undefined) delete process.env.MOGA_HUB_URL;
     else process.env.MOGA_HUB_URL = prevHub;
-    if (prevPh === undefined) delete process.env.MOGA_POSTHOG_KEY;
-    else process.env.MOGA_POSTHOG_KEY = prevPh;
     if (prevGlobal === undefined) delete (globalThis as { mogaHubUrl?: string }).mogaHubUrl;
     else (globalThis as { mogaHubUrl?: string }).mogaHubUrl = prevGlobal;
   }
@@ -169,7 +164,6 @@ test('web/wrangler.uat.jsonc uses uat-app.trymoga.app with workers_dev/preview_u
 
   const rendered = renderWebUatConfig(raw, { deploySha: SHA_A });
   assert.equal(rendered.vars!.MOGA_ENV, 'uat');
-  assert.equal(rendered.vars!.MOGA_HUB_URL, UAT_HUB_URL);
   assert.equal(rendered.vars!.MOGA_DEPLOY_SHA, SHA_A);
 
   assert.throws(() => renderWebUatConfig(raw, { hubUrl: PROD_HUB_URL }), /production host/);
@@ -301,7 +295,6 @@ test('Hub and Web Workers add UAT noindex/SHA headers and browser org CORS witho
     ASSETS: assets,
     BROWSER: {} as never,
     MOGA_ENV: 'uat',
-    MOGA_HUB_URL: UAT_HUB_URL,
     MOGA_DEPLOY_SHA: SHA_B,
   });
   assert.equal(uatWeb.headers.get('x-robots-tag'), 'noindex, nofollow');

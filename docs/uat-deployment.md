@@ -32,8 +32,6 @@ Restrict deployment branches on the `uat` environment to `main` only.
 | Variable | `MOGA_UAT_D1_DATABASE_ID`  | Yes (real deploys) | UUID of the pre-provisioned `moga-hub-uat` D1 database.                                                                                                                                                                                                                                   |
 | Variable | `WORKOS_STAGING_CLIENT_ID` | Yes (real deploys) | Public WorkOS **Staging** AuthKit client ID (`client_...`), mapped to `WORKOS_CLIENT_ID` on `moga-hub-uat`.                                                                                                                                                                               |
 | Variable | `WORKOS_STAGING_ADMIN_ORG` | Optional           | Public WorkOS **Staging** organization ID (`org_...`), mapped to `HUB_ADMIN_ORG` on `moga-hub-uat`. Members with the `org-moga-admin` role in this Staging org act as UAT Hub staff (including granting manual time-limited test plans via `hub_plan`). Never set to production's org ID. |
-| Variable | `MOGA_UAT_HUB_URL`         | Optional           | Overrides default `https://uat-hub.trymoga.app` if ever needed.                                                                                                                                                                                                                           |
-| Variable | `MOGA_UAT_WEB_URL`         | Optional           | Overrides default `https://uat-app.trymoga.app` if ever needed.                                                                                                                                                                                                                           |
 
 ### 2. Cloudflare Worker Secrets on `moga-hub-uat` (Kept Outside GitHub)
 
@@ -87,6 +85,8 @@ Separate from Waffo Pancake Test Mode checkout, UAT staff in `WORKOS_STAGING_ADM
 3. **Use a separate test user for Pancake Test Mode checkout:** manual plans live on the user's `PlanRecord` and take precedence over Pancake Test Mode subscriptions (`hub/billing.ts` returns `409` if a user with an active staff-set paid plan tries Test Mode checkout). Keep one test account for staff-granted `hub_plan` verification and a separate test account (without an active staff-set paid plan) for Pancake sandbox checkout.
 
 ## Deployment Workflow (`.github/workflows/deploy-uat.yml`)
+
+Studio Web builds in a job without deployment credentials. That job verifies the pinned NSH release and passes the built assets to the UAT deployment job.
 
 - **Automatic deploys:** Triggered via `workflow_run` after `moga-ci` completes with `conclusion == 'success'` on a trusted `push` to `main` (never `pull_request`, never forks). Checks out the exact `workflow_run.head_sha` that passed CI.
 - **Manual deploys:** Run **Actions → Deploy UAT → Run workflow** from branch `main`:

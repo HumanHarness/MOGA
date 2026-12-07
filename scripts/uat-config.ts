@@ -221,10 +221,10 @@ export function renderWebUatConfig(raw: WebConfig, opts: WebRenderOptions = {}):
   if (raw.keep_vars !== true) throw new Error('UAT Web config must set keep_vars: true');
   assertSingleUatCustomDomain(raw.routes, UAT_WEB_DOMAIN, 'UAT Web');
 
-  const hubUrl = assertUatUrl(opts.hubUrl?.trim() || raw.vars?.MOGA_HUB_URL || UAT_HUB_URL, 'UAT MOGA_HUB_URL');
+  const hubUrl = assertUatUrl(opts.hubUrl?.trim() || UAT_HUB_URL, 'UAT MOGA_HUB_URL');
   resolveWebHubUrl({ configuredHubUrl: hubUrl, appEnv: 'uat', hostname: UAT_WEB_HOST });
 
-  const vars: Record<string, string> = { ...raw.vars, MOGA_ENV: 'uat', MOGA_HUB_URL: hubUrl };
+  const vars: Record<string, string> = { ...raw.vars, MOGA_ENV: 'uat' };
   if (opts.deploySha) {
     if (!SHA_RE.test(opts.deploySha)) throw new Error(`Invalid deploy SHA: "${opts.deploySha}"`);
     vars.MOGA_DEPLOY_SHA = opts.deploySha.toLowerCase();

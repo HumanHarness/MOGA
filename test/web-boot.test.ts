@@ -585,12 +585,20 @@ test('a UAT web build routes sign-in and Hub operations to the UAT Hub and never
         hub: (globalThis as { mogaHubUrl?: string }).mogaHubUrl,
         signIn: await op('hub_sign_in', {}),
         search: await op('hub_search', {}),
+        analytics: await op('analytics', {}),
       };
-    })) as { hub?: string; signIn: { ok: boolean; result?: { user_code: string }; error?: string }; search: { ok: boolean; error?: string } };
+    })) as {
+      hub?: string;
+      signIn: { ok: boolean; result?: { user_code: string }; error?: string };
+      search: { ok: boolean; error?: string };
+      analytics: { ok: boolean; result?: { available: boolean } };
+    };
     assert.equal(out.hub, uatHubUrl);
     assert.ok(out.signIn.ok, out.signIn.error);
     assert.equal(out.signIn.result?.user_code, 'UAT-1234');
     assert.ok(out.search.ok, out.search.error);
+    assert.ok(out.analytics.ok);
+    assert.equal(out.analytics.result?.available, false, 'UAT Studio Web must not use production analytics');
     assert.deepEqual(prodHits, [], 'UAT Studio Web must never request production Hub');
     assert.ok(
       seen.some((r) => r.method === 'POST' && r.url === '/v1/auth/device'),

@@ -69,10 +69,7 @@ export function resolveWebHubUrl(input: WebHubConfigInput): string {
 export function configureWebHub(input: WebHubConfigInput): string {
   const url = resolveWebHubUrl(input);
   const g = globalThis as { process?: { env?: Record<string, string | undefined> }; mogaHubUrl?: string };
-  if (g.process?.env) {
-    g.process.env.MOGA_HUB_URL = url;
-    if (isUatRuntime(input) && g.process.env.MOGA_POSTHOG_KEY === undefined) g.process.env.MOGA_POSTHOG_KEY = '';
-  }
+  if (g.process?.env) g.process.env.MOGA_HUB_URL = url;
   g.mogaHubUrl = url;
   return url;
 }

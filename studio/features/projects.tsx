@@ -87,15 +87,14 @@ export function linkedPack(href: string): string | null {
   } catch {
     return null;
   }
-  const host = (globalThis as { top?: { mogaHubUrl?: string }; mogaHubUrl?: string }).top ?? (globalThis as { mogaHubUrl?: string });
-  let hubOrigin = '';
-  if (host.mogaHubUrl) {
-    try {
-      hubOrigin = new URL(host.mogaHubUrl).origin;
-    } catch {
-      /* ignore invalid hub URL */
-    }
+  const host = globalThis as { top?: { mogaHubUrl?: string }; mogaHubUrl?: string };
+  let hubUrl = host.mogaHubUrl;
+  try {
+    hubUrl = host.top?.mogaHubUrl ?? hubUrl;
+  } catch {
+    // An embedded Studio cannot read a cross-origin parent.
   }
+  const hubOrigin = URL.canParse(hubUrl ?? '') ? new URL(hubUrl!).origin : '';
   const ours =
     u.origin === new URL(href).origin || (!!hubOrigin && u.origin === hubOrigin) || (u.protocol === 'https:' && /(^|\.)trymoga\.app$/.test(u.hostname));
   return ours ? u.href : null;

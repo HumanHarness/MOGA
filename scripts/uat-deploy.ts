@@ -54,15 +54,24 @@ function gitOk(args: string[]): boolean {
 }
 
 async function fetchLiveUatSha(hubUrl: string): Promise<string | null> {
-  try {
-    const res = await fetch(`${hubUrl}/`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return null;
-    const body = (await res.json().catch(() => null)) as { env?: unknown; sha?: unknown } | null;
-    if (body?.env !== 'uat' || typeof body.sha !== 'string') return null;
-    return /^[0-9a-f]{40}$/i.test(body.sha) ? body.sha.toLowerCase() : null;
-  } catch {
-    return null;
-  }
+  let sha: string | null = null;
+  await fetchWithRetry(
+    `${hubUrl}/`,
+    { headers: { accept: 'application/json' } },
+    (res, text) => {
+      if (res.status !== 200) return `unable to read deployed UAT Hub version (HTTP ${res.status})`;
+      const body = JSON.parse(text) as { name?: unknown; api?: unknown; env?: unknown; sha?: unknown };
+      if (body.name !== 'MOGA Hub' || body.api !== '/v1/packages') return 'unexpected Hub identity';
+      if (body.env === undefined && body.sha === undefined) return null;
+      if (body.env !== 'uat' || typeof body.sha !== 'string' || !/^[0-9a-f]{40}$/i.test(body.sha)) {
+        return 'invalid UAT Hub deployment metadata';
+      }
+      sha = body.sha.toLowerCase();
+      return null;
+    },
+    3,
+  );
+  return sha;
 }
 
 async function webHasDeployedSha(webUrl: string, targetSha: string): Promise<boolean> {
@@ -87,6 +96,7 @@ async function cmdCheckStale(opts: {
   if (!/^[0-9a-f]{40}$/i.test(opts.targetSha)) throw new Error(`--target-sha must be a 40-char commit SHA (got "${opts.targetSha}")`);
   const liveSha = await fetchLiveUatSha(hubUrl);
   const liveInGit = !!liveSha && gitOk(['cat-file', '-e', `${liveSha}^{commit}`]);
+  if (liveSha && !liveInGit && !opts.allowRollback) throw new Error(`The deployed UAT commit ${liveSha} is not in this checkout; refusing to replace it.`);
   const isTargetAncestorOfLive = liveInGit && gitOk(['merge-base', '--is-ancestor', opts.targetSha, liveSha!]);
   const webIsCurrent = opts.skipWeb || (liveSha === opts.targetSha && opts.trigger === 'workflow_run' && (await webHasDeployedSha(webUrl, opts.targetSha)));
   const decision = decideDeployOrder({

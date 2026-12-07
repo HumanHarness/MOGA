@@ -21,6 +21,5 @@
   "keep_vars": true,
   "vars": {
     "MOGA_ENV": "uat",
-    "MOGA_HUB_URL": "https://uat-hub.trymoga.app",
   },
 }

@@ -125,7 +125,6 @@ type Env = {
   ASSETS: { fetch(req: Request): Promise<Response> };
   BROWSER: BrowserWorker;
   MOGA_ENV?: string;
-  MOGA_HUB_URL?: string;
   MOGA_DEPLOY_SHA?: string;
 };
 export default {

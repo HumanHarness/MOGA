@@ -44,6 +44,10 @@ on:
 permissions:
   contents: read
 
+env:
+  MOGA_UAT_HUB_URL: https://uat-hub.trymoga.app
+  MOGA_UAT_WEB_URL: https://uat-app.trymoga.app
+
 jobs:
   plan:
     if: >-
@@ -62,7 +66,7 @@ jobs:
       dry_run: ${{ steps.resolve.outputs.dry_run }}
       allow_rollback: ${{ steps.resolve.outputs.allow_rollback }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
@@ -100,8 +104,46 @@ jobs:
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
           echo "allow_rollback=$ALLOW_ROLLBACK" >> "$GITHUB_OUTPUT"
 
-  deploy:
+  build-web:
     needs: plan
+    if: needs.plan.outputs.skip_web != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.target_sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install verified NSH release
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
+          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz -o "$archive"
+          printf '%s  %s\n' 3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - name: Build UAT Studio Web
+        run: node scripts/uat-deploy.ts build-web --hub-url "$MOGA_UAT_HUB_URL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: uat-studio-web
+          path: web/dist/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  deploy:
+    needs: [plan, build-web]
+    if: >-
+      always() && needs.plan.result == 'success' &&
+      (needs.build-web.result == 'success' ||
+       (needs.plan.outputs.skip_web == 'true' && needs.build-web.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
@@ -109,17 +151,15 @@ jobs:
       cancel-in-progress: false
     environment:
       name: uat
-      url: ${{ vars.MOGA_UAT_WEB_URL || 'https://uat-app.trymoga.app' }}
+      url: https://uat-app.trymoga.app
     env:
       TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
       TRIGGER: ${{ needs.plan.outputs.trigger }}
       SKIP_WEB: ${{ needs.plan.outputs.skip_web }}
       DRY_RUN: ${{ needs.plan.outputs.dry_run }}
       ALLOW_ROLLBACK: ${{ needs.plan.outputs.allow_rollback }}
-      MOGA_UAT_HUB_URL: ${{ vars.MOGA_UAT_HUB_URL || 'https://uat-hub.trymoga.app' }}
-      MOGA_UAT_WEB_URL: ${{ vars.MOGA_UAT_WEB_URL || 'https://uat-app.trymoga.app' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
@@ -132,8 +172,8 @@ jobs:
             exit 1
           }
           git checkout --detach "$TARGET_SHA"
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -141,6 +181,7 @@ jobs:
 
       - name: Guard against delayed stale runs rolling back UAT
         id: stale
+        if: env.DRY_RUN != 'true'
         run: |
           set -euo pipefail
           ARGS=(check-stale --target-sha "$TARGET_SHA" --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --trigger "$TRIGGER")
@@ -149,7 +190,7 @@ jobs:
           node scripts/uat-deploy.ts "${ARGS[@]}"
 
       - name: Validate UAT Hub config and dry-run bundle
-        if: steps.stale.outputs.should_deploy == 'true'
+        if: env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true'
         env:
           MOGA_UAT_D1_DATABASE_ID: ${{ vars.MOGA_UAT_D1_DATABASE_ID }}
           WORKOS_STAGING_CLIENT_ID: ${{ vars.WORKOS_STAGING_CLIENT_ID }}
@@ -159,19 +200,15 @@ jobs:
           node scripts/uat-deploy.ts migrate-hub --dry-run
           node scripts/uat-deploy.ts deploy-hub --dry-run --sha "$TARGET_SHA"
 
-      - name: Install NSH (packages Studio Web)
-        if: steps.stale.outputs.should_deploy == 'true' && env.SKIP_WEB != 'true'
-        run: |
-          set -euo pipefail
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: (env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true') && env.SKIP_WEB != 'true'
+        with:
+          name: uat-studio-web
+          path: web/dist/
 
-      - name: Build UAT Studio Web and dry-run bundle
-        if: steps.stale.outputs.should_deploy == 'true' && env.SKIP_WEB != 'true'
-        run: |
-          set -euo pipefail
-          node scripts/uat-deploy.ts build-web --hub-url "$MOGA_UAT_HUB_URL"
-          node scripts/uat-deploy.ts deploy-web --dry-run --hub-url "$MOGA_UAT_HUB_URL" --sha "$TARGET_SHA"
+      - name: Validate and dry-run UAT Studio Web bundle
+        if: (env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true') && env.SKIP_WEB != 'true'
+        run: node scripts/uat-deploy.ts deploy-web --dry-run --hub-url "$MOGA_UAT_HUB_URL" --sha "$TARGET_SHA"
 
       - name: Apply D1 migrations to UAT Hub (moga-hub-uat only)
         if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
