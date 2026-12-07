@@ -3,13 +3,14 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
+import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
 import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
+import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { op, WEB } from '../api';
@@ -38,7 +39,7 @@ import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
-import { ARROW, scrubCursor } from '../ui/cursors';
+import { scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
@@ -172,7 +173,7 @@ function hover(at: { x: number; y: number }, k: number) {
  * picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component alone instead, and
  * again the one beneath it.
  */
-function Canvas(props: { width: number; height: number; onDown?: () => void }) {
+function Canvas(props: { width: number; height: number; onDown?: () => void; zoom?: FrameZoom }) {
   const w = here();
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
@@ -275,11 +276,15 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
       <View
         class="absolute inset-0"
-        onMouseMove={bind((e) => !from() && hover(e.position, k()))}
+        // a middle-button drag moves a zoomed-in picture, wherever on the frame it starts (preview-zoom.tsx)
+        onMouseMove={bind((e) => props.zoom?.middle(e) || (!from() && hover(e.position, k())))}
         onMouseLeave={() => hovered.set(null)}
+        onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
         // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
         // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
         onWheel={bind((e) => {
+          // a pinch's Ctrl/⌘ wheel zooms; zoomed in, two fingers move the picture (preview-view.ts)
+          if (props.zoom?.wheel(e)) return;
           const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
           if (t === null) return;
           playing.set(false);
@@ -627,19 +632,17 @@ export function PreviewPane() {
   const restRoom = signal(0);
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
-  const size = computed(() => {
-    const w = timeline()?.width ?? 16,
-      h = timeline()?.height ?? 9;
-    const k = Math.max(0, Math.min(room().width / w, room().height / h));
-    return { width: Math.floor(w * k), height: Math.floor(h * k) };
-  });
+  // zoomed in, the frame grows past its box up to the whole room and is cut to it (preview-zoom.tsx)
+  const zoom = previewZoom(room, () => comparing() || !showing());
+  const shown = zoom.shown;
+  const bodyWheel = aroundWheel(() => frameWidth(), showing);
   const d = computed(() => duration() || 1);
   // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
   // off the button or field that had it (a header's menu button, the composer), so the keys are the preview's: Space
   // plays, as in an editor, even after Tab had focused a control
   let keys: ViewRef | undefined;
   const takeKeys = () => keys?.focus();
-  const frameWidth = () => (comparing() ? compareFrame(room()).width : size().width);
+  const frameWidth = () => (comparing() ? compareFrame(room()).width : shown().mask.width);
   const around = dragTime(frameWidth, () => showing(), takeKeys);
   return (
     <Panel id={PREVIEW} testID="panel-preview">
@@ -654,8 +657,8 @@ export function PreviewPane() {
             when={!still() && !fileWaiting()}
             else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
           >
-            {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts) */}
-            <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1" onWheel={aroundWheel(frameWidth, showing)}>
+            {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts); a pinch zooms, Space the hand */}
+            <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1" {...zoom.body(bind((e: WheelEvent) => bodyWheel(e)))}>
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel), and a tap plays or pauses, around compare mode's frames too; a frame keeps its presses */}
               <View
@@ -668,7 +671,7 @@ export function PreviewPane() {
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <View style={{ width: size().width, height: size().height, cursor: ARROW }} onStartShouldSetResponder={() => true}>
+                    <ZoomedFrame zoom={zoom}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
                           <StageView />
@@ -678,17 +681,17 @@ export function PreviewPane() {
                         <If when={ready()}>
                           <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
                         </If>
-                        <PickedRegion width={size().width} />
+                        <PickedRegion width={shown().image.width} />
                       </View>
-                      <Canvas width={size().width} height={size().height} onDown={takeKeys} />
-                      <Outlines width={size().width} />
-                      <CropFrame k={size().width / (timeline()?.width ?? 1920)} />
+                      <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
+                      <Outlines width={shown().image.width} />
+                      <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
                       {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
                       <If when={!ready()}>
                         <StageSkeleton />
                       </If>
-                    </View>
+                    </ZoomedFrame>
                   </If>
                 </If>
                 {/* what was said, opened from its icon on the play bar (or its row in 历史): its thread, over the frame's foot */}

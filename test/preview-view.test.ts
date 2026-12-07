@@ -1,0 +1,75 @@
+// The preview's zoom: which wheel zooms, which pans, and which is left to the time rules (wheel-scrub.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { frame, panBy, previewWheel, stepZoom, zoomAt, WHOLE } from '../studio/features/preview-view.ts';
+
+const wheel = (x: number, y: number, mode: 'points' | 'lines' = 'points', mods: Record<string, boolean> = {}) => ({
+  delta: { x, y },
+  deltaMode: mode,
+  modifiers: { shift: false, alt: false, ...mods },
+});
+
+test('Ctrl or ⌘ with a wheel or two fingers zooms, in toward the fingers moving up', () => {
+  const pinch = previewWheel(wheel(0, -10, 'points', { control: true }), false);
+  assert.ok(pinch && 'zoom' in pinch && pinch.zoom > 1);
+  const notch = previewWheel(wheel(0, 3, 'lines', { platform: true }), true);
+  assert.ok(notch && 'zoom' in notch && notch.zoom < 1);
+  // a mouse notch is about 1.2×
+  const one = previewWheel(wheel(0, -3, 'lines', { control: true }), false) as {
+    zoom: number;
+  };
+  assert.ok(one.zoom > 1.15 && one.zoom < 1.25);
+});
+
+test('zoomed in, two fingers move the picture with them; at 1× they are left to time', () => {
+  assert.deepEqual(previewWheel(wheel(30, -12), true), {
+    pan: { x: -30, y: 12 },
+  });
+  assert.equal(previewWheel(wheel(30, 0), false), null);
+});
+
+test('a mouse wheel and Shift + wheel stay with time at any zoom', () => {
+  assert.equal(previewWheel(wheel(0, 3, 'lines'), true), null);
+  assert.equal(previewWheel(wheel(0, 20, 'points', { shift: true }), true), null);
+});
+
+const body = { width: 1000, height: 700 };
+const film = { width: 1920, height: 1080 };
+// the film point under a body point
+const under = (v: Parameters<typeof frame>[2], at: { x: number; y: number }) => {
+  const f = frame(body, film, v);
+  return [(at.x - f.mask.left - f.image.x) / f.image.width, (at.y - f.mask.top - f.image.y) / f.image.height];
+};
+
+test('at 1× the frame fits the body as before and nothing pans', () => {
+  const f = frame(body, film, WHOLE);
+  assert.deepEqual(f.mask, { left: 0, top: 0, width: 1000, height: 562 });
+  assert.equal(f.pannable, false);
+  assert.deepEqual(panBy(body, film, WHOLE, 40, 40), WHOLE);
+});
+
+test('a zoom about the pointer keeps the film point under it, as the frame grows to the whole body', () => {
+  const at = { x: 700, y: 200 };
+  const before = under(WHOLE, at);
+  const v = zoomAt(body, film, WHOLE, 3, at);
+  assert.deepEqual(frame(body, film, v).mask, {
+    left: 0,
+    top: 0,
+    width: 1000,
+    height: 700,
+  });
+  const after = under(v, at);
+  assert.ok(Math.abs(before[0]! - after[0]!) < 1e-9 && Math.abs(before[1]! - after[1]!) < 1e-9, `${before} vs ${after}`);
+  // and back out to 1× the frame is whole again
+  assert.deepEqual(zoomAt(body, film, v, 1, at), WHOLE);
+});
+
+test('the picture always covers what shows: a pan past its edge stops there', () => {
+  const v = panBy(body, film, { zoom: 2, centre: { x: 0.5, y: 0.5 } }, 99999, 0);
+  const f = frame(body, film, v);
+  assert.equal(f.image.x, 0);
+  assert.ok(f.image.x + f.image.width >= f.mask.width);
+  assert.equal(stepZoom(1, 1), 1.5);
+  assert.equal(stepZoom(8, 1), 8);
+  assert.equal(stepZoom(1.2, -1), 1);
+});

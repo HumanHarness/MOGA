@@ -37,6 +37,8 @@ A button a click focused does not keep Space: after a header's menu closes (the 
 
 A press on the preview (the frame, the empty space around it, the play bar) moves the keyboard focus to the preview itself, off the field or the button Tab had reached, so Space plays there too.
 
+Over a zoomed-in preview, Space is the hand, as in Figma: held, a drag anywhere on the frame moves the picture and picks nothing; a tap that moved nothing still plays or pauses, when it is let go. At 1× there is nothing to move and Space plays at once. A second press puts down a hand whose release was not heard (the focus moved away). `spaceOverPreview` and `spaceUp` in `studio/features/preview-zoom.tsx`.
+
 Enforced by: the play action's `overClicked` in `studio/shortcuts.ts`, bound with NSH's `keymap.bind(…, { overFocused: 'pointer' })` (one rule for every button, not one per trigger); the preview's focusable body in `studio/features/preview.tsx`, focused by `takeKeys` from the frame's, the empty space's and the play bar's press. `studio/test/space-play.test.tsx` (web target) and `space-play-around.test.tsx` (headless, a click at a point) hold each case.
 
 ## 3. Follow mode: the preview follows the agent, and the person wins

@@ -20,6 +20,7 @@ import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
+import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
@@ -128,8 +129,8 @@ export const ACTIONS: Action[] = [
     },
     keys: 'space',
     overClicked: true,
-    // over the curve area Space takes the hand there instead (curve-tools.tsx)
-    run: () => spaceOverCurve() || playing.set(!playing()),
+    // over the curve area, or a zoomed-in preview, Space takes the hand there instead (curve-tools.tsx, preview-zoom.tsx)
+    run: () => spaceOverCurve() || spaceOverPreview() || playing.set(!playing()),
   },
   {
     id: 'prev-frame',
