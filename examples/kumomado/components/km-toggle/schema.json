@@ -1,0 +1,13 @@
+{
+  "title": "使用我的网络 switches",
+  "description": "A settings card with one row per cloud browser; each switch turns on in turn (from at, gap apart) and its line changes from the data centre's IP to the phone's own. The card fills its box.",
+  "properties": {
+    "title": { "type": "string", "default": "使用我的网络", "x-m3e-text": true },
+    "rows": { "type": "array", "items": { "type": "string" }, "default": ["Claude Code", "Codex", "云浏览器"], "x-m3e-text": true },
+    "at": { "type": "number", "default": 0.8 },
+    "gap": { "type": "number", "default": 0.45 },
+    "off": { "type": "string", "default": "数据中心 IP", "x-m3e-text": true },
+    "on": { "type": "string", "default": "你的 iPhone · 你的 IP", "x-m3e-text": true }
+  },
+  "x-moga-preview": { "dur": 3 }
+}

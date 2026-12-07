@@ -1,0 +1,19 @@
+{
+  "title": "Scattered agent browsers",
+  "description": "Each Agent's own cloud browser as a small window stuck on a sign-in page, marked 已登出; they pop in one after another, float, and can fly together into the middle (gather) or all turn 已登录 (signedAt). Lay it over the whole frame.",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "One per window: agent|title",
+      "default": ["Claude Code|登录 GitHub", "Codex|登录 Stripe", "Muse|登录 X", "Grok|登录 Notion", "你的助手|登录 Google"],
+      "x-m3e-text": true
+    },
+    "at": { "type": "number", "default": 0.3 },
+    "stagger": { "type": "number", "default": 0.25 },
+    "gather": { "type": "number", "description": "Seconds they fly into the middle (-1: never)", "default": -1 },
+    "signedAt": { "type": "number", "description": "Seconds they all turn 已登录 (-1: never)", "default": -1 },
+    "scale": { "type": "number", "default": 1.2 }
+  },
+  "x-moga-preview": { "dur": 3 }
+}

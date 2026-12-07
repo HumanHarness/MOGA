@@ -1,0 +1,11 @@
+{
+  "title": "Feature list",
+  "description": "A short list on the left of the frame, the feature being shown bright and the rest faint; keyframe attr:active to walk down it. The list is centred in its box vertically, left-aligned.",
+  "properties": {
+    "items": { "type": "array", "items": { "type": "string" }, "default": ["为指尖而生。", "从密码填充。", "使用我的网络。"], "x-m3e-text": true },
+    "active": { "type": "number", "default": 0, "minimum": 0, "x-m3e-animatable": true },
+    "size": { "type": "number", "default": 64, "minimum": 24 },
+    "kicker": { "type": "string", "default": "", "x-m3e-text": true }
+  },
+  "x-moga-preview": { "dur": 2 }
+}

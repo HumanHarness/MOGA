@@ -1,0 +1,15 @@
+{
+  "title": "Logo and name",
+  "description": "The kumomado mark pops in, its name types itself beside it after a purple caret, and an optional line rises in under them. Lay it over a box wide enough for both; they stay centred.",
+  "properties": {
+    "name": { "type": "string", "default": "Kumomado", "x-m3e-text": true },
+    "size": { "type": "number", "description": "The mark's size in px", "default": 140, "minimum": 24 },
+    "at": { "type": "number", "default": 0.2 },
+    "nameAt": { "type": "number", "default": 1.0 },
+    "cps": { "type": "number", "default": 12 },
+    "caretTo": { "type": "number", "default": 999 },
+    "sub": { "type": "string", "default": "", "x-m3e-text": true },
+    "subAt": { "type": "number", "default": 2.2 }
+  },
+  "x-moga-preview": { "attrs": { "sub": "免费试用，然后买断。" }, "dur": 3.5 }
+}

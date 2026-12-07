@@ -1,0 +1,12 @@
+{
+  "title": "Purple glow",
+  "description": "kumomado.com's purple light rising from the bottom of the frame: soft blobs drifting slowly. Lay it over the whole frame, under everything; keyframe amount to bring it in or out.",
+  "properties": {
+    "amount": { "type": "number", "default": 1, "minimum": 0, "maximum": 1.5, "x-m3e-animatable": true },
+    "color": { "type": "string", "default": "#6d47fe" },
+    "color2": { "type": "string", "default": "#9b82ff" },
+    "x": { "type": "number", "description": "Where its centre is, as a share of the width", "default": 0.5 },
+    "y": { "type": "number", "description": "Where its centre is, as a share of the height (1: the bottom edge)", "default": 1.05 }
+  },
+  "x-moga-preview": { "dur": 3 }
+}

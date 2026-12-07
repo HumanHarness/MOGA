@@ -4,1141 +4,394 @@
     "title": "云窗 Kumomado 发布片",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
-    "duration": 52.5,
-    "theme": "light",
-    "background": "{km.color.ground}",
-    "bpm": 96
+    "fps": 60,
+    "duration": 43.0,
+    "theme": "dark",
+    "background": "{km.color.ground}"
   },
   "elements": [
     {
-      "id": "glow-blue",
-      "type": "shape",
-      "bleed": true,
-      "props": {
-        "x": 260,
-        "y": 1180,
-        "w": 1300,
-        "h": 909.9999999999999,
-        "radius": 650,
-        "fill": "{km.color.glow-blue}",
-        "opacity": 0.55,
-        "blur": 180
-      },
-      "anim": [
-        {
-          "prop": "x",
-          "to": 420,
-          "at": "0f",
-          "dur": 52.5,
-          "ease": {
-            "bezier": [0.45, 0, 0.55, 1],
-            "dur": 52.5
-          }
-        }
-      ],
-      "allow": {
-        "overlap": "the ground glow lies under everything"
-      }
-    },
-    {
-      "id": "glow-violet",
-      "type": "shape",
-      "bleed": true,
-      "props": {
-        "x": 1680,
-        "y": 1150,
-        "w": 1300,
-        "h": 909.9999999999999,
-        "radius": 650,
-        "fill": "{km.color.glow-violet}",
-        "opacity": 0.55,
-        "blur": 180
-      },
-      "anim": [
-        {
-          "prop": "x",
-          "to": 1500,
-          "at": "0f",
-          "dur": 52.5,
-          "ease": {
-            "bezier": [0.45, 0, 0.55, 1],
-            "dur": 52.5
-          }
-        }
-      ],
-      "allow": {
-        "overlap": "the ground glow lies under everything"
-      }
-    },
-    {
-      "id": "glow-mid",
-      "type": "shape",
-      "bleed": true,
-      "props": {
-        "x": 960,
-        "y": 1320,
-        "w": 1100,
-        "h": 770,
-        "radius": 550,
-        "fill": "{km.color.glow-violet}",
-        "opacity": 0.55,
-        "blur": 180
-      },
-      "anim": [
-        {
-          "prop": "x",
-          "to": 1020,
-          "at": "0f",
-          "dur": 52.5,
-          "ease": {
-            "bezier": [0.45, 0, 0.55, 1],
-            "dur": 52.5
-          }
-        }
-      ],
-      "allow": {
-        "overlap": "the ground glow lies under everything"
-      }
-    },
-    {
-      "id": "score",
-      "type": "audio",
-      "start": "0f",
-      "end": "1575f",
-      "props": {
-        "src": "media:kumomado-score",
-        "volume": 1
-      }
-    },
-    {
-      "id": "scatter",
+      "id": "agents",
       "type": "composition",
       "start": "0f",
-      "end": "150f",
+      "end": "276f",
       "elements": [
         {
-          "id": "s1-line",
-          "type": "text",
+          "id": "a-line",
+          "type": "component",
           "props": {
-            "text": "Claude Code 一个，Codex 一个，Grok Bot 再一个",
+            "tag": "km-type",
             "x": 960,
-            "y": 150,
-            "fontSize": 56,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "caret": true
+            "y": 540,
+            "w": 1800,
+            "h": 90,
+            "attrs": {
+              "text": "每个 Agent 都有自己的浏览器。",
+              "size": 60,
+              "at": 0.9,
+              "cps": 12,
+              "accent": "自己的浏览器。"
+            }
           },
-          "typing": {
-            "at": "9f",
-            "cps": 16
-          },
+          "anim": [
+            {
+              "prop": "y",
+              "to": 170,
+              "at": "144f",
+              "dur": 0.9,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ],
           "motion": [
             {
               "use": "fade-out",
-              "at": "136f"
+              "at": "252f"
             }
           ]
         },
         {
-          "id": "w-claude",
-          "type": "shape",
+          "id": "a-cards",
+          "type": "component",
           "props": {
-            "x": 500,
-            "y": 560,
-            "w": 660,
-            "h": 410,
-            "fill": "{km.color.card}",
-            "radius": 22,
-            "shadow": true,
-            "rotate": -5,
-            "stroke": "{km.color.stroke}",
-            "strokeWidth": 2
+            "tag": "km-cards",
+            "x": 960,
+            "y": 640,
+            "w": 1920,
+            "h": 860,
+            "attrs": {
+              "items": ["Claude Code|登录 GitHub", "Codex|登录 Stripe", "Muse|登录 X", "Grok|登录 Notion", "你的助手|登录 Google"],
+              "at": 2.7,
+              "stagger": 0.18,
+              "scale": 1.15
+            }
+          },
+          "allow": {
+            "overlap": "the windows lie scattered over each other"
           },
           "motion": [
             {
-              "use": "grow",
-              "at": "30f"
-            },
-            {
               "use": "fade-out",
-              "at": "136f"
+              "at": "252f"
             }
-          ],
-          "allow": {
-            "overlap": "windows lie scattered across each other"
-          }
-        },
-        {
-          "id": "w-claude-d0",
-          "type": "shape",
-          "props": {
-            "x": 200,
-            "y": 385,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-red}",
-            "radius": 7
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-claude-d1",
-          "type": "shape",
-          "props": {
-            "x": 224,
-            "y": 385,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-yellow}",
-            "radius": 7
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-claude-d2",
-          "type": "shape",
-          "props": {
-            "x": 248,
-            "y": 385,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-green}",
-            "radius": 7
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-claude-t",
-          "type": "text",
-          "props": {
-            "text": "Claude Code",
-            "x": 500,
-            "y": 386,
-            "fontSize": 26,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans"
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-claude-url",
-          "type": "shape",
-          "props": {
-            "x": 500,
-            "y": 433,
-            "w": 600,
-            "h": 34,
-            "fill": "{km.color.line}",
-            "radius": 17
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-claude-r0",
-          "type": "shape",
-          "props": {
-            "x": 386,
-            "y": 485,
-            "w": 372,
-            "h": 22,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-claude-r1",
-          "type": "shape",
-          "props": {
-            "x": 452,
-            "y": 529,
-            "w": 504,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-claude-r2",
-          "type": "shape",
-          "props": {
-            "x": 422,
-            "y": 573,
-            "w": 444,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-claude-r3",
-          "type": "shape",
-          "props": {
-            "x": 320,
-            "y": 631,
-            "w": 240,
-            "h": 44,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-claude",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex",
-          "type": "shape",
-          "props": {
-            "x": 1420,
-            "y": 500,
-            "w": 660,
-            "h": 410,
-            "fill": "{km.color.card}",
-            "radius": 22,
-            "shadow": true,
-            "rotate": 4,
-            "stroke": "{km.color.stroke}",
-            "strokeWidth": 2
-          },
-          "motion": [
-            {
-              "use": "grow",
-              "at": "46f"
-            },
-            {
-              "use": "fade-out",
-              "at": "136f"
-            }
-          ],
-          "allow": {
-            "overlap": "windows lie scattered across each other"
-          }
-        },
-        {
-          "id": "w-codex-d0",
-          "type": "shape",
-          "props": {
-            "x": 1120,
-            "y": 325,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-red}",
-            "radius": 7
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex-d1",
-          "type": "shape",
-          "props": {
-            "x": 1144,
-            "y": 325,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-yellow}",
-            "radius": 7
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex-d2",
-          "type": "shape",
-          "props": {
-            "x": 1168,
-            "y": 325,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-green}",
-            "radius": 7
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex-t",
-          "type": "text",
-          "props": {
-            "text": "Codex",
-            "x": 1420,
-            "y": 326,
-            "fontSize": 26,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans"
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex-url",
-          "type": "shape",
-          "props": {
-            "x": 1420,
-            "y": 373,
-            "w": 600,
-            "h": 34,
-            "fill": "{km.color.line}",
-            "radius": 17
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex-r0",
-          "type": "shape",
-          "props": {
-            "x": 1306,
-            "y": 425,
-            "w": 372,
-            "h": 22,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex-r1",
-          "type": "shape",
-          "props": {
-            "x": 1372,
-            "y": 469,
-            "w": 504,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex-r2",
-          "type": "shape",
-          "props": {
-            "x": 1342,
-            "y": 513,
-            "w": 444,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-codex-r3",
-          "type": "shape",
-          "props": {
-            "x": 1240,
-            "y": 571,
-            "w": 240,
-            "h": 44,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-codex",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok",
-          "type": "shape",
-          "props": {
-            "x": 980,
-            "y": 800,
-            "w": 660,
-            "h": 410,
-            "fill": "{km.color.card}",
-            "radius": 22,
-            "shadow": true,
-            "rotate": -1.5,
-            "stroke": "{km.color.stroke}",
-            "strokeWidth": 2
-          },
-          "motion": [
-            {
-              "use": "grow",
-              "at": "69f"
-            },
-            {
-              "use": "fade-out",
-              "at": "136f"
-            }
-          ],
-          "allow": {
-            "overlap": "windows lie scattered across each other"
-          }
-        },
-        {
-          "id": "w-grok-d0",
-          "type": "shape",
-          "props": {
-            "x": 680,
-            "y": 625,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-red}",
-            "radius": 7
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok-d1",
-          "type": "shape",
-          "props": {
-            "x": 704,
-            "y": 625,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-yellow}",
-            "radius": 7
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok-d2",
-          "type": "shape",
-          "props": {
-            "x": 728,
-            "y": 625,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-green}",
-            "radius": 7
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok-t",
-          "type": "text",
-          "props": {
-            "text": "Grok Bot",
-            "x": 980,
-            "y": 626,
-            "fontSize": 26,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans"
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok-url",
-          "type": "shape",
-          "props": {
-            "x": 980,
-            "y": 673,
-            "w": 600,
-            "h": 34,
-            "fill": "{km.color.line}",
-            "radius": 17
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok-r0",
-          "type": "shape",
-          "props": {
-            "x": 866,
-            "y": 725,
-            "w": 372,
-            "h": 22,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok-r1",
-          "type": "shape",
-          "props": {
-            "x": 932,
-            "y": 769,
-            "w": 504,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok-r2",
-          "type": "shape",
-          "props": {
-            "x": 902,
-            "y": 813,
-            "w": 444,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
-        },
-        {
-          "id": "w-grok-r3",
-          "type": "shape",
-          "props": {
-            "x": 800,
-            "y": 871,
-            "w": 240,
-            "h": 44,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "w-grok",
-          "allow": {
-            "overlap": "part of the window"
-          }
+          ]
         }
       ]
     },
     {
-      "id": "tiny",
+      "id": "vnc",
       "type": "composition",
-      "start": "150f",
-      "end": "300f",
+      "start": "276f",
+      "end": "552f",
       "elements": [
         {
-          "id": "s2-a",
-          "type": "text",
+          "id": "v-glow",
+          "type": "component",
           "props": {
-            "text": "远程桌面屏幕上一个小小的鼠标指针，",
+            "tag": "km-glow",
             "x": 960,
-            "y": 130,
-            "fontSize": 44,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans"
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 0,
+              "color": "#6d47fe",
+              "color2": "#9b82ff",
+              "x": 0.5,
+              "y": 1.08
+            }
           },
-          "typing": {
-            "at": "6f",
-            "cps": 18
+          "allow": {
+            "overlap": "the glow lies under everything"
           },
-          "motion": [
+          "anim": [
             {
-              "use": "fade-out",
-              "at": "136f"
+              "prop": "attr:amount",
+              "to": 1.0,
+              "at": "12f",
+              "dur": 1.2,
+              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
             }
           ]
         },
         {
-          "id": "s2-b",
-          "type": "text",
+          "id": "v-line",
+          "type": "component",
           "props": {
-            "text": "手机上根本点不准",
+            "tag": "km-type",
             "x": 960,
-            "y": 220,
-            "fontSize": 80,
-            "fontWeight": 700,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "caret": true
-          },
-          "typing": {
-            "at": "42f",
-            "cps": 12
+            "y": 140,
+            "w": 1800,
+            "h": 90,
+            "attrs": {
+              "text": "接管，却像远程桌面。",
+              "size": 60,
+              "at": 0.3,
+              "cps": 12,
+              "accent": "远程桌面。"
+            }
           },
           "motion": [
             {
               "use": "fade-out",
-              "at": "136f"
+              "at": "252f"
             }
           ]
         },
         {
-          "id": "s2-phone",
-          "type": "shape",
+          "id": "v-sub",
+          "type": "component",
           "props": {
+            "tag": "km-type",
             "x": 960,
-            "y": 810,
-            "w": 441,
-            "h": 960,
-            "fill": "{km.color.phone}",
-            "radius": 62,
-            "shadow": true
+            "y": 225,
+            "w": 1800,
+            "h": 45,
+            "attrs": {
+              "text": "小小的光标、桌面页面、比指尖还小的按钮。",
+              "size": 30,
+              "at": 1.5,
+              "cps": 24,
+              "caret": false,
+              "weight": 500,
+              "color": "#8e8e93"
+            }
+          },
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "252f"
+            }
+          ]
+        },
+        {
+          "id": "v-phone",
+          "type": "component",
+          "props": {
+            "tag": "km-phone",
+            "x": 960,
+            "y": 823.5,
+            "w": 500,
+            "h": 1047,
+            "attrs": {
+              "screen": "vnc",
+              "a": 2.3,
+              "b": 3.0
+            }
           },
           "bleed": true,
           "motion": [
             {
               "use": "rise",
-              "at": "3f",
-              "by": 160
+              "at": "9f",
+              "by": 360
             },
             {
               "use": "fade-out",
-              "at": "136f"
+              "at": "252f"
             }
           ]
-        },
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.35
+      }
+    },
+    {
+      "id": "one",
+      "type": "composition",
+      "start": "552f",
+      "end": "720f",
+      "elements": [
         {
-          "id": "s2-desk",
-          "type": "shape",
+          "id": "o-glow",
+          "type": "component",
           "props": {
+            "tag": "km-glow",
             "x": 960,
-            "y": 754,
-            "w": 413,
-            "h": 820,
-            "fill": "{km.color.desk}",
-            "radius": 48
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 0.5,
+              "color": "#6d47fe",
+              "color2": "#9b82ff",
+              "x": 0.5,
+              "y": 1.02
+            }
           },
-          "card": "s2-phone",
-          "bleed": true,
           "allow": {
-            "overlap": "the desktop fills the phone screen"
-          }
-        },
-        {
-          "id": "s2-win0",
-          "type": "shape",
-          "props": {
-            "x": 850,
-            "y": 464,
-            "w": 170,
-            "h": 110,
-            "fill": "{km.color.card}",
-            "radius": 8
-          },
-          "card": "s2-phone",
-          "allow": {
-            "overlap": "windows on the remote desktop"
-          }
-        },
-        {
-          "id": "s2-bar0",
-          "type": "shape",
-          "props": {
-            "x": 850,
-            "y": 418,
-            "w": 170,
-            "h": 18,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s2-phone",
-          "allow": {
-            "overlap": "part of a tiny window"
-          }
-        },
-        {
-          "id": "s2-win1",
-          "type": "shape",
-          "props": {
-            "x": 1050,
-            "y": 444,
-            "w": 180,
-            "h": 120,
-            "fill": "{km.color.card}",
-            "radius": 8
-          },
-          "card": "s2-phone",
-          "allow": {
-            "overlap": "windows on the remote desktop"
-          }
-        },
-        {
-          "id": "s2-bar1",
-          "type": "shape",
-          "props": {
-            "x": 1050,
-            "y": 393,
-            "w": 180,
-            "h": 18,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s2-phone",
-          "allow": {
-            "overlap": "part of a tiny window"
-          }
-        },
-        {
-          "id": "s2-win2",
-          "type": "shape",
-          "props": {
-            "x": 960,
-            "y": 594,
-            "w": 220,
-            "h": 130,
-            "fill": "{km.color.card}",
-            "radius": 8
-          },
-          "card": "s2-phone",
-          "allow": {
-            "overlap": "windows on the remote desktop"
-          }
-        },
-        {
-          "id": "s2-bar2",
-          "type": "shape",
-          "props": {
-            "x": 960,
-            "y": 538,
-            "w": 220,
-            "h": 18,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s2-phone",
-          "allow": {
-            "overlap": "part of a tiny window"
-          }
-        },
-        {
-          "id": "s2-btn",
-          "type": "shape",
-          "props": {
-            "x": 1000,
-            "y": 624,
-            "w": 46,
-            "h": 16,
-            "fill": "{km.color.brand}",
-            "radius": 6
-          },
-          "card": "s2-phone",
-          "allow": {
-            "overlap": "a button in a tiny window"
-          }
-        },
-        {
-          "id": "s2-arrow",
-          "type": "shape",
-          "props": {
-            "x": 930,
-            "y": 674,
-            "w": 12,
-            "h": 19,
-            "d": "M0 0 L0 16 L4 12 L7 19 L9.5 18 L6.5 11 L12 11 Z",
-            "fill": "{km.color.card}",
-            "stroke": "{km.color.ink}",
-            "strokeWidth": 1
+            "overlap": "the glow lies under everything"
           },
           "anim": [
             {
-              "prop": "x",
-              "to": 1020,
-              "at": "66f",
-              "dur": 0.6,
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
+              "prop": "attr:amount",
+              "to": 1.3,
+              "at": "0f",
+              "dur": 1.6,
+              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+            }
+          ]
+        },
+        {
+          "id": "o-line",
+          "type": "component",
+          "props": {
+            "tag": "km-type",
+            "x": 960,
+            "y": 520,
+            "w": 1800,
+            "h": 138,
+            "attrs": {
+              "text": "一个浏览器，服务所有 Agent。",
+              "size": 92,
+              "at": 0.35,
+              "cps": 11,
+              "accent": "所有 Agent。"
+            }
+          },
+          "anim": [
             {
               "prop": "y",
-              "to": 644,
-              "at": "66f",
-              "dur": 0.6,
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 962,
-              "at": "96f",
-              "dur": 0.5,
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "y",
-              "to": 606,
-              "at": "96f",
-              "dur": 0.5,
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+              "to": 480,
+              "at": "60f",
+              "dur": 1.8,
+              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
             }
           ],
-          "allow": {
-            "overlap": "the pointer moves over the remote desktop"
-          },
           "motion": [
             {
               "use": "fade-out",
-              "at": "136f"
-            }
-          ]
-        },
-        {
-          "id": "s2-tap0",
-          "type": "shape",
-          "start": "78f",
-          "end": "108f",
-          "props": {
-            "x": 1040,
-            "y": 674,
-            "w": 92,
-            "h": 92,
-            "radius": 46,
-            "fill": "{km.color.miss}",
-            "opacity": 0.35
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "0f"
-            },
-            {
-              "use": "fade-out",
-              "at": "16f"
-            }
-          ],
-          "allow": {
-            "overlap": "a fingertip on the screen"
-          }
-        },
-        {
-          "id": "s2-tap1",
-          "type": "shape",
-          "start": "102f",
-          "end": "132f",
-          "props": {
-            "x": 950,
-            "y": 584,
-            "w": 92,
-            "h": 92,
-            "radius": 46,
-            "fill": "{km.color.miss}",
-            "opacity": 0.35
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "0f"
-            },
-            {
-              "use": "fade-out",
-              "at": "16f"
-            }
-          ],
-          "allow": {
-            "overlap": "a fingertip on the screen"
-          }
-        }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.4
-      }
-    },
-    {
-      "id": "reveal",
-      "type": "composition",
-      "start": "300f",
-      "end": "450f",
-      "elements": [
-        {
-          "id": "s3-logo",
-          "type": "image",
-          "props": {
-            "src": "media:kumomado-logo",
-            "x": 960,
-            "y": 380,
-            "w": 220,
-            "h": 220,
-            "fit": "contain"
-          },
-          "motion": [
-            {
-              "use": "grow",
-              "at": "0f"
-            },
-            {
-              "use": "fade-out",
-              "at": "136f"
-            }
-          ]
-        },
-        {
-          "id": "s3-cn",
-          "type": "text",
-          "props": {
-            "text": "云窗",
-            "x": 638,
-            "y": 610,
-            "fontSize": 112,
-            "fontWeight": 700,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "w": 235.20000000000002,
-            "align": "right",
-            "split": "char",
-            "stagger": 0.06
-          },
-          "motion": [
-            {
-              "use": "chars-rise",
-              "at": "15f"
-            },
-            {
-              "use": "fade-out",
-              "at": "136f"
-            }
-          ]
-        },
-        {
-          "id": "s3-en",
-          "type": "text",
-          "props": {
-            "text": "Kumomado",
-            "x": 1097.2,
-            "y": 610,
-            "fontSize": 112,
-            "fontWeight": 700,
-            "color": "{km.color.brand}",
-            "font": "sans",
-            "w": 604.8000000000001,
-            "align": "left",
-            "caret": true
-          },
-          "typing": {
-            "at": "24f",
-            "cps": 14
-          },
-          "motion": [
-            {
-              "use": "fade-out",
-              "at": "136f"
-            }
-          ]
-        },
-        {
-          "id": "s3-sub",
-          "type": "text",
-          "props": {
-            "text": "把所有 agent 的云浏览器收进你的 iPhone",
-            "x": 960,
-            "y": 770,
-            "fontSize": 48,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans"
-          },
-          "typing": {
-            "at": "54f",
-            "cps": 20
-          },
-          "motion": [
-            {
-              "use": "fade-out",
-              "at": "136f"
+              "at": "144f"
             }
           ]
         }
       ],
       "transition": {
         "type": "fade",
-        "dur": 0.4
+        "dur": 0.35
       }
     },
     {
-      "id": "collect",
+      "id": "home",
       "type": "composition",
-      "start": "450f",
-      "end": "600f",
+      "start": "720f",
+      "end": "996f",
       "elements": [
         {
-          "id": "s4-head",
-          "type": "text",
+          "id": "h-glow",
+          "type": "component",
           "props": {
-            "text": "一处登录，处处登录！",
+            "tag": "km-glow",
             "x": 960,
-            "y": 150,
-            "fontSize": 84,
-            "fontWeight": 700,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "split": "char",
-            "stagger": 0.04
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 1.0,
+              "color": "#6d47fe",
+              "color2": "#9b82ff",
+              "x": 0.68,
+              "y": 1.08
+            }
+          },
+          "allow": {
+            "overlap": "the glow lies under everything"
+          },
+          "anim": []
+        },
+        {
+          "id": "h-kick",
+          "type": "component",
+          "props": {
+            "tag": "km-type",
+            "x": 560,
+            "y": 370,
+            "w": 860,
+            "h": 48,
+            "attrs": {
+              "text": "所有 Agent 的浏览器，一处尽览",
+              "size": 32,
+              "at": 0.3,
+              "cps": 22,
+              "caret": false,
+              "weight": 600,
+              "color": "#9b82ff",
+              "align": "left"
+            }
           },
           "motion": [
             {
-              "use": "chars-rise",
-              "at": "42f"
-            },
-            {
               "use": "fade-out",
-              "at": "136f"
+              "at": "252f"
             }
           ]
         },
         {
-          "id": "s4-phone",
-          "type": "shape",
+          "id": "h-l1",
+          "type": "component",
           "props": {
-            "x": 960,
-            "y": 760,
-            "w": 441,
-            "h": 960,
-            "fill": "{km.color.phone}",
-            "radius": 62,
-            "shadow": true
+            "tag": "km-type",
+            "x": 560,
+            "y": 480,
+            "w": 860,
+            "h": 126,
+            "attrs": {
+              "text": "登录一次。",
+              "size": 84,
+              "at": 1.4,
+              "cps": 10,
+              "align": "left",
+              "caretTo": 1.95
+            }
+          },
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "252f"
+            }
+          ]
+        },
+        {
+          "id": "h-l2",
+          "type": "component",
+          "props": {
+            "tag": "km-type",
+            "x": 560,
+            "y": 612,
+            "w": 860,
+            "h": 126,
+            "attrs": {
+              "text": "处处登录。",
+              "size": 84,
+              "at": 2.1,
+              "cps": 10,
+              "accent": "处处登录。",
+              "align": "left"
+            }
+          },
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "252f"
+            }
+          ]
+        },
+        {
+          "id": "h-phone",
+          "type": "component",
+          "props": {
+            "tag": "km-phone",
+            "x": 1330,
+            "y": 693.5,
+            "w": 500,
+            "h": 1047,
+            "attrs": {
+              "screen": "home",
+              "a": 0.25,
+              "b": -1,
+              "c": 2.6
+            }
           },
           "bleed": true,
           "motion": [
@@ -1149,1751 +402,572 @@
             },
             {
               "use": "fade-out",
-              "at": "136f"
-            }
-          ]
-        },
-        {
-          "id": "s4-phone-screen",
-          "type": "image",
-          "props": {
-            "src": "media:screen-home",
-            "x": 960,
-            "y": 704,
-            "w": 413,
-            "h": 820,
-            "fit": "contain"
-          },
-          "card": "s4-phone",
-          "bleed": true,
-          "allow": {
-            "overlap": "the screen sits inside the phone body"
-          }
-        },
-        {
-          "id": "s4-w0",
-          "type": "shape",
-          "props": {
-            "x": 560,
-            "y": 540,
-            "w": 440,
-            "h": 280,
-            "fill": "{km.color.card}",
-            "radius": 22,
-            "shadow": true,
-            "rotate": -5,
-            "stroke": "{km.color.stroke}",
-            "strokeWidth": 2
-          },
-          "motion": [
-            {
-              "use": "grow",
-              "at": "6f"
-            }
-          ],
-          "allow": {
-            "overlap": "the windows fly into the phone"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 960,
-              "at": "27f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "y",
-              "to": 520,
-              "at": "27f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "scale",
-              "to": 0.2,
-              "at": "27f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "42f",
-              "dur": 0.4,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            }
-          ],
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-d0",
-          "type": "shape",
-          "props": {
-            "x": 370,
-            "y": 430,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-red}",
-            "radius": 7
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-d1",
-          "type": "shape",
-          "props": {
-            "x": 394,
-            "y": 430,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-yellow}",
-            "radius": 7
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-d2",
-          "type": "shape",
-          "props": {
-            "x": 418,
-            "y": 430,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-green}",
-            "radius": 7
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-t",
-          "type": "text",
-          "props": {
-            "text": "Claude Code",
-            "x": 560,
-            "y": 431,
-            "fontSize": 26,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans"
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-url",
-          "type": "shape",
-          "props": {
-            "x": 560,
-            "y": 478,
-            "w": 380,
-            "h": 34,
-            "fill": "{km.color.line}",
-            "radius": 17
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-r0",
-          "type": "shape",
-          "props": {
-            "x": 487.8,
-            "y": 530,
-            "w": 235.6,
-            "h": 22,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-r1",
-          "type": "shape",
-          "props": {
-            "x": 529.6,
-            "y": 574,
-            "w": 319.2,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-r2",
-          "type": "shape",
-          "props": {
-            "x": 510.6,
-            "y": 618,
-            "w": 281.2,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w0-r3",
-          "type": "shape",
-          "props": {
-            "x": 446,
-            "y": 676,
-            "w": 152,
-            "h": 44,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w0",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1",
-          "type": "shape",
-          "props": {
-            "x": 1380,
-            "y": 470,
-            "w": 440,
-            "h": 280,
-            "fill": "{km.color.card}",
-            "radius": 22,
-            "shadow": true,
-            "rotate": 4,
-            "stroke": "{km.color.stroke}",
-            "strokeWidth": 2
-          },
-          "motion": [
-            {
-              "use": "grow",
-              "at": "10f"
-            }
-          ],
-          "allow": {
-            "overlap": "the windows fly into the phone"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 960,
-              "at": "32f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "y",
-              "to": 520,
-              "at": "32f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "scale",
-              "to": 0.2,
-              "at": "32f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "46f",
-              "dur": 0.4,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            }
-          ],
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-d0",
-          "type": "shape",
-          "props": {
-            "x": 1190,
-            "y": 360,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-red}",
-            "radius": 7
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-d1",
-          "type": "shape",
-          "props": {
-            "x": 1214,
-            "y": 360,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-yellow}",
-            "radius": 7
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-d2",
-          "type": "shape",
-          "props": {
-            "x": 1238,
-            "y": 360,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-green}",
-            "radius": 7
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-t",
-          "type": "text",
-          "props": {
-            "text": "Codex",
-            "x": 1380,
-            "y": 361,
-            "fontSize": 26,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans"
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-url",
-          "type": "shape",
-          "props": {
-            "x": 1380,
-            "y": 408,
-            "w": 380,
-            "h": 34,
-            "fill": "{km.color.line}",
-            "radius": 17
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-r0",
-          "type": "shape",
-          "props": {
-            "x": 1307.8,
-            "y": 460,
-            "w": 235.6,
-            "h": 22,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-r1",
-          "type": "shape",
-          "props": {
-            "x": 1349.6,
-            "y": 504,
-            "w": 319.2,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-r2",
-          "type": "shape",
-          "props": {
-            "x": 1330.6,
-            "y": 548,
-            "w": 281.2,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w1-r3",
-          "type": "shape",
-          "props": {
-            "x": 1266,
-            "y": 606,
-            "w": 152,
-            "h": 44,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w1",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2",
-          "type": "shape",
-          "props": {
-            "x": 1360,
-            "y": 790,
-            "w": 440,
-            "h": 280,
-            "fill": "{km.color.card}",
-            "radius": 22,
-            "shadow": true,
-            "rotate": -2,
-            "stroke": "{km.color.stroke}",
-            "strokeWidth": 2
-          },
-          "motion": [
-            {
-              "use": "grow",
-              "at": "13f"
-            }
-          ],
-          "allow": {
-            "overlap": "the windows fly into the phone"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 960,
-              "at": "36f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "y",
-              "to": 520,
-              "at": "36f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "scale",
-              "to": 0.2,
-              "at": "36f",
-              "dur": 1,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "51f",
-              "dur": 0.4,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            }
-          ],
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-d0",
-          "type": "shape",
-          "props": {
-            "x": 1170,
-            "y": 680,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-red}",
-            "radius": 7
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-d1",
-          "type": "shape",
-          "props": {
-            "x": 1194,
-            "y": 680,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-yellow}",
-            "radius": 7
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-d2",
-          "type": "shape",
-          "props": {
-            "x": 1218,
-            "y": 680,
-            "w": 14,
-            "h": 14,
-            "fill": "{km.color.dot-green}",
-            "radius": 7
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-t",
-          "type": "text",
-          "props": {
-            "text": "Grok Bot",
-            "x": 1360,
-            "y": 681,
-            "fontSize": 26,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans"
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-url",
-          "type": "shape",
-          "props": {
-            "x": 1360,
-            "y": 728,
-            "w": 380,
-            "h": 34,
-            "fill": "{km.color.line}",
-            "radius": 17
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-r0",
-          "type": "shape",
-          "props": {
-            "x": 1287.8,
-            "y": 780,
-            "w": 235.6,
-            "h": 22,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-r1",
-          "type": "shape",
-          "props": {
-            "x": 1329.6,
-            "y": 824,
-            "w": 319.2,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-r2",
-          "type": "shape",
-          "props": {
-            "x": 1310.6,
-            "y": 868,
-            "w": 281.2,
-            "h": 16,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-w2-r3",
-          "type": "shape",
-          "props": {
-            "x": 1246,
-            "y": 926,
-            "w": 152,
-            "h": 44,
-            "fill": "{km.color.line}",
-            "radius": 8
-          },
-          "card": "s4-w2",
-          "allow": {
-            "overlap": "part of the window"
-          },
-          "end": "72f"
-        },
-        {
-          "id": "s4-sub",
-          "type": "text",
-          "props": {
-            "text": "新开的浏览器也是已经登录好的",
-            "x": 960,
-            "y": 250,
-            "fontSize": 40,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans"
-          },
-          "motion": [
-            {
-              "use": "rise-soft",
-              "at": "72f"
-            },
-            {
-              "use": "fade-out",
-              "at": "136f"
+              "at": "252f"
             }
           ]
         }
       ],
       "transition": {
         "type": "fade",
-        "dur": 0.4
+        "dur": 0.35
       }
     },
     {
       "id": "takeover",
       "type": "composition",
-      "start": "600f",
-      "end": "975f",
+      "start": "996f",
+      "end": "1764f",
       "elements": [
         {
-          "id": "s5-kick",
-          "type": "text",
+          "id": "t-glow1",
+          "type": "component",
           "props": {
-            "text": "要人接管的时候",
-            "x": 610,
-            "y": 260,
-            "fontSize": 36,
-            "fontWeight": 600,
-            "color": "{km.color.brand}",
-            "font": "sans",
-            "w": 900,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "3f"
-            },
-            {
-              "use": "fade-out",
-              "at": "362f"
+            "tag": "km-glow",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 1.0,
+              "color": "#6d47fe",
+              "color2": "#9b82ff",
+              "x": 0.68,
+              "y": 1.08
             }
-          ]
-        },
-        {
-          "id": "s5-i0",
-          "type": "text",
-          "props": {
-            "text": "手指直接点",
-            "x": 610,
-            "y": 360,
-            "fontSize": 64,
-            "fontWeight": 700,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "w": 900,
-            "align": "left"
           },
-          "motion": [
-            {
-              "use": "rise",
-              "at": "4f",
-              "by": 30
-            },
-            {
-              "use": "fade-out",
-              "at": "362f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "color",
-              "to": "{km.color.faint}",
-              "at": "120f",
-              "dur": 0.4,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            }
-          ]
-        },
-        {
-          "id": "s5-i1",
-          "type": "text",
-          "props": {
-            "text": "Face ID 一下就填进去",
-            "x": 610,
-            "y": 460,
-            "fontSize": 64,
-            "fontWeight": 700,
-            "color": "{km.color.faint}",
-            "font": "sans",
-            "w": 900,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "rise",
-              "at": "7f",
-              "by": 30
-            },
-            {
-              "use": "fade-out",
-              "at": "362f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "color",
-              "to": "{km.color.ink}",
-              "at": "120f",
-              "dur": 0.4,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            },
-            {
-              "prop": "color",
-              "to": "{km.color.faint}",
-              "at": "240f",
-              "dur": 0.4,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            }
-          ]
-        },
-        {
-          "id": "s5-i2",
-          "type": "text",
-          "props": {
-            "text": "打开「用我的网络」",
-            "x": 610,
-            "y": 560,
-            "fontSize": 64,
-            "fontWeight": 700,
-            "color": "{km.color.faint}",
-            "font": "sans",
-            "w": 900,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "rise",
-              "at": "9f",
-              "by": 30
-            },
-            {
-              "use": "fade-out",
-              "at": "362f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "color",
-              "to": "{km.color.ink}",
-              "at": "240f",
-              "dur": 0.4,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            }
-          ]
-        },
-        {
-          "id": "s5-s0",
-          "type": "text",
-          "props": {
-            "text": "页面是手机排版，用你自己的键盘",
-            "x": 610,
-            "y": 700,
-            "fontSize": 38,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans",
-            "w": 900,
-            "align": "left"
-          },
-          "start": "12f",
-          "end": "120f",
-          "typing": {
-            "at": "0f",
-            "cps": 20
-          }
-        },
-        {
-          "id": "s5-s1",
-          "type": "text",
-          "props": {
-            "text": "密码可以从 Apple 密码或 1Password 里选",
-            "x": 610,
-            "y": 700,
-            "fontSize": 38,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans",
-            "w": 900,
-            "align": "left"
-          },
-          "start": "132f",
-          "end": "240f",
-          "typing": {
-            "at": "0f",
-            "cps": 20
-          }
-        },
-        {
-          "id": "s5-s2",
-          "type": "text",
-          "props": {
-            "text": "对方看到的是你的网络，不是机房",
-            "x": 610,
-            "y": 700,
-            "fontSize": 38,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans",
-            "w": 900,
-            "align": "left"
-          },
-          "start": "252f",
-          "end": "342f",
-          "typing": {
-            "at": "0f",
-            "cps": 20
-          }
-        },
-        {
-          "id": "s5-phone",
-          "type": "shape",
-          "props": {
-            "x": 1400,
-            "y": 630,
-            "w": 441,
-            "h": 960,
-            "fill": "{km.color.phone}",
-            "radius": 62,
-            "shadow": true
-          },
-          "bleed": true,
-          "motion": [
-            {
-              "use": "rise",
-              "at": "0f",
-              "by": 200
-            },
-            {
-              "use": "fade-out",
-              "at": "362f"
-            }
-          ]
-        },
-        {
-          "id": "s5-phone-screen",
-          "type": "image",
-          "props": {
-            "src": "media:screen-login",
-            "x": 1400,
-            "y": 574,
-            "w": 413,
-            "h": 820,
-            "fit": "contain"
-          },
-          "card": "s5-phone",
-          "bleed": true,
           "allow": {
-            "overlap": "the screen sits inside the phone body"
-          }
-        },
-        {
-          "id": "s5-filled",
-          "type": "image",
-          "props": {
-            "src": "media:screen-filled",
-            "x": 1400,
-            "y": 574,
-            "w": 413,
-            "h": 820,
-            "fit": "contain"
-          },
-          "start": "138f",
-          "bleed": true,
-          "motion": [
-            {
-              "use": "fade",
-              "at": "0f"
-            },
-            {
-              "use": "fade-out",
-              "at": "224f"
-            }
-          ],
-          "allow": {
-            "overlap": "the filled page replaces the empty one on the screen"
-          }
-        },
-        {
-          "id": "s5-tap0",
-          "type": "shape",
-          "start": "36f",
-          "end": "63f",
-          "props": {
-            "x": 1380,
-            "y": 394,
-            "w": 70,
-            "h": 70,
-            "radius": 35,
-            "fill": "{km.color.brand}",
-            "opacity": 0.3
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "0f"
-            },
-            {
-              "use": "fade-out",
-              "at": "15f"
-            }
-          ],
-          "allow": {
-            "overlap": "a fingertip on the screen"
-          }
-        },
-        {
-          "id": "s5-tap1",
-          "type": "shape",
-          "start": "66f",
-          "end": "93f",
-          "props": {
-            "x": 1380,
-            "y": 454,
-            "w": 70,
-            "h": 70,
-            "radius": 35,
-            "fill": "{km.color.brand}",
-            "opacity": 0.3
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "0f"
-            },
-            {
-              "use": "fade-out",
-              "at": "15f"
-            }
-          ],
-          "allow": {
-            "overlap": "a fingertip on the screen"
-          }
-        },
-        {
-          "id": "s5-face",
-          "type": "shape",
-          "props": {
-            "x": 1040,
-            "y": 560,
-            "w": 220,
-            "h": 220,
-            "fill": "{km.color.card}",
-            "radius": 44,
-            "shadow": true
-          },
-          "start": "126f",
-          "end": "228f",
-          "motion": [
-            {
-              "use": "pop",
-              "at": "0f"
-            },
-            {
-              "use": "fade-out",
-              "at": "90f"
-            }
-          ],
-          "allow": {
-            "overlap": "the Face ID sheet sits over the phone"
-          }
-        },
-        {
-          "id": "s5-face-glyph",
-          "type": "shape",
-          "start": "126f",
-          "end": "228f",
-          "card": "s5-face",
-          "props": {
-            "x": 1040,
-            "y": 546,
-            "w": 80,
-            "h": 80,
-            "d": "M20 4 H10 Q4 4 4 10 V20 M60 4 H70 Q76 4 76 10 V20 M4 60 V70 Q4 76 10 76 H20 M76 60 V70 Q76 76 70 76 H60 M26 26 V32 M54 26 V32 M40 28 V46 Q40 48 36 48 M28 56 Q40 64 52 56",
-            "fill": "none",
-            "stroke": "{km.color.brand}",
-            "strokeWidth": 5,
-            "draw": 0
+            "overlap": "the glow lies under everything"
           },
           "anim": [
             {
-              "prop": "draw",
-              "to": 1,
-              "at": "8f",
+              "prop": "attr:amount",
+              "to": 0,
+              "at": "258f",
               "dur": 0.6,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the Face ID sheet"
-          }
-        },
-        {
-          "id": "s5-face-t",
-          "type": "text",
-          "props": {
-            "text": "Face ID",
-            "x": 1040,
-            "y": 630,
-            "fontSize": 28,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans"
-          },
-          "start": "126f",
-          "end": "228f",
-          "card": "s5-face",
-          "allow": {
-            "overlap": "part of the Face ID sheet"
-          }
-        },
-        {
-          "id": "s5-net",
-          "type": "shape",
-          "props": {
-            "x": 1010,
-            "y": 600,
-            "w": 380,
-            "h": 110,
-            "fill": "{km.color.card}",
-            "radius": 30,
-            "shadow": true
-          },
-          "start": "246f",
-          "motion": [
-            {
-              "use": "pop",
-              "at": "0f"
-            },
-            {
-              "use": "fade-out",
-              "at": "116f"
-            }
-          ],
-          "allow": {
-            "overlap": "the switch card sits over the phone"
-          }
-        },
-        {
-          "id": "s5-net-t",
-          "type": "text",
-          "props": {
-            "text": "用我的网络",
-            "x": 960,
-            "y": 600,
-            "fontSize": 34,
-            "fontWeight": 600,
-            "color": "{km.color.ink}",
-            "font": "sans"
-          },
-          "start": "246f",
-          "card": "s5-net",
-          "allow": {
-            "overlap": "part of the switch card"
-          }
-        },
-        {
-          "id": "s5-sw",
-          "type": "shape",
-          "props": {
-            "x": 1130,
-            "y": 600,
-            "w": 92,
-            "h": 54,
-            "fill": "{km.color.faint}",
-            "radius": 27
-          },
-          "start": "246f",
-          "card": "s5-net",
-          "anim": [
-            {
-              "prop": "fill",
-              "to": "{km.color.ok}",
-              "at": "30f",
-              "dur": 0.3,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the switch card"
-          }
-        },
-        {
-          "id": "s5-knob",
-          "type": "shape",
-          "props": {
-            "x": 1111,
-            "y": 600,
-            "w": 46,
-            "h": 46,
-            "fill": "{km.color.card}",
-            "radius": 23
-          },
-          "start": "246f",
-          "card": "s5-net",
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1149,
-              "at": "30f",
-              "dur": 0.35,
-              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "the knob rides on the switch"
-          }
-        }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.4
-      }
-    },
-    {
-      "id": "push",
-      "type": "composition",
-      "start": "975f",
-      "end": "1125f",
-      "elements": [
-        {
-          "id": "s6-kick",
-          "type": "text",
-          "props": {
-            "text": "当你的 Agent 需要你接管浏览器或者云手机的时候",
-            "x": 960,
-            "y": 130,
-            "fontSize": 40,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans"
-          },
-          "typing": {
-            "at": "3f",
-            "cps": 22
-          },
-          "motion": [
-            {
-              "use": "fade-out",
-              "at": "136f"
+              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
             }
           ]
         },
         {
-          "id": "s6-head",
-          "type": "text",
+          "id": "t-glow2",
+          "type": "component",
           "props": {
-            "text": "你会收到推送",
+            "tag": "km-glow",
             "x": 960,
-            "y": 215,
-            "fontSize": 84,
-            "fontWeight": 700,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "split": "char",
-            "stagger": 0.05
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 0,
+              "color": "#b44bff",
+              "color2": "#ff7ac8",
+              "x": 0.68,
+              "y": 1.08
+            }
           },
-          "motion": [
+          "allow": {
+            "overlap": "the glow lies under everything"
+          },
+          "anim": [
             {
-              "use": "chars-rise",
-              "at": "39f"
+              "prop": "attr:amount",
+              "to": 1.0,
+              "at": "252f",
+              "dur": 0.8,
+              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
             },
             {
-              "use": "fade-out",
-              "at": "136f"
+              "prop": "attr:amount",
+              "to": 0,
+              "at": "504f",
+              "dur": 0.6,
+              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
             }
           ]
         },
         {
-          "id": "s6-phone",
-          "type": "shape",
+          "id": "t-glow3",
+          "type": "component",
           "props": {
+            "tag": "km-glow",
             "x": 960,
-            "y": 800,
-            "w": 441,
-            "h": 960,
-            "fill": "{km.color.phone}",
-            "radius": 62,
-            "shadow": true
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 0,
+              "color": "#1f9e50",
+              "color2": "#30d158",
+              "x": 0.68,
+              "y": 1.08
+            }
+          },
+          "allow": {
+            "overlap": "the glow lies under everything"
+          },
+          "anim": [
+            {
+              "prop": "attr:amount",
+              "to": 0.9,
+              "at": "498f",
+              "dur": 0.8,
+              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+            }
+          ]
+        },
+        {
+          "id": "t-list",
+          "type": "component",
+          "props": {
+            "tag": "km-features",
+            "x": 560,
+            "y": 520,
+            "w": 860,
+            "h": 520,
+            "attrs": {
+              "items": ["为指尖而生。", "从密码填充。", "使用我的网络。"],
+              "active": 0,
+              "size": 72,
+              "kicker": "从手机接管"
+            }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": "6f",
+              "by": 40
+            },
+            {
+              "use": "fade-out",
+              "at": "744f"
+            }
+          ],
+          "anim": [
+            {
+              "prop": "attr:active",
+              "to": 1,
+              "at": "258f",
+              "dur": 0.5,
+              "ease": "{md.sys.motion.spring.expressive.effects.default}"
+            },
+            {
+              "prop": "attr:active",
+              "to": 2,
+              "at": "510f",
+              "dur": 0.5,
+              "ease": "{md.sys.motion.spring.expressive.effects.default}"
+            }
+          ]
+        },
+        {
+          "id": "t-phone",
+          "type": "component",
+          "props": {
+            "tag": "km-phone",
+            "x": 1330,
+            "y": 673.5,
+            "w": 500,
+            "h": 1047,
+            "attrs": {
+              "screen": "login",
+              "a": 0.9,
+              "b": 4.6,
+              "c": 5.7,
+              "d": 7.3
+            }
           },
           "bleed": true,
+          "end": "534f",
           "motion": [
             {
               "use": "rise",
               "at": "0f",
-              "by": 200
+              "by": 260
             },
             {
-              "use": "fade-out",
-              "at": "136f"
+              "use": "sink",
+              "at": "501f"
             }
           ]
         },
         {
-          "id": "s6-phone-screen",
-          "type": "image",
+          "id": "t-net",
+          "type": "component",
           "props": {
-            "src": "media:screen-home",
-            "x": 960,
-            "y": 744,
-            "w": 413,
-            "h": 820,
-            "fit": "contain"
-          },
-          "card": "s6-phone",
-          "bleed": true,
-          "allow": {
-            "overlap": "the screen sits inside the phone body"
-          }
-        },
-        {
-          "id": "s6-note",
-          "type": "shape",
-          "props": {
-            "x": 960,
-            "y": 470,
-            "w": 640,
-            "h": 128,
-            "fill": "{km.color.card}",
-            "radius": 36,
-            "shadow": true,
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "y",
-              "from": 310,
-              "to": 470,
-              "at": "48f",
-              "dur": 0.9,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": "48f",
-              "dur": 0.25,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
+            "tag": "km-toggle",
+            "x": 1330,
+            "y": 560,
+            "w": 760,
+            "h": 470,
+            "attrs": {
+              "title": "使用我的网络",
+              "rows": ["Claude Code", "Codex", "云浏览器"],
+              "at": 1.0,
+              "gap": 0.5
             }
-          ],
-          "allow": {
-            "overlap": "the notification drops over the phone"
           },
-          "motion": [
-            {
-              "use": "fade-out",
-              "at": "136f"
-            }
-          ]
-        },
-        {
-          "id": "s6-note-icon",
-          "type": "image",
-          "props": {
-            "src": "media:kumomado-logo",
-            "x": 704,
-            "y": 470,
-            "w": 76,
-            "h": 76,
-            "fit": "contain"
-          },
-          "card": "s6-note",
-          "allow": {
-            "overlap": "part of the notification"
-          }
-        },
-        {
-          "id": "s6-note-t",
-          "type": "text",
-          "props": {
-            "text": "Sora Air 需要你登录",
-            "x": 965,
-            "y": 448,
-            "fontSize": 32,
-            "fontWeight": 700,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "w": 380,
-            "align": "left"
-          },
-          "card": "s6-note",
-          "allow": {
-            "overlap": "part of the notification"
-          }
-        },
-        {
-          "id": "s6-note-b",
-          "type": "text",
-          "props": {
-            "text": "agent 停在这一页等你，点一下接手",
-            "x": 1010,
-            "y": 494,
-            "fontSize": 28,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans",
-            "w": 470,
-            "align": "left"
-          },
-          "card": "s6-note",
-          "allow": {
-            "overlap": "part of the notification"
-          }
-        },
-        {
-          "id": "s6-note-now",
-          "type": "text",
-          "props": {
-            "text": "现在",
-            "x": 1230,
-            "y": 448,
-            "fontSize": 24,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans"
-          },
-          "card": "s6-note",
-          "allow": {
-            "overlap": "part of the notification"
-          }
-        }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.4
-      }
-    },
-    {
-      "id": "prompt",
-      "type": "composition",
-      "start": "1125f",
-      "end": "1350f",
-      "elements": [
-        {
-          "id": "s7-head",
-          "type": "text",
-          "props": {
-            "text": "把这句话发给你的 agent 就能开始用",
-            "x": 960,
-            "y": 300,
-            "fontSize": 64,
-            "fontWeight": 700,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "split": "char",
-            "stagger": 0.03
-          },
-          "motion": [
-            {
-              "use": "chars-rise",
-              "at": "3f"
-            },
-            {
-              "use": "fade-out",
-              "at": "212f"
-            }
-          ]
-        },
-        {
-          "id": "s7-card",
-          "type": "shape",
-          "props": {
-            "x": 960,
-            "y": 600,
-            "w": 1180,
-            "h": 210,
-            "fill": "{km.color.card}",
-            "radius": 36,
-            "shadow": true,
-            "stroke": "{km.color.stroke}",
-            "strokeWidth": 2
-          },
+          "start": "516f",
           "motion": [
             {
               "use": "grow",
-              "at": "12f"
+              "at": "6f"
             },
             {
               "use": "fade-out",
-              "at": "212f"
+              "at": "228f"
             }
           ]
         },
         {
-          "id": "s7-cmd1",
-          "type": "text",
+          "id": "t-sub0",
+          "type": "component",
           "props": {
-            "text": "Read api.kumomado.com/install.md and set up Kumomado for me,",
-            "x": 960,
-            "y": 560,
-            "fontSize": 36,
-            "fontWeight": 500,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "w": 1080,
-            "align": "left"
+            "tag": "km-type",
+            "x": 560,
+            "y": 830,
+            "w": 860,
+            "h": 45,
+            "attrs": {
+              "text": "页面以手机布局呈现，用你自己的键盘，没有微小的光标。",
+              "size": 30,
+              "at": 0.1,
+              "cps": 30,
+              "caret": false,
+              "weight": 500,
+              "color": "#8e8e93",
+              "align": "left"
+            }
           },
-          "card": "s7-card",
-          "typing": {
-            "at": "27f",
-            "cps": 25
-          },
-          "allow": {
-            "overlap": "the words are typed in the card"
-          }
+          "start": "36f",
+          "end": "252f"
         },
         {
-          "id": "s7-cmd2",
-          "type": "text",
+          "id": "t-sub1",
+          "type": "component",
           "props": {
-            "text": "then open a browser for me.",
-            "x": 960,
-            "y": 614,
-            "fontSize": 36,
-            "fontWeight": 500,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "w": 1080,
-            "align": "left",
-            "caret": true
+            "tag": "km-type",
+            "x": 560,
+            "y": 830,
+            "w": 860,
+            "h": 45,
+            "attrs": {
+              "text": "Apple 密码或 1Password，由 Face ID 保护。",
+              "size": 30,
+              "at": 0.1,
+              "cps": 30,
+              "caret": false,
+              "weight": 500,
+              "color": "#8e8e93",
+              "align": "left"
+            }
           },
-          "card": "s7-card",
-          "typing": {
-            "at": "102f",
-            "cps": 25
-          },
-          "allow": {
-            "overlap": "the words are typed in the card"
-          }
+          "start": "270f",
+          "end": "504f"
         },
         {
-          "id": "s7-halo",
-          "type": "shape",
+          "id": "t-sub2",
+          "type": "component",
           "props": {
-            "x": 1480,
-            "y": 653,
-            "w": 100,
-            "h": 100,
-            "fill": "{km.color.brand-soft}",
-            "radius": 50,
-            "opacity": 0
+            "tag": "km-type",
+            "x": 560,
+            "y": 830,
+            "w": 860,
+            "h": 45,
+            "attrs": {
+              "text": "网站看到的是你自己的连接，而非数据中心。",
+              "size": 30,
+              "at": 0.1,
+              "cps": 30,
+              "caret": false,
+              "weight": 500,
+              "color": "#8e8e93",
+              "align": "left"
+            }
           },
-          "card": "s7-card",
+          "start": "522f",
+          "end": "768f",
           "motion": [
             {
-              "use": "halo",
-              "at": "146f"
+              "use": "fade-out",
+              "at": "222f"
             }
-          ],
-          "allow": {
-            "overlap": "the halo of the pressed button"
-          }
-        },
-        {
-          "id": "s7-send",
-          "type": "shape",
-          "props": {
-            "x": 1480,
-            "y": 653,
-            "w": 64,
-            "h": 64,
-            "fill": "{km.color.brand}",
-            "radius": 32
-          },
-          "card": "s7-card",
-          "motion": [
-            {
-              "use": "squish",
-              "at": "146f"
-            }
-          ],
-          "allow": {
-            "overlap": "the send button in the card"
-          }
-        },
-        {
-          "id": "s7-arrow",
-          "type": "shape",
-          "card": "s7-card",
-          "props": {
-            "x": 1480,
-            "y": 653,
-            "w": 32,
-            "h": 32,
-            "d": "M16 26 V6 M7 14 L16 5 L25 14",
-            "fill": "none",
-            "stroke": "{km.color.on-brand}",
-            "strokeWidth": 4
-          },
-          "allow": {
-            "overlap": "the arrow on the send button"
-          }
+          ]
         }
       ],
       "transition": {
         "type": "fade",
-        "dur": 0.4
+        "dur": 0.35
+      }
+    },
+    {
+      "id": "need",
+      "type": "composition",
+      "start": "1764f",
+      "end": "2004f",
+      "elements": [
+        {
+          "id": "n-glow",
+          "type": "component",
+          "props": {
+            "tag": "km-glow",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 1.0,
+              "color": "#6d47fe",
+              "color2": "#9b82ff",
+              "x": 0.5,
+              "y": 1.08
+            }
+          },
+          "allow": {
+            "overlap": "the glow lies under everything"
+          },
+          "anim": []
+        },
+        {
+          "id": "n-line",
+          "type": "component",
+          "props": {
+            "tag": "km-type",
+            "x": 960,
+            "y": 140,
+            "w": 1800,
+            "h": 90,
+            "attrs": {
+              "text": "Agent 需要你时，一切都在这里。",
+              "size": 60,
+              "at": 0.2,
+              "cps": 13,
+              "accent": "一切都在这里。"
+            }
+          },
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "216f"
+            }
+          ]
+        },
+        {
+          "id": "n-phone",
+          "type": "component",
+          "props": {
+            "tag": "km-phone",
+            "x": 960,
+            "y": 773.5,
+            "w": 500,
+            "h": 1047,
+            "attrs": {
+              "screen": "notify",
+              "a": 1.5
+            }
+          },
+          "bleed": true,
+          "motion": [
+            {
+              "use": "rise",
+              "at": "0f",
+              "by": 300
+            },
+            {
+              "use": "fade-out",
+              "at": "216f"
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.35
+      }
+    },
+    {
+      "id": "setup",
+      "type": "composition",
+      "start": "2004f",
+      "end": "2256f",
+      "elements": [
+        {
+          "id": "s-glow",
+          "type": "component",
+          "props": {
+            "tag": "km-glow",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 0.6,
+              "color": "#6d47fe",
+              "color2": "#9b82ff",
+              "x": 0.5,
+              "y": 1.1
+            }
+          },
+          "allow": {
+            "overlap": "the glow lies under everything"
+          },
+          "anim": []
+        },
+        {
+          "id": "s-head",
+          "type": "component",
+          "props": {
+            "tag": "km-type",
+            "x": 960,
+            "y": 390,
+            "w": 1800,
+            "h": 120,
+            "attrs": {
+              "text": "一句话，完成设置。",
+              "size": 80,
+              "at": 0.2,
+              "cps": 11,
+              "accent": "完成设置。",
+              "caretTo": 1.2
+            }
+          },
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "228f"
+            }
+          ]
+        },
+        {
+          "id": "s-prompt",
+          "type": "component",
+          "props": {
+            "tag": "km-type",
+            "x": 960,
+            "y": 600,
+            "w": 1780,
+            "h": 120,
+            "attrs": {
+              "text": "读一下 https://api.kumomado.com/install.md，帮我装好 Kumomado，然后给我开一个浏览器。",
+              "size": 30,
+              "at": 1.3,
+              "cps": 28,
+              "pill": true,
+              "pillAt": 1.0,
+              "sendAt": 3.75,
+              "weight": 500
+            }
+          },
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "228f"
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.35
       }
     },
     {
       "id": "end",
       "type": "composition",
-      "start": "1350f",
-      "end": "1575f",
+      "start": "2256f",
+      "end": "2580f",
       "elements": [
         {
-          "id": "s8-logo",
-          "type": "image",
+          "id": "e-glow",
+          "type": "component",
           "props": {
-            "src": "media:kumomado-logo",
+            "tag": "km-glow",
             "x": 960,
-            "y": 330,
-            "w": 190,
-            "h": 190,
-            "fit": "contain"
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 0.4,
+              "color": "#6d47fe",
+              "color2": "#9b82ff",
+              "x": 0.5,
+              "y": 1.08
+            }
           },
-          "motion": [
+          "allow": {
+            "overlap": "the glow lies under everything"
+          },
+          "anim": [
             {
-              "use": "grow",
-              "at": "0f"
+              "prop": "attr:amount",
+              "to": 1.3,
+              "at": "0f",
+              "dur": 2.0,
+              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
             }
           ]
         },
         {
-          "id": "s8-cn",
-          "type": "text",
+          "id": "e-logo",
+          "type": "component",
           "props": {
-            "text": "云窗",
-            "x": 672.5,
-            "y": 530,
-            "fontSize": 100,
-            "fontWeight": 700,
-            "color": "{km.color.ink}",
-            "font": "sans",
-            "w": 210,
-            "align": "right",
-            "split": "char",
-            "stagger": 0.06
-          },
-          "motion": [
-            {
-              "use": "chars-rise",
-              "at": "12f"
+            "tag": "km-logo",
+            "x": 960,
+            "y": 470,
+            "w": 1400,
+            "h": 420,
+            "attrs": {
+              "name": "Kumomado",
+              "size": 150,
+              "at": 0.1,
+              "nameAt": 0.75,
+              "cps": 12,
+              "sub": "今天在 App Store 上架了",
+              "subAt": 1.9
             }
-          ]
-        },
-        {
-          "id": "s8-en",
-          "type": "text",
-          "props": {
-            "text": "Kumomado",
-            "x": 1082.5,
-            "y": 530,
-            "fontSize": 100,
-            "fontWeight": 700,
-            "color": "{km.color.brand}",
-            "font": "sans",
-            "w": 540,
-            "align": "left",
-            "caret": true
-          },
-          "typing": {
-            "at": "21f",
-            "cps": 14
           }
         },
         {
-          "id": "s8-pill",
-          "type": "shape",
-          "props": {
-            "x": 810,
-            "y": 655,
-            "w": 360,
-            "h": 64,
-            "fill": "{km.color.ink}",
-            "radius": 32
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "27f"
-            }
-          ]
-        },
-        {
-          "id": "s8-pill-t",
+          "id": "e-price",
           "type": "text",
           "props": {
-            "text": "今天在 App Store 上架了",
-            "x": 810,
-            "y": 655,
-            "fontSize": 28,
-            "fontWeight": 600,
-            "color": "{km.color.on-brand}",
+            "text": "云窗免费试用三天，之后 9.99 美元买断，没有订阅。",
+            "x": 960,
+            "y": 800,
+            "fontSize": 32,
+            "fontWeight": 500,
+            "color": "#8e8e93",
             "font": "sans"
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "33f"
-            }
-          ],
-          "allow": {
-            "overlap": "the label on its pill"
-          }
-        },
-        {
-          "id": "s8-url",
-          "type": "shape",
-          "props": {
-            "x": 1120,
-            "y": 655,
-            "w": 230,
-            "h": 64,
-            "fill": "{km.color.brand-soft}",
-            "radius": 32
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "30f"
+              "use": "rise-soft",
+              "at": "156f"
             }
           ]
         },
         {
-          "id": "s8-url-t",
+          "id": "e-url",
           "type": "text",
           "props": {
             "text": "kumomado.com",
-            "x": 1120,
-            "y": 655,
-            "fontSize": 28,
+            "x": 960,
+            "y": 860,
+            "fontSize": 32,
             "fontWeight": 600,
-            "color": "{km.color.brand}",
+            "color": "#9b82ff",
             "font": "sans"
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "36f"
+              "use": "rise-soft",
+              "at": "168f"
             }
-          ],
-          "allow": {
-            "overlap": "the address on its pill"
-          }
-        },
-        {
-          "id": "s8-price",
-          "type": "text",
-          "props": {
-            "text": "免费试用三天，之后 9.99 美元买断，没有订阅",
-            "x": 960,
-            "y": 790,
-            "fontSize": 40,
-            "fontWeight": 500,
-            "color": "{km.color.muted}",
-            "font": "sans"
-          },
-          "typing": {
-            "at": "45f",
-            "cps": 20
-          }
+          ]
         }
       ],
       "transition": {
         "type": "fade",
-        "dur": 0.4
+        "dur": 0.35
       }
     }
   ]

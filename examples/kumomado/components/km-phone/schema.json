@@ -1,0 +1,12 @@
+{
+  "title": "Phone",
+  "description": "An iPhone drawn in code showing one kumomado screen: vnc (a remote desktop squeezed onto a phone, taps that miss at a and b), home (the 浏览器 home: cards from a, Claude Code 需要你 at b, all signed in at c), login (a phone-sized sign-in page: tap and type at a, 从密码填充 at b, Face ID fills it at c, 交还给 Agent at d), notify (home, and the 需要你 notification at a). The box keeps the phone's 430 × 900 proportions.",
+  "properties": {
+    "screen": { "type": "string", "enum": ["vnc", "home", "login", "notify"], "default": "home" },
+    "a": { "type": "number", "default": 0.3 },
+    "b": { "type": "number", "default": -1 },
+    "c": { "type": "number", "default": -1 },
+    "d": { "type": "number", "default": -1 }
+  },
+  "x-moga-preview": { "attrs": { "screen": "login", "a": 0.3, "b": 1.6, "c": 2.4, "d": 3.8 }, "dur": 5 }
+}
