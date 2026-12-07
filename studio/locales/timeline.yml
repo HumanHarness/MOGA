@@ -21,16 +21,6 @@ timeline.accepted_kept:
   de: 'Du hast diese Korrektur angenommen; ihre Änderungen (%{n}) bleiben gespeichert, damit der Agent ihnen nächstes Mal folgt'
   fr: "Vous avez accepté cette correction ; ses modifications (%{n}) sont gardées pour que l'agent les suive la prochaine fois"
   pt: 'Você aceitou esta correção; as mudanças dela (%{n}) ficam guardadas para o agente seguir da próxima vez'
-timeline.agent_says_fixed:
-  en: "The agent says it's fixed. What do you think?"
-  zh: 'Agent 说改好了，你看呢？'
-  zh-Hant: 'Agent 說改好了，你看呢？'
-  ja: 'Agent は直したと言っています。どうですか？'
-  ko: 'Agent가 고쳤다고 합니다. 어떤가요?'
-  es: 'El agente dice que está arreglado. ¿Qué opinas?'
-  de: 'Der Agent sagt, es ist behoben. Was meinst du?'
-  fr: "L'agent dit que c'est corrigé. Qu'en pensez-vous ?"
-  pt: 'O agente diz que está corrigido. O que você acha?'
 timeline.ask_options:
   en: 'Not sure how to say it? Ask the agent for a few options'
   zh: '说不清？让 Agent 出几个方案'

@@ -78,10 +78,10 @@ export function NoteDetail() {
             ))}
           </Scroll>
         </If>
-        {/* the person's verdict on a fix: kept when accepted, open again with what is still wrong when not */}
+        {/* the person's verdict on a fix, the two buttons alone (the agent's reply above says it fixed it): 好了 settles
+            the note and keeps the fix, 还不行 opens it again with what is still wrong */}
         <If when={note()!.review === 'waiting' && !following()}>
-          <View class="flex-row items-center gap-(--space-2)">
-            <Text class={`flex-1 ${small}`}>{tr('timeline.agent_says_fixed')}</Text>
+          <View class="flex-row items-center justify-end gap-(--space-2)" testID="review-verdict">
             <Button
               label={tr('timeline.fixed')}
               icon="check"
@@ -142,7 +142,9 @@ export function NoteDetail() {
             />
           </View>
         </If>
-        <If when={note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
+        {/* settled by the person (好了, or 标记已解决): they can take that back. A fix still waiting for their verdict
+            offers 还不行 instead */}
+        <If when={note()!.status === 'resolved' && note()!.review !== 'waiting' && !(note()!.mark && note()!.verdict === 'good')}>
           <View class="flex-row justify-end">
             <Button
               label={tr('comments.reopen')}
