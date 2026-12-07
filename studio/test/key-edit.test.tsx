@@ -75,13 +75,13 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:key-value')).toBe(false);
       expect(app.texts()).toContain('120');
 
-      // held and dragged far to the left: it stops a frame after A, never on or past it
+      // held and dragged far to the left: it stops a frame after A, never on or past it (a frame from A it is drawn as
+      // a tick, picked out at the playhead, and A beside it as one too: param-looks.ts lookAt)
       await app.drag('id:playbar-key-45', { x: -3000, y: 0 });
-      await app.waitFor('id:playbar-key-1', { timeout: 8000 });
+      await app.waitFor('id:playbar-key-1-focus', { timeout: 8000 });
       await app.wait(800);
       expect(app.shows('id:playbar-key-45')).toBe(false);
-      expect(app.shows('id:playbar-key-0')).toBe(true);
-      expect(app.shows('id:playbar-key-1')).toBe(true);
+      expect(app.accessibility('id:playbar-keys')!.value).toBe('关键帧：3');
       expect(app.shows('id:playbar-key-90')).toBe(true);
       // a drag never opens the value
       expect(app.shows('id:key-value')).toBe(false);

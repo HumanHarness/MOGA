@@ -140,6 +140,22 @@ export function KeyRow(props: { from: number; to: number }) {
     pressedMine = k.mine;
     drag.set({ name: k.name, t: k.t, to: k.t });
   };
+  /** Whether a press at x lands on a diamond of the value followed: held, the row takes the pointer to drag it. */
+  const grabs = (lx: number) => {
+    const h = hitAt(lx);
+    return !!h && h.look === 'diamond' && keyAt(h.i).mine;
+  };
+  /** A press anywhere else on the row (a tick, a band, another value's moment): the playhead goes to the nearest
+   * moment; on the value followed with it picked, the keyframe there is picked out (a second press opens it). */
+  const tap = (lx: number) => {
+    const h = hitAt(lx);
+    // a diamond of the value followed is the responder's (grabs): its press is heard once, on release
+    if (!h || (h.look === 'diamond' && keyAt(h.i).mine)) return;
+    const k = keyAt(h.i);
+    playing.set(false);
+    if (k.mine && filtered()) pressKey(k.name, k.t);
+    else seek(k.t);
+  };
   const move = (e: GestureResponderEvent) => {
     const d = drag();
     const p = params();
@@ -331,7 +347,8 @@ export function KeyRow(props: { from: number; to: number }) {
         class="h-7 rounded-(--radius-sm) bg-surface-container"
         style={{ cursor: cursor() }}
         onLayout={(e) => width.set(e.bounds.size.width)}
-        onStartShouldSetResponder={(e) => !!hitAt(e.locationX)}
+        onStartShouldSetResponder={(e) => grabs(e.locationX)}
+        onPress={(e) => tap(e.position.x)}
         onResponderGrant={grant}
         onResponderMove={move}
         onResponderRelease={release}
