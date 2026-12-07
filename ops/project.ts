@@ -43,7 +43,29 @@ type Config = {
   codebases?: { name: string; path: string }[];
   /** How tall the clips kept with feedback are (a mark's stretch, a fix): 480, 720 or 1080; default 720. */
   clipHeight?: number;
+  /** Opened from a public link (cloud-share.ts shareOpen): this copy is for viewing, and no operation changes it. */
+  view?: ShareView;
 };
+/** Where a viewed copy came from: the link's token on that Hub, who made it, what it shows besides the work. */
+export type ShareView = {
+  hub: string;
+  token: string;
+  project: string;
+  name: string;
+  publisher?: string;
+  include: string[];
+  allow_copy: boolean;
+  /** The bytes a copy takes: what the link showed when it was opened. */
+  size: number;
+  opened: string;
+};
+
+/** Why no change may be made to a project: it is a copy opened from a public link (cloud-share.ts shareOpen), there to
+ * view. null when changes may be made. */
+export function viewOnly(view: ShareView | undefined): string | null {
+  if (!view) return null;
+  return `this project is a view of a public link${view.publisher ? ` by ${view.publisher}` : ''}: nothing in it can be changed. Signed in, copy it into your own cloud (copy_shared) to work on it`;
+}
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
 // written in place, not beside and renamed over: Node's recursive fs.watch on Linux follows each file it found, and a

@@ -41,7 +41,7 @@ test('auto sync is off until the person turns it on, and needs an account', asyn
   assert.deepEqual({ auto: s.auto, signedIn: s.signedIn, project: s.project }, { auto: false, signedIn: false, project: null });
   assert.equal((await run(laptop, 'cloud_sync')).state, 'signed-out');
   process.env.MOGA_HUB_TOKEN = 'mh_ana';
-  assert.deepEqual(await run(laptop, 'set_cloud_sync', { auto: true }), { auto: true, live: false });
+  assert.deepEqual(await run(laptop, 'set_cloud_sync', { auto: true }), { auto: true });
   assert.equal((await run(laptop, 'cloud_sync_status')).auto, true);
 });
 
@@ -118,7 +118,7 @@ test('the loop serve runs saves a change by itself, and stops when auto sync is 
   assert.equal(read(desktop, 'notes.md'), 'saved by the loop');
 });
 
-test('live sync on saves a project to the cloud first, and its cloud project is its room; off stays off', async () => {
+test('live sync on saves a project to the cloud first, and its cloud project is its room; a cloud project stays live', async () => {
   process.env.MOGA_HUB_TOKEN = 'mh_ana';
   const p = tmpProject();
   const steps: string[] = [];
@@ -128,8 +128,19 @@ test('live sync on saves a project to the cloud first, and its cloud project is 
   assert.deepEqual(on, { room: s.project, state: 'on' }, 'the room is the cloud project, so cloud_open elsewhere and live sync there joins it');
   assert.ok(s.snapshot, 'uploaded once');
   assert.equal(s.liveSync.room, s.project);
-  assert.deepEqual(await run(p, 'live_sync', { on: false }), { state: 'off' });
-  assert.deepEqual(await run(p, 'set_cloud_sync', { live: true }), { auto: false, live: true });
-  assert.equal((await run(p, 'live_sync_status')).state, 'off', 'turned off by the person: live sync for every project leaves it');
-  await run(p, 'set_cloud_sync', { live: false });
+  await assert.rejects(run(p, 'live_sync', { on: false }), /always live-synced/);
+  assert.notEqual((await run(p, 'live_sync_status')).state, 'off');
+  // a project never saved to the cloud is not synced, and has nothing to turn off
+  const local = tmpProject();
+  assert.deepEqual(await run(local, 'live_sync_status'), { state: 'off' });
+  assert.deepEqual(await run(local, 'live_sync', { on: false }), { state: 'off' });
+});
+
+test('every cloud project is live: one saved to the cloud (or opened from it) syncs with its own room, with no switch', async () => {
+  process.env.MOGA_HUB_TOKEN = 'mh_ana';
+  const p = tmpProject();
+  await run(p, 'cloud_save');
+  const s = await run(p, 'cloud_sync_status');
+  assert.equal(s.liveSync.room, s.project);
+  assert.equal('live' in s, false, 'no setting for every project any more');
 });

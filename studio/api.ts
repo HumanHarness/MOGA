@@ -210,6 +210,20 @@ export type Info = {
   later?: number;
   /** The project package it was opened from. */
   from?: { package: string; version: string };
+  /** The public link it is a view of: opened from it, nothing in it changes (ops/cloud-share.ts shareOpen). */
+  view?: ShareView;
+};
+/** What a project opened from a public link remembers of it (ops/project.ts ShareView). */
+export type ShareView = {
+  hub: string;
+  token: string;
+  project: string;
+  name: string;
+  publisher?: string;
+  include: string[];
+  allow_copy: boolean;
+  size: number;
+  opened: string;
 };
 export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle' | 'lut'; bytes: number };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };

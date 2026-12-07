@@ -125,6 +125,8 @@ export type OrgProfile = {
   plan?: string | null;
   /** storage bought for a while, stacked on its seats' */
   grants?: { bytes: number; until: string }[];
+  /** who may open its projects to anyone with a link (shares.ts): nobody (off, the default), its admins, or any member */
+  publicShare?: 'off' | 'admins' | 'members';
 };
 export type Member = { user: string; role: Role; membership: string | null };
 export type Answer = {
