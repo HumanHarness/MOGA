@@ -71,6 +71,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:toolbar-draft', `${words}，参考 @`);
     await app.waitFor('id:pick-head', { timeout: 3000 });
     await app.waitFor('id:palette-group-now', { timeout: 3000 });
+    // everything @ in the chat names is found too: the feedback already given
+    await app.waitFor('id:palette-group-feedback', { timeout: 3000 });
     await app.type('id:palette-input', 'headl');
     await app.waitFor('id:palette-row-element:teaser#headline', { timeout: 5000 });
     await app.press('id:palette-row-element:teaser#headline');

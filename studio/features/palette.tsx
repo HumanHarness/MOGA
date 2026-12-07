@@ -31,6 +31,7 @@ import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { REF_ICON } from './draft';
+import { mentionOptions } from './chat-mentions';
 import { Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
@@ -141,9 +142,26 @@ export function matchScore(fields: string[], query: string): number {
 
 // ---- what can be found: the library's rows, and the elements of every composition (found by name and words)
 /** The chips: the library's kinds, and elements after compositions. */
-const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1)];
+const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1), 'feedback'];
 /** The chips while picking: only kinds a note can name. */
-const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k === 'composition' || k === 'element' || k === 'asset');
+const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k === 'composition' || k === 'element' || k === 'asset' || k === 'feedback');
+/** Feedback already given (open comments on the composition in front, good and bad examples), as @ in the chat offers
+ * it (chat-mentions.ts mentionOptions), so the palette finds everything @ can name. */
+function feedbackEntries(): Entry[] {
+  return mentionOptions('')
+    .filter((o) => o.ref && (o.ref.kind === 'note' || o.ref.kind === 'example'))
+    .map((o) => ({
+      key: o.key,
+      chip: 'feedback' as const,
+      title: o.detail || o.label,
+      detail: [o.label, o.file?.name, o.file?.time].filter(Boolean).join(' · '),
+      fields: [o.label, o.detail, o.search ?? ''],
+      ref: o.ref,
+      icon: o.icon,
+      ...(o.verdict ? { ink: o.verdict === 'good' ? ('good' as const) : ('bad' as const) } : {}),
+      ...(o.thumb ? { thumb: o.thumb } : {}),
+    }));
+}
 const elementKey = (e: El) => `element:${e.composition}#${e.id}`;
 const titleOf = (composition: string) => info()?.compositions.find((c) => c.name === composition)?.title ?? composition;
 const ofRow = (r: Row): Entry => ({
@@ -229,14 +247,15 @@ const items = scopedComputed<Item[]>(() => {
   const q = query().trim();
   const on = kinds();
   const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
-  const all = [...rows().map(ofRow), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
+  const all = [...rows().map(ofRow), ...feedbackEntries(), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
   // a pick starts with what is on screen now, matched like the rest
-  const now: Item[] = picking()
-    ? onScreen()
-        .map((el) => ({ ...ofElement(el), key: `now:${elementKey(el)}` }))
-        .filter((e) => !q || matchScore(e.fields, q) > 0)
-        .map((entry) => ({ entry, group: 'now' as Group }))
-    : [];
+  const now: Item[] =
+    picking() && (!on.length || on.includes('element'))
+      ? onScreen()
+          .map((el) => ({ ...ofElement(el), key: `now:${elementKey(el)}` }))
+          .filter((e) => !q || matchScore(e.fields, q) > 0)
+          .map((entry) => ({ entry, group: 'now' as Group }))
+      : [];
   const can = picking()?.can;
   // an element on screen shows once, in the first group
   const nowKeys = new Set(now.map((x) => x.entry.key.slice('now:'.length)));
@@ -301,7 +320,9 @@ const groupTitle = (g: Group) =>
         ? tr('palette.g.recent')
         : g === 'element'
           ? tr('palette.element')
-          : KIND_TITLE(g);
+          : g === 'feedback'
+            ? tr('chat.g.feedback')
+            : KIND_TITLE(g);
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
@@ -314,7 +335,13 @@ function close() {
 }
 /** What a message can point at: an element, a skill as its /skill, any row a reference names. */
 export const refOfEntry = (e: Entry): Ref | null =>
-  e.el ? { kind: 'layer', id: e.el.id, composition: e.el.composition, ...(e.el.in ? { scene: e.el.in } : {}), label: e.title } : e.row ? refOf(e.row) : null;
+  e.ref
+    ? e.ref
+    : e.el
+      ? { kind: 'layer', id: e.el.id, composition: e.el.composition, ...(e.el.in ? { scene: e.el.in } : {}), label: e.title }
+      : e.row
+        ? refOf(e.row)
+        : null;
 const citable = (e: Entry) => e.row?.kind === 'skill' || !!refOfEntry(e);
 /** Whether Enter shows it in a preview tab (else, for what has no tab, it goes into the message). */
 const tabbed = (e: Entry) => !!e.el || (!!e.row && opens(e.row));
@@ -541,10 +568,10 @@ export function Palette() {
       <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
         {(picking() ? PICK_CHIPS : CHIPS).map((k) => (
           <Chip
-            label={k === 'element' ? tr('palette.element') : KIND_TITLE(k)}
-            icon={k === 'element' ? REF_ICON.layer : KIND_ICON[k]}
-            ink={k === 'element' ? LOOK[labelOf(undefined)].ink : chipInk(k)}
-            count={k !== 'element' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
+            label={k === 'element' ? tr('palette.element') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
+            icon={k === 'element' ? REF_ICON.layer : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
+            ink={k === 'element' ? LOOK[labelOf(undefined)].ink : k === 'feedback' ? undefined : chipInk(k)}
+            count={k !== 'element' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
             selected={kinds().includes(k)}
             onPress={() => toggleKind(k)}
             testID={`palette-kind-${k}`}
