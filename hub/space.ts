@@ -22,8 +22,20 @@
 // is built once from what D1 kept before (snapshot_chunks, room_chunks); once every space is, the cron empties those.
 // A space's packages are put in line with D1 after each publish, and once a day.
 import { type Env, type Role } from './base.ts';
+import {
+  orgAfter,
+  prepaidAfter,
+  type BillingInterval,
+  type OrgProfile,
+  type OrgSubEvent,
+  type PaidPlan,
+  type PrepaidEvent,
+  type PrepaidRecord,
+} from './org-pay.ts';
 
 export type { Role };
+export type { BillingInterval, OrgProfile, OrgSubEvent, OrgSubscription, PaidPlan, PayKind, PrepaidEvent, PrepaidRecord } from './org-pay.ts';
+export { addMonths } from './org-pay.ts';
 
 export type Item = { hash: string; size: number };
 export type Gone = { project: string; hash: string; at: string };
@@ -65,12 +77,14 @@ export type Ask =
   /** a person's plan (plans.ts): read it, or change it */
   | { op: 'plan'; set?: Partial<PlanRecord> }
   /** a person's Waffo Test Mode subscription (billing.ts): read it, or apply one verified test event atomically */
-  | { op: 'test_sub'; apply?: TestSubEvent };
+  | { op: 'test_sub'; apply?: TestSubEvent }
+  /** an organization's seat subscription: apply one verified event atomically (billing.ts), deduplicated */
+  | { op: 'org_event'; event: OrgSubEvent }
+  /** a person's prepaid period (billing.ts): read it, or apply one paid one-time order atomically, deduplicated */
+  | { op: 'prepaid'; apply?: PrepaidEvent };
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
-export type PaidPlan = 'plus' | 'pro' | 'studio';
-export type BillingInterval = 'monthly' | 'yearly';
 export type SubscriptionStatus = 'active' | 'canceling' | 'past_due' | 'canceled';
 /** A person's Waffo Pancake Test Mode subscription kept apart from their live PlanRecord (billing.ts, plans.ts). */
 export type TestSubscriptionRecord = {
@@ -100,7 +114,8 @@ export type TestSubEvent = {
     | 'subscription.canceling'
     | 'subscription.uncanceled'
     | 'subscription.past_due'
-    | 'subscription.canceled';
+    | 'subscription.canceled'
+    | 'subscription.plan_changed';
   storeId: string;
   orderId: string;
   externalId: string;
@@ -115,19 +130,6 @@ export type TestSubEvent = {
   now: string;
 };
 export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
-export type OrgProfile = {
-  name: string;
-  owner: string;
-  seats: number;
-  quota: number | null;
-  created: string;
-  /** team or enterprise (plans.ts); none until it is paid for */
-  plan?: string | null;
-  /** storage bought for a while, stacked on its seats' */
-  grants?: { bytes: number; until: string }[];
-  /** who may open its projects to anyone with a link (shares.ts): nobody (off, the default), its admins, or any member */
-  publicShare?: 'off' | 'admins' | 'members';
-};
 export type Member = { user: string; role: Role; membership: string | null };
 export type Answer = {
   used: number;
@@ -144,6 +146,7 @@ export type Answer = {
   scopes?: Record<string, Item[]>;
   plan?: PlanRecord | null;
   testSub?: TestSubscriptionRecord | null;
+  prepaid?: PrepaidRecord | null;
   billingOutcome?: BillingOutcome;
 };
 
@@ -185,7 +188,11 @@ function isStaleTestSub(cur: TestSubscriptionRecord | null, ev: TestSubEvent): b
     return false;
   }
   const curActive = cur.status !== 'canceled' && (!cur.periodEnd || cur.periodEnd > ev.now);
-  const activates = ev.eventType === 'subscription.activated' || ev.eventType === 'subscription.renewed' || ev.eventType === 'subscription.recovered';
+  const activates =
+    ev.eventType === 'subscription.activated' ||
+    ev.eventType === 'subscription.renewed' ||
+    ev.eventType === 'subscription.recovered' ||
+    ev.eventType === 'subscription.plan_changed';
   if (!activates) return true;
   return curActive && ev.eventAt < cur.lastEventAt;
 }
@@ -347,6 +354,39 @@ export class SpaceCore {
     });
   }
 
+  /** One verified payment event for this organization's seats, applied as org-pay.ts says, each event once. */
+  private applyOrgEvent(ev: OrgSubEvent): Answer {
+    return this.sql.tx(() => {
+      const had = this.org().org;
+      if (!had) return { ...this.org(), billingOutcome: 'stale' as const };
+      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length) return { ...this.org(), billingOutcome: 'duplicate' as const };
+      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
+      const next = orgAfter(had, ev);
+      if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const };
+      this.setMeta('org', JSON.stringify(next));
+      return { ...this.org(), billingOutcome: 'applied' as const };
+    });
+  }
+
+  private prepaid(): PrepaidRecord | null {
+    const raw = this.meta('test_prepaid');
+    return raw ? (JSON.parse(String(raw)) as PrepaidRecord) : null;
+  }
+
+  /** One paid one-time order for this person's own plan, applied as org-pay.ts says, each order once. */
+  private applyPrepaid(ev: PrepaidEvent): Answer {
+    return this.sql.tx(() => {
+      const cur = this.prepaid();
+      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length)
+        return { used: this.used(), prepaid: cur, billingOutcome: 'duplicate' as const };
+      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
+      const next = prepaidAfter(cur, ev);
+      if (next === 'stale') return { used: this.used(), prepaid: cur, billingOutcome: 'stale' as const };
+      this.setMeta('test_prepaid', JSON.stringify(next));
+      return { used: this.used(), prepaid: next, billingOutcome: 'applied' as const };
+    });
+  }
+
   answer(a: Ask): Answer {
     this.moves = { firsts: [], lasts: [] };
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
@@ -356,9 +396,11 @@ export class SpaceCore {
       if (a.set)
         this.setMeta('plan', JSON.stringify({ plan: 'free', until: null, trial: null, grants: [], ...(had ? JSON.parse(String(had)) : {}), ...a.set }));
       const now = this.meta('plan');
-      return { used: this.used(), plan: now ? (JSON.parse(String(now)) as PlanRecord) : null, testSub: this.testSub() };
+      return { used: this.used(), plan: now ? (JSON.parse(String(now)) as PlanRecord) : null, testSub: this.testSub(), prepaid: this.prepaid() };
     }
     if (a.op === 'test_sub') return a.apply ? this.applyTestSub(a.apply) : { used: this.used(), testSub: this.testSub() };
+    if (a.op === 'org_event') return this.applyOrgEvent(a.event);
+    if (a.op === 'prepaid') return a.apply ? this.applyPrepaid(a.apply) : { used: this.used(), prepaid: this.prepaid() };
     if (a.op === 'reset') return this.reset(a.scopes, a.gone ?? []);
     if (this.meta('built') === undefined) return { used: 0, rebuild: true };
     if (a.op === 'used') return { used: this.used() };
@@ -612,6 +654,12 @@ export const planAsk = (env: Env, user: string, set?: Partial<PlanRecord>) => se
 
 /** A person's Waffo Test Mode subscription in their own space (billing.ts). */
 export const testSubAsk = (env: Env, user: string, apply?: TestSubEvent) => send(env, user, { op: 'test_sub', apply });
+
+/** A person's prepaid period in their own space (billing.ts): read it, or apply one paid one-time order. */
+export const prepaidAsk = (env: Env, user: string, apply?: PrepaidEvent) => send(env, user, { op: 'prepaid', apply });
+
+/** Applies one verified seat-subscription event to an organization's space (billing.ts). */
+export const orgEventAsk = (env: Env, org: string, event: OrgSubEvent) => send(env, org, { op: 'org_event', event });
 
 /** Asks a space about its organization, or a person's space about their organizations (orgs.ts). */
 export const orgAsk = (env: Env, space: string, a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>) => send(env, space, a);

@@ -5,28 +5,39 @@
 // A person's own space keeps which organizations they belong to, read again from WorkOS every few minutes, so checking
 // who is asking says what they may act for without asking WorkOS each time.
 //
-// Roles: owner (one; deletes the organization, hands it on), admin (invites, removes, changes roles and the name),
-// member (works on everything the organization owns). Seats: members and open invitations together, as many as its plan
-// pays for (plans.ts: none is free; a new organization has no seats to invite into until it is on Team or Enterprise);
-// its quota is its seats' storage, pooled, unless MOGA sets another.
+// Roles: owner (one; pays, deletes the organization, hands it on), admin (invites, removes, changes roles and the
+// name), member (works on everything the organization owns). Seats: members and open invitations together, as many as
+// it pays for; its quota is its seats' storage, pooled, unless MOGA sets another.
+//
+// Lifecycle (org-life.ts, docs/decisions/hub.md#lifecycle): a new organization is pending, usable by nobody, until its
+// owner pays for its seats (at least 1, theirs), by a subscription that renews or a period paid once; unpaid for
+// PENDING_DAYS it is deleted. What it may do in each state is org-life.ts's allowed(state, role, act). A person owns
+// at most MAX_OWNED organizations, at most MAX_PENDING of them unpaid; their own plan or trial never pays for one.
 //
 //   GET    /v1/me/orgs                                   the organizations you belong to                  (signed in)
-//   POST   /v1/orgs { name }                             a new organization, you its owner                (signed in)
-//   GET    /v1/orgs/<id>                                 its profile, members, open invitations, use      (member)
+//   POST   /v1/orgs { name, pay?, interval?, months?, seats? }
+//                                                        a new organization, you its owner, pending; with
+//                                                        pay, the checkout that opens it                   (signed in)
+//   GET    /v1/orgs/<id>                                 its profile, state, members, invitations, use     (member)
 //   PATCH  /v1/orgs/<id> { name }                                                                          (admin)
-//   DELETE /v1/orgs/<id>                                 only once it owns no project and no package       (owner)
+//   DELETE /v1/orgs/<id>                                 only once it owns no project and no package; a
+//                                                        renewing subscription is canceled first           (owner)
+//   POST   /v1/orgs/<id>/checkout { pay?, interval?, months?, seats? }
+//                                                        pay for it, renew it or change its seats          (owner)
+//   POST   /v1/orgs/<id>/cancel                          its subscription renews no more                   (owner)
 //   POST   /v1/orgs/<id>/invitations { email }           invite someone (WorkOS emails them)              (admin)
 //   DELETE /v1/orgs/<id>/invitations/<invitation>        take an invitation back                          (admin)
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
 import { fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
-import { billingRoute } from './billing.ts';
+import { billingRoute, cancelOrder, openOrgCheckout, type OrgBuy } from './billing-pay.ts';
 import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
 import { refreshOrgs, workos, workosEvents, workosGone } from './workos.ts';
+import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
 export { orgQuota, planOf };
@@ -56,34 +67,74 @@ async function view(env: Env, id: string, u: URL) {
       });
   }
   const invitations = await pendingInvitations(env, id);
+  const state = orgStateOf(o);
+  const sub = o.sub ?? null;
   return {
     id,
     name: o.name,
     owner: o.owner,
+    state,
     seats: o.seats,
     plan: o.plan ?? null,
+    billing: sub
+      ? { pay: sub.pay, interval: sub.pay === 'subscription' ? sub.interval : null, seats: sub.seats, status: sub.status, period_end: sub.periodEnd }
+      : null,
+    ...(state === 'pending' ? { expires: new Date(Date.parse(o.created) + PENDING_DAYS * 86_400_000).toISOString() } : {}),
+    ...(state === 'past_due' && sub?.periodEnd ? { suspends: new Date(Date.parse(sub.periodEnd) + GRACE_DAYS * 86_400_000).toISOString() } : {}),
     taken: members.length + invitations.length,
     used: await spaceUsed(env, id),
-    quota: orgQuota(o),
+    // what it may keep now: nothing while it is unpaid, suspended or deleted
+    quota: allowed(state, 'member', 'write') ? orgQuota(o) : 0,
     created: o.created,
     members: members.map((m: Member) => ({ id: m.user, role: m.role, ...(people.get(m.user) ?? { name: m.user, email: null, avatar: null }) })),
     invitations: invitations.map((i) => ({ id: i.id, email: i.email, expires: i.expires_at ?? null, created: i.created_at ?? null })),
   };
 }
 
+/** Whether this person may own one more organization: at most MAX_OWNED that are not deleted, MAX_PENDING unpaid. */
+async function mayOwnAnother(env: Env, who: Who): Promise<string | null> {
+  let owned = 0;
+  let unpaid = 0;
+  for (const [id, role] of Object.entries(who.orgs ?? {})) {
+    if (role !== 'owner') continue;
+    const v = await orgAsk(env, id, { op: 'org' });
+    if (!v.org || v.org.owner !== who.id) continue;
+    const state = orgStateOf(v.org);
+    if (state === 'deleted' || expired(v.org)) continue;
+    owned++;
+    if (state === 'pending') unpaid++;
+  }
+  if (owned >= MAX_OWNED) return `you own ${owned} organizations, the most one person may; delete one or hand it on first`;
+  if (unpaid >= MAX_PENDING) return 'you have an organization waiting to be paid for; pay for it or delete it first';
+  return null;
+}
+
 async function create(env: Env, who: Who, req: Request, u: URL): Promise<Response> {
-  const b = (await req.json().catch(() => ({}))) as { name?: string };
+  const b = (await req.json().catch(() => ({}))) as { name?: string } & OrgBuy;
   const name = String(b.name ?? '').trim();
   if (!name || name.length > 80) return fail(400, 'an organization is named in 1 to 80 characters');
+  const limit = await mayOwnAnother(env, who);
+  if (limit) return fail(409, limit);
   const org = await workos<{ id: string }>(env, '/organizations', { method: 'POST', body: JSON.stringify({ name }) });
   const m = await workos<{ id: string }>(env, '/user_management/organization_memberships', {
     method: 'POST',
     body: JSON.stringify({ user_id: who.id, organization_id: org.id }),
   });
-  await orgAsk(env, org.id, { op: 'org', set: { name, owner: who.id, seats: 0, quota: null, plan: null, created: now() } });
+  const profile: OrgProfile = { name, owner: who.id, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
+  await orgAsk(env, org.id, { op: 'org', set: profile });
   await orgAsk(env, org.id, { op: 'member', user: who.id, role: 'owner', membership: m.id });
   await orgAsk(env, who.id, { op: 'orgs', set: { ...who.orgs, [org.id]: 'owner' } });
-  return json(await view(env, org.id, u), 201, 'no-store');
+  await audit(env, who, 'org_create', org.id, { name });
+  // with a way to pay, the checkout that opens it comes back with it; without one it waits (a checkout later)
+  let checkout: unknown = null;
+  let note: string | undefined;
+  if (b.pay !== undefined || b.interval !== undefined || b.months !== undefined) {
+    const r = await openOrgCheckout(env, who, { id: org.id, profile, taken: 1 }, b);
+    const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    if (r.ok) checkout = body;
+    else note = String(body.error ?? 'the checkout did not open; open it again from the organization');
+  }
+  return json({ ...(await view(env, org.id, u)), checkout, ...(note ? { note } : {}) }, 201, 'no-store');
 }
 
 async function mine(env: Env, who: Who): Promise<Response> {
@@ -92,15 +143,23 @@ async function mine(env: Env, who: Who): Promise<Response> {
   for (const [id, role] of Object.entries(orgs)) {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org) continue;
+    if (expired(v.org)) {
+      // unpaid for PENDING_DAYS: deleted as its owner would (it owns nothing and has nobody else)
+      if (v.org.owner === who.id) await teardown(env, who, id, 'expired').catch(() => undefined);
+      continue;
+    }
+    const state = orgStateOf(v.org);
+    if (state === 'deleted') continue;
     out.push({
       id,
       name: v.org.name,
       role,
+      state,
       plan: v.org.plan ?? null,
       seats: v.org.seats,
       members: v.members?.length ?? 0,
       used: await spaceUsed(env, id),
-      quota: orgQuota(v.org),
+      quota: allowed(state, 'member', 'write') ? orgQuota(v.org) : 0,
     });
   }
   return json({ orgs: out }, 200, 'no-store');
@@ -113,7 +172,8 @@ async function invite(env: Env, who: Who, id: string, req: Request, u: URL): Pro
     .toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'an email address to invite');
   const v = await view(env, id, u);
-  if (!v.plan) return fail(402, 'an organization pays by the seat: subscribe it to Team (2 seats or more) before inviting');
+  if (!allowed(v.state, 'admin', 'invite'))
+    return fail(402, v.state === 'pending' ? 'pay for its seats first: an organization opens once paid' : `it is ${v.state}: pay for it again before inviting`);
   if (v.taken >= v.seats) return fail(409, `all ${v.seats} seats are taken (members and open invitations); remove someone or take an invitation back`);
   if (v.invitations.some((i) => i.email === email) || v.members.some((m) => m.email?.toLowerCase() === email))
     return fail(409, `${email} is already here or invited`);
@@ -154,26 +214,47 @@ async function removeMember(env: Env, who: Who, id: string, user: string, u: URL
 }
 
 /** Deletes an organization once it owns nothing. Every step may have been done by an earlier try that failed later
- * (E-C280: WorkOS had deleted it, and the Hub never marked it deleted), so each is safe to repeat: open invitations
- * are taken back, every member's WorkOS membership and the organization at WorkOS go (a 404 is gone already), its
- * people let go of it, and an empty owner marks it deleted, so a WorkOS membership left behind does not bring it back. */
+ * (E-C280: WorkOS had deleted it, and the Hub never marked it deleted), so each is safe to repeat: a subscription that
+ * still renews is canceled first (nothing is charged again; no refund), open invitations are taken back, every
+ * member's WorkOS membership and the organization at WorkOS go (a 404 is gone already), its people let go of it, and
+ * an empty owner marks it deleted, so a WorkOS membership left behind does not bring it back. */
 async function remove(env: Env, who: Who, id: string): Promise<Response> {
   const owns = await env.DB.prepare(`SELECT (SELECT count(*) FROM projects WHERE owner = ?) + (SELECT count(*) FROM packages WHERE owner = ?) AS n`)
     .bind(id, id)
     .first<{ n: number }>();
   if (owns?.n) return fail(409, `it still owns ${owns.n} projects and packages; delete or move them first`);
+  const gone = await teardown(env, who, id, 'deleted');
+  return gone instanceof Response ? gone : json({ id, deleted: true }, 200, 'no-store');
+}
+
+async function teardown(env: Env, who: Who, id: string, why: 'deleted' | 'expired'): Promise<Response | null> {
   const v = await orgAsk(env, id, { op: 'org' });
+  const sub = v.org?.sub ?? null;
+  if (sub?.pay === 'subscription' && sub.orderId && (sub.status === 'active' || sub.status === 'past_due')) {
+    const r = await cancelOrder(env, sub.orderId);
+    if (!r.ok && r.status !== 503) return fail(502, `its subscription could not be canceled (${r.message}); try again`);
+  }
   const members = v.members ?? [];
   const invitations = await pendingInvitations(env, id).catch(() => [] as Invitation[]);
   for (const i of invitations) await workos(env, `/user_management/invitations/${encodeURIComponent(i.id)}/revoke`, { method: 'POST' }).catch(() => undefined);
   for (const m of members) if (m.membership) await workosGone(env, `/user_management/organization_memberships/${m.membership}`);
   await workosGone(env, `/organizations/${id}`);
   for (const m of members) await orgAsk(env, id, { op: 'member', user: m.user, role: null });
-  await orgAsk(env, id, { op: 'org', set: { owner: '' } });
-  for (const m of members) await refreshOrgs(env, m.user).catch(() => undefined);
+  await orgAsk(env, id, { op: 'org', set: { owner: '', state: 'deleted', deleted: now() } });
+  for (const m of members) if (m.user !== who.id) await refreshOrgs(env, m.user).catch(() => undefined);
   await refreshOrgs(env, who.id).catch(() => undefined);
-  await audit(env, who, 'org_delete', id, { name: v.org?.name ?? null, members: members.length, invitations: invitations.length });
-  return json({ id, deleted: true }, 200, 'no-store');
+  await audit(env, who, why === 'expired' ? 'org_expire' : 'org_delete', id, {
+    name: v.org?.name ?? null,
+    members: members.length,
+    invitations: invitations.length,
+  });
+  return null;
+}
+
+/** An owner's own say over what their organization pays: what the state allows, else why not. */
+function owns(who: Who, id: string, state: Parameters<typeof allowed>[0], act: OrgAct): string | null {
+  if (!may(who, id, 'owner')) return 'only the owner pays for the organization';
+  return allowed(state, 'owner', act) ? null : `it is ${state}`;
 }
 
 export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
@@ -201,7 +282,7 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   }
   if (p === '/v1/me/orgs' && req.method === 'GET') return mine(env, who);
   if (p === '/v1/orgs' && req.method === 'POST') return create(env, who, req, u);
-  const m = /^\/v1\/orgs\/(org_[A-Za-z0-9]+)(?:\/(invitations|members)(?:\/([^/]+))?)?$/.exec(p);
+  const m = /^\/v1\/orgs\/(org_[A-Za-z0-9]+)(?:\/(invitations|members|checkout|cancel)(?:\/([^/]+))?)?$/.exec(p);
   if (!m) return fail(404, 'no such route');
   const [, id, part, sub] = m as unknown as [string, string, string | undefined, string | undefined];
   if (!may(who, id)) return fail(404, 'no such organization');
@@ -216,6 +297,23 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
       return json(await view(env, id, u), 200, 'no-store');
     }
     if (req.method === 'DELETE') return may(who, id, 'owner') ? remove(env, who, id) : fail(403, 'only the owner deletes the organization');
+  }
+  if ((part === 'checkout' || part === 'cancel') && !sub) {
+    if (req.method !== 'POST') return fail(405, 'not a method this route answers');
+    const v = await orgAsk(env, id, { op: 'org' });
+    if (!v.org) return fail(404, 'no such organization');
+    const no = owns(who, id, orgStateOf(v.org), 'billing');
+    if (no) return fail(403, no);
+    if (part === 'cancel') {
+      const s = v.org.sub;
+      if (!s || s.pay !== 'subscription' || !s.orderId || (s.status !== 'active' && s.status !== 'past_due'))
+        return fail(409, 'it has no renewing subscription to cancel');
+      const r = await cancelOrder(env, s.orderId);
+      return r.ok ? json({ id, canceling: true, until: s.periodEnd }, 200, 'no-store') : fail(r.status, r.message);
+    }
+    const body = (await req.json().catch(() => ({}))) as OrgBuy;
+    const taken = (v.members?.length ?? 0) + (await pendingInvitations(env, id).catch(() => [] as Invitation[])).length;
+    return openOrgCheckout(env, who, { id, profile: v.org, taken }, body);
   }
   if (part === 'invitations') {
     if (!may(who, id, 'admin')) return fail(403, 'only an admin invites');
