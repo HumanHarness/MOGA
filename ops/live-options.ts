@@ -50,6 +50,8 @@ export type Agreed = { rev: number; files: Files; fetching?: Record<string, Byte
 
 export type LiveSyncOptions = {
   token: () => string | undefined;
+  /** A public link's token: this copy follows the room as a viewer (hub/shares.ts), sending nothing. */
+  share?: string;
   connect: () => Socket;
   /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
   lock?: <T>(fn: () => T) => Promise<T>;
