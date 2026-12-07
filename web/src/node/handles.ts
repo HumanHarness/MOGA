@@ -15,6 +15,12 @@ const handles = new Map<string, { src: ByteSource; mtimeMs: number }>();
 const fds = new Map<number, { path: string; pos: number }>();
 let nextFd = 1 << 24;
 
+/** When each handle-backed file was last read (ms): the storage budget lets the longest unread go first (budget.ts). */
+const usedAt = new Map<string, number>();
+const used = (k: string) => usedAt.set(k, Date.now());
+/** When a file was last read through its handle, or undefined when it has not been since it was opened. */
+export const lastRead = (p: string) => usedAt.get(p);
+
 const norm = (p: unknown) => (typeof p === 'string' ? p : p instanceof URL ? p.pathname : Buffer.isBuffer(p) ? p.toString() : null);
 export const handleOf = (p: unknown) => {
   const k = norm(p);
@@ -83,6 +89,7 @@ export function routeReads(fs: any, vol: Volume) {
   fs.readFileSync = (p: unknown, o?: unknown) => {
     const h = handleOf(p);
     if (!h) return readFileSync(p, o);
+    used(norm(p)!);
     const b = readAll(h.src);
     const enc = typeof o === 'string' ? o : (o as { encoding?: string } | undefined)?.encoding;
     return enc ? b.toString(enc as BufferEncoding) : b;
@@ -121,6 +128,7 @@ export function routeReads(fs: any, vol: Volume) {
     const at = o.position === null || o.position === undefined || o.position < 0 ? f.pos : Number(o.position);
     const h = handles.get(f.path);
     if (!h) throw Object.assign(new Error(`EBADF: ${f.path} let go while open`), { code: 'EBADF' });
+    used(f.path);
     const n = h.src.read(new Uint8Array(buf.buffer, buf.byteOffset + offset, length), { at });
     if (o.position === null || o.position === undefined || o.position < 0) f.pos += n;
     return n;
@@ -169,6 +177,7 @@ export function routeReads(fs: any, vol: Volume) {
     return new Readable({
       read() {
         if (at > end) return void this.push(null);
+        used(norm(p)!);
         const b = Buffer.alloc(Math.min(piece, end - at + 1));
         const n = h.src.read(b, { at });
         at += n;
