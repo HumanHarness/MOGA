@@ -68,7 +68,7 @@ export function TabSide(props: { children: JSX.Element }) {
   const side = (s: 'left' | 'right') => (
     <ResizablePanel visible={tabsPlace() === s} size={Math.min(tabWidth(), most())} minSize={TAB_MIN} maxSize={most()} fixed class="flex">
       <If when={tabsPlace() === s}>
-        <TabColumn />
+        <TabColumn side={s} />
       </If>
     </ResizablePanel>
   );
@@ -95,9 +95,16 @@ export function TabSide(props: { children: JSX.Element }) {
   );
 }
 
-function TabColumn() {
+/** Its pin block level with the stage's frame, --space-5 under the header; --space-5 from the panel's edge (on the
+ * right, with the body's own --space-3). On the right its --space-3 and the stage's --space-5 keep it --space-7 from
+ * the frame; on the left the stage's own --space-7 does (preview.tsx). */
+function TabColumn(props: { side: 'left' | 'right' }) {
   return (
-    <View class="flex-1 gap-(--space-3) pl-(--space-3)" testID="tab-column" onLayout={bind((e) => liveWidth.set(e.bounds.size.width))}>
+    <View
+      class={`flex-1 gap-(--space-3) pt-(--space-5) ${props.side === 'left' ? 'pl-(--space-5)' : 'px-(--space-3)'}`}
+      testID="tab-column"
+      onLayout={bind((e) => liveWidth.set(e.bounds.size.width))}
+    >
       <PinGrid />
       {/* a composition nested in the one in front: outlined where it is drawn while its tab is hovered or held */}
       <OpenTabs peek={(t) => peek(() => drawnOf(tabElements(t)))} />
