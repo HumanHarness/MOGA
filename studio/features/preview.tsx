@@ -45,6 +45,7 @@ import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
 import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
+import { FollowChip } from './follow';
 import { OthersOnStage } from './presence-stage';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
@@ -436,7 +437,9 @@ function Toolbar() {
       <If when={composition()}>
         <UsedIn />
       </If>
-      {/* who else is on the project: the other windows and the agents at work (presence.tsx) */}
+      {/* whom the preview follows, if anyone (follow.tsx), and who else is on the project: the other windows and the
+      agents at work (presence.tsx) */}
+      <FollowChip />
       <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
       <PreviewTools on={!!composition() && !still() && !comparing()} />
