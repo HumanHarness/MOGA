@@ -236,6 +236,10 @@ export const undraft = (name: string) => {
   const { [name]: _, ...rest } = draft();
   draft.set(rest);
 };
+/** Forgets what was being set on one value only if it is still `v`: a value set again meanwhile keeps showing. */
+const undraftIf = (name: string, v: unknown) => {
+  if (v === undefined || untracked(draft)[name] === v) undraft(name);
+};
 
 /** A value's stop at the playhead, if it has one there. */
 export function stopHere(p: Params, x: Param): Stop | undefined {
@@ -258,6 +262,10 @@ export function stopHere(p: Params, x: Param): Stop | undefined {
 export function shown(p: Params, x: Param): unknown {
   const d = draft();
   if (x.name in d) return d[x.name];
+  return stored(p, x);
+}
+/** A value as the document has it: its keyframe here, where it is at the playhead, or where it rests. */
+export function stored(p: Params, x: Param): unknown {
   if (!x.stops?.length) return x.value;
   return stopHere(p, x)?.v ?? now()?.[x.name] ?? x.stops[0]!.v;
 }
@@ -281,13 +289,13 @@ function change(input: Record<string, unknown>, name: string, v?: unknown, f: Ta
     )
     .then(() =>
       w.run(() => {
-        undraft(name);
+        undraftIf(name, v);
         return true;
       }),
     )
     .catch((e: Error) =>
       w.run(() => {
-        undraft(name);
+        undraftIf(name, v);
         tell(e.message);
         return false;
       }),
