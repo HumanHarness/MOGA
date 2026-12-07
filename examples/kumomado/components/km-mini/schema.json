@@ -2,10 +2,36 @@
   "title": "Mini browser",
   "description": "An Agent's own small browser window: traffic lights, the address, and a detailed page (github, stripe, x, notion, google). It pops out on a spring at `at`.",
   "properties": {
-    "site": { "type": "string", "default": "github.com", "x-m3e-text": true },
-    "page": { "type": "string", "enum": ["github", "stripe", "x", "notion", "google"], "default": "github" },
-    "at": { "type": "number", "default": 0.2 },
-    "dark": { "type": "boolean", "default": false }
+    "site": {
+      "type": "string",
+      "default": "github.com",
+      "x-m3e-text": true
+    },
+    "page": {
+      "type": "string",
+      "enum": ["github", "stripe", "x", "notion", "google"],
+      "default": "github"
+    },
+    "at": {
+      "type": "number",
+      "default": 0.2
+    },
+    "dark": {
+      "type": "boolean",
+      "default": false
+    },
+    "outAt": {
+      "type": "number",
+      "default": -1,
+      "description": "signed out from here: a sign-in page wipes down over the page and a red 已登出 pops on (-1: never)"
+    }
   },
-  "x-moga-preview": { "attrs": { "site": "github.com", "page": "github", "at": 0.2 }, "dur": 2 }
+  "x-moga-preview": {
+    "attrs": {
+      "site": "github.com",
+      "page": "github",
+      "at": 0.2
+    },
+    "dur": 2
+  }
 }
