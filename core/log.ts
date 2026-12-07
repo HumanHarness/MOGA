@@ -75,7 +75,8 @@ const SECRET = /(key|token|secret|password|passwd|authorization|cookie|credentia
 const MAX = 160;
 /** Makes a value safe and small for the log: secrets by name are hidden, long text is cut, deep values are summarised. */
 export function redact(v: unknown, depth = 0): unknown {
-  if (typeof v === 'string') return v.length > MAX ? v.slice(0, MAX) + `… (${v.length} chars)` : v;
+  // a copy of the excerpt, not a slice: V8 keeps a slice's whole string alive (an imported file's base64, megabytes)
+  if (typeof v === 'string') return v.length > MAX ? Array.from(v.slice(0, MAX)).join('') + `… (${v.length} chars)` : v;
   if (v === null || typeof v !== 'object') return v;
   if (depth >= 3) return Array.isArray(v) ? `[${v.length} items]` : '{…}';
   if (Array.isArray(v))
