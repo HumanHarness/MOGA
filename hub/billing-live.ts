@@ -10,8 +10,9 @@
 //                                                 binding and mapped product, then apply the event in the person's
 //                                                 space, each event once
 // Cancelling, the portal and the webhook work whenever the config is complete, whatever the checkout switch says:
-// closing sales never stops what was sold. Plan changes, refunds and one-time periods are not sold here yet: their
-// events are acknowledged and recorded as unhandled, for MOGA to act on by hand.
+// closing sales never stops what was sold. A full refund ends the plan at once and cancels the subscription at Waffo.
+// Plan changes, partial refunds and one-time periods are not handled here yet: their events are acknowledged and
+// recorded as unhandled, for MOGA to act on by hand.
 import { randomBytes } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
 import { liveSubAsk, planAsk, type BillingInterval, type PaidPlan, type SubEvent } from './space.ts';
@@ -238,10 +239,20 @@ const APPLIED = new Set<string>([
   'subscription.past_due',
   'subscription.canceled',
 ]);
-/** Events that may need MOGA's hand (a refund, a dispute, a change made outside MOGA): recorded as unhandled. */
+/** Events that may need MOGA's hand (a partial refund, a dispute, a change made outside MOGA): recorded as unhandled. */
 const UNHANDLED = /^(refund|dispute|chargeback)\.|^subscription\.plan_change/;
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+const amount = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN);
+
+/** A refund that returned all a payment collected: the plan it paid for ends at once (MOGA gives a trial, so a refunded
+ * plan is not kept to the period's end). A partial refund changes nothing and is left to MOGA. */
+export function isFullRefund(data: Record<string, unknown>): boolean {
+  if (str(data.refundStatus) && str(data.refundStatus) !== 'succeeded') return false;
+  const got = amount(data.refundedAmount);
+  const max = amount(data.originalChargedAmount);
+  return Number.isFinite(got) && Number.isFinite(max) && max > 0 && got >= max;
+}
 
 /** POST /v1/webhooks/waffo */
 export async function receiveLiveWebhook(req: Request, env: Env): Promise<Response> {
@@ -272,8 +283,10 @@ export async function receiveLiveWebhook(req: Request, env: Env): Promise<Respon
   const externalId = str(data.orderMerchantExternalId);
   const ev: Recorded = { storeId: cfg.storeId, eventType, eventId, orderId: orderId || null, externalId: externalId || null, userId: null, eventAt };
 
+  // a full refund ends the plan now, as a cancel would at the period's end
+  const refunded = eventType === 'refund.succeeded' && isFullRefund(data);
   // receipts (order.completed, payments) say nothing new about the subscription: acknowledged and recorded
-  if (!APPLIED.has(eventType)) {
+  if (!APPLIED.has(eventType) && !refunded) {
     const outcome = UNHANDLED.test(eventType) ? 'unhandled' : 'ignored';
     await record(env, cfg.env, ev, outcome);
     return json({ ok: true, outcome }, 200, 'no-store');
@@ -326,24 +339,30 @@ export async function receiveLiveWebhook(req: Request, env: Env): Promise<Respon
 
   const ans = await liveSubAsk(env, b.user_id, {
     dedupKey: `live:${cfg.env}:${cfg.storeId}:${eventType}:${eventId}`,
-    eventType: eventType as SubEvent['eventType'],
+    eventType: refunded ? 'subscription.canceled' : (eventType as SubEvent['eventType']),
     storeId: cfg.storeId,
     orderId,
     externalId: b.external_id,
     productId: b.product_id,
     plan: b.plan,
     interval: b.interval,
-    periodNumber,
-    periodStart,
-    periodEnd,
-    canceledAt: normalizeTimestamp(data.canceledAt),
+    periodNumber: refunded ? null : periodNumber,
+    periodStart: refunded ? null : periodStart,
+    periodEnd: refunded ? null : periodEnd,
+    canceledAt: refunded ? eventAt : normalizeTimestamp(data.canceledAt),
     eventAt,
     now: now(),
   });
-  const outcome = ans.billingOutcome ?? 'applied';
+  let outcome: string = ans.billingOutcome ?? 'applied';
   if (outcome === 'applied' || eventType === 'subscription.canceled') {
-    const status = eventType === 'subscription.canceled' ? 'canceled' : (ans.liveSub?.status ?? b.status);
+    const status = eventType === 'subscription.canceled' || refunded ? 'canceled' : (ans.liveSub?.status ?? b.status);
     await env.DB.prepare(`UPDATE billing_live_checkouts SET status = ?, updated_at = ? WHERE external_id = ?`).bind(status, now(), b.external_id).run();
+  }
+  // a refund does not stop Waffo charging again: the Hub cancels a subscription that still renews; if Waffo refuses, the
+  // event says so for MOGA to cancel it by hand
+  if (refunded && outcome === 'applied') {
+    const renews = b.status === 'active' || b.status === 'past_due';
+    outcome = !renews || (await waffo(cfg, CANCEL_PATH, { orderId })).ok ? 'refunded' : 'refunded_still_renews';
   }
   await record(env, cfg.env, ev, outcome);
   const sub = ans.liveSub;
