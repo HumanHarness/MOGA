@@ -5,7 +5,7 @@
 // changed, nothing moving), or its diamond starts keyframes at the playhead. Over them, a chip for all and one per value
 // with keyframes, in its colour: the play bar shows every keyframe, or that value's alone, and a press on one there
 // takes the playhead to it.
-import { computed, List, Scroll, signal, Text, View, type ListRef } from 'nsh';
+import { List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { stamp } from '../store';
@@ -304,28 +304,33 @@ function ParamRow(props: { p: Params; x: Param; composition: string }) {
   );
 }
 
-/** The column's part for an element's own tab: its values, folded to its heading on a press. */
+/** The values list shows: an element's own tab in front, with values to tune, and the column wide enough for names. */
+export const paramsShown = () => {
+  const p = params();
+  return !!layerFocus() && !!p && p.params.length > 0 && !iconsOnly();
+};
+
+/** The column's part for an element's own tab: its values, folded to its heading on a press. Open, the heading and the
+ * chips scroll away with the values (nothing stays fixed over them), so many keyframed values still leave room. */
 export function ParamList() {
-  const any = computed(() => {
-    const p = params();
-    return !!layerFocus() && !!p && p.params.length > 0;
-  });
+  const heading = () => (
+    <Press
+      onPress={() => setTabs({ params: !paramsOpen() })}
+      accessibilityLabel={paramsOpen() ? tr('preview.params_fold') : tr('preview.params_unfold')}
+      class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent"
+      testID="param-list-toggle"
+    >
+      <Icon name={paramsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+        {tr('preview.params', { n: params()!.params.length })}
+      </Text>
+    </Press>
+  );
   return (
-    <If when={any() && !iconsOnly()}>
+    <If when={paramsShown()}>
       <View class={`min-h-0 gap-(--space-1) ${paramsOpen() ? 'flex-1' : ''}`} testID="param-list">
-        <Press
-          onPress={() => setTabs({ params: !paramsOpen() })}
-          accessibilityLabel={paramsOpen() ? tr('preview.params_fold') : tr('preview.params_unfold')}
-          class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent"
-          testID="param-list-toggle"
-        >
-          <Icon name={paramsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-          <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
-            {tr('preview.params', { n: params()!.params.length })}
-          </Text>
-        </Press>
-        <If when={paramsOpen()}>
-          <Rows />
+        <If when={paramsOpen()} else={heading()}>
+          <Rows heading={heading()} />
         </If>
       </View>
     </If>
@@ -345,21 +350,22 @@ function Pinned(props: { p: Params; name: string; composition: string }) {
   );
 }
 
-function Rows() {
+function Rows(props: { heading: JSX.Element }) {
   const p = () => params()!;
   const comp = () => layerFocus()?.composition ?? '';
   // the colours a value offers are the composition's: asked for once
   tokenList(comp());
   return (
-    <View class="min-h-0 flex-1 gap-(--space-2)">
+    <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
+      {props.heading}
       <If when={p().keys.length > 0}>
-        <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
+        <View class="pb-(--space-1)">
+          <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
+        </View>
       </If>
-      <Scroll class="flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
-        {p().params.map((x) => (
-          <ParamRow p={p()} x={x} composition={comp()} />
-        ))}
-      </Scroll>
-    </View>
+      {p().params.map((x) => (
+        <ParamRow p={p()} x={x} composition={comp()} />
+      ))}
+    </Scroll>
   );
 }
