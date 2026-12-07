@@ -35,6 +35,14 @@ they need the desktop, except ffprobe, which answers from what the tab read ahea
 by NSH (an opaque origin), so it gets the document inline, with media as data URLs, and plays video layers in a video
 element.
 
+Since 2026-12-07 MOGA runs in a worker of the tab, not in the page (`web/src/engine-worker.ts`): the page registers
+the service worker, starts the worker and hands it each request the service worker forwards, with the port the answer
+streams back on. What needs a document stays in the page and is asked for over calls (`web/src/rpc.ts`): a stage in an
+iframe for stills, looks and exports (`stage-host.ts`, `stage-remote.ts`) and the sound mixed with Web Audio
+(`audio-mix.ts`); the export encodes on an `OffscreenCanvas` in the worker. The worker is what lets a media file be
+read from OPFS a range at a time (`web/src/node/handles.ts`) instead of held in memory. `?engine=page` runs MOGA in the
+page as before. The phone app's engine page still runs it in its page.
+
 The agent is the `api` engine (`agent/providers.ts`, `agent/api-chat.ts`): one OpenAI-compatible tool-calling loop on
 the person's own key for DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini or any compatible URL. It is the
 same on the desktop (tools from the MCP server) and on the web (tools from the registry in the tab), and is set up in

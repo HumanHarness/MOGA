@@ -402,7 +402,20 @@ export default defineConfig({
     cors: { origin: '*' },
     headers: { 'access-control-allow-origin': '*' },
   },
-  worker: { format: 'es' },
+  // the engine worker (src/engine-worker.ts) runs MOGA itself: it needs what the page's MOGA needs (the prebuilt
+  // components, the tab's modules, Node's polyfills, the UAT guard)
+  worker: {
+    format: 'es',
+    plugins: () => [
+      uatHubGuard(),
+      prebuiltComponents(),
+      tabModules(),
+      nodePolyfills({
+        include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],
+        globals: { Buffer: true, process: true, global: true },
+      }),
+    ],
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
