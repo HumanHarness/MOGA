@@ -3,7 +3,7 @@
 // and the film was never exported. The turn is sent on (at most GO_ON times); a reply that reports what was done ends it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiTurn } from '../agent/api-chat.ts';
+import { apiTurn, STEPS } from '../agent/api-chat.ts';
 import { announced, GO_ON } from '../agent/unfinished.ts';
 
 test('a reply that ends on the step it is about to take is announced; one that reports or asks is not', () => {
@@ -96,4 +96,14 @@ test('a reply cut off at the length limit goes on', async (t) => {
   assert.equal(asked.length, 2);
   assert.match(asked[1].messages.at(-1).content, /cut off/);
   assert.match(r.text, /第一段[\s\S]*做完了/);
+});
+
+test('a turn that runs out of steps says so at the end of its reply', async (t) => {
+  const asked = serve(
+    t,
+    Array.from({ length: STEPS + 5 }, (_, k) => ({ message: { ...call('render', { k }), content: k ? null : "Now I'll build the film." } })),
+  );
+  const r = await apiTurn(api, tools(), { ...turn, prompt: 'p' }, () => {});
+  assert.equal(asked.length, STEPS);
+  assert.match(r.text, /^Now I'll build the film\.\n\n\(stopped after \d+ steps before finishing/);
 });

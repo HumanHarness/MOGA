@@ -24,7 +24,9 @@ type Msg = {
   reasoning_content?: string;
 };
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
-const STEPS = 48;
+// Requests one turn makes at most. A film made and exported in one message took DeepSeek 31 to 60 (a 30 s motion
+// graphics film ran out at 48 before it was built); the bound is for a loop that is stuck, not a long job.
+export const STEPS = 120;
 /** A tool answer longer than this is made one line once its turn is over. */
 const KEEP = 600;
 function settled(m: Msg, all: Msg[]): Msg {
@@ -294,7 +296,10 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         messages.push({ role: 'user', content: found });
       }
     }
-    return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, transcript: transcript() };
+    // said as the reply's end, so what the model last said is not read as the turn's result
+    const stopped = `(stopped after ${STEPS} steps before finishing: send another message to go on)`;
+    on({ kind: 'text', text: stopped });
+    return { text: text ? `${text}\n\n${stopped}` : stopped, tools: calls, model: api.model, transcript: transcript() };
   } finally {
     // a lint left for the next turn still needs the tools it runs on: they close once it is done
     const owed = deferred.get(i.conversation);
