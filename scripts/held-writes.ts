@@ -122,6 +122,11 @@ function isParam(file: FileInfo, n: Node, name: string): boolean {
   return false;
 }
 
+/** The held-value module and its adapters (studio/features/held-value.ts, held-*.ts beside it): the way in. A call into
+ * them while held draws only; they write once, as the hold ends (checked by formal/held/Held.tla and
+ * test/held-value.test.ts), so the lint does not follow it. */
+export const ENTRY = /^studio\/features\/held-[^/]+\.ts$/;
+
 /** A call marked as the one write that ends what was held before (`// held/write: once, …` on its line): allowed. */
 const ALLOW = /\/\/\s*held\/write: once\b/;
 const lineOf = (file: FileInfo, at: number) => {
@@ -160,7 +165,7 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
     if (own) return own.map((body) => ({ body, file: file.rel }));
     const im = file.imports.get(name);
     const there = im && infos.get(im.file);
-    if (!there || !there.exported.has(im.name)) return [];
+    if (!there || !there.exported.has(im.name) || ENTRY.test(there.rel)) return [];
     return (there.local.get(im.name) ?? []).map((body) => ({
       body,
       file: there.rel,

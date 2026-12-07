@@ -9,7 +9,7 @@
 //   add-ons   storage for a while (bytes until when), stacked on a space's plan. When one ends, what is over the quota
 //             stays, readable and deletable, but nothing new is kept there (space.ts refuses a link over the quota):
 //             never deleted by the Hub.
-import { fail, governs, json, type Env } from './base.ts';
+import { fail, governs, json, type Env, type Who } from './base.ts';
 import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.ts';
 import { orgAsk, planAsk, type OrgProfile, type PlanRecord, type TestSubscriptionRecord } from './space.ts';
 import { whoIs } from './who.ts';
@@ -88,6 +88,20 @@ export async function planOf(env: Env, user: string) {
     testCheckout: canTestCheckout(env, user),
   });
 }
+
+/** How many bytes a person (or an organization) may keep; null: no limit (MOGA itself). */
+export async function quotaOf(env: Env, who: Who): Promise<number | null> {
+  if (who.admin) return null;
+  if (ORG_ID.test(who.id)) {
+    const o = (await orgAsk(env, who.id, { op: 'org' })).org;
+    return o ? orgQuota(o) : 0;
+  }
+  const r = await env.DB.prepare(`SELECT quota FROM users WHERE id = ?`).bind(who.id).first<{ quota: number | null }>();
+  // MOGA's own setting for this person, else this Hub's (tests), else their plan's
+  return r?.quota ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
+}
+
+export const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
 
 /** On how many devices at once a space's projects may be edited (live sync); null: no limit (MOGA's own). */
 export async function devicesOf(env: Env, owner: string): Promise<number | null> {

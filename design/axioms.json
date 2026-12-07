@@ -107,6 +107,7 @@
         "ops/curve-presets.ts",
         "ops/curve-preset-format.ts",
         "ops/cloud.ts",
+        "ops/cloud-share.ts",
         "ops/cloud-sync.ts",
         "ops/live-sync.ts",
         "ops/live-copy.ts",

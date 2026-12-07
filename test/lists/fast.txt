@@ -55,6 +55,7 @@ test/frame-budget.test.ts
 test/frame-diff.test.ts
 test/frame-keys.test.ts
 test/grade.test.ts
+test/held-value.test.ts
 test/held-writes-lint.test.ts
 test/held.test.ts
 test/history-atomic.test.ts
@@ -66,6 +67,7 @@ test/hub-counts.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-review.test.ts
+test/hub-shares.test.ts
 test/hub-space.test.ts
 test/hub-tags.test.ts
 test/hub-thumbs.test.ts

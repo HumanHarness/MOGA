@@ -7,8 +7,9 @@ import { op, projectId, WEB, type ProjectEntry } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
 import { download, reveal } from './export';
-import { launching, switchProject, tell, tellError } from '../store';
+import { launching, loadProject, switchProject, tell, tellError } from '../store';
 import { linkedCloud, openCloud } from './cloud-link';
+import { linkedShare, openShare } from './public-share';
 import { loadAccount, requireSignIn } from './account';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
@@ -174,6 +175,10 @@ export async function openLinked(): Promise<boolean> {
   // a reload of a cloud project's address (features/place.ts keeps it there): the copy on this computer the address
   // names is open already
   if (cloud) return (!!projectId() && parsePlace(href).local === projectId()) || openLinkedCloud(cloud);
+  // a public link (/s/<token>): what it shows now, view-only, no account needed; the address stays, so a reload or the
+  // link sent on shows the latest again (public-share.tsx)
+  const shared = linkedShare(href);
+  if (shared) return openShared(shared);
   const url = linkedPack(href);
   if (new URL(href).searchParams.has('open')) {
     const clean = new URL(href);
@@ -228,6 +233,25 @@ export async function openLinkedCloud(id: string): Promise<boolean> {
     return false;
   }
   return openCloudNow(id);
+}
+
+/** Opens public link `token` view-only (share_open), the snack bar saying so meanwhile: again into the same folder, so
+ * it shows the latest. True once it is open. */
+export async function openShared(token: string): Promise<boolean> {
+  const w = here();
+  w.run(() => opening.set({ name: tr('public.opening'), phase: 'opening', done: 0, total: 0 }));
+  try {
+    const p = await openShare(token);
+    await w.run(() => goTo(p.id));
+    // the same project, its files new: read again
+    await w.run(loadProject);
+    return true;
+  } catch (e) {
+    w.run(() => tellError(tr('public.open_failed', { error: (e as Error).message }), e));
+    return false;
+  } finally {
+    w.run(() => opening.set(null));
+  }
 }
 
 async function openCloudNow(id: string): Promise<boolean> {

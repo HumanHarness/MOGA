@@ -1,7 +1,7 @@
 // Auto sync in the Studio (ops/cloud-sync.ts does the syncing, in MOGA): Settings › 账号's switch, the open project's
 // last sync there and in the control bar (a turning ring while one runs), and a notice in each project window when
-// another computer's save and this one's changes meet. Live sync (ops/live-sync.ts) has its two switches beside it, this
-// project and every project, and the control bar says where the project's room stands once it is on.
+// another computer's save and this one's changes meet. Every cloud project is live-synced (ops/live-sync.ts), with no
+// switch; the control bar says where the project's room stands.
 import type { Job } from './imports';
 import { signal, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -157,28 +157,6 @@ export function CloudSyncRow(props: { Row: (p: { title: string; body?: string; c
             testID="cloud-sync-auto"
           />
         </View>
-        <View class="flex-row items-center gap-(--space-4)">
-          <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('cloud.live_all')}</Text>
-          <Switch
-            checked={!!s()?.live}
-            disabled={!account() || busy()}
-            onChange={(live) => act('set_cloud_sync', { live })}
-            label={tr('cloud.live_all')}
-            testID="cloud-live-all"
-          />
-        </View>
-        {s() && !launching() ? (
-          <View class="flex-row items-center gap-(--space-4)">
-            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('cloud.live_project')}</Text>
-            <Switch
-              checked={s()!.liveSync.state !== 'off'}
-              disabled={!account() || busy()}
-              onChange={(on) => act('live_sync', { on })}
-              label={tr('cloud.live_project')}
-              testID="cloud-live-project"
-            />
-          </View>
-        ) : null}
         {s() && !launching() && s()!.liveSync.state === 'off' ? (
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
             <Text

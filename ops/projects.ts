@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { writeFileAtomic } from './write-atomic.ts';
+import type { ShareView } from './project.ts';
 
 export type ProjectEntry = {
   id: string;
@@ -39,11 +40,15 @@ const metaIn = (dir: string): { name: string; from?: ProjectEntry['from'] } => {
   }
 };
 
-/** What a project's summary (info) says came from elsewhere: how many media files are still to come (later) and the
- * project package it was opened from. */
-export function cameFrom(dir: string, later: number): { later?: number; from?: ProjectEntry['from'] } {
+/** What a project's summary (info) says came from elsewhere: how many media files are still to come (later), the
+ * project package it was opened from, and the public link it is a view of (view, cloud-share.ts shareOpen). */
+export function cameFrom(dir: string, later: number): { later?: number; from?: ProjectEntry['from']; view?: ShareView } {
   const { from } = metaIn(dir);
-  return { ...(later ? { later } : {}), ...(from ? { from } : {}) };
+  let view: ShareView | undefined;
+  try {
+    view = (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { view?: ShareView }).view;
+  } catch {}
+  return { ...(later ? { later } : {}), ...(from ? { from } : {}), ...(view ? { view } : {}) };
 }
 
 // Indexed folders: folders a person keeps projects in (a synced drive, a shared disk). Every project found in one is

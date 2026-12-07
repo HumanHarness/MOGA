@@ -27,16 +27,18 @@
 //   POST   /v1/projects/<id>/unpublish          private again                                          (owner)
 //   POST   /v1/projects/<id>/cover              its cover: a PNG, JPEG or WebP as the body, up to 2 MB  (owner)
 //   DELETE /v1/projects/<id>/cover
+//   (public links to a project, /v1/projects/<id>/share and /v1/shares/<token>: shares.ts)
 //   GET    /v1/me/projects[?space=<org>|all]    your cloud projects, with what you use and may keep    (signed in)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 import { dayOf, RISING_FLOOR } from './listing.ts';
-import { chunkSizes, exportScopes, link, orgAsk, reads, spaceUsed, unlink } from './space.ts';
-import { ORG_ID, orgQuota } from './orgs.ts';
-import { planOf } from './plans.ts';
+import { chunkSizes, exportScopes, link, reads, spaceUsed, unlink } from './space.ts';
+import { ORG_ID } from './orgs.ts';
+import { mb, quotaOf } from './plans.ts';
 
 export { chunkSizes };
 import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
+import { dropShare, sharedChunk } from './shares.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const MAX_FILE = 2 * 1024 ** 3;
@@ -92,19 +94,7 @@ export function readManifest(m: unknown): { error: string } | { manifest: Manife
   return { manifest: { format: 1, name, files: x.files as Record<string, ManifestFile> }, chunks, size, files: entries.length };
 }
 
-/** How many bytes a person (or an organization) may keep; null: no limit (MOGA itself). */
-export async function quotaOf(env: Env, who: Who): Promise<number | null> {
-  if (who.admin) return null;
-  if (ORG_ID.test(who.id)) {
-    const o = (await orgAsk(env, who.id, { op: 'org' })).org;
-    return o ? orgQuota(o) : 0;
-  }
-  const r = await env.DB.prepare(`SELECT quota FROM users WHERE id = ?`).bind(who.id).first<{ quota: number | null }>();
-  // MOGA's own setting for this person, else this Hub's (tests), else their plan's (plans.ts)
-  return r?.quota ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
-}
-
-export const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
+export { mb, quotaOf };
 
 const SELECT = `SELECT p.*, s.size AS public_size, s.files AS public_files, ${OWNER} FROM projects p
   LEFT JOIN snapshots s ON s.id = p.published LEFT JOIN users u ON u.id = p.owner`;
@@ -201,6 +191,12 @@ async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<R
       .bind(pkg, hash)
       .first();
     if (!ok) return fail(404, 'no such chunk');
+    return serveImmutable(env, req, `chunks/${hash.slice(7)}`, `"${hash}"`, 'application/octet-stream');
+  }
+  // a chunk of the snapshot a public link shows: anyone's, while the link is live (shares.ts)
+  const share = u.searchParams.get('share');
+  if (share !== null) {
+    if (!(await sharedChunk(env, share, hash))) return fail(404, 'no such chunk');
     return serveImmutable(env, req, `chunks/${hash.slice(7)}`, `"${hash}"`, 'application/octet-stream');
   }
   const id = u.searchParams.get('project') ?? '';
@@ -455,6 +451,7 @@ async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
     results.map((r) => r.id),
   );
   await unlink(env, String(p.owner), `r:${String(p.id)}`, undefined, true);
+  await dropShare(env, String(p.id)).catch(() => {});
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id),
     env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(p.id),
