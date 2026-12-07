@@ -54,6 +54,7 @@ test/format.test.ts
 test/frame-budget.test.ts
 test/frame-keys.test.ts
 test/grade.test.ts
+test/held-writes-lint.test.ts
 test/held.test.ts
 test/history-atomic.test.ts
 test/history-list.test.ts
