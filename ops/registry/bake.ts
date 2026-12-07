@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
@@ -31,7 +32,7 @@ function encodeArgs(pixels: number): string[] {
 /** Encodes a second's frames, of `pixels` each, into one video at `out`, without holding up the server meanwhile:
  * `input` says how they come (ffmpeg's input arguments), `feed` writes them, waiting while ffmpeg is behind; `signal`
  * ends ffmpeg. */
-function encode(
+export function encode(
   input: string[],
   pixels: number,
   fps: number,
@@ -52,9 +53,24 @@ function encode(
     ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`))));
     // EPIPE when ffmpeg ends early: its exit says why
     ff.stdin.on('error', () => {});
-    const write = async (b: Buffer) => {
-      if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r));
-    };
+    // a write waits while ffmpeg is behind, and fails once ffmpeg is gone (stopped by `signal`, or ended early): waiting
+    // for a drain that never comes held moga-capture's reading, and every bake after it, for good
+    const write = (b: Buffer) =>
+      new Promise<void>((resolve, reject) => {
+        const gone = () => reject(new Error('ffmpeg ended'));
+        if (signal?.aborted || ff.stdin.destroyed) return gone();
+        if (ff.stdin.write(b)) return resolve();
+        const settle = (ok: boolean) => {
+          ff.stdin.off('drain', drained);
+          ff.stdin.off('close', closed);
+          if (ok) resolve();
+          else gone();
+        };
+        const drained = () => settle(true);
+        const closed = () => settle(false);
+        ff.stdin.once('drain', drained);
+        ff.stdin.once('close', closed);
+      });
     feed(write).then(
       () => ff.stdin.end(),
       (e) => {
@@ -69,39 +85,39 @@ function encode(
 const versions = new WeakMap<object, number>();
 let version = 0;
 
+/** Where moga-capture paints a composition's stage, and at what size. */
+async function stagePage(ctx: Context, c: Compiled, composition: string, theme: string, how: { motion: string; scale: number }) {
+  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
+  // small text at its smallest size); sizes even, as 4:2:0 needs
+  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
+  if (!versions.has(c)) versions.set(c, ++version);
+  const q = new URLSearchParams({ composition, theme, motion: how.motion, v: String(versions.get(c)) });
+  return { url: `${await ctx.renderer.stage()}/runtime/stage.html?${q}`, W: even(c.meta.width), H: even(c.meta.height) };
+}
+
 /** Bakes frames [from, to) of the stage with moga-capture (ops/capture-mac.ts) into `out`; false where it cannot run. */
 async function bakeCaptured(
   ctx: Context,
   c: Compiled,
   composition: string,
   theme: string,
-  how: { motion: string; scale: number },
+  how: { motion: string; scale: number; views?: number },
   from: number,
   to: number,
   out: string,
+  told: (done: number) => void = () => {},
 ): Promise<boolean> {
   const cap = capture();
   if (!cap) return false;
-  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
-  // small text at its smallest size); sizes even, as 4:2:0 needs
-  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
-  const [W, H] = [even(c.meta.width), even(c.meta.height)];
-  const motion = how.motion;
+  const { url, W, H } = await stagePage(ctx, c, composition, theme, how);
   const fps = Math.round(c.meta.fps);
-  if (!versions.has(c)) versions.set(c, ++version);
-  const q = new URLSearchParams({
-    composition,
-    theme,
-    motion,
-    v: String(versions.get(c)),
-  });
-  const url = `${await ctx.renderer.stage()}/runtime/stage.html?${q}`;
   const frames = Array.from({ length: to - from }, (_, k) => from + k);
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
   try {
     await encode(input, W * H, fps, out, ctx.signal, (write) =>
-      cap.frames(url, W, H, how.scale !== 1, frames, (n, w, h, px) => {
+      cap.frames(url, W, H, how.scale !== 1, frames, how.views, (n, w, h, px) => {
         if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
+        told(n - from + 1);
         return write(px);
       }),
     );
@@ -112,6 +128,23 @@ async function bakeCaptured(
     stopCapture();
     return false;
   }
+}
+
+/** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
+ * the share of its frames done, a few times a second. */
+export type BakeProgress = { project: string; composition: string; second: number; share: number };
+export const bakeEvents = new EventEmitter();
+/** Tells the Studio how far second `second` got, at most every PROGRESS_MS and always at its end. */
+const PROGRESS_MS = 100;
+function progressOf(ctx: Context, composition: string, second: number, frames: number) {
+  let last = 0;
+  return (done: number) => {
+    const now = Date.now();
+    if (done < frames && now - last < PROGRESS_MS) return;
+    last = now;
+    const e: BakeProgress = { project: path.resolve(ctx.project.dir), composition, second, share: Math.min(1, done / Math.max(1, frames)) };
+    bakeEvents.emit('bake', e);
+  };
 }
 
 /** How much out/baked/ may hold unless told (the Studio's Settings): about an hour of 1080p60 film at the encoder's
@@ -174,6 +207,12 @@ export const BAKE_OPERATIONS: Operation[] = [
           enum: [1, 0.5],
           description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
+        views: {
+          type: 'integer',
+          minimum: 1,
+          description:
+            "Paint with at most this many of the Mac's WebKit capture views (one per performance core by default): fewer while the preview plays, so playing keeps the cores it needs.",
+        },
         keep: {
           type: 'number',
           minimum: 0.25,
@@ -214,8 +253,9 @@ export const BAKE_OPERATIONS: Operation[] = [
           const from = s * fps,
             to = Math.min(c.frames, from + fps);
           const tmp = `${file}.${process.pid}.part`;
+          const told = progressOf(ctx, i.composition, s, to - from);
           try {
-            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale }, from, to, tmp))) {
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale, views: i.views }, from, to, tmp, told))) {
               // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
               // seconds live
               if (motion !== 'full' || scale !== 1) {
@@ -239,12 +279,20 @@ export const BAKE_OPERATIONS: Operation[] = [
                     quality: 97,
                     workers: os.cpus().length >= 8 ? 4 : 2,
                     alpha: true,
+                    // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
+                    onFrame: (done) => told(Math.floor(done * 0.9)),
                   },
                 ),
                 ctx.signal,
               );
               await encode(['-f', 'image2pipe', '-framerate', String(fps), '-i', '-'], c.meta.width * c.meta.height, fps, tmp, ctx.signal, async (write) => {
-                for (const f of r.files) await write(await fs.promises.readFile(f));
+                let k = 0;
+                const n = r.files.length,
+                  drawn = Math.floor(n * 0.9);
+                for (const f of r.files) {
+                  await write(await fs.promises.readFile(f));
+                  told(drawn + Math.floor((++k * (n - drawn)) / n));
+                }
               });
             }
           } catch (e) {

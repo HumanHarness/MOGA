@@ -21,7 +21,6 @@ import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
-import { CloudStatus } from './features/cloud-sync';
 import './features/inbox';
 import { PreviewPane } from './features/preview';
 import { SettingsScreen } from './features/settings';
@@ -126,10 +125,10 @@ onScope(() => {
     },
     alert: () => failures() > 0,
     note: railNote,
-    // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
+    // the control bar: what is done with the whole project, and how the library lists (its cloud sync is the rail's,
+    // features/cloud-panel.tsx)
     actions: () => (
       <View class="flex-row items-center gap-(--space-1)">
-        <CloudStatus />
         <ProjectMenu />
         <LibraryViewSwitch />
       </View>

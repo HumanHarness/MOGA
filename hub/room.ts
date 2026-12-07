@@ -61,8 +61,9 @@ export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
+import { DELETED, lifeOf } from './project-life.ts';
 import { alive, deviceRoom, devicesOf, pastLimit } from './plans.ts';
-import { devicesFull } from '../core/sync-patch.ts';
+import { isNoteFile, readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import type { SharePart } from '../ops/package-format.ts';
 
@@ -88,8 +89,9 @@ export interface RoomStore {
    * (gone): the Hub keeps the first in the owner's space and the second 30 days (sync.md#media). */
   bytes?(added: string[], gone: string[]): Promise<void>;
   /** Whose space the project is in now (its cloud project's owner: a person, or an organization whose members all
-   * join), asked on each hello so a project moved to another space is joined by that space's people. */
-  ownerOf?(): Promise<string | null>;
+   * join), asked on each hello so a project moved to another space is joined by that space's people. false: the
+   * project is being deleted or is gone (project-life.ts), and nobody joins. */
+  ownerOf?(): Promise<string | null | false>;
 }
 
 /** How many of its last changes a room keeps for copies catching up; one further behind gets the whole project. */
@@ -156,7 +158,10 @@ export class RoomCore {
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     if (m.t === 'hello') {
       if (!who) return back({ t: 'error', error: 'sign in to MOGA Hub to sync this project' });
-      const owner = (await this.store.ownerOf?.()) ?? this.owner;
+      const known = await this.store.ownerOf?.();
+      // a deleted project's room lets nobody in: without this the first to come would own what is left of it
+      if (known === false) return back({ t: 'error', error: DELETED.error, code: 'deleted' });
+      const owner = known ?? this.owner;
       if (owner && !may(who, owner)) return back({ t: 'error', error: 'this project is not yours' });
       if (this.owner !== (owner ?? who.id)) {
         this.owner = owner ?? who.id;
@@ -376,6 +381,7 @@ type DOState = {
     list<T>(o: { prefix: string; start?: string }): Promise<Map<string, T>>;
     put(entries: Record<string, unknown>): Promise<void>;
     delete(keys: string[]): Promise<number>;
+    deleteAll(): Promise<void>;
   };
 };
 declare const WebSocketPair: { new (): [Socket, Socket] };
@@ -391,6 +397,8 @@ type Attachment = {
   joined?: number;
   seen?: number;
   checked?: number;
+  /** past the plan's limit: it views the project and takes notes, and changes nothing else (readOnly) */
+  read?: boolean;
 };
 /** How often a joined copy's plan is read again: a downgrade turns away the devices past the new limit. */
 const PLAN_CHECK_MS = 60_000;
@@ -399,6 +407,7 @@ const PLAN_CHECK_MS = 60_000;
  * Object's own storage (`rev`, `owner`, and `f:<path>` per file). */
 export class Room {
   private core: RoomCore;
+  private store: RoomStore;
   private state: DOState;
   private env: Env;
 
@@ -410,7 +419,7 @@ export class Room {
     const Pair = (globalThis as { WebSocketRequestResponsePair?: new (req: string, res: string) => unknown }).WebSocketRequestResponsePair;
     if (Pair) state.setWebSocketAutoResponse?.(new Pair('{"t":"ping"}', '{"t":"pong"}'));
     const s = state.storage;
-    this.core = new RoomCore({
+    this.store = {
       async bytes(added, gone) {
         // the room is named by its cloud project (live_sync), so the chunks are kept under that project
         const project = await s.get<string>('name');
@@ -419,7 +428,10 @@ export class Room {
       async ownerOf() {
         const project = await s.get<string>('name');
         if (!project || !env.DB) return null;
-        return (await env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner ?? null;
+        const row = await env.DB.prepare(`SELECT owner, deleting_at FROM projects WHERE id = ?`)
+          .bind(project)
+          .first<{ owner: string; deleting_at: string | null }>();
+        return lifeOf(row) === 'live' ? row!.owner : false;
       },
       async load() {
         const files: Files = {};
@@ -463,7 +475,8 @@ export class Room {
         const out = [...(await s.list<Applied>({ prefix: 'l:', start: `l:${logKey(rev + 1)}` })).values()];
         return out[0]?.rev === rev + 1 ? out : null;
       },
-    });
+    };
+    this.core = new RoomCore(this.store);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -474,14 +487,53 @@ export class Room {
         headers: { 'content-type': 'application/json' },
       });
     }
+    // the Hub deleting the project (projects.ts remove): every copy told and closed, the storage emptied
+    if (new URL(req.url).pathname === '/purge' && req.method === 'POST') return Response.json(await this.purge());
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
     const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(new URL(req.url).pathname)?.[1];
+    // a deleted project's room keeps nothing: the copy hears "deleted" and the storage stays empty (project-life.ts)
+    if (name && this.env.DB) {
+      const row = await this.env.DB.prepare(`SELECT deleting_at FROM projects WHERE id = ?`).bind(name).first<{ deleting_at: string | null }>();
+      if (lifeOf(row) !== 'live') {
+        const [client, server] = new WebSocketPair();
+        this.state.acceptWebSocket(server);
+        server.send(JSON.stringify({ t: 'error', error: DELETED.error, code: 'deleted' } satisfies FromRoom));
+        server.close(DELETED.code, 'deleted');
+        if ((await this.state.storage.list({ prefix: '' })).size) await this.purge();
+        return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+      }
+    }
     if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
     const [client, server] = new WebSocketPair();
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null, keys: false });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+  }
+
+  /** Empties the room of a deleted project (project-life.ts, step 2), in its turn: a message already under way, which
+   * may have read the project as live, ends first, so nothing is linked under the project after its space lets go. Each
+   * copy hears "deleted" and keeps its folder; then the storage goes. Safe to run again. */
+  purge(): Promise<{ closed: number }> {
+    const run = this.turn.then(async () => {
+      const said = JSON.stringify({ t: 'error', error: DELETED.error, code: 'deleted' } satisfies FromRoom);
+      let closed = 0;
+      for (const ws of this.state.getWebSockets()) {
+        try {
+          ws.send(said);
+          ws.close(DELETED.code, 'deleted');
+        } catch {
+          // already gone
+        }
+        closed++;
+      }
+      await this.state.storage.deleteAll();
+      // what this instance had loaded goes too: a socket that comes before it sleeps finds the project gone (ownerOf)
+      this.core = new RoomCore(this.store);
+      return { closed };
+    });
+    this.turn = run.catch(() => {});
+    return run;
   }
 
   /** The message being handled: the next waits for it, so what the room sends goes out in the order it decided it,
@@ -534,15 +586,15 @@ export class Room {
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
       const limit = a.who ? await this.limit() : null;
-      const others = this.editing().filter((o) => o.ws !== ws);
-      if (
-        !deviceRoom(
-          others.map((o) => o.device),
-          a.device,
-          limit,
-        )
-      )
-        return this.refuse(ws, a, limit!);
+      // readers take no device's place
+      const others = this.editing().filter((o) => o.ws !== ws && !o.read);
+      // one more device than the plan allows joins as a reader: it sees every change and takes notes, but changes
+      // nothing else, so the person reviewing in a browser while their agent edits elsewhere is never shut out
+      a.read = !deviceRoom(
+        others.map((o) => o.device),
+        a.device,
+        limit,
+      );
       a.joined = Date.now();
       a.checked = Date.now();
       ws.serializeAttachment(a);
@@ -552,13 +604,34 @@ export class Room {
       a.checked = Date.now();
       ws.serializeAttachment(a);
       if (
+        !a.read &&
         pastLimit(
-          this.editing().map((o) => ({ device: o.device, joined: o.joined ?? 0 })),
+          this.editing()
+            .filter((o) => !o.read)
+            .map((o) => ({ device: o.device, joined: o.joined ?? 0 })),
           limit,
         ).has(a.device)
       )
-        return this.refuse(ws, a, limit!);
+        this.demote(ws, a, limit!);
+      // and a reader edits again once the plan has room for it (an organization paid again after it was suspended)
+      else if (
+        a.read &&
+        deviceRoom(
+          this.editing()
+            .filter((o) => !o.read && o.ws !== ws)
+            .map((o) => o.device),
+          a.device,
+          limit,
+        )
+      ) {
+        a.read = false;
+        ws.serializeAttachment(a);
+        ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
+      }
     }
+    // a reader's change keeps only its notes; asks to a chat run edits on another device, so a reader sends none
+    if (a.read && m.t === 'change' && Array.isArray(m.changes)) m = { ...m, changes: m.changes.filter((c) => isNoteFile(c.file)) };
+    if (a.read && m.t === 'ask') return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0), code: 'read' } satisfies FromRoom));
     const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
     const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, (device) => here().some((x) => x.who && x.device === device));
     // a copy the room turned away hears nothing more of the project
@@ -568,6 +641,8 @@ export class Room {
     } else if (m.t === 'hello') {
       a.copy = joinedAs(out) ?? null;
       ws.serializeAttachment(a);
+      // before its project: whether this copy only views and takes notes (and after a reconnect, whether it edits again)
+      out.unshift({ to: a.copy ?? a.id, msg: { t: 'read', limit: a.read ? ((await this.limit()) ?? 0) : null } });
     }
     for (const { to, msg, legacy } of out) {
       const text = JSON.stringify(msg);
@@ -606,11 +681,35 @@ export class Room {
     return out;
   }
 
-  /** Turns a copy away, one device past the plan's limit: it hears nothing more and keeps its project read-only. */
-  private refuse(ws: Socket, a: Attachment, limit: number) {
-    a.who = null;
+  /** Makes a copy a reader, its device past the plan's limit after a downgrade: it keeps hearing the project and takes
+   * notes, and changes nothing else (readOnly). */
+  private demote(ws: Socket, a: Attachment, limit: number) {
+    a.read = true;
     ws.serializeAttachment(a);
-    ws.send(JSON.stringify({ t: 'error', error: devicesFull(limit), code: 'devices' } satisfies FromRoom));
+    ws.send(JSON.stringify({ t: 'read', limit } satisfies FromRoom));
+  }
+
+  /** A device's place freed (a copy closed): the reader that joined first edits again, when the plan has room for it. */
+  private async promote() {
+    const readers = this.editing()
+      .filter((x) => x.read)
+      .sort((x, y) => (x.joined ?? 0) - (y.joined ?? 0));
+    if (!readers.length) return;
+    const limit = await this.limit();
+    for (const r of readers) {
+      const others = this.editing().filter((o) => !o.read && o.ws !== r.ws);
+      if (
+        !deviceRoom(
+          others.map((o) => o.device),
+          r.device,
+          limit,
+        )
+      )
+        continue;
+      const { ws, ...a } = r;
+      ws.serializeAttachment({ ...a, read: false, checked: Date.now() });
+      ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
+    }
   }
 
   /** A change, as a public link's viewer may hear it (every change, so its revisions have no gap; those to parts it does
@@ -634,5 +733,10 @@ export class Room {
 
   webSocketClose(ws: Socket) {
     ws.close();
+    // its device's place may be free now: a reader takes it, in turn with the room's other messages
+    const x = ws.deserializeAttachment() as Attachment;
+    ws.serializeAttachment({ ...x, who: null });
+    if (x.who && !x.read) this.turn = this.turn.then(() => this.promote()).catch(() => {});
+    return this.turn;
   }
 }

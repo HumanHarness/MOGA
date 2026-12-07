@@ -1,8 +1,7 @@
-// The library's control bar and 导出, light and dark: the cloud sync status (存到云端, the turning ring while the first
-// save runs, 已同步), the 工程 menu, and 导出 appearing only once a composition is picked.
-// Against `moga serve --project <a copy of examples/tobs with a large file in it, never saved to the cloud>` whose MOGA_HUB_URL is a local Hub
-// (scripts/hub-local.ts --sign-in-as <name>), signed in (hub-sign-in --wait). One scheme per fresh copy:
-// nsh test --target web test/library-controls-shots.test.tsx --filter light
+// The library's control bar and 导出, light and dark: the 工程 menu, and 导出 appearing only once a composition is
+// picked (the project's cloud sync is the rail's: cloud-panel-shots.test.tsx).
+// Against `moga serve --project <a copy of examples/tobs>`:
+// nsh test --target web test/library-controls-shots.test.tsx
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -20,17 +19,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage', { timeout: 20000 });
     await app.press('id:rail-library');
-    await app.waitFor('id:cloud-status', { timeout: 15000 });
+    await app.waitFor('id:project-menu', { timeout: 15000 });
     await app.wait(800);
     expect(app.shows('id:library-export')).toBe(false);
     await app.screenshot(out(`library-controls-${colorScheme}`));
-    // the first save sends the whole project: the ring turns until it is in the cloud
-    await app.press('id:cloud-status');
-    await app.waitFor('id:cloud-syncing', { timeout: 5000 });
-    await app.screenshot(out(`library-syncing-${colorScheme}`));
-    await app.waitFor('id:cloud-status >> text:已同步', { timeout: 60000 });
-    await app.wait(300);
-    await app.screenshot(out(`library-synced-${colorScheme}`));
     await app.press('id:project-menu');
     await app.wait(400);
     await app.screenshot(out(`project-menu-${colorScheme}`));

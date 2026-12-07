@@ -1,13 +1,14 @@
 // One item of the Marketplace on its own, as its page on trymoga.app/market shows it: opened from its card (a press on
 // its cover or title, in a list or in its package's 包含的内容), over what was there, and 返回 goes back to it. What it
-// is, large and playing, before anything is imported: a video plays muted and looping from its file (a <video>: inline,
+// is, large and playing, before anything is imported: a component or a composition on a stage of its own
+// (market-stage.tsx), so it plays on the Home too, where no project's preview tab is; a video plays muted and looping from its file (a <video>: inline,
 // muted so it may start by itself on iPad and in WebKit, the poster its cover until the first frame), under the
 // preview's own play bar, held and dragged or swiped sideways to move through it (market-player.tsx); a sound plays from its preview (one sound at a time: listen.ts) over its waveform, filled as far as it has
 // played, with its length; a picture shows whole; anything else its cover. The Hub counts none of it a download
 // (`?preview=1`). Then its kind and the package it comes from (pressed, that package's view), its title, who made and
 // published it, what it is, its length, size and licence, and 导入, which brings in just this one (hub_import items).
 // Leaving it, or the panel, stops what plays.
-import { cleanup, signal, Text, Video, View, type Signal } from 'nsh';
+import { cleanup, Scroll, signal, Text, Video, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -16,12 +17,13 @@ import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { radius } from '../ui/shape';
 import { scrubCursor } from '../ui/cursors';
-import { mode } from '../store';
+import { launching, mode } from '../store';
 import { Avatar } from './account';
 import { copyMarketLink, itemLink } from './market-link';
 import { creditLine, ItemAction, ItemChip, keyOf, lengthOf, previewable, Wave, wordsOf, type HubItem, type Items } from './market-items';
 import { openMarketPreview } from './market-preview-open';
 import { MediaBar, ownTime, Player, scrubbing } from './market-player';
+import { ItemStage, staged } from './market-stage';
 import { publisherName, type HubCard } from './online';
 import { itemLook, kindIcon } from './package-kinds';
 import { heard, held, sounding, stopSound, toggleSound } from './listen';
@@ -80,8 +82,9 @@ export function VideoStage(props: { i: HubItem; fill?: boolean; bodyWheel?: Para
         testID="item-detail-frame"
       >
         {clip}
-        {/* over the clip, so its presses and wheel come here rather than to the player */}
-        <View class="absolute inset-0" onWheel={g.frameWheel} />
+        {/* over the clip, so its presses and wheel come here rather than to the player; in a page that scrolls, only a
+            sideways swipe scrubs */}
+        <View class="absolute inset-0" onWheel={g.aroundWheel} />
       </View>
       <MediaBar time={own.time} title={i.title} testID="item-detail" />
     </View>
@@ -165,8 +168,16 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
       <View class="flex-row items-center px-(--space-2)">
         <Button label={tr('market.back')} icon="arrow-left" variant="text" size="sm" onPress={back} testID="item-detail-back" />
       </View>
-      <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
-        {look() === 'video' && i().file ? <VideoStage i={i()} /> : look() === 'music' || look() === 'sfx' ? <SoundStage i={i()} /> : <PictureStage i={i()} />}
+      <Scroll class="flex-1" contentClass="w-full max-w-4xl self-center gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="item-detail-body">
+        {staged(i()) ? (
+          <ItemStage i={i()} inline />
+        ) : look() === 'video' && i().file ? (
+          <VideoStage i={i()} />
+        ) : look() === 'music' || look() === 'sfx' ? (
+          <SoundStage i={i()} />
+        ) : (
+          <PictureStage i={i()} />
+        )}
         <View class="gap-(--space-2)">
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
             <ItemChip i={i()} />
@@ -206,7 +217,8 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
         </View>
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
           <ItemAction m={{ importing, found }} i={shown()} also={props.from} />
-          {previewable(i()) ? (
+          {/* here it already plays; the preview's tab shows it larger beside a project (none on the Home) */}
+          {previewable(i()) && !launching() ? (
             <Button
               label={tr('market.preview.open')}
               icon="eye"
@@ -225,7 +237,7 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
             testID="item-detail-share"
           />
         </View>
-      </View>
+      </Scroll>
     </View>
   );
 }

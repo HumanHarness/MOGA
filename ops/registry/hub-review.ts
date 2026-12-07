@@ -139,6 +139,47 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'hub_checkout',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Subscribe to a MOGA Hub plan with real money (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD; renews by card until cancelled). Answers a Waffo Pancake checkout URL for the person to pay at; their plan changes once Waffo confirms payment. Only offered when hub_me says checkout: true (the Hub has opened sales to this account). One subscription at a time: cancel (hub_cancel_plan) and subscribe again once it ends. Needs hub_sign_in.',
+    input: {
+      type: 'object',
+      required: ['plan', 'interval'],
+      properties: {
+        plan: { type: 'string', enum: ['plus', 'pro', 'studio'] },
+        interval: { type: 'string', enum: ['monthly', 'yearly'] },
+        success_url: { type: 'string', description: 'Optional absolute https:// redirect URL after payment' },
+        dark_mode: { type: 'boolean', description: 'Show the hosted checkout page in dark mode' },
+        language: { type: 'string', description: 'Optional checkout UI language (e.g. en, zh-Hans, ja-JP)' },
+      },
+    },
+    positional: ['plan', 'interval'],
+    run: (_ctx, i) => billing.checkout({ plan: i.plan, interval: i.interval, success_url: i.success_url, dark_mode: i.dark_mode, language: i.language }),
+  },
+  {
+    name: 'hub_cancel_plan',
+    writes: true,
+    openWorld: true,
+    destructive: true,
+    fr: 'FR1',
+    description:
+      'Stop your MOGA Hub subscription renewing: your plan lasts until its paid period ends, then you are on Free. No refund. Take it back in the payment portal (hub_billing_portal) before it ends. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => billing.cancelPlan(),
+  },
+  {
+    name: 'hub_billing_portal',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'A link into the payment portal for your MOGA Hub subscription: change the card, see receipts and invoices, take a cancellation back. The link signs you in once; do not share it. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => billing.billingPortal(),
+  },
+  {
     name: 'hub_test_checkout',
     writes: true,
     openWorld: true,

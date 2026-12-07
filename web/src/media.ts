@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
-import { ALL_FORMATS, BufferSource, CanvasSink, Input, type WrappedCanvas } from 'mediabunny';
+import { ALL_FORMATS, CanvasSink, CustomSource, Input, type WrappedCanvas } from 'mediabunny';
 
 const MEDIA = /\.(mp4|mov|webm|m4v|mkv|mp3|wav|m4a|aac|ogg|flac)$/i;
 /** ffprobe's JSON for each file read, by its path. */
@@ -16,10 +16,28 @@ function open(f: string): Input {
   const mtime = fs.statSync(f).mtimeMs;
   const hit = inputs.get(f);
   if (hit && hit.mtime === mtime) return hit.input;
-  const bytes = fs.readFileSync(f) as Uint8Array;
-  const input = new Input({ source: new BufferSource(bytes.slice().buffer), formats: ALL_FORMATS });
+  // read in place, a range at a time (mediabunny keeps a few MB of it): never a second copy of the whole file
+  const input = new Input({ source: fileSource(f), formats: ALL_FORMATS });
   inputs.set(f, { mtime, input });
   return input;
+}
+
+/** A file in the tab's file system as mediabunny reads it: its size, then the byte ranges it asks for. */
+function fileSource(f: string) {
+  return new CustomSource({
+    getSize: () => fs.statSync(f).size,
+    read: (start, end) => {
+      const out = new Uint8Array(end - start);
+      const fd = fs.openSync(f, 'r');
+      try {
+        fs.readSync(fd, out, 0, end - start, start);
+      } finally {
+        fs.closeSync(fd);
+      }
+      return out;
+    },
+    prefetchProfile: 'fileSystem',
+  });
 }
 
 /** Reads one file's facts for the ffprobe stand-in (a video the tab just exported, which ready() never saw). */

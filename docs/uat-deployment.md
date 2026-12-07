@@ -45,6 +45,9 @@ Do **not** grant GitHub Actions access to WorkOS API keys, webhook secrets, or P
   - Worker Secrets: `WAFFO_TEST_PRIVATE_KEY`, `WAFFO_TEST_WEBHOOK_PUBLIC_KEY`.
   - Worker Variables (preserved across deploys by `"keep_vars": true` in `hub/wrangler.uat.jsonc`): `WAFFO_TEST_MODE=true`, `WAFFO_TEST_MERCHANT_ID`, `WAFFO_TEST_STORE_ID`, `WAFFO_TEST_PRODUCTS` (or the six `WAFFO_TEST_PRODUCT_<PLAN>_<INTERVAL>` vars), and optional `WAFFO_TEST_ALLOW_USERS`.
   - Until `WAFFO_TEST_MODE` and all required Test Mode credentials/products are set, `/v1/billing/test/checkout` and `/v1/webhooks/waffo/test` safely return `503`.
+- **Live billing rehearsed against Waffo Test Mode (optional; [billing-live](decisions/hub.md#billing-live)):** UAT runs production's live billing code with Test Mode keys, never Pancake Live ones.
+  - Worker Variables: `WAFFO_LIVE_ENV=test`, `WAFFO_LIVE_CHECKOUT=on`, optional `WAFFO_LIVE_ALLOW_USERS`. With `WAFFO_LIVE_ENV=test` the Hub uses the Test Mode credentials and products above for any `WAFFO_LIVE_*` left unset, so no key is copied.
+  - Until the Test Mode set is complete, `/v1/billing/checkout`, `/v1/billing/cancel`, `/v1/billing/portal` and `/v1/webhooks/waffo` return `503`.
 
 ### 3. External Staging Callback & Webhook Endpoints
 
@@ -59,6 +62,7 @@ Do **not** grant GitHub Actions access to WorkOS API keys, webhook secrets, or P
 - **Waffo Pancake Test Mode (when testing checkout/webhooks):**
   - Register the Test Mode webhook pointing to:
     `https://uat-hub.trymoga.app/v1/webhooks/waffo/test`.
+  - To rehearse live billing instead, point it at `https://uat-hub.trymoga.app/v1/webhooks/waffo` (each endpoint takes only the orders its own checkouts made).
 
 ## Invite-Only Onboarding and Manual Time-Limited Test Plans (No Real Card Required)
 
@@ -151,3 +155,7 @@ Run these checks after the first UAT deploy (and whenever auth, organizations, o
    - Sign in as an allowed UAT test user (with no active manual paid plan) in **Settings → 账号 → 档位** and confirm Test Mode controls appear only when `WAFFO_TEST_MODE` is enabled and all six test `PROD_…` IDs are configured.
    - Start a Test Mode checkout (`POST /v1/billing/test/checkout`), complete a test payment in Waffo Test Mode (no real card), and verify the signed webhook reaches `https://uat-hub.trymoga.app/v1/webhooks/waffo/test` and updates the user's test plan in `hub_me`.
    - Verify no Pancake Live credentials exist on UAT and live production billing remains unaffected.
+8. **Live billing rehearsal (when the `WAFFO_LIVE_*` set above points at Waffo Test Mode):**
+   - Sign in as a listed user, subscribe from **Settings → 账号 → 档位** (`hub_checkout`), pay with a Waffo test card, and check `hub_me` shows the plan with `billing.mode: live`.
+   - Cancel (`hub_cancel_plan`): the plan stays until the period ends; open the portal (`hub_billing_portal`) and take the cancellation back.
+   - Set `WAFFO_LIVE_CHECKOUT=off`: checkout is refused while the subscription, cancelling and the portal keep working.

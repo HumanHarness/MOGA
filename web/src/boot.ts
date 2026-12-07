@@ -1,14 +1,15 @@
 // The web Studio's first script (DP9). It starts MOGA in this page (the project, the registry, the HTTP surface of
 // serve.ts behind the service worker), then starts the Studio: the NSH app packaged from studio/, unchanged, which
 // talks to this origin as the desktop app talks to `moga serve`.
-import { start, contextOf, registry } from './moga.ts';
-import { server } from './serve.ts';
-import { flush, PROJECT } from './store.ts';
-import { log, setSource } from '../../core/log.ts';
+import { addSink, log, setSource } from '../../core/log.ts';
 import { keepAlive } from './alive.ts';
-import { startAnalytics } from '../../ops/analytics.ts';
 import { steadyComposition } from './ime.ts';
 import { quietMenu } from '../../runtime/quiet-menu.ts';
+import { channel } from './rpc.ts';
+import { stageHandlers } from './stage-host.ts';
+import { mixHandlers } from './audio-mix.ts';
+import { registerServiceWorker } from './sw-register.ts';
+import { settingsText } from './words.ts';
 import type { BootStep } from './boot-tile.ts';
 import theme from '../../studio/theme.json';
 import themes from '../../studio/themes.json';
@@ -18,33 +19,13 @@ const progress = (globalThis as { mogaBoot?: { step(s: BootStep): void; fail(err
 
 type Ask = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
 
+/** Where MOGA's engine runs: a worker of this tab, or (?engine=page, a browser without module workers) the page. */
+const inWorker = new URLSearchParams(location.search).get('engine') !== 'page' && typeof Worker !== 'undefined';
+
 async function run() {
-  await start((s) => progress?.step(s));
   setSource('web');
-  ended();
-  // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch);
-  startAnalytics();
-  const handle = server({ registry, projectDir: PROJECT, contextOf });
-  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
-    const d = e.data as Ask;
-    if (d?.moga !== 'request') return;
-    const port = e.ports[0];
-    const closed = new AbortController();
-    port.onmessage = (m) => m.data === 'close' && closed.abort();
-    handle(
-      d,
-      {
-        head: (status, headers) => port.postMessage({ head: [status, headers] }),
-        chunk: (b) => port.postMessage({ chunk: b }),
-        end: () => {
-          port.postMessage({ end: true });
-          // what the request wrote (a provider's key, a chat) is in browser storage before the next one
-          void flush();
-        },
-      },
-      closed.signal,
-    );
-  });
+  if (inWorker) await startWorker();
+  else await startInPage();
   navigator.serviceWorker.startMessages();
   // the Studio's requests must pass the service worker: on a first visit it takes over this page as it activates
   // (clients.claim); a hard reload (Shift+F5) loads the page past a worker already active, which never claims it on
@@ -157,6 +138,76 @@ function followGround() {
   new MutationObserver(ground).observe(root, { attributes: true, attributeFilter: ['class'] });
   addEventListener('storage', ground);
   setInterval(ground, 2000);
+}
+
+/** MOGA in a worker (engine-worker.ts): this page answers what needs its document, and hands the worker each request
+ * the service worker forwards. */
+async function startWorker() {
+  progress?.step('worker');
+  await registerServiceWorker();
+  const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), { type: 'module', name: 'moga-engine' });
+  channel(worker, { ...stageHandlers, ...mixHandlers });
+  // this page's own log lines (a crash noticed at start, a stage's error) go to the engine, whose log a report sends
+  addSink((e) => worker.postMessage({ moga: 'log', entry: e }));
+  progress?.step('project');
+  const started = new Promise<void>((ok, fail) => {
+    const on = (e: MessageEvent) => {
+      const d = e.data as { moga?: string; error?: string; hubUrl?: string };
+      if (d?.moga === 'started') {
+        (globalThis as { mogaHubUrl?: string }).mogaHubUrl = d.hubUrl;
+        ok();
+      } else if (d?.moga === 'failed') fail(new Error(d.error));
+      else return;
+      worker.removeEventListener('message', on);
+    };
+    worker.addEventListener('message', on);
+    worker.addEventListener('error', (e) => fail(new Error(e.message || 'the engine worker failed to start')), { once: true });
+  });
+  worker.postMessage({ moga: 'start', search: location.search, settings: settingsText() });
+  // the Studio's language, picked in Settings (its frame writes localStorage; this page hears it)
+  addEventListener('storage', () => worker.postMessage({ moga: 'settings', settings: settingsText() }));
+  await started;
+  ended();
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as Ask;
+    if (d?.moga !== 'request') return;
+    worker.postMessage(d, [e.ports[0]]);
+  });
+}
+
+/** MOGA in this page, as before the worker (loaded only then: the page's own script stays small). */
+async function startInPage() {
+  const [{ start, contextOf, registry }, { server }, { flush, PROJECT }, { startAnalytics }] = await Promise.all([
+    import('./moga.ts'),
+    import('./serve.ts'),
+    import('./store.ts'),
+    import('../../ops/analytics.ts'),
+  ]);
+  await start((s) => progress?.step(s));
+  ended();
+  // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch);
+  startAnalytics();
+  const handle = server({ registry, projectDir: PROJECT, contextOf });
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as Ask;
+    if (d?.moga !== 'request') return;
+    const port = e.ports[0];
+    const closed = new AbortController();
+    port.onmessage = (m) => m.data === 'close' && closed.abort();
+    handle(
+      d,
+      {
+        head: (status, headers) => port.postMessage({ head: [status, headers] }),
+        chunk: (b) => port.postMessage({ chunk: b }),
+        end: () => {
+          port.postMessage({ end: true });
+          // what the request wrote (a provider's key, a chat) is in browser storage before the next one
+          void flush();
+        },
+      },
+      closed.signal,
+    );
+  });
 }
 
 // from the loading tile on: a right click shows the Studio's menus, a field's or a selection's, never the browser's own

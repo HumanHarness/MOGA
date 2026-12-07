@@ -39,3 +39,21 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(`../out/pr/presence-alone-${colorScheme}.png`);
   });
 }
+// where they are: their picks outlined in their colour on the frame, their playheads on the bar
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`where ${colorScheme}`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.waitFor('id:presence-outline', { timeout: 10000 });
+    await app.waitFor('id:presence-playhead', { timeout: 5000 });
+    await app.wait(800);
+    await app.screenshot(`../out/pr/presence-where-${colorScheme}.png`);
+  });
+}

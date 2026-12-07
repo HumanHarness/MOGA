@@ -1,5 +1,5 @@
 // The start screen's menus, light and dark, at a desktop's size and an iPad's: a right click (or a held finger) on a
-// project in 最近 offers open, rename, duplicate, its folder and id, taking it off the list and deleting it; deleting
+// project's card in 最近 offers open, rename, duplicate, its folder and id, taking it off the list and deleting it; deleting
 // asks first, naming the project and what goes with it; 取消 keeps it, and 删除 takes it off disk and off the list. The
 // project opened last, loaded behind the start screen at launch, is in no window: it is deleted as any other. A project
 // the window was in, left for the start screen, is deleted from here too: the question says its windows close, and
@@ -25,6 +25,9 @@ for (const size of [
     test(`start screen project menu ${size.id} ${colorScheme}`, async () => {
       const app = await open('../App.tsx', { locale: 'zh-CN', width: size.width, height: size.height, colorScheme, network: 'live', storage: READY });
       await app.waitFor('id:launch-recent', { timeout: 20000 });
+      // 最近: every project, as cards (首页 shows two rows of them)
+      await app.press('id:home-nav-recent');
+      await app.waitFor('id:home-recent');
       await app.wait(3000); // the launch's zoom
       const shot = (what: string) => app.screenshot(out(`${what}-${size.id}-${colorScheme}`));
 

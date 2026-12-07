@@ -1,5 +1,6 @@
 // The preview's play bar and controls, and its header. Under the frame, the play bar on a line of its own, the
-// preview's whole width; under it the controls: play and 批注 (as tall as play) at the left, the clock, the volume chip
+// preview's whole width; under it the controls: play (and bake, then play where the preview bakes) and 批注 (as tall as
+// play) at the left, the clock, the volume chip
 // and the loop button at the right; in a stage narrower than the controls the right group wraps under, still inside it.
 // The volume chip shows how loud it is heard; dragged sideways it goes up to 150%, a tap mutes and a second plays at
 // 100% again, all remembered. In the header, up a level and the pick switches; in a narrow preview the switches fold
@@ -68,9 +69,9 @@ for (const [size, box] of Object.entries(SIZES))
       await app.waitFor('id:stage-ready', { timeout: 20000 });
       await quiet(app);
       await app.screenshot(out(`volume-${size}-${colorScheme}`));
-      // at a desktop's and an iPad's size the controls are one line; in a narrow window the stage is at its narrowest
-      // and the right group wraps under play, still at the right
-      const fits = () => laidOut(app, size !== 'narrow');
+      // at a desktop's size the controls are one line; beside the conversation on an iPad (with bake, then play beside
+      // play) and in a narrow window the right group wraps under play, still at the right
+      const fits = () => laidOut(app, size === 'desktop');
       expect(fits()).toBe(true);
       // the clock, the volume and the loop in that order at the right
       if (size !== 'narrow') expect(app.layout('id:clock-chip')!.x).toBeLessThan(app.layout('id:volume')!.x);

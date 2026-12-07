@@ -47,6 +47,7 @@ import { scoped, scopeEffect } from '../scope';
 import { AccountPage } from './account';
 import { OrgPage } from './orgs';
 import { BillingPage } from './billing-page';
+import { indexed, loadIndexed } from './home-nav';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -154,9 +155,8 @@ function Row(props: { title: string; body?: string; children?: JSX.Element }) {
   );
 }
 
-/** Folders kept in sync between computers (or shared): projects in them list in 工程 without opening them first. */
-const indexed = signal<string[]>([]);
-const loadIndexed = () => op<string[]>('indexed_folders').then(indexed.set, () => indexed.set([]));
+/** Folders kept in sync between computers (or shared): projects in them list in 工程 without opening them first; the
+ * Home's sidebar lists the same (home-nav.ts). */
 function Folders() {
   const draft = signal('');
   const problem = signal('');

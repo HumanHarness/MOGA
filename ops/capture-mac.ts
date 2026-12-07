@@ -25,17 +25,29 @@ function program(): string | null {
   if (process.platform !== 'darwin' || process.env.MOGA_CAPTURE === 'off') return found;
   for (const d of (process.env.PATH ?? '').split(path.delimiter)) {
     const f = path.join(d, 'moga-capture');
-    if (d && fs.existsSync(f)) return (found = f);
+    if (d && isFile(f)) return (found = f);
   }
   if (!fs.existsSync(SOURCE)) return found;
   const hash = crypto.createHash('sha1').update(fs.readFileSync(SOURCE)).digest('hex').slice(0, 12);
   // MOGA_CAPTURE_BUILD: where to keep it when os.tmpdir() is a folder of one process (the tests, test/home.ts).
-  const bin = path.join(process.env.MOGA_CAPTURE_BUILD ?? os.tmpdir(), `moga-capture-${hash}`);
-  if (fs.existsSync(bin)) return (found = bin);
+  // In a folder of its own: WebKit keeps its caches in a folder of the temp dir named after the program, so a program
+  // named moga-capture-<hash> run from elsewhere leaves a folder of that name in the temp dir, not a program.
+  const dir = process.env.MOGA_CAPTURE_BUILD ?? path.join(os.tmpdir(), 'moga-capture-bin');
+  const bin = path.join(dir, `moga-capture-${hash}`);
+  if (isFile(bin)) return (found = bin);
+  fs.mkdirSync(dir, { recursive: true });
   const r = spawnSync('swiftc', ['-O', '-swift-version', '5', SOURCE, '-o', `${bin}.part`], { stdio: 'ignore' });
   if (r.status !== 0) return found;
   fs.renameSync(`${bin}.part`, bin);
   return (found = bin);
+}
+
+function isFile(f: string) {
+  try {
+    return fs.statSync(f).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** A view a performance core: WebKit draws the SVG filters of motion blur and depth of field on the CPU, a core a view.
@@ -71,11 +83,14 @@ class Capture {
     this.proc.stderr.on('data', () => {});
     this.proc.stdin.on('error', () => {});
     this.proc.stdout.on('data', (d: Buffer) => this.heard(d));
-    this.proc.on('exit', () => {
+    // it ended, or could not start (then 'exit' may never come): what was asked fails, and the seconds play live
+    const ended = (e?: Error) => {
       this.dead = true;
-      for (const a of this.asked.values()) a.reject(new Error('moga-capture ended'));
+      for (const a of this.asked.values()) a.reject(new Error(e ? `moga-capture: ${e.message}` : 'moga-capture ended'));
       this.asked.clear();
-    });
+    };
+    this.proc.on('exit', () => ended());
+    this.proc.on('error', (e) => ended(e));
   }
   private take(n: number): Buffer {
     const whole = this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks);
@@ -121,7 +136,12 @@ class Capture {
         this.held = true;
         this.proc.stdout.pause();
         void Promise.resolve(wait)
-          .catch(() => {})
+          .catch((e: Error) => {
+            // the asker gave up (its encoder stopped): the rest of its frames are passed over
+            if (this.asked.get(id) !== a) return;
+            this.asked.delete(id);
+            a.reject(e);
+          })
           .then(() => {
             this.held = false;
             this.proc.stdout.resume();
@@ -132,12 +152,13 @@ class Capture {
   }
   /** Paints `frames` of the stage at `url` and hands each one's pixels to onFrame, in order. */
   /** `fit`: the stage is laid out at the composition's size and scaled down whole to width × height. */
-  frames(url: string, width: number, height: number, fit: boolean, frames: number[], onFrame: Asked['onFrame']): Promise<void> {
+  /** `views`: paint with at most this many of its views (all by default). */
+  frames(url: string, width: number, height: number, fit: boolean, frames: number[], views: number | undefined, onFrame: Asked['onFrame']): Promise<void> {
     clearTimeout(this.idle);
     this.hold(true);
     const id = ++this.id;
     const done = new Promise<void>((resolve, reject) => this.asked.set(id, { onFrame, resolve, reject }));
-    this.proc.stdin.write(JSON.stringify({ id, url, width, height, fit, frames }) + '\n');
+    this.proc.stdin.write(JSON.stringify({ id, url, width, height, fit, frames, ...(views ? { views } : {}) }) + '\n');
     return done.finally(() => {
       if (this.asked.size) return;
       // idle, it keeps no MOGA running: a CLI that baked ends at once

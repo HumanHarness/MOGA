@@ -3818,7 +3818,7 @@ export const registry = {
         if (!fixed || !validator(op)(fixed)) throw new Error(why);
         i = fixed;
       }
-      const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
+      const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i, name) : i);
       checkChangeRefs(ctx, who);
       // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
       const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;

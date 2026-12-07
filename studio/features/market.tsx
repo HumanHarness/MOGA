@@ -22,11 +22,15 @@ import { MarketItemDetail } from './market-item-detail';
 import { ItemList, loadMoreItems, useItems, type HubItem, type ItemsFilter } from './market-items';
 import { HotTags } from './market-tags';
 import { loadMore, MARKET_SORTS, OnlineList, useOnline, type HubCard, type HubSort } from './online';
-import { filterLabel, isItemFilter, isMediaFilter, kindIcon, kindInk, PACKAGE_FILTERS, type PackageFilter } from './package-kinds';
+import { filterLabel, isItemFilter, isMediaFilter, kindIcon, kindInk, kindLabel, PACKAGE_FILTERS, type PackageFilter } from './package-kinds';
+import { Segmented } from '../ui/tabs';
 import { stopSound } from './listen';
 import { startPublishWhole } from './publish';
 
-export function MarketPane() {
+/** `page`: the Home's 素材市场, a page of its own and as wide as the window: the order as segmented buttons beside the
+ * search, the kind chips in their colour labels (the picked one solid), the cards on a raised fill, as trymoga.app/market
+ * draws them. In the rail's panel, narrow: the order in a menu, the chips plain with their icons in their colours. */
+export function MarketPane(props: { page?: boolean } = {}) {
   // what is typed, and what was searched for: Enter searches, and a field cleared goes back to every package
   const typed = signal('');
   const query = signal('');
@@ -71,7 +75,7 @@ export function MarketPane() {
   ];
   return (
     <View class="flex-1 gap-(--space-2)" testID="market">
-      <View class="gap-(--space-2) px-(--space-4)">
+      <View class={`gap-(--space-3) ${props.page ? 'px-(--space-7)' : 'px-(--space-4)'}`}>
         <View class="flex-row items-center gap-(--space-2)">
           <View class="min-w-0 flex-1">
             <TextField
@@ -90,26 +94,40 @@ export function MarketPane() {
               testID="market-search"
             />
           </View>
-          <Picker
-            items={sorts()}
-            value={sort()}
-            onChange={(v) => sort.set(v as HubSort | 'mine')}
-            label={tr('market.sort.label')}
-            lead="arrow-down-wide-narrow"
-            size="sm"
-            align="end"
-            testID="market-sort"
-          />
+          {props.page ? (
+            <Segmented
+              items={sorts().map((x) => ({ value: x.value, label: x.title }))}
+              value={sort() as string}
+              onChange={(v) => sort.set(v as HubSort | 'mine')}
+              size="md"
+              testID="market-sort"
+            />
+          ) : (
+            <Picker
+              items={sorts()}
+              value={sort()}
+              onChange={(v) => sort.set(v as HubSort | 'mine')}
+              label={tr('market.sort.label')}
+              lead="arrow-down-wide-narrow"
+              size="sm"
+              align="end"
+              testID="market-sort"
+            />
+          )}
         </View>
         {/* 我的收藏 lists packages: the chips are for browsing the Hub */}
         {favs() ? null : (
           <View class="flex-row items-center gap-(--space-2)">
-            <View class="min-w-0 flex-1 flex-row flex-wrap gap-(--space-1)" testID="market-kind">
+            <View class={`min-w-0 flex-1 flex-row flex-wrap ${props.page ? 'gap-(--space-2)' : 'gap-(--space-1)'}`} testID="market-kind">
               {PACKAGE_FILTERS.map((f) => (
                 <Chip
                   label={filterLabel(f)}
                   icon={kindIcon(f)}
-                  ink={kindInk(f)}
+                  ink={props.page ? undefined : kindInk(f)}
+                  look={props.page ? kindLabel(f) : undefined}
+                  strong={props.page}
+                  size={props.page ? 'md' : undefined}
+                  selectedTone={props.page ? 'secondary' : undefined}
                   selected={filter() === f}
                   onPress={() => pick(f)}
                   testID={`market-kind-${f}`}
@@ -131,13 +149,13 @@ export function MarketPane() {
           />
         )}
       </View>
-      <Scroll class="flex-1" contentClass="px-(--space-4) pb-(--space-4)" testID="market-list">
+      <Scroll class="flex-1" contentClass={props.page ? 'px-(--space-7) pb-(--space-7)' : 'px-(--space-4) pb-(--space-4)'} testID="market-list">
         <View class="gap-(--space-3)">
           {itemChip() ? (
             <ItemList m={m} empty={{ title: tr(sort() === 'rising' && !query() ? 'market.empty_rising' : 'market.empty') }} onLoadMore={more} />
           ) : (
             <>
-              <OnlineList o={o} quiet={() => listed() === 'any' && !!m.found()?.length} onLoadMore={more} />
+              <OnlineList o={o} page={props.page} quiet={() => listed() === 'any' && !!m.found()?.length} onLoadMore={more} />
               {/* a search under 全部 finds single items too: a sound, a component, a skill of any package */}
               <If when={listed() === 'any' && !!m.found()?.length}>
                 <View class="gap-(--space-2)" testID="market-found-items">

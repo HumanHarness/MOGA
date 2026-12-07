@@ -26,6 +26,10 @@ export async function pickProjectFolder(): Promise<FolderPick> {
 
 // ---------------------------------------------------------------- desktop
 
+/** Asks the system for any folder (one to keep projects in, the Home's 添加文件夹): its path, null when cancelled, or
+ * unavailable where nothing can ask (the web version, Linux, a MOGA on another computer). */
+export const pickFolder = (): Promise<string | null | 'unavailable'> => (WEB ? Promise.resolve('unavailable') : askSystem());
+
 /** The folder picked as an absolute path; null when cancelled; unavailable where the system cannot be asked, or where
  * MOGA runs on another computer (a path picked here means nothing there). */
 async function askSystem(): Promise<string | null | 'unavailable'> {

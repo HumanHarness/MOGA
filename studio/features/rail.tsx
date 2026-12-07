@@ -5,7 +5,8 @@
 // switch goes in where it is let go (the order is kept, panels.tsx railPanels), and Ctrl/⌘ with its number (1 to 9, top
 // down) presses it. Right-clicked, a switch
 // offers to open its panel (or close it while it shows), on the desktop to open it in a window of its own, a spot up or
-// down the rail, and the header's moves. Search and Settings sit at the bottom; on the web the desktop app's download above them.
+// down the rail, and the header's moves. Search and Settings sit at the bottom, this project's cloud sync above them
+// (cloud-panel.tsx); on the web the desktop app's download above those.
 // When the switches are taller than the window (an iPad held sideways, a short window), the rail scrolls; on a touch
 // screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource). While a panel is moved,
 // the logo is where it closes: a trash in the error container, filled in the error colour while the panel is over it.
@@ -19,6 +20,7 @@ import { RightMenu } from '../ui/menu';
 import { DragSource, panelDrag, railMenu, refs } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { DownloadApp } from './download';
+import { RailCloud } from './cloud-panel';
 import { WEB } from '../api';
 import { launching, paletteOpen, showLauncher } from '../store';
 import { settingsOpen } from './settings-open';
@@ -201,6 +203,8 @@ export function Rail() {
         ))}
         {/* the web version points at the desktop app, above Settings */}
         {WEB ? <DownloadApp /> : null}
+        {/* this project's cloud sync: where it stands, and pressed, the panel that manages it */}
+        <RailCloud />
         {/* the palette (Ctrl/⌘+K), down by Settings: find an asset, a composition, a panel or a Settings page */}
         <Press
           ref={spot('rail-search', () => () => paletteOpen.set(true))}

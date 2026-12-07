@@ -7,16 +7,18 @@ import { Slider } from '../ui/scrub';
 import { inContent } from '../ui/zoom';
 import { TOUCH } from '../ui/touch';
 import { spot, type Drag } from '../ui/spot';
-import { playhead, playing, stamp } from '../store';
+import { composition, playhead, playing, stamp } from '../store';
 import { onFrame, previewTime, type TimeSource } from './time-source';
 import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
 import { KeyRow, SNAP_PX } from './param-keys';
 import { snapTo } from './params';
-import { BakeBar } from './bake-bar';
+import { bakedRanges, bakeView } from './bake-status';
+import { bakingRanges } from './bake-buffer';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
 import { VisibilityBadge } from './visibility';
+import { OthersOnBar } from './presence-stage';
 
 /** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
@@ -24,7 +26,8 @@ import { VisibilityBadge } from './visibility';
  * the track, a row of icons for each comment and good / bad mark where it was said (`Ticks`); in an element's tab, a row
  * of its keyframes directly above the track (`KeyRow`), and dragging time stops at one near the pointer (`snapTo`); in compare mode, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
- * (`TrimBar`); under the track, which seconds are baked (`BakeBar`). The preview's own (`badge`) carries the what-is-hidden
+ * (`TrimBar`); on the track ahead of the playhead, a lighter tone where the seconds are baked and play at the film's rate,
+ * as a video player shows what it has buffered (`buffered`, bake-preview.ts). The preview's own (`badge`) carries the what-is-hidden
  * chip above its right end (visibility.tsx). It is a line of its own under the frame, as wide as the preview, over the
  * row of controls; rows of moments over the track (keyframes, then what was said) stack above it, growing the bar
  * upward, and never move the track or the controls under it. */
@@ -87,13 +90,18 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           size="lg"
           // compare mode: where the version looked at changed something lights up on the bar
           ranges={changedRanges()}
+          // the baked seconds, so how far ahead the preview is ready shows as it plays
+          buffered={bakedRanges(bakeView(), composition())}
+          // what a bake, then play has baked so far, growing in the accent colour until it plays (bake-buffer.ts)
+          making={bakingRanges()}
           testID="playbar"
           handleTestID="playbar-handle"
           // a layer's tab plays its element's stretch over and over: the bar glides there too
           playing={playing()}
         />
-        <BakeBar from={from()} to={end()} />
         <TrimBar from={from()} to={end()} />
+        {/* where the others on this composition stopped their playheads (presence-stage.tsx) */}
+        <OthersOnBar from={from()} to={end()} width={width()} />
       </View>
       {/* the preview's play bar: what this tab hides or shows alone, floating over its right end, above any row */}
       <If when={props.badge}>

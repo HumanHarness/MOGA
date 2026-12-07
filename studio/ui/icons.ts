@@ -18,6 +18,8 @@ import pin from '../icons/pin.svg';
 import pinOff from '../icons/pin-off.svg';
 import folderPlus from '../icons/folder-plus.svg';
 import folderInput from '../icons/folder-input.svg';
+import hardDrive from '../icons/hard-drive.svg';
+import userPlus from '../icons/user-plus.svg';
 import folderCode from '../icons/folder-code.svg';
 import layoutGrid from '../icons/layout-grid.svg';
 import list from '../icons/list.svg';
@@ -29,6 +31,7 @@ import cloudUpload from '../icons/cloud-upload.svg';
 import cloudCheck from '../icons/cloud-check.svg';
 import cloudAlert from '../icons/cloud-alert.svg';
 import cloudOff from '../icons/cloud-off.svg';
+import cloudDownload from '../icons/cloud-download.svg';
 import folderCog from '../icons/folder-cog.svg';
 import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
@@ -215,6 +218,8 @@ export const ICONS = {
   'pin-off': pinOff,
   'folder-plus': folderPlus,
   'folder-input': folderInput,
+  'hard-drive': hardDrive,
+  'user-plus': userPlus,
   'folder-code': folderCode,
   'layout-grid': layoutGrid,
   list: list,
@@ -226,6 +231,7 @@ export const ICONS = {
   'cloud-check': cloudCheck,
   'cloud-alert': cloudAlert,
   'cloud-off': cloudOff,
+  'cloud-download': cloudDownload,
   'folder-cog': folderCog,
   'badge-check': badgeCheck,
   ruler: ruler,

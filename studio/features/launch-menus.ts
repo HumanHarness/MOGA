@@ -17,6 +17,8 @@ import { closeWindowsOn, isOpen } from './close-project';
 import { marketLink } from './market-link';
 import { cloudLink } from './cloud-link';
 import { sharePublicly } from './public-share';
+import { folderName, indexed } from './home-nav';
+import { pickFolder } from './folder';
 import type { HubCard } from './online';
 
 /** What the menu last did or why it could not, said under the projects: the start screen covers the window's toasts. */
@@ -129,6 +131,36 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
     at.run(() => closeWindowsOn(id));
     await act(async () => (await op('forget_project', { id, close: true }, at), tr('launcher.menu.forgotten', { name: p.name })), o.reload, at);
   };
+  // 移动到: another folder projects are kept in, or any folder picked; open in a window, it closes first (asked)
+  const move = async (to: string | null) => {
+    const picked = to ?? (await pickFolder());
+    const folder =
+      picked === 'unavailable'
+        ? await askName({ title: tr('launcher.menu.move_ask', { name: p.name }), name: '', action: tr('launcher.menu.move_go') })
+        : picked;
+    if (!folder) return;
+    if (closing(p).length) {
+      const yes = await askFirst({
+        title: tr('launcher.menu.move_ask', { name: p.name }),
+        body: said(tr('launcher.menu.move_body', { dir: folder }), p),
+        action: tr('launcher.menu.move_go'),
+      });
+      if (!yes) return;
+    }
+    at.run(() => closeWindowsOn(id));
+    await act(
+      async () => (await op('move_project', { id, folder, close: true }, at), tr('launcher.menu.moved', { name: p.name, to: folderName(folder) })),
+      o.reload,
+      at,
+    );
+  };
+  const moveTo: MenuEntries = [
+    ...indexed()
+      .filter((f) => f !== p.folder)
+      .map((f) => ({ label: folderName(f), icon: 'folder' as const, onSelect: () => void move(f), testID: `project-menu-move-${folderName(f)}-${id}` })),
+    { type: 'separator' },
+    { label: tr('launcher.menu.move_pick'), icon: 'folder-search', onSelect: () => void move(null), testID: `project-menu-move-pick-${id}` },
+  ];
   if (p.missing)
     return [
       { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir), testID: `project-menu-path-${id}` },
@@ -143,6 +175,7 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
     { type: 'separator' },
     { label: tr('menu.rename'), icon: 'pencil-line', onSelect: () => void rename(), testID: `project-menu-rename-${id}` },
     { label: tr('launcher.menu.duplicate'), icon: 'copy-plus', onSelect: () => void duplicate(), testID: `project-menu-duplicate-${id}` },
+    !WEB && { label: tr('launcher.menu.move'), icon: 'folder-input', submenu: moveTo, testID: `project-menu-move-${id}` },
     { type: 'separator' },
     !WEB && {
       label: tr(platform.os === 'macos' ? 'launcher.menu.reveal_mac' : 'launcher.menu.reveal'),

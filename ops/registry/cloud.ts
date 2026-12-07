@@ -8,7 +8,7 @@ import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
 import { ORG_OPERATIONS } from './orgs.ts';
 import { SHARE_OPERATIONS } from './shares.ts';
-import { openProject } from '../projects.ts';
+import { listProjects, openProject } from '../projects.ts';
 import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
 
 /** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one. */
@@ -109,10 +109,14 @@ export const CLOUD_OPERATIONS: Operation[] = [
       properties: {
         on: { type: 'boolean' },
         room: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$', description: "Another copy's room to join; its project replaces this one's files" },
+        fresh: {
+          type: 'boolean',
+          description: 'Make a new cloud project even when one of the same name exists (refused otherwise: join that one with room, or open it)',
+        },
       },
     },
     positional: ['on'],
-    run: (ctx, i) => live.setLiveSync(ctx.project.dir, i.on, i.room, { ...reportTo(ctx), progress: ctx.progress }),
+    run: (ctx, i) => live.setLiveSync(ctx.project.dir, i.on, i.room, { ...reportTo(ctx), progress: ctx.progress, fresh: i.fresh }),
   },
   {
     name: 'live_sync_restore',
@@ -122,6 +126,15 @@ export const CLOUD_OPERATIONS: Operation[] = [
       "Put back the values overwritten when a copy came back online (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true). This writes those values back as an edit here, which syncs like any other. Answers the files written.",
     input: { type: 'object', properties: {} },
     run: (ctx) => live.restoreOverwritten(ctx.project.dir),
+  },
+  {
+    name: 'live_sync_seen',
+    writes: true,
+    fr: 'FR1',
+    description:
+      "The person saw that this project's cloud project was deleted (live_sync_status says off with deleted): it becomes a project of this computer like any other, and the status no longer says deleted. Answers the folder's link (local, joining, live, viewing, leaving, left; ops/project-link.ts).",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.seenLeft(ctx.project.dir),
   },
   {
     name: 'live_sync_status',
@@ -174,10 +187,12 @@ export const CLOUD_OPERATIONS: Operation[] = [
     name: 'cloud_delete',
     fr: 'FR1',
     description:
-      'Delete one of your cloud projects for good: its snapshots, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are. Needs hub_sign_in.',
+      'Delete one of your cloud projects for good: its snapshots and media, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are and sync no more (a copy open here stops live sync). Needs hub_sign_in.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
-    run: (_ctx, i) => cloud.deleteCloudProject(i.id),
+    // every folder here that syncs it is leaving while the Hub deletes it, then local (ops/project-link.ts)
+    run: (ctx, i) =>
+      live.leaveCloud(i.id, [ctx.project.dir, ...listProjects().flatMap((e) => (e.missing ? [] : [e.dir]))], () => cloud.deleteCloudProject(i.id)),
   },
   ...ORG_OPERATIONS,
   ...SHARE_OPERATIONS,

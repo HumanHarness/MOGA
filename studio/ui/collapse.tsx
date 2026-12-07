@@ -6,7 +6,8 @@
 import { Text, View, type ViewRef } from 'nsh';
 import type { ResizeHandleContext } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { hide, layout, panels, type Node } from '../panels';
+import { draggingPanel, draggingTab, hide, layout, panels, type Node } from '../panels';
+import { holdWhile } from '../background';
 import { here, scoped } from '../scope';
 import { Icon } from './icon';
 import { refs } from './panel';
@@ -40,9 +41,20 @@ async function measure(r: ViewRef | undefined): Promise<Rect | null> {
   return m ? { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
 }
 
+/** A resize handle is being dragged in this window: any handle, a split's or the tab column's. */
+const resizing = scoped(false);
+/** Tells the window a resize handle is drawn in `state`. */
+export function noteHandle(state: ResizeHandleContext['state']) {
+  if (resizing() !== (state === 'dragging')) resizing.set(state === 'dragging');
+}
+// No cover or baked frame starts while a person drags a panel's edge or a panel: in Safari the stage that draws them
+// shares the page's thread, and a drag that stutters is felt at once (web/src/stage.ts runs it apart in Chrome).
+holdWhile(() => resizing() || !!draggingPanel() || !!draggingTab());
+
 /** A handle of split `split` was drawn in state `h.state`: a drag starts or ends there. Ending while a part is going
  * away closes it (after this drawing, since closing draws the layout again). `min` is the parts' smallest size. */
 export function handleState(split: string, axis: 'row' | 'col', min: number, h: ResizeHandleContext) {
+  noteHandle(h.state);
   const d = drags();
   const mine = !!d && d.split === split && d.index === h.index;
   if (h.state === 'pressed' && !mine) pressed = { split, index: h.index, sizes: partsBeside(split, h.index) };

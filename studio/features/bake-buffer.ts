@@ -1,67 +1,101 @@
-// 等烘焙 (preview-quality.ts, the default where the preview bakes): playing up to a second this computer cannot paint at
-// the film's rate, and which is not baked yet, stops before it, as a video player stops to buffer, and plays on by
-// itself once that second and the next ones are baked (BUFFER of them), so what plays is the film at its own rate.
-// A second counts as heavy once it played too slowly here (bake-preview.ts heardPace), or while the second playing does.
-// Meanwhile the bake runs at once, those seconds first (bake-preview.ts), and the preview says how far it is
-// (bake-bar.tsx BufferNote), and each second baked asks whether it can play on (resume). Pressing play or moving the
-// playhead ends the wait; 直接播放 plays on live too, and the seconds it skipped are not waited for again until the
-// film changes.
+// Bake, then play (the round button beside play, where the preview bakes): as an editor renders a stretch before it
+// plays it, the seconds from the playhead to the end of the play bar's stretch are baked first (bake-preview.ts puts
+// them before all others), the button's ring fills as they are, and the film plays from there once every one is, at its
+// own rate. Pressing play, the button again, or moving the playhead ends it. Play alone plays at once: baked seconds
+// play as video, the rest live, dropping frames where this computer cannot keep up (as an editor's preview does).
 import { WEB } from '../api';
 import { duration, playhead, playing } from '../store';
-import { bakeView, buffering, ready, slowSeconds } from './bake-status';
-import { previewStall } from './preview-quality';
+import { bakeView, bakeFirst, bakePlayed, bakeProgress, ready } from './bake-status';
+import { layerSpan } from './layer-focus';
 
-/** Seconds baked before playing on. */
-const BUFFER = 3;
-/** How near the end of a second (s) playing must be to stop before the next. */
-const LEAD = 0.12;
-/** Seconds played through live while 等烘焙 was on, per film as it is (bakeView's key). */
-const passed = new Map<string, Set<number>>();
-
-/** Playing at t: the second to stop before, or null to play on. */
-export function stallAt(name: string, t: number): number | null {
-  if (WEB || previewStall() !== 'wait') return null;
-  const v = bakeView();
-  if (!v.key.startsWith(`${name}|`)) return null;
-  const s = Math.floor(t) + 1;
-  if (s >= Math.ceil(duration()) || t < s - LEAD || ready(v, s) || passed.get(v.key)?.has(s)) return null;
-  const slow = slowSeconds().get(name);
-  return slow?.has(s) || slow?.has(s - 1) ? s : null;
-}
-
-/** Stops before second s and waits for it and the next ones to bake. */
-export function stall(name: string, s: number) {
+/** Bakes from the playhead (the start, at the stretch's end) to the end of the play bar's stretch, then plays. */
+export function bakeThenPlay(name: string) {
+  if (WEB || !name) return;
+  if (waiting()) return bakeFirst.set(null);
+  const span = layerSpan();
+  const from = span?.from ?? 0;
+  const to = Math.min(span?.to ?? duration(), duration());
+  let at = playhead();
+  if (at < from || at >= to - 1 / 30) at = from;
   const v = bakeView();
   const seconds: number[] = [];
-  for (let k = s; k < Math.min(s + BUFFER, Math.ceil(duration())); k++) if (!ready(v, k)) seconds.push(k);
-  // stopped first, so the wait does not read as play pressed during it
+  for (let s = Math.floor(at); s < Math.ceil(to); s++) if (!ready(v, s)) seconds.push(s);
   playing.set(false);
-  playhead.set(s);
-  buffering.set({ composition: name, at: s, seconds });
+  playhead.set(at);
+  if (!seconds.length) {
+    bakePlayed.set(true);
+    return playing.set(true);
+  }
+  bakeFirst.set({ composition: name, at, seconds });
 }
 
-/** Plays on from where it waits, live where seconds are still not baked. */
-export function playThrough() {
-  const b = waiting();
-  if (!b) return;
-  const key = bakeView().key;
-  const set = passed.get(key) ?? passed.set(key, new Set()).get(key)!;
-  for (const s of b.seconds) set.add(s);
-  buffering.set(null);
-  playing.set(true);
-}
-
-/** What playing waits for now: none once play was pressed or the playhead moved away meanwhile. */
+/** What is being baked before playing: none once play was pressed or the playhead moved away meanwhile. */
 export function waiting() {
-  const b = buffering();
+  const b = bakeFirst();
   return b && !playing() && Math.abs(playhead() - b.at) <= 0.5 && bakeView().key.startsWith(`${b.composition}|`) ? b : null;
 }
 
-/** A second was baked (bake-preview.ts): plays on once every second waited for is. */
+/** The least the ring shows once it waits, so pressing the button shows at once that it started. */
+const FIRST_ARC = 0.04;
+
+/** How far the second baking now is (0 to 1), if it is one waited for. */
+function partial(b: { composition: string; seconds: number[] }) {
+  const p = bakeProgress();
+  const v = bakeView();
+  return p && p.composition === b.composition && v.baking === p.second && b.seconds.includes(p.second) && !ready(v, p.second)
+    ? { second: p.second, share: p.share }
+    : null;
+}
+
+/** How far it is, frame by frame: the seconds waited for that are baked, and the part of the one baking now, as a
+ * share of them all (at least a first arc), or null when nothing is waiting. */
+export function bakedShare(): number | null {
+  const b = waiting();
+  if (!b) return null;
+  const v = bakeView();
+  const done = b.seconds.filter((s) => ready(v, s)).length + (partial(b)?.share ?? 0);
+  return Math.max(FIRST_ARC, done / Math.max(1, b.seconds.length));
+}
+
+/** Seconds done and seconds in all, for the words beside the button ("12 / 55 s"), or null when nothing is waiting. */
+export function bakeCount(): { done: number; total: number } | null {
+  const b = waiting();
+  if (!b) return null;
+  const v = bakeView();
+  return { done: b.seconds.filter((s) => ready(v, s)).length, total: b.seconds.length };
+}
+
+/** What this wait has baked so far, for the play bar to draw in the accent colour as it grows: its baked seconds,
+ * joined where they meet, and the part of the second baking now from its start. Empty when nothing is waiting. */
+export function bakingRanges(): { from: number; to: number }[] {
+  const b = waiting();
+  if (!b) return [];
+  const v = bakeView();
+  const p = partial(b);
+  const ends = b.seconds
+    .filter((s) => v.baked.has(s))
+    .map((s) => ({ from: s, to: s + 1 }))
+    .concat(p && p.share > 0 ? [{ from: p.second, to: p.second + p.share }] : [])
+    .sort((x, y) => x.from - y.from);
+  const out: { from: number; to: number }[] = [];
+  for (const r of ends) {
+    const prev = out[out.length - 1];
+    if (prev && prev.to >= r.from) prev.to = Math.max(prev.to, r.to);
+    else out.push({ ...r });
+  }
+  return out;
+}
+
+/** A second was baked (bake-preview.ts): plays once every second waited for is. */
 export function resume() {
   const b = waiting();
   const v = bakeView();
   if (!b || !b.seconds.every((s) => ready(v, s))) return;
-  buffering.set(null);
+  bakeFirst.set(null);
+  bakePlayed.set(true);
   playing.set(true);
 }
+
+/** Playing what bake, then play baked: nothing else bakes meanwhile, so it plays at the film's rate. Ends once it
+ * stops playing (preview-stage.ts). */
+export const playingBaked = () => bakePlayed() && playing();

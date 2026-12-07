@@ -8,6 +8,11 @@
 const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
 /** A video layer's src as the stage server and the clip cache name it: a project file without its leading slash. */
 export const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
+/** Whether the page can ask a server for project files. The web version's preview is a sandboxed frame of no origin
+ * (NSH's web view), which the tab's service worker never sees: its clips come inlined as data: URLs, and anything it
+ * asks the site for (/footage, /baked/) is a 404 the browser also blocks across origins, an error in the console each
+ * time it asks. Such a page asks for none of it. */
+export const SERVED = globalThis.origin !== 'null';
 
 type Index = {
   codec: string;
@@ -16,6 +21,8 @@ type Index = {
   height: number;
   samples: { o: number; s: number; k: boolean; t: number }[];
   frames: number[];
+  /** from the clip's proxy: its bytes are asked for with &proxy */
+  proxy?: true;
 };
 
 /** Frames decoded ahead of the one on screen: 8, or fewer where 8 would hold more than BUDGET bytes of picture. */
@@ -55,9 +62,11 @@ export class Footage {
    * the layer keeps to stills. stage.html?decode=any allows a software decoder (the tests, on machines without one).
    */
   static async open(src: string, fps: number): Promise<Footage | null> {
-    if (typeof VideoDecoder === 'undefined') return null;
+    if (typeof VideoDecoder === 'undefined' || !SERVED) return null;
     const q = 'src=' + encodeURIComponent(src) + '&fps=' + fps;
-    const ix = (await fetch('../footage?' + q + '&index').then((r) => (r.ok ? r.json() : null))) as Index | null;
+    // a heavy clip plays from its proxy when it has one (ops/proxy.ts); stage.html?proxy=off plays the clip itself
+    const proxy = new URLSearchParams(location.search).get('proxy') === 'off' ? '' : '&proxy';
+    const ix = (await fetch('../footage?' + q + proxy + '&index').then((r) => (r.ok ? r.json() : null))) as Index | null;
     if (!ix) return null;
     const config = {
       codec: ix.codec,
@@ -68,7 +77,7 @@ export class Footage {
     const any = new URLSearchParams(location.search).get('decode') === 'any';
     const want: VideoDecoderConfig = any ? config : { ...config, hardwareAcceleration: 'prefer-hardware' };
     if (!(await VideoDecoder.isConfigSupported(want).catch(() => ({ supported: false }))).supported) return null;
-    return new Footage(ix, '../footage?' + q + '&bytes', want);
+    return new Footage(ix, '../footage?' + q + (ix.proxy ? '&proxy' : '') + '&bytes', want);
   }
 
   private constructor(ix: Index, url: string, config: VideoDecoderConfig) {

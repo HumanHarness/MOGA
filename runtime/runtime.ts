@@ -27,7 +27,7 @@ import {
 } from '../core/core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
-import { Footage, clipSrc, drawFrame } from './footage.ts';
+import { Footage, SERVED, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { loadFonts } from './fonts-load.ts';
 import { params, propsOf, tune } from './props.ts';
@@ -554,7 +554,7 @@ type Theme = 'light' | 'dark';
       const fps = C.meta.fps;
       const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
       // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
-      if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
+      if (/^(data|blob):/.test(String(p.src)) || !SERVED) return paintClip(e, p, t, fps);
       const img = e.firstElementChild as HTMLImageElement;
       const clip = clipSrc(String(p.src));
       const n = Math.floor(t * fps + 1e-6);
@@ -609,7 +609,7 @@ type Theme = 'light' | 'dark';
       for (;;) {
         const want = st.want;
         const next = new Image();
-        next.src = want;
+        next.src = (await (window as { mogaFetchUrl?: (u: string) => Promise<string> }).mogaFetchUrl?.(want).catch(() => want)) ?? want;
         const ok = await next.decode().then(
           () => true,
           () => false,
@@ -902,7 +902,7 @@ type Theme = 'light' | 'dark';
     return lastT;
   }
 
-  const sounds = new Sounds(local);
+  const sounds = new Sounds(local, (src) => (/^\/?media\//.test(src) ? '../sound?src=' + encodeURIComponent(src) : null));
 
   // a clip handed in with the document plays in a video element (runtime/clip-video.ts)
   const paintClip = clipPainter((p) => pending.push(p));

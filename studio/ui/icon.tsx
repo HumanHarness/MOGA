@@ -5,6 +5,7 @@ import type { Label } from './labels';
 
 export type Tone =
   | 'foreground'
+  | 'background'
   | 'muted-foreground'
   | 'primary'
   | 'primary-foreground'

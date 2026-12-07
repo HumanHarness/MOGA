@@ -12,6 +12,7 @@ export { Space } from './space.ts';
 // each package's tally of downloads and module loads: the Durable Object class wrangler.jsonc binds as TALLIES
 export { Tally } from './tally.ts';
 import { reconcile } from './space.ts';
+import { resumeDeletions } from './projects.ts';
 
 let ready: Promise<void> | undefined;
 const BUILD = {
@@ -26,5 +27,6 @@ const BUILD = {
 export default {
   fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...env, BUILD }, ctx),
   // once a day (wrangler.jsonc triggers): every space put in line (space.ts reconcile)
-  scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => ctx.waitUntil(reconcile(env)),
+  // and every cloud project deletion that stopped half way carried on (projects.ts resumeDeletions)
+  scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => ctx.waitUntil(resumeDeletions(env).then(() => reconcile(env))),
 };

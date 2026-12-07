@@ -5,10 +5,13 @@
 //   GET /footage?src=media/x.mp4&fps=30&n=12  → frame n of a video layer's clip, as a still
 //   GET /footage?src=…&fps=30&index           → how to decode the clip in the page and which frame each still is
 //   GET /footage?src=…&bytes                  → the clip itself (byte ranges)
+//   GET /footage?src=…&fps=30&index&proxy     → the same for playing, from the clip's proxy when it has one; &bytes&proxy: its bytes
 // The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
 import http from 'node:http';
 import fs from 'node:fs';
 import { footageFrameAsync, footageIndexAsync, referenceFile } from './references.ts';
+import { conformSound } from './sound-conform.ts';
+import { playIndexAsync, readyProxy } from './proxy.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
@@ -141,15 +144,32 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     if (path.isAbsolute(src) || (path.isAbsolute(raw) && src !== raw && !fs.existsSync(path.join(project.dir, src))))
       if (!linked.includes(path.resolve(src))) return (res.writeHead(403).end('not a linked video'), true);
     const fps = Number(u.searchParams.get('fps')) || 30;
-    // while it plays, the stage decodes the clip itself: its bytes, by ranges, and where each frame is in them
-    if (u.searchParams.has('bytes')) return sendFile(res, referenceFile(project.dir, src), req.headers.range);
+    // while it plays, the stage decodes the clip itself: its bytes, by ranges, and where each frame is in them; &proxy:
+    // its proxy's, when it has one (ops/proxy.ts), which only the stage's decoder ever reads
+    const proxy = u.searchParams.has('proxy');
+    if (u.searchParams.has('bytes'))
+      return (
+        sendFile(res, proxy ? (readyProxy(project.dir, src) ?? '') : referenceFile(project.dir, src), req.headers.range) ||
+        (res.writeHead(404).end('no proxy'), true)
+      );
     // decoding a clip into stills takes seconds: answered when it is done, while the server goes on answering others
     const fail = (e: Error) => json(res, 500, { ok: false, error: e.message });
     if (u.searchParams.has('index')) {
-      footageIndexAsync(project.dir, src, fps).then((ix) => json(res, 200, ix), fail);
+      (proxy ? playIndexAsync : footageIndexAsync)(project.dir, src, fps).then((ix) => json(res, 200, ix), fail);
       return true;
     }
     footageFrameAsync(project.dir, src, fps, Number(u.searchParams.get('n')) || 0).then((f) => sendFile(res, f) || res.writeHead(404).end('not found'), fail);
+    return true;
+  }
+  // a sound's samples, decoded once on disk and read by range as it plays (ops/sound-conform.ts); &meta: how many
+  if (u.pathname === '/sound') {
+    const root = path.resolve(project.dir);
+    const f = path.resolve(root, (u.searchParams.get('src') || '').replace(/^\//, ''));
+    if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) return (res.writeHead(404).end('not found'), true);
+    conformSound(project.dir, f).then(
+      (c) => (u.searchParams.has('meta') ? json(res, 200, { frames: c.frames, rate: c.rate, channels: c.channels }) : sendFile(res, c.file, req.headers.range)),
+      (e: Error) => json(res, 500, { ok: false, error: e.message }),
+    );
     return true;
   }
   const folder = ['media', 'sites', 'baked'].find((d) => u.pathname.startsWith(`/${d}/`));

@@ -5,8 +5,9 @@
 // - Resolution: full, or half, at which the seconds the preview plays baked (studio/features/bake-preview.ts) are made
 //   at half the composition's size and drawn up to the stage's (a quarter of the pixels to paint and encode). Paused,
 //   the stage always paints at the size it is shown.
-// - Playing into a heavy second not baked yet: wait for it to bake, as a video buffers (the default), or play on live and
-//   drop frames (studio/features/bake-buffer.ts). Only where the preview bakes.
+// - Whether the seconds ahead of the playhead bake while it plays (bake-preview.ts; off by default, `true` in
+//   `moga.bake-while-playing` turns it on, with no control yet). On a MacBook Air M3 it froze the preview while
+//   playing in 4 of 6 runs, and one capture view bakes at a tenth of real time, too slow to keep ahead (PR #645).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
 import { signal, Storage } from 'nsh';
 
@@ -20,13 +21,7 @@ export const previewResolution = signal<Resolution>('full');
 /** The size the preview's seconds are baked at. */
 export const bakeScale = () => (previewResolution() === 'half' ? 0.5 : 1);
 
-export type Stall = 'wait' | 'play';
-export const STALLS: readonly Stall[] = ['wait', 'play'];
-export const previewStall = signal<Stall>('wait');
-export function setPreviewStall(v: Stall) {
-  previewStall.set(v);
-  void Storage.setItem('moga.preview-stall', v);
-}
+export const bakeWhilePlaying = signal(false);
 
 export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 20];
 /** GiB of disk the baked seconds may hold. */
@@ -54,6 +49,6 @@ void Storage.getItem('moga.preview-resolution').then((kept) => {
 void Storage.getItem('moga.bake-cache').then((kept) => {
   if (kept && BAKE_CACHES.includes(Number(kept))) bakeCache.set(Number(kept));
 });
-void Storage.getItem('moga.preview-stall').then((kept) => {
-  if (kept && (STALLS as readonly string[]).includes(kept)) previewStall.set(kept as Stall);
+void Storage.getItem('moga.bake-while-playing').then((kept) => {
+  if (kept === 'true') bakeWhilePlaying.set(true);
 });

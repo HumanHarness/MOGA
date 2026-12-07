@@ -1,0 +1,166 @@
+// Media files whose bytes are in browser storage, not in memory (docs: "Web engine in a worker"). In the engine's
+// worker a media file's OPFS sync access handle is opened ahead (opening one is async; reading through it is not) and
+// kept here; its file in the in-memory file system stays as an empty stand-in with the file's time, so listings and
+// existsSync are unchanged, and every read of it goes to the handle. A file with no handle is read from memory as
+// before. Writing, renaming or removing the file lets its handle go (store.ts closes it first, then writes to OPFS).
+import { Buffer } from 'buffer';
+import type { Volume } from 'memfs';
+
+/** The part of a FileSystemSyncAccessHandle the reads use. */
+export type ByteSource = { getSize(): number; read(into: Uint8Array, at: { at: number }): number; close(): void };
+
+const handles = new Map<string, { src: ByteSource; mtimeMs: number }>();
+/** Descriptors handed out for handle-backed files: well above memfs's own (which count up from a few). */
+const fds = new Map<number, { path: string; pos: number }>();
+let nextFd = 1 << 24;
+
+const norm = (p: unknown) => (typeof p === 'string' ? p : p instanceof URL ? p.pathname : Buffer.isBuffer(p) ? p.toString() : null);
+export const handleOf = (p: unknown) => {
+  const k = norm(p);
+  return k === null ? undefined : handles.get(k);
+};
+
+/**
+ * Reads of `path` go to `src` from now on, and its bytes leave memory: the file stays, empty, with its time. A file
+ * that is not there, or a folder, is refused. Closes any handle the path had.
+ */
+export function backWith(vol: Volume, path: string, src: ByteSource) {
+  const st = vol.statSync(path);
+  if (!st.isFile()) throw new Error(`${path} is not a file`);
+  forget(path);
+  handles.set(path, { src, mtimeMs: st.mtimeMs });
+  vol.writeFileSync(path, '');
+  vol.utimesSync(path, st.atime, st.mtime);
+}
+
+/** Lets a path's handle go (it was written, renamed or removed): reads of it go to memory again. */
+export function forget(path: unknown) {
+  const k = norm(path);
+  if (k === null) return;
+  for (const [p, h] of handles) {
+    if (p === k || p.startsWith(k + '/')) {
+      h.src.close();
+      handles.delete(p);
+    }
+  }
+}
+
+/** Every path with a handle, for closing them all (a project closed). */
+export const backed = () => [...handles.keys()];
+
+function readAll(src: ByteSource): Buffer {
+  const out = Buffer.alloc(src.getSize());
+  let at = 0;
+  while (at < out.length) {
+    const n = src.read(out.subarray(at), { at });
+    if (n <= 0) break;
+    at += n;
+  }
+  return at === out.length ? out : out.subarray(0, at);
+}
+
+/** Wraps fs's calls so a handle-backed file reads from its handle. `fs` is memfs's, as fs.ts makes it. */
+export function routeReads(fs: any, vol: Volume) {
+  const orig = (name: string) => fs[name].bind(fs);
+  const statOf = (st: any, h: { src: ByteSource; mtimeMs: number }) => Object.assign(Object.create(Object.getPrototypeOf(st)), st, { size: h.src.getSize() });
+
+  const readFileSync = orig('readFileSync');
+  fs.readFileSync = (p: unknown, o?: unknown) => {
+    const h = handleOf(p);
+    if (!h) return readFileSync(p, o);
+    const b = readAll(h.src);
+    const enc = typeof o === 'string' ? o : (o as { encoding?: string } | undefined)?.encoding;
+    return enc ? b.toString(enc as BufferEncoding) : b;
+  };
+  for (const name of ['statSync', 'lstatSync']) {
+    const f = orig(name);
+    fs[name] = (p: unknown, o?: unknown) => {
+      const st = f(p, o);
+      const h = st && handleOf(p);
+      return h ? statOf(st, h) : st;
+    };
+  }
+  const openSync = orig('openSync');
+  fs.openSync = (p: unknown, flags: unknown = 'r', mode?: unknown) => {
+    const k = norm(p);
+    if (k !== null && handles.has(k)) {
+      if (flags !== 'r' && flags !== 0) {
+        // opened to write: the bytes are written to memory, and go to OPFS with the next mirror
+        forget(k);
+        return openSync(p, flags, mode);
+      }
+      const fd = nextFd++;
+      fds.set(fd, { path: k, pos: 0 });
+      return fd;
+    }
+    return openSync(p, flags, mode);
+  };
+  const readSync = orig('readSync');
+  fs.readSync = (fd: number, buf: Uint8Array, a?: any, b?: any, c?: any) => {
+    const f = fds.get(fd);
+    if (!f) return readSync(fd, buf, a, b, c);
+    // (fd, buf, offset, length, position) or (fd, buf, { offset, length, position })
+    const o = a !== null && typeof a === 'object' ? a : { offset: a, length: b, position: c };
+    const offset = o.offset ?? 0;
+    const length = o.length ?? buf.byteLength - offset;
+    const at = o.position === null || o.position === undefined || o.position < 0 ? f.pos : Number(o.position);
+    const h = handles.get(f.path);
+    if (!h) throw Object.assign(new Error(`EBADF: ${f.path} let go while open`), { code: 'EBADF' });
+    const n = h.src.read(new Uint8Array(buf.buffer, buf.byteOffset + offset, length), { at });
+    if (o.position === null || o.position === undefined || o.position < 0) f.pos += n;
+    return n;
+  };
+  const fstatSync = orig('fstatSync');
+  fs.fstatSync = (fd: number, o?: unknown) => {
+    const f = fds.get(fd);
+    if (!f) return fstatSync(fd, o);
+    return fs.statSync(f.path);
+  };
+  const closeSync = orig('closeSync');
+  fs.closeSync = (fd: number) => (fds.delete(fd) ? undefined : closeSync(fd));
+  // a copy carries the bytes, not the stand-in
+  const copyFileSync = orig('copyFileSync');
+  fs.copyFileSync = (from: unknown, to: unknown, mode?: unknown) => {
+    const h = handleOf(from);
+    if (!h) return copyFileSync(from, to, mode);
+    forget(to);
+    vol.writeFileSync(norm(to)!, readAll(h.src));
+  };
+  const cpSync = orig('cpSync');
+  fs.cpSync = (from: unknown, to: unknown, o?: unknown) => {
+    cpSync(from, to, o);
+    const a = norm(from)!,
+      b = norm(to)!;
+    for (const p of backed()) if (p === a || p.startsWith(a + '/')) vol.writeFileSync(b + p.slice(a.length), readAll(handles.get(p)!.src));
+  };
+  // a stand-in moved keeps its handle under its new name; anything written or removed lets it go
+  const renameSync = orig('renameSync');
+  fs.renameSync = (from: unknown, to: unknown) => {
+    const a = norm(from)!,
+      b = norm(to)!;
+    const moved = backed()
+      .filter((p) => p === a || p.startsWith(a + '/'))
+      .map((p) => [p, b + p.slice(a.length), handles.get(p)!] as const);
+    forget(to);
+    renameSync(from, to);
+    for (const [p, q, h] of moved) {
+      handles.delete(p);
+      handles.set(q, h);
+    }
+  };
+  for (const name of ['writeFileSync', 'appendFileSync', 'truncateSync']) {
+    const f = orig(name);
+    fs[name] = (p: unknown, ...rest: unknown[]) => {
+      forget(p);
+      return f(p, ...rest);
+    };
+  }
+  for (const name of ['rmSync', 'unlinkSync', 'rmdirSync']) {
+    const f = orig(name);
+    fs[name] = (p: unknown, ...rest: unknown[]) => {
+      const r = f(p, ...rest);
+      forget(p);
+      return r;
+    };
+  }
+}

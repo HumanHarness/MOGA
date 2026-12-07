@@ -89,13 +89,33 @@ export type FromRoom =
   | { t: 'turn'; by: string; chat: string; messages: unknown[] }
   | { t: 'done'; id: string }
   | { t: 'stop'; chat: string }
-  | { t: 'error'; error: string; code?: 'devices' };
+  // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own
+  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' }
+  /** this copy only views and takes notes now (limit: the plan's devices, all editing), or edits again (null) */
+  | { t: 'read'; limit: number | null };
 
 /** What a room says to a device one past its plan's limit (hub/room.ts), and how a copy knows it was that (ops/live-sync.ts
  * keeps the project read-only then, and asks again). */
 export const devicesFull = (limit: number) =>
   `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows: close it on one (this one joins again by itself), or upgrade (Plus edits on 3)`;
 export const isDevicesFull = (error: string | undefined) => !!error && /^this project is open on \d+ devices? at once/.test(error);
+/** What a device past its plan's limit may still do (hub/room.ts lets it join as a reader): view the project as it
+ * changes and take notes on it, never change the project itself. */
+export const readOnly = (limit: number) =>
+  limit === 0
+    ? READ_ONLY_ORG
+    : `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows, so this one views it and takes notes, and changes nothing else: it edits by itself once another device closes the project, or upgrade (Plus edits on 3)`;
+/** What every device of an organization that may not be written to (unpaid or suspended: hub/org-life.ts, its devices
+ * limit 0) hears: it views the project and takes notes until the plan is paid again. */
+export const READ_ONLY_ORG =
+  "this project's organization may not edit now (its plan is unpaid or suspended), so this device views it and takes notes, and changes nothing else: it edits by itself once the plan is paid again";
+/** The files a reader's changes may touch: its notes (library/examples/, Library) and which of them it has read. */
+export const isNoteFile = (file: string) => file.startsWith('library/examples/') || file === 'library/reads.json';
+
+/** What a room says when its cloud project was deleted (hub/project-life.ts), with code 'deleted', and how a copy knows
+ * it was that (ops/live-sync.ts keeps the folder as a project of this computer alone). */
+export const PROJECT_DELETED = 'this cloud project was deleted';
+export const isProjectDeleted = (error: string | undefined) => error === PROJECT_DELETED;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 

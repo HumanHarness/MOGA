@@ -23,6 +23,7 @@ import {
 import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
 import { looking, picksOf } from './feedback';
+import { othersPicks } from './presence';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
@@ -31,8 +32,7 @@ import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { holdWhile } from '../background';
-import { heardPace } from './bake-preview';
-import { stall, stallAt } from './bake-buffer';
+import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
@@ -43,6 +43,8 @@ export type Picked = { scene: string; layers: { layer: string; box: Region }[] }
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
+  /** The web version's media files the stage page has (path → stamp): each handed over once per page, not per load. */
+  handed: new Map<string, string>(),
   /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
   loadAt: 0,
   /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
@@ -85,6 +87,39 @@ const HEAD_MS = 1000 / 15;
 export const post = (m: object) => {
   if (!comparing()) st().web?.postMessage(JSON.stringify(m));
 };
+
+/**
+ * The web version's media for the stage's frame, which has no origin to fetch from and is sent strings only: each file
+ * it does not have yet (by path and stamp, size and time) as a data: URL, which the frame turns into a blob: URL once
+ * and keeps (runtime/host.ts "files"). A file goes over once per page, not with every load as when the document carried
+ * its media inline.
+ */
+async function filesFor(media: Record<string, string>): Promise<Record<string, { stamp: string; data: string }>> {
+  const own = st();
+  const owed = Object.entries(media).filter(([rel, stamp]) => own.handed.get(rel) !== stamp);
+  const read = await Promise.all(
+    owed.map(async ([rel, stamp]) => {
+      const r = await fetch(`${base()}/${rel.split('/').map(encodeURIComponent).join('/')}`);
+      if (!r.ok) throw new Error(`${rel}: HTTP ${r.status}`);
+      const blob = await r.blob();
+      const data = await new Promise<string>((ok, fail) => {
+        const fr = new FileReader();
+        fr.onload = () => ok(String(fr.result));
+        fr.onerror = () => fail(fr.error ?? new Error(`${rel}: unreadable`));
+        fr.readAsDataURL(blob);
+      });
+      return [rel, { stamp, data }] as const;
+    }),
+  );
+  return Object.fromEntries(read);
+}
+/** Hands files to the stage's frame, ahead of the load that names them (messages arrive in order). */
+function handFiles(files: Record<string, { stamp: string; data: string }>) {
+  const own = st();
+  if (!Object.keys(files).length || comparing() || !own.web) return;
+  own.web.postMessage(JSON.stringify({ type: 'files', files: Object.fromEntries(Object.entries(files).map(([k, f]) => [k, f.data])) }));
+  for (const [rel, f] of Object.entries(files)) own.handed.set(rel, f.stamp);
+}
 
 /** Values tuned by hand and not yet written, by element and prop: the stage draws them in place of the document's own
  * (the host's `tune`). */
@@ -336,8 +371,14 @@ export const colorsOf = scoped<Record<string, string[]>>({});
 export type FollowedBox = { scene: string; layer: string; box: Region };
 export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
 export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
+/** What the stage follows: this window's picks, then the elements others on the composition have picked or are
+ * changing (presence.tsx), each once. */
+export const followList = (): ElementPick[] => {
+  const mine = picksOf(selection());
+  return [...mine, ...othersPicks().filter((o) => !mine.some((m) => m.layer === o.layer))];
+};
 scopeEffect(() => {
-  const picks = picksOf(selection());
+  const picks = followList();
   // a stage started again follows nothing: tell it once it is ready
   if (!ready()) return followed.set(null);
   const key = picksKey(picks);
@@ -346,7 +387,7 @@ scopeEffect(() => {
   post({ type: 'follow', picks });
 });
 export function onBoxes(boxes: FollowedBox[]) {
-  followed.set({ key: picksKey(picksOf(untracked(selection))), boxes });
+  followed.set({ key: picksKey(untracked(followList)), boxes });
 }
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
@@ -383,6 +424,8 @@ export function onMessage(data: string) {
   st().heardAt = now();
   if (m.type === 'hello') {
     st().helloAt = now();
+    // a new page has none of the files the one before was handed
+    st().handed.clear();
     // nothing to show: drawn as far as the preview needs
     if (!untracked(trace)) st().restarts = 0;
     // a new page plays nothing: what the one before handed over stops with it
@@ -427,9 +470,6 @@ export function onMessage(data: string) {
       post({ type: 'play', t: span.from });
       return;
     }
-    // 等烘焙: a heavy second not baked yet stops playing before it until it is (bake-buffer.ts)
-    const wait = stallAt(composition(), t);
-    if (wait !== null) return stall(composition(), wait);
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);
     // the stage plays on its own clock; the Studio's playhead follows it 15 times a second, not on every frame, which
@@ -443,7 +483,6 @@ export function onMessage(data: string) {
   } else if (m.type === 'sound') onStageSound(m as SoundMsg);
   else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
-    heardPace(composition(), timeline()?.fps ?? 30, m as unknown as { t: number; frames: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
@@ -490,14 +529,17 @@ export function load() {
   if (reference()) {
     const ref = reference();
     if (!WEB) return send({ type: 'load', reference: ref, seq });
-    // the stage's frame cannot fetch on the web: the app reads the video and hands it over
-    return void fetch(`${base()}/reference?${new URLSearchParams({ path: ref, inline: '1' })}`)
-      .then(async (r) => ({ status: r.status, body: (await r.json()) as { src?: string; error?: string } }))
-      .then(({ status, body }) =>
+    // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
+    const rel = ref.replace(/^\.?\//, '');
+    return void fetch(`${base()}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
+      .then(async (r) => (r.ok ? ((await r.json()) as { stamp: string }).stamp : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((stamp) => filesFor({ [rel]: stamp }))
+      .then((files) =>
         w.run(() => {
-          if (!body.src) return fail(seq, 'document', body.error || `HTTP ${status}`);
+          if (seq !== own.loadSeq) return;
+          handFiles(files);
           mark(seq, 'document');
-          send({ type: 'load', reference: ref, src: body.src, seq });
+          send({ type: 'load', reference: ref, seq });
         }),
       )
       .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
@@ -506,16 +548,21 @@ export function load() {
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), bakeScale: bakeScale(), ...l, seq };
   if (!WEB) return send(msg);
-  // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, with
-  // its media inlined
-  const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: '1' });
+  // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, and its
+  // media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
+  const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
   fetch(`${base()}/api/stage?${q}`)
-    .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; error?: string } }))
+    .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string } }))
+    .then(async ({ status, body }) => {
+      return { status, body, files: await filesFor(body.media ?? {}) };
+    })
     // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
-    .then(({ status, body }) =>
+    .then(({ status, body, files }) =>
       w.run(() => {
         // the frame cannot fetch a document itself: without one there is nothing to send, only a reason to show
         if (!body.doc) return fail(seq, 'document', body.error || `HTTP ${status}`);
+        if (seq !== own.loadSeq) return;
+        handFiles(files);
         mark(seq, 'document');
         send({ ...msg, doc: body.doc, tokens: body.tokens });
       }),
@@ -565,6 +612,8 @@ scopeEffect(() => {
     }
     own.playAt = 0;
     own.playFrames = 0;
+    // what bake, then play baked is played once: pausing ends it, and baking alongside playing goes on next time
+    bakePlayed.set(false);
     // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
     if (own.lastT >= 0 && untracked(playhead) === own.headT) playhead.set(own.lastT);
     own.headT = own.lastT = -1;

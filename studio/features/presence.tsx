@@ -9,7 +9,7 @@ import { signal, Text, untracked, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
-import { composition, info, selection } from '../store';
+import { composition, info, playhead, playing, selection } from '../store';
 import { here, perScope, scoped } from '../scope';
 import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
@@ -34,6 +34,15 @@ const windowId = perScope(() => Math.random().toString(36).slice(2, 12));
 export const myPresenceId = () => `window-${windowId()}`;
 /** Everyone but this window. */
 export const others = () => presence().filter((p) => p.id !== myPresenceId());
+/** The others on the composition in front, not away: what the stage outlines and the play bar marks for them. */
+export const othersHere = () => others().filter((p) => p.state !== 'away' && !!p.where?.composition && p.where.composition === composition());
+/** The elements the others here have picked or are changing, as the stage follows them (scene unknown: the stage finds
+ * an element by its id alone). At most 200 (presence_set's own limit). */
+export const othersPicks = () => {
+  const seen = new Set<string>();
+  for (const p of othersHere()) for (const e of p.where?.elements ?? []) seen.add(e);
+  return [...seen].slice(0, 200).map((layer) => ({ scene: '', layer }));
+};
 
 /** How often this window says it is still there (the server's BEAT_MS). */
 const BEAT_MS = 15_000;
@@ -51,7 +60,9 @@ const page = globalThis as { addEventListener?: (type: string, f: () => void) =>
 function sayNow() {
   const c = composition();
   const elements = [...new Set((selection()?.picks ?? []).map((p) => p.layer))].slice(0, 200);
-  const where = { ...(c ? { composition: c } : {}), ...(elements.length ? { elements } : {}) };
+  // the playhead where it stopped: never while it plays, so the others' bars are not redrawn every frame
+  const t = c && !playing() ? Math.round(playhead() * 100) / 100 : undefined;
+  const where = { ...(c ? { composition: c } : {}), ...(elements.length ? { elements } : {}), ...(t !== undefined ? { t } : {}) };
   return { state: elements.length ? 'looking' : 'here', where, name: account()?.name || tr('presence.window') };
 }
 
@@ -90,7 +101,7 @@ export function joinPresence(): () => void {
 }
 
 /** A participant's colour: the same one every time it shows. */
-function labelOf(id: string): Label {
+export function labelOf(id: string): Label {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return LABELS[Math.abs(h) % LABELS.length];
@@ -99,7 +110,7 @@ const mark = (p: Participant) => [...p.name.trim()][0]?.toUpperCase() ?? '?';
 const stateWord = (s: PresenceState) => tr(`presence.state_${s}`);
 
 /** One face: round for a person, a rounded square for an agent; a ring in its colour while it edits. */
-function Face(props: { p: Participant; size: number }) {
+export function Face(props: { p: Participant; size: number }) {
   const look = () => LOOK[labelOf(props.p.id)];
   const agent = () => props.p.kind === 'agent';
   const shape = () => (agent() ? 'rounded-(--radius-sm)' : 'rounded-(--radius-full)');
@@ -111,7 +122,7 @@ function Face(props: { p: Participant; size: number }) {
     >
       <View class={`${shape()} items-center justify-center ${look().fill}`} style={{ width: props.size, height: props.size }}>
         {agent() ? (
-          <Icon name="bot" size={props.size > 24 ? 16 : 14} tone={look().onTone} />
+          <Icon name="bot" size={props.size > 24 ? 16 : props.size >= 20 ? 14 : 10} tone={look().onTone} />
         ) : (
           <Text class={`text-(length:--type-label-small) leading-(--type-label-small-line) font-semibold ${look().on}`}>{mark(props.p)}</Text>
         )}

@@ -97,6 +97,10 @@ export function bindingOf(dir: string): { project: string; base: string | null; 
   const s = loadState(path.resolve(dir));
   return s && { project: s.project, base: s.base, sync: s.sync };
 }
+/** Forgets the folder's cloud project (it was deleted: sync.md#delete): the folder stays, a project of this computer. */
+export function unbind(dir: string, project: string) {
+  if (loadState(path.resolve(dir))?.project === project) fs.rmSync(stateFile(path.resolve(dir)), { force: true });
+}
 /** Keeps the folder's last auto sync with its binding. */
 export function recordSync(dir: string, sync: SyncReport) {
   const s = loadState(path.resolve(dir));
@@ -340,7 +344,9 @@ export async function cloudProjects(space?: string): Promise<{ projects: (OwnCar
   try {
     for (const f of fs.readdirSync(path.join(home(), 'cloud'))) {
       const s = JSON.parse(fs.readFileSync(path.join(home(), 'cloud', f), 'utf8')) as State;
-      if (s.hub === hubUrl() && fs.existsSync(path.join(s.dir, 'moga.json'))) here.set(s.project, s.dir);
+      // only the folder's own binding: a stale one for the same folder (left by a path that changed) would open this
+      // cloud project in a folder now bound to another (bindingOf reads the same file)
+      if (s.hub === hubUrl() && path.join(home(), 'cloud', f) === stateFile(s.dir) && fs.existsSync(path.join(s.dir, 'moga.json'))) here.set(s.project, s.dir);
     }
   } catch {
     // nothing bound yet
