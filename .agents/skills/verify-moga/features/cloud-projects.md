@@ -20,7 +20,7 @@ Two computers are two MOGA homes signed in as the same person. Save on one (`clo
 
 The Agent journey (latest DeepSeek on OpenCode Go, see [agent-conversation.md](agent-conversation.md)): 「把这个工程保存到云端」 calls `cloud_save`; 「把这个工程发布到素材市场」 calls `hub_publish { whole_project: true }`; on the second home 「把我自己的云存档打开」 calls `cloud_projects` then `cloud_open`, and the opened project's `chats/` holds the conversation with its thinking.
 
-Studio: `studio/test/cloud-shots.test.tsx` (start screen, the 工程 menu, the publish dialog) and `studio/test/cloud-sync-shots.test.tsx` (a conflict, in Settings and as a notice) against `moga serve` on such a project.
+Studio: `studio/test/cloud-open-shots.test.tsx` (a cloud card on the Home opened: its bar and `正在下载 3 MB / 30 MB · 9%` follow the server's `cloud:<id>` download, the import module's job; behind a slow front for the local Hub, two cloud projects Tobs and Tobs Dark saved from another home), `studio/test/cloud-shots.test.tsx` (start screen, the 工程 menu, the publish dialog) and `studio/test/cloud-sync-shots.test.tsx` (a conflict, in Settings and as a notice) against `moga serve` on such a project.
 
 ## Gotchas
 
