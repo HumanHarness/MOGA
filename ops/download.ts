@@ -287,6 +287,9 @@ export function download(url: string, o: DownloadOptions = {}): Promise<Uint8Arr
   });
   live.set(d.id, d);
   byKey.set(key, d);
+  // told at once, as downloadGroup does: the caller (and a list) has its id before the server answers, so it can be
+  // cancelled while it is still connecting
+  emit(d, o);
   return d.done;
 }
 
