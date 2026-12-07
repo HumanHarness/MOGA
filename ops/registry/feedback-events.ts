@@ -76,8 +76,7 @@ function eventsOf(
       surface: ctx.surface,
       feedback_id: f.id,
     });
-    if (author === 'person' && f.id)
-      feedbackText({ feedback_id: f.id, source: 'feedback', verdict: f.verdict, scope: f.scope, framed: f.framed }, f.text);
+    if (author === 'person' && f.id) feedbackText({ feedback_id: f.id, source: 'feedback', verdict: f.verdict, scope: f.scope, framed: f.framed }, f.text);
   };
 
   if (name === 'add_note' || (name === 'note' && !i.id))

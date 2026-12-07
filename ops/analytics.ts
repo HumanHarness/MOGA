@@ -206,10 +206,7 @@ const TEXT_MAX = 1000;
  * what it is about (verdict, scope, framed), under the feedback's id. source: what the
  * words are (feedback, a rollback's reason, why a fix is not fixed). Returns whether it was taken.
  */
-export function feedbackText(
-  f: { feedback_id: string; source: string; verdict?: string; scope?: string; framed?: boolean },
-  text: string,
-): boolean {
+export function feedbackText(f: { feedback_id: string; source: string; verdict?: string; scope?: string; framed?: boolean }, text: string): boolean {
   const id = consented();
   if (!id || read().text !== true) return false;
   const words = text.trim().slice(0, TEXT_MAX);
