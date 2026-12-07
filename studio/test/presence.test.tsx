@@ -57,3 +57,22 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(`../out/pr/presence-where-${colorScheme}.png`);
   });
 }
+// in the lists: faces on the row of the group holding the elements they picked (在改 while one edits), and on the
+// tabs of compositions they have in front
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`lists ${colorScheme}`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.waitFor('id:element-presence-intro-editing', { timeout: 10000 });
+    await app.waitFor('id:tab-presence-teaser', { timeout: 5000 });
+    await app.wait(800);
+    await app.screenshot(`../out/pr/presence-lists-${colorScheme}.png`);
+  });
+}
