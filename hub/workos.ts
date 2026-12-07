@@ -94,6 +94,21 @@ async function refresh(env: Env, user: string): Promise<Fresh> {
   return { orgs: out, staff };
 }
 
+/** On signing out of MOGA: ends the person's WorkOS sessions, the sign-in page's memory of them in each browser, so the
+ * next sign-in asks who is signing in instead of confirming the device code as whoever signed in there last (switching
+ * accounts). MOGA keeps no WorkOS session of its own (the Hub's token is its own), so nothing else is signed out. Best
+ * effort: signing out of MOGA never waits on WorkOS failing. */
+export async function endBrowserSessions(env: Env, user: string): Promise<number> {
+  if (!env.WORKOS_API_KEY) return 0;
+  const { data } = await workos<{ data: { id: string; status?: string }[] }>(env, `/user_management/users/${encodeURIComponent(user)}/sessions?limit=100`);
+  let ended = 0;
+  for (const s of data.filter((x) => !x.status || x.status === 'active')) {
+    await workos(env, '/user_management/sessions/revoke', { method: 'POST', body: JSON.stringify({ session_id: s.id }) });
+    ended++;
+  }
+  return ended;
+}
+
 /** How old a WorkOS event may be (its signature's time) before it is refused as a replay. */
 const EVENT_TOLERANCE_MS = 5 * 60_000;
 

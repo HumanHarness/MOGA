@@ -5,10 +5,11 @@
 import { test, after } from 'node:test';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { codeMail, langOf } from '../hub/auth-mail.ts';
+import { session } from '../hub/space.ts';
 
 const later = new Date(Date.now() + 10 * 60_000).toISOString();
 const objects: Record<string, unknown> = {
@@ -70,11 +71,28 @@ const objects: Record<string, unknown> = {
   '/organizations/org_1': { id: 'org_1', name: 'Studio Nine' },
 };
 const asked: string[] = [];
+/** Ana's WorkOS sessions: the sign-in page remembers her in two browsers; one ended long ago. */
+const sessions = [
+  { id: 'session_a', status: 'active' },
+  { id: 'session_b', status: 'active' },
+  { id: 'session_old', status: 'revoked' },
+];
+const revoked: string[] = [];
 const workos = http.createServer((req, res) => {
   const u = new URL(req.url!, 'http://x');
   asked.push(`${req.headers.authorization} ${u.pathname}`);
   const send = (v: unknown, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
   if (u.pathname === '/user_management/organization_memberships') return send({ data: [] });
+  if (u.pathname === '/user_management/users/user_ana/sessions') return send({ data: sessions });
+  if (u.pathname === '/user_management/sessions/revoke') {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      revoked.push(JSON.parse(b).session_id);
+      send({});
+    });
+    return;
+  }
   if (objects[u.pathname]) return send(objects[u.pathname]);
   send({ message: 'not found' }, 404);
 });
@@ -180,4 +198,15 @@ test('a locale picks one language; none picks both', () => {
   const m = codeMail('000111', undefined, 'en');
   assert.match(m.text, /works for 10 minutes/);
   assert.doesNotMatch(m.html, /<script/);
+});
+
+test('signing out of MOGA ends the browser’s WorkOS sign-in, so the next sign-in can be someone else; a made-up token ends nothing', async () => {
+  const token = `mh_user_ana.${createHash('sha256').update('ana').digest('hex')}`;
+  await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES ('user_ana', 'Ana', 'ana@example.com', '', '')`).run();
+  await session(env, 'user_ana', 'login', createHash('sha256').update(token).digest('hex'));
+  const out = (t: string) => fetch(`${url}/v1/auth/logout`, { method: 'POST', headers: { authorization: `Bearer ${t}` } }).then((r) => r.status);
+  assert.equal(await out(`mh_user_ana.${'0'.repeat(64)}`), 401);
+  assert.deepEqual(revoked, [], 'not by someone who only knows her id');
+  assert.equal(await out(token), 200);
+  assert.deepEqual(revoked, ['session_a', 'session_b']);
 });

@@ -252,6 +252,8 @@ WorkOS's own emails for codes, verification, password resets and invitations are
 
 Why the Hub and not WorkOS's sender: mail comes from trymoga.app, which is already onboarded to Email Service for the beta invites (SPF, DKIM on `cf-bounce`, DMARC), in MOGA's words, and nothing more is paid for. WorkOS has no Cloudflare integration, only its events. What stays with WorkOS: Radar's challenge and the waitlist email, which carry nothing the Hub needs to say. The risk is that a Hub outage stops codes; WorkOS retries its events, and turning WorkOS's emails back on in its dashboard is the fallback.
 
+Signing out of MOGA (`POST /v1/auth/logout`) also ends the person's WorkOS sessions (`endBrowserSessions` in `hub/workos.ts`): WorkOS's page remembers whoever signed in on that browser and would confirm the next device code as them, so switching accounts was impossible without a private window. MOGA keeps no WorkOS session of its own (the Hub's token is its own), so nothing else is signed out; it is best effort and never holds up signing out.
+
 Enforced by: [sign-in email](../../test/hub-auth-mail.test.ts).
 
 ## Project links: a cloud project's address, for its owner's other computers and its organization
