@@ -85,6 +85,7 @@ import * as review from './review.ts';
 import * as projects from './projects.ts';
 import { labelRows, labelsOf, nestedOf, type Labelled } from './labels.ts';
 import { mediaLater } from './media-later.ts';
+import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
@@ -2077,6 +2078,8 @@ export const OPERATIONS: Operation[] = [
         verdict?: 'good' | 'bad';
         /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
         duration?: number;
+        /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */
+        cloud?: true;
         /** What kind of 素材 it is: code that moves (motion), or imported media. */
         media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'code' | 'web';
         /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
@@ -2158,16 +2161,8 @@ export const OPERATIONS: Operation[] = [
           good: r.good.length,
           bad: r.bad.length,
         });
-      for (const m of listMedia(ctx.project.dir))
-        rows.push({
-          kind: 'media',
-          name: m.path,
-          title: m.name,
-          detail: `素材 · ${{ image: '图片', audio: '音频', subtitle: '字幕', lut: 'LUT' }[m.kind]} · ${m.bytes < 1e6 ? Math.ceil(m.bytes / 1e3) + ' KB' : (m.bytes / 1e6).toFixed(1) + ' MB'}`,
-          media: m.kind,
-          folder: folderOf('media', m.path),
-          tags: [],
-        });
+      // the media files: on disk, or left in the cloud by live sync (the web version)
+      rows.push(...mediaRows(ctx.project.dir, folderOf));
       // files elements show that are not there: first, where they were, marked, to relink or download again
       rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens

@@ -13,10 +13,11 @@ import { Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
+import { kindInk } from './package-kinds';
 import { dialogBox } from '../ui/dialog';
-import { LOOK, kindLabel, labelOf } from '../ui/labels';
+import { LOOK, kindLabel } from '../ui/labels';
 import { op, projectId, type Ref } from '../api';
-import { active, citing, draftSkill, info, paletteOpen, sessionsOpen, tabs, tell, type Tab } from '../store';
+import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
 import { open as showPanel } from '../panels';
 import { windowSize } from '../ui/panel';
@@ -31,7 +32,62 @@ import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { REF_ICON } from './draft';
+import { mentionOptions } from './chat-mentions';
 import { Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
+import { Icon } from '../ui/icon';
+import { Button } from '../ui/button';
+import { Button as Press } from 'nsh/base';
+
+// ---- picking: @ in a note opens the palette to name several things at once. A press or Tab checks a card, the tray
+// under the results lists what is checked, and Enter or its button gives them all back (the highlighted one when none
+// is checked); Escape gives nothing back. What is on screen at the playhead comes first, and only what the asker can
+// name is listed.
+export type PickRequest = { can: (e: Entry) => boolean; done: (picked: Entry[]) => void; cancel: () => void };
+export const picking = scoped<PickRequest | null>(null);
+const checked = scoped<Entry[]>([]);
+const isChecked = (key: string) => checked().some((e) => e.key === key);
+function toggleChecked(e: Entry) {
+  checked.set(isChecked(e.key) ? checked().filter((x) => x.key !== e.key) : [...checked(), e]);
+}
+/** Opens the palette to pick, its field holding `q` (what was typed after the @). */
+export function pick(request: PickRequest, q = '') {
+  checked.set([]);
+  query.set(q);
+  picking.set(request);
+  paletteOpen.set(true);
+}
+function endPick(got: Entry[] | null) {
+  const req = picking();
+  picking.set(null);
+  checked.set([]);
+  paletteOpen.set(false);
+  query.set('');
+  kinds.set([]);
+  media.set([]);
+  if (got?.length) req?.done(got);
+  else req?.cancel();
+}
+const confirmPick = (fallback?: Entry) => endPick(checked().length ? checked() : fallback ? [fallback] : []);
+/** What is drawn at the playhead in the composition in front, as elements: a pick's first group. */
+function onScreen(): El[] {
+  const tl = timeline();
+  const c = composition();
+  if (!tl || !c) return [];
+  const t = playhead();
+  return tl.tracks.flatMap((k) =>
+    k.parts
+      .filter((p) => t >= p.start && t < p.end)
+      .map((p) => ({
+        composition: c,
+        id: p.layer,
+        ...(p.name ? { name: p.name } : {}),
+        type: k.type,
+        in: p.scene,
+        time: `${p.start.toFixed(1)}–${p.end.toFixed(1)} s`,
+        at: t,
+      })),
+  );
+}
 
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
 const PALETTE_WIDTH = 640;
@@ -87,7 +143,26 @@ export function matchScore(fields: string[], query: string): number {
 
 // ---- what can be found: the library's rows, and the elements of every composition (found by name and words)
 /** The chips: the library's kinds, and elements after compositions. */
-const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1)];
+const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1), 'feedback'];
+/** The chips while picking: only kinds a note can name. */
+const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k === 'composition' || k === 'element' || k === 'asset' || k === 'feedback');
+/** Feedback already given (open comments on the composition in front, good and bad examples), as @ in the chat offers
+ * it (chat-mentions.ts mentionOptions), so the palette finds everything @ can name. */
+function feedbackEntries(): Entry[] {
+  return mentionOptions('')
+    .filter((o) => o.ref && (o.ref.kind === 'note' || o.ref.kind === 'example'))
+    .map((o) => ({
+      key: o.key,
+      chip: 'feedback' as const,
+      title: o.detail || o.label,
+      detail: [o.label, o.file?.name, o.file?.time].filter(Boolean).join(' · '),
+      fields: [o.label, o.detail, o.search ?? ''],
+      ref: o.ref,
+      icon: o.icon,
+      ...(o.verdict ? { ink: o.verdict === 'good' ? ('good' as const) : ('bad' as const) } : {}),
+      ...(o.thumb ? { thumb: o.thumb } : {}),
+    }));
+}
 const elementKey = (e: El) => `element:${e.composition}#${e.id}`;
 const titleOf = (composition: string) => info()?.compositions.find((c) => c.name === composition)?.title ?? composition;
 const ofRow = (r: Row): Entry => ({
@@ -173,8 +248,19 @@ const items = scopedComputed<Item[]>(() => {
   const q = query().trim();
   const on = kinds();
   const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
-  const all = [...rows().map(ofRow), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
-  const shown = all.filter((e) => (!on.length || on.includes(e.chip)) && assetKinds(e));
+  const all = [...rows().map(ofRow), ...feedbackEntries(), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
+  // a pick starts with what is on screen now, matched like the rest
+  const now: Item[] =
+    picking() && (!on.length || on.includes('element'))
+      ? onScreen()
+          .map((el) => ({ ...ofElement(el), key: `now:${elementKey(el)}` }))
+          .filter((e) => !q || matchScore(e.fields, q) > 0)
+          .map((entry) => ({ entry, group: 'now' as Group }))
+      : [];
+  const can = picking()?.can;
+  // an element on screen shows once, in the first group
+  const nowKeys = new Set(now.map((x) => x.entry.key.slice('now:'.length)));
+  const shown = all.filter((e) => (!on.length || on.includes(e.chip)) && assetKinds(e) && (!can || can(e)) && !nowKeys.has(e.key));
   const openKeys = tabs()
     .map(tabKey)
     .filter((k): k is string => !!k);
@@ -194,10 +280,13 @@ const items = scopedComputed<Item[]>(() => {
   if (q) {
     const scores = new Map(shown.map((e) => [e.key, matchScore(e.fields, q)]));
     const score = (e: Entry) => scores.get(e.key) ?? 0;
-    return byKind(
-      shown.filter((e) => score(e) > 0),
-      score,
-    );
+    return [
+      ...now,
+      ...byKind(
+        shown.filter((e) => score(e) > 0),
+        score,
+      ),
+    ];
   }
   // nothing typed: what is open, then what was opened lately (each once), then the library, compositions first
   const byKey = new Map(shown.map((e) => [e.key, e]));
@@ -213,6 +302,7 @@ const items = scopedComputed<Item[]>(() => {
   const lately = take(recent(), 'recent').slice(0, PER_GROUP);
   lately.forEach((x) => seen.add(x.entry.key));
   return [
+    ...now,
     ...opened,
     ...lately,
     ...byKind(
@@ -223,19 +313,36 @@ const items = scopedComputed<Item[]>(() => {
 });
 
 const groupTitle = (g: Group) =>
-  g === 'open' ? tr('palette.g.open') : g === 'recent' ? tr('palette.g.recent') : g === 'element' ? tr('palette.element') : KIND_TITLE(g);
+  g === 'now'
+    ? tr('palette.g.now')
+    : g === 'open'
+      ? tr('palette.g.open')
+      : g === 'recent'
+        ? tr('palette.g.recent')
+        : g === 'element'
+          ? tr('palette.element')
+          : g === 'feedback'
+            ? tr('chat.g.feedback')
+            : KIND_TITLE(g);
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
 function close() {
+  if (picking()) return endPick(null);
   paletteOpen.set(false);
   query.set('');
   kinds.set([]);
   media.set([]);
 }
 /** What a message can point at: an element, a skill as its /skill, any row a reference names. */
-const refOfEntry = (e: Entry): Ref | null =>
-  e.el ? { kind: 'layer', id: e.el.id, composition: e.el.composition, ...(e.el.in ? { scene: e.el.in } : {}), label: e.title } : e.row ? refOf(e.row) : null;
+export const refOfEntry = (e: Entry): Ref | null =>
+  e.ref
+    ? e.ref
+    : e.el
+      ? { kind: 'layer', id: e.el.id, composition: e.el.composition, ...(e.el.in ? { scene: e.el.in } : {}), label: e.title }
+      : e.row
+        ? refOf(e.row)
+        : null;
 const citable = (e: Entry) => e.row?.kind === 'skill' || !!refOfEntry(e);
 /** Whether Enter shows it in a preview tab (else, for what has no tab, it goes into the message). */
 const tabbed = (e: Entry) => !!e.el || (!!e.row && opens(e.row));
@@ -252,6 +359,7 @@ function cite(e: Entry) {
 function choose(withShift: boolean, i = hi()) {
   const it = items()[i];
   if (!it) return;
+  if (picking()) return withShift ? toggleChecked(it.entry) : confirmPick(it.entry);
   close();
   const e = it.entry;
   // an element opened is kept once it is picked, after its composition's tab
@@ -317,8 +425,24 @@ function Keys(props: { keys: string[]; label: string }) {
   );
 }
 
-/** A chip's icon colour: its kind's colour label where it has one (ui/labels.ts), as the library's rows draw it. */
+/** The Marketplace's kind each chip is drawn as (package-kinds.ts), so a kind has one colour in both: 合成 and 元素 a
+ * project's green, 素材 a bundle's blue, Tokens amber, 技能 purple, 规则 pink; 素材's own kinds as its media chips. */
+const MARKET_KIND: Record<string, string> = {
+  composition: 'composition',
+  element: 'composition',
+  asset: 'bundle',
+  token: 'token',
+  skill: 'skill',
+  rule: 'rule',
+  motion: 'component',
+  video: 'video',
+  image: 'image',
+  audio: 'music',
+};
+/** A chip's icon colour: its Marketplace kind's (as the 素材市场 panel's chips draw it), else its kind's colour label. */
 const chipInk = (k: string) => {
+  const m = MARKET_KIND[k] ? kindInk(MARKET_KIND[k]) : undefined;
+  if (m) return m;
   const l = kindLabel(k);
   return l ? LOOK[l].ink : undefined;
 };
@@ -394,6 +518,8 @@ export function Palette() {
         ...(layout() === 'grid' ? { left: () => move('left'), right: () => move('right') } : {}),
         enter: () => choose(false),
         'shift+enter': () => choose(true),
+        // picking: Tab checks the highlighted card
+        ...(picking() ? { tab: () => items()[hi()] && toggleChecked(items()[hi()]!.entry) } : {}),
         escape: close,
       },
       { when: 'always', overFocused: true },
@@ -418,6 +544,16 @@ export function Palette() {
       backdropTestID="palette-backdrop"
       testID="palette"
     >
+      {/* picking: what the sheet is for, and how several are taken */}
+      {picking() ? (
+        <View class="flex-row items-center gap-(--space-2) px-(--space-2)" testID="pick-head">
+          <Icon name="at-sign" size={18} tone="primary" />
+          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('palette.pick_title')}</Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {TOUCH ? tr('palette.pick_hint_touch') : tr('palette.pick_hint')}
+          </Text>
+        </View>
+      ) : null}
       {/* the field, and grid or list as the library's header switches them */}
       <View class="flex-row items-center gap-(--space-3)">
         <View class="flex-1">
@@ -447,12 +583,12 @@ export function Palette() {
       </View>
       {/* the library's kinds, several at once; with 素材 on, what kind of 素材 too */}
       <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
-        {CHIPS.map((k) => (
+        {(picking() ? PICK_CHIPS : CHIPS).map((k) => (
           <Chip
-            label={k === 'element' ? tr('palette.element') : KIND_TITLE(k)}
-            icon={k === 'element' ? REF_ICON.layer : KIND_ICON[k]}
-            ink={k === 'element' ? LOOK[labelOf(undefined)].ink : chipInk(k)}
-            count={k !== 'element' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
+            label={k === 'element' ? tr('palette.element') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
+            icon={k === 'element' ? REF_ICON.layer : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
+            ink={k === 'feedback' ? undefined : chipInk(k)}
+            count={k !== 'element' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
             selected={kinds().includes(k)}
             onPress={() => toggleKind(k)}
             testID={`palette-kind-${k}`}
@@ -476,16 +612,46 @@ export function Palette() {
         hi={hi()}
         layout={layout()}
         groupTitle={groupTitle}
-        onChoose={(i) => choose(false, i)}
+        onChoose={(i) => (picking() ? items()[i] && toggleChecked(items()[i]!.entry) : choose(false, i))}
         onCite={(i) => choose(true, i)}
-        citable={citable}
+        citable={(e) => !picking() && citable(e)}
+        checked={picking() ? isChecked : undefined}
         menu={menuAt}
         onColumns={columns.set}
         refs={refs}
         empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
       />
+      {/* picking: what is checked (a press takes one out), and the one button that puts them all in */}
+      {picking() ? (
+        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-2) pl-(--space-4)" testID="pick-tray">
+          <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-(--space-2)">
+            {checked().length ? (
+              checked().map((e) => (
+                <Press
+                  onPress={() => toggleChecked(e)}
+                  class="h-8 flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container px-(--space-3)"
+                  accessibilityLabel={tr('palette.pick_remove', { title: e.title })}
+                  testID={`pick-tray-${e.key}`}
+                >
+                  <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-on-secondary-container">@{e.title}</Text>
+                  <Icon name="x" size={14} tone="on-secondary-container" />
+                </Press>
+              ))
+            ) : (
+              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('palette.pick_none')}</Text>
+            )}
+          </View>
+          <Button
+            variant="filled"
+            icon="at-sign"
+            label={checked().length ? tr('palette.pick_insert_n', { n: checked().length }) : tr('palette.pick_insert')}
+            onPress={() => confirmPick(items()[hi()]?.entry)}
+            testID="pick-confirm"
+          />
+        </View>
+      ) : null}
       {/* what the keys do on the highlighted row; on a touch screen, what a finger does instead */}
-      {TOUCH ? (
+      {picking() ? null : TOUCH ? (
         <Text
           class="px-(--space-4) pt-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
           testID="palette-touch-hint"

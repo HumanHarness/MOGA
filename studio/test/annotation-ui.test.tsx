@@ -66,15 +66,26 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('text:默认')).toBe(true);
     await app.keyboard.press('escape');
     await app.wait(200);
-    // @ names another element: the list opens, the send key takes the highlighted row
+    // @ names other elements: the palette opens to pick, what is on screen first; two checked go in together
     const words = `这里按钮的阴影太重 ${colorScheme}`;
-    await app.type('id:toolbar-draft', `${words}，参考 @headl`);
-    await app.waitFor('id:say-mentions', { timeout: 3000 });
-    await app.wait(200);
+    await app.type('id:toolbar-draft', `${words}，参考 @`);
+    await app.waitFor('id:pick-head', { timeout: 3000 });
+    await app.waitFor('id:palette-group-now', { timeout: 3000 });
+    // everything @ in the chat names is found too: the feedback already given
+    await app.waitFor('id:palette-group-feedback', { timeout: 3000 });
+    await app.type('id:palette-input', 'headl');
+    await app.waitFor('id:palette-row-element:teaser#headline', { timeout: 5000 });
+    await app.press('id:palette-row-element:teaser#headline');
+    await app.clear('id:palette-input');
+    await app.type('id:palette-input', 'cta');
+    await app.waitFor('id:palette-row-now:element:teaser#cta', { timeout: 5000 });
+    await app.press('id:palette-row-now:element:teaser#cta');
+    await app.waitFor('id:pick-tray-now:element:teaser#cta', { timeout: 3000 });
+    await app.wait(600);
     await app.screenshot(out(`mention-${colorScheme}`));
-    await app.keyboard.press('enter');
-    await app.waitUntil(() => (app.value('id:toolbar-draft') ?? '').endsWith('@headline '), { timeout: 3000 });
-    expect(app.shows('id:say-mentions')).toBe(false);
+    await app.press('id:pick-confirm');
+    await app.waitUntil(() => (app.value('id:toolbar-draft') ?? '').endsWith('@headline @cta '), { timeout: 3000 });
+    expect(app.shows('id:palette')).toBe(false);
     await app.type('id:toolbar-draft', '的阴影');
     await app.wait(200);
     await app.screenshot(out(`toolbar-${colorScheme}`));
@@ -91,7 +102,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // 批注 alone: nothing waits in the composer
     expect(app.texts().some((t) => t.includes('这里按钮的阴影太重'))).toBe(false);
     // where it landed: the moment it was picked on (6.60 s), not where the cta comes in; its island says so
-    await app.press(await said(app, `${words}，参考 @headline 的阴影`));
+    await app.press(await said(app, `${words}，参考 @headline @cta 的阴影`));
     await app.waitFor('id:playbar-ticks >> id:tick-island-words', { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`made-open-${colorScheme}`));

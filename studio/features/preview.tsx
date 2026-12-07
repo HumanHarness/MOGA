@@ -32,6 +32,7 @@ import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
 import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
+import { StageRefresh } from './stage-refresh';
 import { dragTime, PlayBar } from './preview-time';
 import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
@@ -438,6 +439,8 @@ function Toolbar() {
       <If when={composition()}>
         <UsedIn />
       </If>
+      {/* a refresh of the frame that takes a while, or failed (stage-refresh.tsx): never a cover over the frame */}
+      <StageRefresh />
       {/* whom the preview follows, if anyone (follow.tsx), and who else is on the project: the other windows and the
       agents at work (presence.tsx) */}
       <FollowChip />

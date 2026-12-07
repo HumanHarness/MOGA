@@ -962,8 +962,10 @@ type Theme = 'light' | 'dark';
     theme = C.meta.theme || theme;
     step();
     view = makeView(stage, C);
-    // the preview alone plays baked stretches; a render paints every frame
+    // the preview alone plays baked stretches (a render paints every frame), and paints at once: no bare layers while fonts load
     void baked.use(C, theme, !!live);
+    if (at !== undefined) lastT = Math.min(at, duration(C));
+    if (live) void renderFrame(lastT);
     step();
     const docs = [C, ...Object.values(C.nested || {})];
     // a kept site's own fonts, then its frozen pieces
@@ -982,9 +984,7 @@ type Theme = 'light' | 'dark';
     step();
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
     step();
-    if (at !== undefined) lastT = Math.min(at, duration(C));
-    // the preview (live) shows its first frame as the playhead does when dragged: decoded in the page; unless
-    // playing began while the document loaded, which paints it
+    // the preview (live) shows its first frame as the playhead does when dragged, decoded in the page, unless playing began meanwhile
     const first = live ? playGen === loading && show(lastT, wait ?? 3000) : renderFrame(lastT);
     if (first) await (wait === undefined || live ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
     // the duration says the load is done: a host that waits for it paints after the load's own first frame, not before
