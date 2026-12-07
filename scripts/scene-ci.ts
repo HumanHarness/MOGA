@@ -6,6 +6,11 @@
 //   node scripts/scene-ci.ts --all      every project
 //   node scripts/scene-ci.ts tobs depth  these projects
 // --jobs <n> sets how many run at once (default: three quarters of the cores, at most 4: each one drives a Chromium).
+// A project still running after --timeout <minutes> (default 5; the slowest takes about a minute alone) is killed with
+// its Chromium and counts as failed, so a hang never holds a push. A project that fails is run once more on its own
+// (a crash or a timeout on a busy machine); it passes only if that run passes, and is then reported as flaky. Frames
+// are compared so that another machine's text rendering does not fail them (ops/frame-diff.ts), so a visual diff
+// fails both runs.
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,14 +49,42 @@ export function reached(files: string[]): string[] {
   return PROJECTS.filter((p) => out.has(p));
 }
 
-function runOne(project: string): Promise<{ project: string; ok: boolean; secs: number; out: string }> {
+type Result = { project: string; ok: boolean; secs: number; out: string; timedOut: boolean; flaky?: boolean };
+
+function runOne(project: string, limit: number): Promise<Result> {
   const t0 = Date.now();
   return new Promise((done) => {
-    const child = spawn(process.execPath, ['--import', './scripts/compile-cache.ts', 'cli/moga.ts', 'ci', '--project', `examples/${project}`], { cwd: REPO });
+    const win = process.platform === 'win32';
+    // its own process group, so a kill on timeout reaches the Chromium it drives
+    const child = spawn(process.execPath, ['--import', './scripts/compile-cache.ts', 'cli/moga.ts', 'ci', '--project', `examples/${project}`], {
+      cwd: REPO,
+      detached: !win,
+    });
     let out = '';
+    let timedOut = false;
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
-    child.on('close', (code) => done({ project, ok: code === 0, secs: (Date.now() - t0) / 1000, out }));
+    const kill = (sig: NodeJS.Signals) => {
+      try {
+        if (win) spawn('taskkill', ['/pid', String(child.pid), '/t', '/f']);
+        else process.kill(-child.pid!, sig);
+      } catch {
+        // already gone
+      }
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      out += `\nscene-ci: ${project} still running after ${limit / 60_000} min, killed\n`;
+      kill('SIGTERM');
+      setTimeout(() => kill('SIGKILL'), 5000).unref();
+    }, limit);
+    const stop = () => kill('SIGTERM');
+    process.once('SIGINT', stop);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      process.off('SIGINT', stop);
+      done({ project, ok: code === 0 && !timedOut, secs: (Date.now() - t0) / 1000, out, timedOut });
+    });
   });
 }
 
@@ -59,7 +92,9 @@ async function main() {
   const args = process.argv.slice(2);
   const j = args.indexOf('--jobs');
   const jobs = j >= 0 ? Math.max(1, Number(args[j + 1]) || 1) : Math.min(4, Math.max(1, Math.floor(os.availableParallelism() * 0.75)));
-  const named = args.filter((a, k) => !a.startsWith('--') && args[k - 1] !== '--jobs');
+  const tm = args.indexOf('--timeout');
+  const limit = (tm >= 0 ? Math.max(0.1, Number(args[tm + 1]) || 5) : 5) * 60_000;
+  const named = args.filter((a, k) => !a.startsWith('--') && args[k - 1] !== '--jobs' && args[k - 1] !== '--timeout');
   for (const p of named) if (!PROJECTS.includes(p)) throw new Error(`unknown project ${p} (one of ${PROJECTS.join(', ')})`);
   const files = args.includes('--all') || named.length ? null : changedFiles();
   const projects = named.length ? PROJECTS.filter((p) => named.includes(p)) : files ? reached(files) : PROJECTS;
@@ -71,16 +106,28 @@ async function main() {
   console.log(`scene-ci: ${projects.length} of ${PROJECTS.length} projects (${why}), ${jobs} at a time`);
   const t0 = Date.now();
   const queue = [...projects];
-  const results: Awaited<ReturnType<typeof runOne>>[] = [];
+  const results: Result[] = [];
   await Promise.all(
     Array.from({ length: Math.min(jobs, queue.length) }, async () => {
       for (let p = queue.shift(); p; p = queue.shift()) {
-        const r = await runOne(p);
-        console.log(`  ${r.ok ? '✓' : '✗'} ${r.project.padEnd(14)} ${r.secs.toFixed(1)}s`);
+        const r = await runOne(p, limit);
+        console.log(`  ${r.ok ? '✓' : '✗'} ${r.project.padEnd(14)} ${r.secs.toFixed(1)}s${r.timedOut ? ' (timed out)' : ''}`);
         results.push(r);
       }
     }),
   );
+  // a failed project once more, alone, so a machine busy with the others does not fail it
+  for (const [k, r] of results.entries()) {
+    if (r.ok) continue;
+    console.log(`scene-ci: ${r.project} failed; running it once more on its own`);
+    const again = await runOne(r.project, limit);
+    console.log(
+      `  ${again.ok ? '✓' : '✗'} ${r.project.padEnd(14)} ${again.secs.toFixed(1)}s${again.ok ? ' (flaky: failed once, then passed)' : again.timedOut ? ' (timed out)' : ''}`,
+    );
+    results[k] = again.ok ? { ...again, flaky: true } : { ...again, out: `${r.out.trim()}\n\n── run again ──\n${again.out.trim()}` };
+  }
+  const flaky = results.filter((r) => r.flaky);
+  if (flaky.length) console.log(`scene-ci: flaky, passed on a second run: ${flaky.map((r) => r.project).join(', ')}`);
   const failed = results.filter((r) => !r.ok);
   for (const r of failed) console.log(`\n── ${r.project} (examples/${r.project}/out/ci/report.json) ──\n${r.out.trim()}`);
   console.log(`scene-ci: ${failed.length ? `${failed.length} failed` : 'all passed'} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);

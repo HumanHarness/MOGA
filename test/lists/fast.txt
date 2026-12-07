@@ -52,6 +52,7 @@ test/footage-codec.test.ts
 test/footage.test.ts
 test/format.test.ts
 test/frame-budget.test.ts
+test/frame-diff.test.ts
 test/frame-keys.test.ts
 test/grade.test.ts
 test/held-writes-lint.test.ts

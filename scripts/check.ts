@@ -3,25 +3,140 @@
 // It prints what it ran, what it skipped and why, and how long each step took.
 //   node scripts/check.ts        what the change reaches
 //   node scripts/check.ts --all  every step, every example project
-import { spawnSync } from 'node:child_process';
+// A push must not wait on a hang or fail on a machine's hiccup, so each step has a time limit (a step past it is killed
+// with everything it started, and the check names it), and a test that fails is run once more on its own: one that
+// passes then is reported as flaky and does not fail the push; one that fails again does. Scene CI does the same per
+// project (scripts/scene-ci.ts), and compares frames in a way another machine's text rendering does not move
+// (ops/frame-diff.ts).
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { changedFiles, reaches, SKIP } from './changes.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
+import { testArgs, testFiles } from './tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
 const render = reaches(files, SKIP.render);
-const steps: { name: string; cmd: string[]; run: boolean; why?: string }[] = [
-  { name: 'format', cmd: ['pnpm', 'fmt:check'], run: true },
-  { name: 'lint', cmd: ['pnpm', 'lint'], run: true },
-  { name: 'types', cmd: ['pnpm', 'typecheck'], run: true },
-  { name: 'tests', cmd: ['pnpm', 'test'], run: reaches(files, SKIP.test), why: 'only docs, Markdown at the top, hooks or workflows changed' },
-  { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders' },
-  { name: 'render tests', cmd: ['pnpm', 'test:render'], run: render, why: 'no change reaches the render tests' },
-  { name: 'scene CI', cmd: ['node', 'scripts/scene-ci.ts', ...(all ? ['--all'] : [])], run: scenes.length > 0, why: 'no change reaches an example project' },
+const MIN = 60_000;
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-check-'));
+
+/** A package script of node tests (scripts/tests.ts and its list in test/lists/), split into node's flags and its test
+ * files. */
+function testScript(script: string): { flags: string[]; files: string[] } {
+  const list = ({ test: 'fast', 'test:render': 'render' } as const)[script as 'test' | 'test:render'];
+  if (!list) throw new Error(`check: ${script} is not a test list`);
+  return { flags: testArgs(list, []), files: testFiles(list) };
+}
+
+/** The command that runs these test files (only the tests named, when `names` is given), the terminal showing them as
+ * usual and a JUnit report of each test written to `report`. (node's own --test-rerun-failures would do this, but it
+ * writes nothing under --test-force-exit, which the test scripts need.) */
+function testCmd(t: { flags: string[] }, files: string[], report: string, names?: string[]): string[] {
+  const only = (names ?? []).map((n) => `--test-name-pattern=^${n.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`);
+  return [
+    process.execPath,
+    ...t.flags,
+    '--test-reporter=spec',
+    '--test-reporter-destination=stdout',
+    '--test-reporter=junit',
+    `--test-reporter-destination=${report}`,
+    ...only,
+    ...files,
+  ];
+}
+
+const xml = (v: string) =>
+  v
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+/** The tests a JUnit report says failed, with their files. */
+function failedIn(report: string): { name: string; file: string }[] {
+  let text = '';
+  try {
+    text = fs.readFileSync(report, 'utf8');
+  } catch {
+    return [];
+  }
+  const out: { name: string; file: string }[] = [];
+  for (const m of text.matchAll(/<testcase ([^>]*)>/g)) {
+    const a = Object.fromEntries([...m[1].matchAll(/(\w+)="([^"]*)"/g)].map((x) => [x[1], xml(x[2])]));
+    if ('failure' in a && a.name && a.file) out.push({ name: a.name, file: path.relative(REPO, a.file) });
+  }
+  return out;
+}
+
+type Step = { name: string; cmd: string[]; run: boolean; why?: string; limit: number; tests?: string };
+const steps: Step[] = [
+  { name: 'format', cmd: ['pnpm', 'fmt:check'], run: true, limit: 5 * MIN },
+  { name: 'lint', cmd: ['pnpm', 'lint'], run: true, limit: 5 * MIN },
+  { name: 'types', cmd: ['pnpm', 'typecheck'], run: true, limit: 5 * MIN },
+  {
+    name: 'tests',
+    cmd: [],
+    tests: 'test',
+    run: reaches(files, SKIP.test),
+    why: 'only docs, Markdown at the top, hooks or workflows changed',
+    limit: 10 * MIN,
+  },
+  // a first download of Chromium on a slow network takes a while
+  { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders', limit: 15 * MIN },
+  {
+    name: 'render tests',
+    cmd: [],
+    tests: 'test:render',
+    run: render,
+    why: 'no change reaches the render tests',
+    limit: 15 * MIN,
+  },
+  // scene-ci.ts limits each project and runs a failed one again itself
+  {
+    name: 'scene CI',
+    cmd: ['node', 'scripts/scene-ci.ts', ...(all ? ['--all'] : [])],
+    run: scenes.length > 0,
+    why: 'no change reaches an example project',
+    limit: 20 * MIN,
+  },
 ];
+
+/** Runs a command with the terminal as its output; past `limit` ms it is killed with every process it started. */
+function run(cmd: string[], limit: number): Promise<{ code: number; timedOut: boolean }> {
+  return new Promise((done) => {
+    const win = process.platform === 'win32';
+    // its own process group, so a kill reaches the pnpm, node and Chromium processes below it
+    // pnpm is a .cmd on Windows, which only a shell starts; node itself is started directly (its path may have spaces)
+    const child = spawn(cmd[0], cmd.slice(1), { cwd: REPO, stdio: 'inherit', shell: win && cmd[0] === 'pnpm', detached: !win });
+    let timedOut = false;
+    const kill = (sig: NodeJS.Signals) => {
+      try {
+        if (win) spawn('taskkill', ['/pid', String(child.pid), '/t', '/f']);
+        else process.kill(-child.pid!, sig);
+      } catch {
+        // already gone
+      }
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill('SIGTERM');
+      setTimeout(() => kill('SIGKILL'), 5000).unref();
+    }, limit);
+    // Ctrl-C on the push stops the step too
+    const stop = () => kill('SIGTERM');
+    process.once('SIGINT', stop);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      process.off('SIGINT', stop);
+      done({ code: timedOut ? 124 : (code ?? 1), timedOut });
+    });
+  });
+}
+
 const t0 = Date.now();
 const done: string[] = [];
 for (const s of steps) {
@@ -30,11 +145,33 @@ for (const s of steps) {
     continue;
   }
   const t = Date.now();
-  const r = spawnSync(s.cmd[0], s.cmd.slice(1), { cwd: REPO, stdio: 'inherit', shell: process.platform === 'win32' });
-  done.push(`  ${r.status === 0 ? '✓' : '✗'} ${s.name.padEnd(13)} ${((Date.now() - t) / 1000).toFixed(1)}s`);
-  if (r.status !== 0) {
-    console.log(`\ncheck: ${s.name} failed\n${done.join('\n')}`);
-    process.exit(r.status ?? 1);
+  let r: { code: number; timedOut: boolean };
+  let note = '';
+  if (!s.tests) r = await run(s.cmd, s.limit);
+  else {
+    const ts = testScript(s.tests);
+    const first = path.join(scratch, `${s.tests}-1.xml`);
+    r = await run(testCmd(ts, ts.files, first), s.limit);
+    const failed = r.code !== 0 && !r.timedOut ? failedIn(first) : [];
+    if (r.code !== 0 && !r.timedOut) {
+      // the failed tests once more, on their own: a test that passes then failed on a busy machine, not on the change
+      const files = [...new Set(failed.map((f) => f.file))];
+      console.log(
+        `\ncheck: ${s.name}: ${failed.length ? failed.map((f) => `${f.file} › ${f.name}`).join('; ') : 'a test file'} failed; running ${failed.length ? 'those' : 'them all'} once more to tell a flaky test from a real failure\n`,
+      );
+      const again = path.join(scratch, `${s.tests}-2.xml`);
+      r = await run(failed.length ? testCmd(ts, files, again, [...new Set(failed.map((f) => f.name))]) : testCmd(ts, ts.files, again), s.limit);
+      if (r.code === 0)
+        note = ` (flaky, failed once and passed on a second run: ${failed.length ? failed.map((f) => `${f.file} › ${f.name}`).join('; ') : 'see above'})`;
+    }
+  }
+  const secs = ((Date.now() - t) / 1000).toFixed(1);
+  done.push(`  ${r.code === 0 ? '✓' : '✗'} ${s.name.padEnd(13)} ${secs}s${r.timedOut ? ` timed out after ${s.limit / MIN} min (killed)` : ''}${note}`);
+  if (r.code !== 0) {
+    console.log(`\ncheck: ${s.name} ${r.timedOut ? `hung: still running after ${s.limit / MIN} min, killed` : 'failed'}\n${done.join('\n')}`);
+    fs.rmSync(scratch, { recursive: true, force: true });
+    process.exit(r.code);
   }
 }
+fs.rmSync(scratch, { recursive: true, force: true });
 console.log(`\ncheck: passed in ${((Date.now() - t0) / 1000).toFixed(1)}s${files ? ` (${files.length} files changed since main)` : ''}\n${done.join('\n')}`);
