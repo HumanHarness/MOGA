@@ -1,4 +1,4 @@
-// The palette's pictures come first: a component's preview and an element's picture (cut from a frame of its
+// The palette's pictures come first, and its chips wear the Marketplace's colours: a component's preview and an element's picture (cut from a frame of its
 // composition) are drawn while the palette is open, ahead of baking the preview's seconds, without waiting for the
 // Studio to be quiet. Against a running `moga serve` on the demo project (node scripts/studio-seed.ts); pictures in
 // out/studio-nsh/.
@@ -36,6 +36,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       timeout: 30000,
     });
     expect(app.shows('id:palette-picture-element:teaser#cta')).toBe(true);
+    // an asset smaller than its frame (a button) is cut to what it draws, enlarged
+    await app.waitFor('id:cover-asset-ctaButton', { timeout: 30000 });
     await app.wait(800);
     await app.screenshot(out(`palette-pictures-elements-${colorScheme}`));
     // the list: the same pictures at the end of each row
@@ -46,4 +48,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.wait(800);
     await app.screenshot(out(`palette-pictures-list-${colorScheme}`));
+    // the chips in the Marketplace's colours, 素材's own kinds too
+    await app.press('id:palette-view-grid');
+    await app.clear('id:palette-input');
+    await app.press('id:palette-kind-asset');
+    await app.waitFor('id:palette-media-motion', { timeout: 3000 });
+    await app.wait(3000);
+    await app.screenshot(out(`palette-pictures-chips-${colorScheme}`));
   }, 180000);

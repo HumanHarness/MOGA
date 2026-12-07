@@ -1,11 +1,12 @@
 // What a library item looks like as a picture, wherever it is shown (the library's cards and rows, the palette's):
 // a picture's own file, a frame of a composition, an asset or a video, a project component drawn on its own, a token set's colours, a token's value, or else
-// its kind's icon. Frames are asked for once per item and kept for every view that shows it.
-import { Text, View } from 'nsh';
+// its kind's icon. Frames are asked for once per item and kept for every view that shows it. An asset that draws less
+// than the frame (a button, a label) is cut to what it draws and shown enlarged, as an element is (element-cover.tsx).
+import { Image, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { base, op, fileUrl, outUrl, WEB } from '../api';
+import { base, op, fileUrl, outUrl, viewable, WEB, type Region } from '../api';
 import { mode } from '../store';
 import { later, rushWhile } from '../background';
 import { here, perScope, scoped } from '../scope';
@@ -14,6 +15,51 @@ import { PICTURE_RADIUS } from './library-tile';
 
 /** Frames asked for once per row and kept: its URL, '' when it has none. */
 const frames = scoped<Record<string, string>>({});
+/** What an asset draws on its frame, when that is less than the frame: its box and the frame's size. */
+type Cut = { box: Region; w: number; h: number };
+const cuts = scoped<Record<string, Cut>>({});
+/** An asset is cut to what it draws only when that leaves out at least this share of the frame's area. */
+const CUT_BELOW = 0.6;
+
+/** The box around every element of an asset drawn at a moment, or none when they fill most of the frame. */
+export function cutOfAsset(boxes: Region[], frame: { w: number; h: number }): Region | null {
+  if (!boxes.length) return null;
+  const x = Math.max(0, Math.min(...boxes.map((b) => b.x)));
+  const y = Math.max(0, Math.min(...boxes.map((b) => b.y)));
+  const box = {
+    x,
+    y,
+    w: Math.min(frame.w, Math.max(...boxes.map((b) => b.x + b.w))) - x,
+    h: Math.min(frame.h, Math.max(...boxes.map((b) => b.y + b.h))) - y,
+  };
+  return box.w > 0 && box.h > 0 && box.w * box.h < CUT_BELOW * frame.w * frame.h ? box : null;
+}
+
+/** The share of the picture box what is cut fills at most, so what is around it shows. */
+const FILL = 0.8;
+/** Where the frame sits in a `box` sized picture box so `el` is fitted and centred: never larger than the still's own
+ * pixels (so it stays sharp), never smaller than the whole frame fitted (something as big as the frame shows the frame). */
+export function fitOf(el: Region, frame: { w: number; h: number }, box: { w: number; h: number }) {
+  const k = Math.min((box.w * FILL) / Math.max(1, el.w), (box.h * FILL) / Math.max(1, el.h), 1);
+  const s = Math.max(k, Math.min(box.w / frame.w, box.h / frame.h));
+  return {
+    position: 'absolute' as const,
+    width: frame.w * s,
+    height: frame.h * s,
+    left: (box.w - el.w * s) / 2 - el.x * s,
+    top: (box.h - el.h * s) / 2 - el.y * s,
+  };
+}
+
+/** A frame filling its picture box with `box` (a part of it) fitted and centred. */
+export function CutPicture(props: { url: string; box: Region; frame: { w: number; h: number }; testID?: string }) {
+  const size = signal<{ w: number; h: number } | null>(null);
+  return (
+    <View class="absolute inset-0" onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}>
+      {size() ? <Image src={viewable(props.url)} style={fitOf(props.box, props.frame, size()!)} testID={props.testID} /> : null}
+    </View>
+  );
+}
 const asked = perScope(() => new Set<string>());
 
 // ---- what a person is looking at now goes first
@@ -81,12 +127,29 @@ export function frameOf(r: Row): string {
             frames: 3,
             trim: true,
           }).then((x) => x.frames[1] ?? x.frames[0])
-        : op<{ file: string }[]>('still', {
-            [r.kind]: r.name,
-            theme,
-            t: [t],
-            cover: true,
-          }).then((x) => x[0])
+        : r.kind === 'asset'
+          ? // what it draws then, to cut it out when it is small on its frame
+            Promise.all([
+              op<{ file: string }[]>('still', { asset: r.name, theme, t: [t], cover: true }),
+              op<{ elements: { box: Region }[] }>('elements_at', { asset: r.name, t }).catch(() => ({ elements: [] })),
+              op<{ width: number; height: number }>('timeline', { asset: r.name }).catch(() => null),
+            ]).then(([x, at, tl]) => {
+              const frame = tl ? { w: tl.width, h: tl.height } : null;
+              const box =
+                frame &&
+                cutOfAsset(
+                  at.elements.map((e) => e.box),
+                  frame,
+                );
+              if (box && frame && x[0]) w.run(() => cuts.set({ ...cuts(), [k]: { box, ...frame } }));
+              return x[0];
+            })
+          : op<{ file: string }[]>('still', {
+              [r.kind]: r.name,
+              theme,
+              t: [t],
+              cover: true,
+            }).then((x) => x[0])
     )
       .then((f) => keep(f?.file))
       .catch(() => keep());
@@ -124,6 +187,9 @@ export function CoverContent(props: { r: Row }) {
         >
           {r.type === 'fontFamily' ? 'Aa' : (r.value ?? '')}
         </Text>
+      ) : frameOf(r) && cuts()[frameKey(r)] ? (
+        // an asset smaller than its frame: what it draws, enlarged
+        <CutPicture url={frameOf(r)} box={cuts()[frameKey(r)]!.box} frame={cuts()[frameKey(r)]!} testID={`cover-${r.kind}-${r.name}`} />
       ) : frameOf(r) || r.placeholder ? (
         // a video's frame still being made: its blurred placeholder stands in meanwhile
         <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" testID={`cover-${r.kind}-${r.name}`} />

@@ -3,11 +3,11 @@
 // card's picture box with what is around it showing. The frame, the element's box on it and the composition's size are
 // asked for once per element and theme and kept; until they are in, or when the element is not drawn then, the card
 // shows its kind's icon (or the whole frame when only its box is missing).
-import { Image, signal, View, type JSX } from 'nsh';
-import { op, outUrl, viewable, type Region } from '../api';
+import { View, type JSX } from 'nsh';
+import { op, outUrl, type Region } from '../api';
 import { mode } from '../store';
 import { here, perScope, scoped } from '../scope';
-import { ask } from './library-cover';
+import { ask, CutPicture } from './library-cover';
 import { PICTURE_RADIUS } from './library-tile';
 
 /** An element as the search operation finds it: its composition, its id, the nested composition it is in, and its
@@ -22,30 +22,12 @@ type Shot = { url: string; box?: Region; w: number; h: number };
 
 /** How far into its stretch the picture is taken: where the palette opens it (open-element.ts). */
 const LAND_S = 0.5;
-/** The share of the picture box the element fills at most, so what is around it shows. */
-const FILL = 0.8;
-
 /** The moment to draw it at: half a second into its stretch, or its middle when that is shorter. */
 export function momentOf(time?: string): number {
   const m = time?.match(/^(-?[\d.]+)\s*[–-]\s*(-?[\d.]+)/);
   if (!m) return 0;
   const [a, b] = [Number(m[1]), Number(m[2])];
   return +Math.min(a + LAND_S, (a + b) / 2).toFixed(3);
-}
-
-/** Where the frame sits in a `box` sized picture box so the element's box is fitted and centred: never larger than the
- * still's own pixels (so it stays sharp), never smaller than the whole frame fitted (an element as big as the frame
- * shows the frame). */
-export function fitOf(el: Region, frame: { w: number; h: number }, box: { w: number; h: number }) {
-  const k = Math.min((box.w * FILL) / Math.max(1, el.w), (box.h * FILL) / Math.max(1, el.h), 1);
-  const s = Math.max(k, Math.min(box.w / frame.w, box.h / frame.h));
-  return {
-    position: 'absolute' as const,
-    width: frame.w * s,
-    height: frame.h * s,
-    left: (box.w - el.w * s) / 2 - el.x * s,
-    top: (box.h - el.h * s) / 2 - el.y * s,
-  };
 }
 
 /** The key an element's picture is kept under (wantSoon takes it). */
@@ -90,12 +72,11 @@ export function shotOf(e: FoundElement): Shot | null | undefined {
 
 /** The element's picture filling its box once `shown`, else `fallback`. */
 export function ElementPicture(props: { el: FoundElement; shown: boolean; fallback: JSX.Element; testID?: string }) {
-  const size = signal<{ w: number; h: number } | null>(null);
   const shot = () => (props.shown ? shotOf(props.el) : undefined);
   return (
-    <View class="absolute inset-0 items-center justify-center" onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}>
-      {shot() && size() ? (
-        <Image src={viewable(shot()!.url)} style={fitOf(shot()!.box ?? { x: 0, y: 0, w: shot()!.w, h: shot()!.h }, shot()!, size()!)} testID={props.testID} />
+    <View class="absolute inset-0 items-center justify-center">
+      {shot() ? (
+        <CutPicture url={shot()!.url} box={shot()!.box ?? { x: 0, y: 0, w: shot()!.w, h: shot()!.h }} frame={shot()!} testID={props.testID} />
       ) : (
         props.fallback
       )}
