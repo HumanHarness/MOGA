@@ -22,7 +22,7 @@ import { myOrgs } from './org-data';
 import { openTeamFlow } from './team-flow';
 import { bytes, mine } from './cloud';
 import { pickFolder } from './folder';
-import { folderName, homeQuery, homeView, indexed, type HomeView } from './home-nav';
+import { folderName, homeQuery, homeView, indexed, ownSpace, type HomeView } from './home-nav';
 import { launchNote } from './launch-menus';
 
 /** The logo's tile at the sidebar's top: the launch glides onto it (splash.tsx). */
@@ -165,7 +165,13 @@ export function HomeSidebar(props: { all: ProjectEntry[]; onNew: () => void; onO
           </If>
         </If>
         <Heading title={tr('home.cloud')} />
-        <Place view="cloud" icon="cloud" label={tr('cloud.mine')} count={(mine()?.projects ?? []).filter((p) => !p.space).length} testID="home-nav-cloud" />
+        <Place
+          view="cloud"
+          icon="cloud"
+          label={tr('cloud.mine')}
+          count={(mine()?.projects ?? []).filter((p) => ownSpace(p.space)).length}
+          testID="home-nav-cloud"
+        />
         <Heading
           title={tr('home.orgs')}
           add={{
