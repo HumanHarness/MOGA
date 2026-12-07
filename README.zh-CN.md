@@ -167,7 +167,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 ### 工作区
 
-左边和 Agent 对话，中间是预览，预览旁边一列是打开的标签和当前合成的元素。没有时间线面板：选元素、选时间都在预览上完成。「历史」（反馈和改动）需要时再打开。Agent 一次回复改了什么，都在对话里等你点头。
+左边和 Agent 对话，中间是预览，预览旁边一列是打开的标签和当前合成的元素。没有时间线面板：选元素、选时间都在预览上完成。「历史」在预览顶栏，需要时再打开。Agent 一次回复改了什么，都在对话里等你点头。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-zh-dark.webp">
@@ -248,7 +248,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 ### 播放条上的批注
 
-每条批注和好/坏标记都是播放条上的一个刻度，颜色区分种类；点一下就跳到那里，并在「历史」里展开。
+每条批注和好/坏标记都是播放条上的一个刻度，颜色区分种类；点一下就跳到那里，打开它的卡片。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-zh-dark.webp">
@@ -339,15 +339,6 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-zh-light.webp" alt="媒体" width="100%">
-</picture>
-
-### 反馈
-
-所有批注和好坏标记在一个列表里：搜索、筛选、标为已处理，或把反例变成 lint 规则。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-zh-light.webp" alt="反馈" width="100%">
 </picture>
 
 ### 历史

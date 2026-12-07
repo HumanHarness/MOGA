@@ -167,7 +167,7 @@ The Studio is where a person watches and judges. Play the video, click or circle
 
 ### The workspace
 
-Chat with the agent on the left and the preview in the middle, with a column beside it for the open tabs and the composition's elements. There is no timeline panel: you pick elements and moments on the preview itself. History (feedback and changes) opens when you need it. What the agent changed in a reply waits for your OK.
+Chat with the agent on the left and the preview in the middle, with a column beside it for the open tabs and the composition's elements. There is no timeline panel: you pick elements and moments on the preview itself. History opens from the preview's header when you need it. What the agent changed in a reply waits for your OK.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
@@ -248,7 +248,7 @@ Solo the picked element to judge it without the rest of the frame.
 
 ### Comments on the play bar
 
-Each comment and good or bad mark is a tick on the play bar, coloured by kind; a press jumps there and opens it in History.
+Each comment and good or bad mark is a tick on the play bar, coloured by kind; a press jumps there and opens its card.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-dark.webp">
@@ -339,15 +339,6 @@ Video, pictures, audio, subtitles, code and websites brought into the project.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-light.webp" alt="Media" width="100%">
-</picture>
-
-### Feedback
-
-Every comment and every good or bad mark in one list: search it, filter it, resolve it, or turn a bad example into a lint rule.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-en-light.webp" alt="Feedback" width="100%">
 </picture>
 
 ### History
