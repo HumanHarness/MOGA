@@ -29,7 +29,7 @@ for (const [lang, colorScheme] of [
       },
     });
     await app.waitFor('id:beta-start-moga', { timeout: 30000 });
-    expect(app.shows('text:npx -y @botharness/moga serve')).toBe(true);
+    expect(app.shows('text:npx -y moga-studio serve')).toBe(true);
     await app.wait(600);
     await app.screenshot(out(`beta-start-${lang}-${colorScheme}`));
     if (lang === 'zh-CN' && colorScheme === 'dark') {

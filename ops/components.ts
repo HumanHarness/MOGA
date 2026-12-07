@@ -98,7 +98,7 @@ function loadEsbuild(): Esbuild {
   const require = mod?.createRequire?.(import.meta.url);
   if (!require)
     throw new Error(
-      'a component in TypeScript, JSX or with imports needs the MOGA desktop app or `npx @botharness/moga`; the web version reads a plain component.js',
+      'a component in TypeScript, JSX or with imports needs the MOGA desktop app or `npx moga-studio`; the web version reads a plain component.js',
     );
   return (esbuild = require('esbuild') as Esbuild);
 }

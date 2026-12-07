@@ -133,7 +133,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   }
   // the project operations (new_project, list_projects, ...) run anywhere; every other one needs a project
   const free = ANY_PROJECT.has(cmd) && !project && !findProject();
-  // `moga serve` outside a project (npx -y @botharness/moga serve, for the desktop app) starts on the project opened last, or on
+  // `moga serve` outside a project (npx -y moga-studio serve, for the desktop app) starts on the project opened last, or on
   // a copy of the sample the first time
   const start = cmd === 'serve' && !project && !findProject() ? serveStart() : project;
   const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start), surface: 'cli' as const };
