@@ -1,0 +1,50 @@
+// Runs one list of test files (test/lists/<list>.txt, one file per line) with that list's flags: `pnpm test`,
+// `pnpm test:render` and `pnpm test:web`. Files after the list's name run alone, with the same flags:
+//   node scripts/tests.ts fast test/ops.test.ts
+// Keeping the lists one file per line, not in package.json, lets two changes that each add a test merge cleanly.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const REPO = path.resolve(import.meta.dirname, '..');
+
+/** Each list's flags after the ones every list shares. */
+export const LISTS = {
+  fast: [],
+  // Node's --test-timeout counts for a whole file, so it is only a file's guard: render tests take `test` from
+  // test/slow-test.ts, which fails a stuck test after 90 s
+  render: ['--test-timeout=300000'],
+  web: ['--test-timeout=180000'],
+  // run by hand, each as its top says: listed so test/test-lists.test.ts knows they are left out on purpose
+  manual: [],
+} satisfies Record<string, string[]>;
+
+export type List = keyof typeof LISTS;
+
+/** The files a list names, as paths from the repository's root. */
+export function testFiles(list: List): string[] {
+  return fs
+    .readFileSync(path.join(REPO, 'test/lists', `${list}.txt`), 'utf8')
+    .split('\n')
+    .map((l) => l.replace(/#.*/, '').trim())
+    .filter(Boolean);
+}
+
+/** The node arguments that run a list, or only `files` with its flags. */
+export function testArgs(list: List, files: string[] = testFiles(list)): string[] {
+  return ['--import', './scripts/compile-cache.ts', '--import', './test/home.ts', '--test', ...LISTS[list], '--test-force-exit', ...files];
+}
+
+if (import.meta.main) {
+  const [list, ...files] = process.argv.slice(2);
+  if (!(list in LISTS) || list === 'manual') {
+    console.error(
+      `usage: node scripts/tests.ts <${Object.keys(LISTS)
+        .filter((l) => l !== 'manual')
+        .join('|')}> [test files]`,
+    );
+    process.exit(2);
+  }
+  const r = spawnSync(process.execPath, testArgs(list as List, files.length ? files : undefined), { cwd: REPO, stdio: 'inherit' });
+  process.exit(r.status ?? 1);
+}
