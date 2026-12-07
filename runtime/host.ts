@@ -454,7 +454,9 @@ function watch() {
   if (!follow.length || running || drawing || video || !window.MOGA?.compiled || ++tick % WATCH_EVERY) return;
   if (JSON.stringify(followed()) !== sent) sendBoxes();
 }
-requestAnimationFrame(watch);
+// a stage the tab renders with (web/src/stage.ts) shows no picked layers, and a frame it asks for every frame would keep
+// each picture waiting on one (web/src/stage-capture.ts)
+if (window.name !== TAB_STAGE) requestAnimationFrame(watch);
 
 // the layers picked in the app: where each is drawn on the frame shown, so its outline follows it through time
 let follow: { scene: string; layer: string }[] = [];
