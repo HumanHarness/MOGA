@@ -53,7 +53,8 @@ function settled(m: Msg, all: Msg[]): Msg {
 // each time, before the turn gives up: a long turn makes dozens of requests, and one refused should not end it. A quota
 // used up, or a wait longer than a minute, is not waited out: the turn ends at once and says so (limits.ts). A request
 // whose answer has not arrived whole within `wait` (a connection that went quiet) is asked again too, instead of
-// holding the turn for ever.
+// holding the turn for ever, and so is one whose connection dropped (a Studio run on DeepSeek ended on "fetch failed"
+// after its second request).
 export const RETRY = { tries: 8, ms: 2000, wait: Number(process.env.MOGA_REQUEST_MS ?? 240_000) };
 const WAIT_MAX = 60_000;
 async function post(send: (signal: AbortSignal) => Promise<Response>, signal?: AbortSignal): Promise<{ res: Response; body: unknown }> {
@@ -69,7 +70,10 @@ async function post(send: (signal: AbortSignal) => Promise<Response>, signal?: A
       res = await send(both);
       body = await res.json().catch((e: Error) => (quiet.aborted ? Promise.reject(e) : {}));
     } catch (e) {
-      if (!quiet.aborted || signal?.aborted || n >= RETRY.tries) throw e;
+      // a connection that went quiet or dropped ("fetch failed") is asked again; a stopped turn is not
+      const dropped = (e as Error).message === 'fetch failed' && (e as { cause?: { code?: string } }).cause?.code !== 'ENOTFOUND';
+      if (signal?.aborted || n >= RETRY.tries || !(quiet.aborted || dropped)) throw e;
+      if (!quiet.aborted) await new Promise((r) => setTimeout(r, Math.min(WAIT_MAX, RETRY.ms * 2 ** (n - 1))));
       continue;
     } finally {
       clearTimeout(timer);
