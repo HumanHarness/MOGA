@@ -45,6 +45,8 @@ export type Report = {
 
 export type Participant = Omit<Report, 'state' | 'gone'> & {
   state: PresenceState;
+  /** on another device of a live-synced project: its name (its id then starts with that copy's, `copy:`) */
+  device?: string;
   /** the last report of any kind (ms) */
   seen: number;
   /** the last report that said a state (ms) */
@@ -139,7 +141,10 @@ const shown = (p: Participant) => JSON.stringify([p.state, p.where, p.name, p.ki
 export const presenceEvents = new EventEmitter();
 presenceEvents.setMaxListeners(0);
 
-const projects = new Map<string, { presence: Presence; files: Set<string>; timer: ReturnType<typeof setInterval> }>();
+type Remote = { list: Participant[]; heard: number };
+const projects = new Map<string, { presence: Presence; files: Set<string>; remote: Map<string, Remote>; timer: ReturnType<typeof setInterval> }>();
+/** Another device's list not heard again this long (it says it every BEAT_MS while live): dropped. */
+export const REMOTE_MS = 3 * BEAT_MS;
 const DIR = path.join('out', 'presence');
 
 function of(dir: string) {
@@ -147,16 +152,24 @@ function of(dir: string) {
   let x = projects.get(key);
   if (!x) {
     const presence = new Presence((msg) => console.error(msg));
-    const timer = setInterval(() => presence.tick(Date.now()) && tell(key), 5_000);
+    const remote = new Map<string, Remote>();
+    const timer = setInterval(() => (presence.tick(Date.now()) || expire(remote, Date.now())) && tell(key), 5_000);
     (timer as { unref?: () => void }).unref?.();
-    x = { presence, files: new Set(), timer };
+    x = { presence, files: new Set(), remote, timer };
     projects.set(key, x);
     readFiles(key);
   }
   return x;
 }
 function tell(dir: string) {
-  presenceEvents.emit('presence', dir, projects.get(dir)!.presence.list());
+  presenceEvents.emit('presence', dir, merged(projects.get(dir)!));
+}
+/** This computer's participants, then the other devices'. */
+const merged = (x: { presence: Presence; remote: Map<string, Remote> }) => [...x.presence.list(), ...[...x.remote.values()].flatMap((r) => r.list)];
+function expire(remote: Map<string, Remote>, now: number) {
+  let changed = false;
+  for (const [by, r] of remote) if (now - r.heard >= REMOTE_MS) changed = remote.delete(by) || changed;
+  return changed;
 }
 
 let last = 0;
@@ -174,12 +187,52 @@ export function reportHere(dir: string, r: Report, stateAt = stamp()): Participa
   return x.presence.list();
 }
 
-/** Who is on this project now. */
+/** Who is on this project now: on this computer, and on the other devices of its live sync's room. */
 export function participants(dir: string): Participant[] {
+  const x = of(dir);
+  const now = Date.now();
+  if (x.presence.tick(now) || expire(x.remote, now)) tell(path.resolve(dir));
+  return merged(x);
+}
+
+/** Who is on this project on this computer only: what live sync tells the other devices. */
+export function localParticipants(dir: string): Participant[] {
   const x = of(dir);
   if (x.presence.tick(Date.now())) tell(path.resolve(dir));
   return x.presence.list();
 }
+
+/** Another copy of a live-synced project told who is on its device (ops/live-sync.ts): its list replaces the one it
+ * told before (an empty one: it left); each id gets the copy's in front, so two devices' windows never meet. A copy
+ * that only views or reads is never shown editing (the room said so already; a list is taken as said). Answers whether
+ * the copy was new here (then this one tells its own list back). */
+export function heardRemote(dir: string, by: string, list: RemoteParticipant[], device?: string): boolean {
+  const key = path.resolve(dir);
+  const x = of(key);
+  const now = Date.now();
+  const known = x.remote.has(by);
+  if (!list.length) x.remote.delete(by);
+  else
+    x.remote.set(by, {
+      heard: now,
+      list: list.map((p) => ({ ...p, id: `${by}:${p.id}`, ...(device ? { device } : {}), seen: now, at: now })),
+    });
+  tell(key);
+  return !known && list.length > 0;
+}
+
+/** This copy left live sync (offline, stopped, left the room): the other devices' participants go with it. */
+export function dropRemote(dir: string) {
+  const key = path.resolve(dir);
+  const x = projects.get(key);
+  if (x?.remote.size) {
+    x.remote.clear();
+    tell(key);
+  }
+}
+
+/** A participant as another device tells it (core/sync-patch.ts RoomPresence). */
+export type RemoteParticipant = Omit<Participant, 'seen' | 'at' | 'device'>;
 
 /** Reads the reports other processes left under out/presence/ (each file one participant, with when it wrote it). */
 export function readFiles(dir: string) {

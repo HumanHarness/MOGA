@@ -111,3 +111,13 @@ presence.on_stage_many:
   de: '%{name} · %{n}'
   fr: '%{name} · %{n}'
   pt: '%{name} · %{n}'
+presence.devices:
+  en: 'On this computer and the project’s other synced devices'
+  zh: '这台电脑和这个工程同步的其他设备上'
+  zh-Hant: '這台電腦和這個工程同步的其他裝置上'
+  ja: 'このコンピュータと、同期しているほかのデバイス'
+  ko: '이 컴퓨터와 동기화된 다른 기기'
+  es: 'En este ordenador y los demás dispositivos sincronizados'
+  de: 'Auf diesem Computer und den anderen synchronisierten Geräten'
+  fr: 'Sur cet ordinateur et les autres appareils synchronisés'
+  pt: 'Neste computador e nos outros dispositivos sincronizados'
