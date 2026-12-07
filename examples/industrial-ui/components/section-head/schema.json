@@ -5,58 +5,68 @@
     "number": {
       "type": "string",
       "description": "The big number, usually two digits (01); empty for none",
+      "x-moga-group": "Number",
       "default": "01"
     },
     "eyebrow": {
       "type": "string",
       "description": "The small wide label above, with its // prefix",
+      "x-moga-group": "Titles",
       "default": "// RULE 01 / 06",
       "x-m3e-text": true
     },
     "title": {
       "type": "string",
       "description": "The wide upper-case English title (a straight translation of the Chinese one)",
+      "x-moga-group": "Titles",
       "default": "ONE ACCENT COLOUR",
       "x-m3e-text": true
     },
     "cn": {
       "type": "string",
       "description": "The bold Chinese title",
+      "x-moga-group": "Titles",
       "default": "使用唯一强调色",
       "x-m3e-text": true
     },
     "body": {
       "type": "string",
       "description": "A line or two of body text under the titles (\\n breaks a line)",
+      "x-moga-group": "Body",
       "default": "一种强调色，只表示当前位置、可点击内容和醒目提醒。",
       "x-m3e-text": true
     },
     "mark": {
       "type": "string",
       "description": "Words of the Chinese title or the body to lay the accent behind",
+      "x-moga-group": "Titles",
       "default": "唯一",
       "x-m3e-text": true
     },
     "layout": {
       "type": "string",
       "description": "stack: number above the words; side: number to their left; text: no number",
+      "x-moga-group": "Look",
       "enum": ["stack", "side", "text"],
       "default": "stack"
     },
     "bodyStyle": {
       "type": "string",
       "description": "plain: grey body text; bold: a bold second line, as a subtitle",
+      "x-moga-group": "Body",
       "enum": ["plain", "bold"],
       "default": "plain"
     },
     "outline": {
       "type": "boolean",
       "description": "Draw the number hollow (an outline) instead of solid",
+      "x-moga-group": "Number",
       "default": false
     },
     "scale": {
       "type": "number",
       "description": "Scales every size (1 is drawn for a 1920×1080 frame)",
+      "x-moga-group": "Look",
       "default": 1,
       "minimum": 0.3,
       "maximum": 3
@@ -64,29 +74,34 @@
     "theme": {
       "type": "string",
       "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "x-moga-group": "Look",
       "enum": ["auto", "light", "dark"],
       "default": "auto"
     },
     "accent": {
       "type": "string",
       "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "x-moga-group": "Look",
       "default": "yellow"
     },
     "paper": {
       "type": "string",
       "description": "The paper's tint",
+      "x-moga-group": "Look",
       "enum": ["neutral", "warm", "cool"],
       "default": "neutral"
     },
     "exit": {
       "type": "string",
       "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "x-moga-group": "Look",
       "enum": ["wipe", "fade", "none"],
       "default": "none"
     },
     "entrance": {
       "type": "string",
       "description": "How the number arrives: roll (each digit rolls up out of a slot) or fill (drawn hollow, then filled from the bottom: a chapter's opening)",
+      "x-moga-group": "Number",
       "enum": ["roll", "fill"],
       "default": "roll"
     }

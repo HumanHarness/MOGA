@@ -60,6 +60,9 @@ as numbers, booleans as booleans, and a token reference (`'{md.sys.color.primary
 
 - `"x-m3e-animatable": true` on a number: a host may keyframe it.
 - `"x-m3e-text": true` on a string: words a host translates.
+- `"x-moga-group"`: the visible part of the picture a prop changes (`"标题"`, `"注释"`), in the project's language; a host
+  lists a component's params under their parts, and the ones without a group as one group. A component with more than
+  6 params groups every one (lint `component/param-groups`).
 - `"x-moga-preview"`: how to frame it alone (its box, props and length), `"x-moga-label"` and `"x-moga-icon"`: its chip.
 
 ## 5. Look: tokens, never hard-coded colours

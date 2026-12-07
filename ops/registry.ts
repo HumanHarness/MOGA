@@ -74,7 +74,7 @@ import { listMedia, listReferences, mediaKind, probeReference, referenceFile } f
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
-import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
+import { COMPONENT_ERRORS, layerMoves, lintDoc, RULES, schemaReview } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
@@ -755,7 +755,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the element's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }. Both are checked first, and the source must build: a failure leaves the component as it was. Look at it with preview_component.",
+      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the element's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }; with more than 6 params, give each its x-moga-group (the visible part of the picture it changes), else the answer's review lists the ones without. Both are checked first, and the source must build: a failure leaves the component as it was. Look at it with preview_component.",
     mutates: true,
     input: {
       type: 'object',
@@ -767,7 +767,7 @@ export const OPERATIONS: Operation[] = [
         schema: {
           type: 'object',
           description:
-            '{ title, description, properties: { <prop>: { type, default, description, enum?, minimum?, maximum?, x-m3e-animatable?, x-m3e-text? } } }',
+            '{ title, description, properties: { <prop>: { type, default, title, description, enum?, minimum?, maximum?, x-moga-group?, x-m3e-animatable?, x-m3e-text? } } }',
         },
         tags: TAGS_INPUT,
       },
@@ -780,7 +780,7 @@ export const OPERATIONS: Operation[] = [
         .list('compositions')
         .filter((n) => JSON.stringify(ctx.project.get('compositions', n)).includes(`"${i.tag}"`))
         .concat(Object.entries(ctx.project.assets()).flatMap(([n, a]) => (JSON.stringify(a).includes(`"${i.tag}"`) ? [`asset:${n}`] : [])));
-      return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), usedBy: used };
+      return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), usedBy: used, ...schemaReview(i.tag, ctx.project.components()[i.tag]) };
     },
   },
   {
@@ -812,7 +812,7 @@ export const OPERATIONS: Operation[] = [
       }
       const dur = i.dur ?? previewHint(schema).dur ?? 2;
       const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
-      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => x.rule.startsWith('component/'));
+      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => COMPONENT_ERRORS.has(x.rule));
       if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
       const n = i.frames ?? 6;
       const frames = Array.from({ length: n }, (_, k) => Math.round(((dur * 30 - 1) * k) / Math.max(1, n - 1)));

@@ -588,6 +588,9 @@ export type PropSchema = {
   multipleOf?: number;
   /** A number's unit, shown after it (°, px, s, %). */
   'x-moga-unit'?: string;
+  /** The visible part of the picture it changes (标题, 注释), in the project's language: the Studio's params list it
+   * under that part. Params without one form one group. */
+  'x-moga-group'?: string;
   'x-m3e-animatable'?: boolean;
   'x-m3e-token'?: string;
   'x-m3e-text'?: boolean;

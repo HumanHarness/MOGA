@@ -22,6 +22,8 @@ export type Param = {
   unit?: string;
   options?: string[];
   description?: string;
+  /** The part of the picture it changes (a component's "x-moga-group"); unset, it is in the one group of the rest. */
+  group?: string;
   value: unknown;
   keyable: boolean;
 };
@@ -75,6 +77,7 @@ function componentParam(name: string, s: PropSchema & Record<string, unknown>, p
     unit: typeof s['x-moga-unit'] === 'string' ? (s['x-moga-unit'] as string) : undefined,
     options: type === 'choice' ? s.enum : undefined,
     description: s.description,
+    group: typeof s['x-moga-group'] === 'string' && s['x-moga-group'].trim() ? s['x-moga-group'].trim() : undefined,
     value,
     keyable: !!s['x-m3e-animatable'],
   });
@@ -83,7 +86,7 @@ function componentParam(name: string, s: PropSchema & Record<string, unknown>, p
 const clean = (p: Param): Param => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Param;
 
 /** The values a person tunes on an element: a code element's declared params, a component's schema props (by the
- * schema's order), none for any other kind. */
+ * schema's order, each with its group), none for any other kind. */
 export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>): Param[] {
   if (type === 'code') {
     const declared = (props.params ?? {}) as Record<string, CodeParam>;
