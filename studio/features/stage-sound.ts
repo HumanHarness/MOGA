@@ -6,13 +6,17 @@
 // the stage's clock, which it keeps (runtime/sound.ts). The desktop's stage plays its own sound and never hands any.
 // Either way they go out through the listening volume (volume.tsx): here one gain, in the stage its own.
 
+import { playStream, SoundStream } from '../../runtime/sound-stream';
+
 /** As runtime/sound.ts Voice: a sound on the play clock (seconds since it started at the playhead). */
-type Voice = { url: string; start: number; skip: number; len?: number; fade: [number, number][]; gain: [number, number][] };
+type Voice = { url: string; stream?: string; start: number; skip: number; len?: number; fade: [number, number][]; gain: [number, number][] };
 export type SoundMsg = { voices?: Voice[]; at?: number; stop?: boolean };
 
 let audio: AudioContext | null = null;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 let playing: AudioBufferSourceNode[] = [];
+/** the stops of sounds played as they are read */
+let streams: (() => void)[] = [];
 /** The listening volume's gain, between the voices and the speakers, and its level (0–1.5). */
 let out: GainNode | null = null;
 let level = 1;
@@ -61,7 +65,15 @@ export function onStageSound(m: SoundMsg) {
   if (session && session.type !== 'playback') session.type = 'playback';
   const g = gen;
   const at = m.at;
-  void Promise.all(m.voices.map((v) => load(ctx, v.url))).then(async (bufs) => {
+  // a sound the desktop's stage server reads by window plays as it is read (runtime/sound-stream.ts); one it cannot is
+  // decoded whole
+  const opened = m.voices.map(async (v) => {
+    const s = v.stream ? await SoundStream.open(ctx, v.stream) : null;
+    if (!s) return load(ctx, v.url);
+    await s.window(s.winOf(Math.round(v.skip * s.meta.rate)));
+    return s;
+  });
+  void Promise.all(opened).then(async (bufs) => {
     // the tap that pressed play may still be letting the context run
     if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
     if (g !== gen || ctx.state !== 'running') return;
@@ -70,8 +82,12 @@ export function onStageSound(m: SoundMsg) {
     const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
     const clock = ctx.currentTime - (Date.now() - at) / 1000 - late;
     m.voices!.forEach((v, i) => {
-      const src = bufs[i] && sing(ctx, v, bufs[i], clock, outOf(ctx));
-      if (src) playing.push(src);
+      const o = bufs[i];
+      if (o instanceof SoundStream) streams.push(playStream(ctx, o, v as Voice & { stream: string }, clock, levels(ctx, v, clock, outOf(ctx))));
+      else {
+        const src = o && sing(ctx, v, o, clock, outOf(ctx));
+        if (src) playing.push(src);
+      }
     });
   });
 }
@@ -81,6 +97,8 @@ export function stopStageSound() {
   gen++;
   for (const s of playing) s.stop();
   playing = [];
+  for (const stop of streams) stop();
+  streams = [];
 }
 
 function load(ctx: AudioContext, url: string) {
@@ -105,16 +123,22 @@ function sing(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, clock: number, 
   const from = clock + v.start + late;
   const src = ctx.createBufferSource();
   src.buffer = buf;
-  let node: AudioNode = src;
-  for (const points of [v.fade, v.gain]) {
+  src.connect(levels(ctx, v, clock, out));
+  src.start(from, skip, len);
+  return src;
+}
+
+/** runtime/sound.ts levels: a voice's fade and gain on the play clock, from now, into `out`. */
+function levels(ctx: BaseAudioContext, v: Voice, clock: number, out: AudioNode): AudioNode {
+  const from = Math.max(ctx.currentTime, clock + v.start);
+  const gs = [v.fade, v.gain].map((points) => {
     const g = ctx.createGain();
     g.gain.setValueAtTime(levelAt(points, from - clock), from);
     for (const [t, l] of points) if (clock + t > from) g.gain.linearRampToValueAtTime(l, clock + t);
-    node = node.connect(g);
-  }
-  node.connect(out);
-  src.start(from, skip, len);
-  return src;
+    return g;
+  });
+  gs[0]!.connect(gs[1]!).connect(out);
+  return gs[0]!;
 }
 
 function levelAt(points: [number, number][], t: number): number {

@@ -9,6 +9,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import { footageFrameAsync, footageIndexAsync, referenceFile } from './references.ts';
+import { conformSound } from './sound-conform.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
@@ -150,6 +151,17 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
       return true;
     }
     footageFrameAsync(project.dir, src, fps, Number(u.searchParams.get('n')) || 0).then((f) => sendFile(res, f) || res.writeHead(404).end('not found'), fail);
+    return true;
+  }
+  // a sound's samples, decoded once on disk and read by range as it plays (ops/sound-conform.ts); &meta: how many
+  if (u.pathname === '/sound') {
+    const root = path.resolve(project.dir);
+    const f = path.resolve(root, (u.searchParams.get('src') || '').replace(/^\//, ''));
+    if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) return (res.writeHead(404).end('not found'), true);
+    conformSound(project.dir, f).then(
+      (c) => (u.searchParams.has('meta') ? json(res, 200, { frames: c.frames, rate: c.rate, channels: c.channels }) : sendFile(res, c.file, req.headers.range)),
+      (e: Error) => json(res, 500, { ok: false, error: e.message }),
+    );
     return true;
   }
   const folder = ['media', 'sites', 'baked'].find((d) => u.pathname.startsWith(`/${d}/`));

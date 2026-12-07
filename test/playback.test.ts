@@ -195,7 +195,7 @@ test('playing with sound: the mix starts where a render of that stretch would, a
     const started: number[][] = ((window as any).__started = []);
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, duration?: number) {
-      started.push([when - this.context.currentTime, offset, duration ?? -1]);
+      started.push([when - this.context.currentTime, offset, duration ?? -1, when]);
       return start.call(this, when, offset, duration);
     };
   });
@@ -208,11 +208,19 @@ test('playing with sound: the mix starts where a render of that stretch would, a
     await new Promise<void>((done) => window.MOGA.play(0.3, (t) => (t === null ? done() : seen.push(t))));
     return { seen, started: (window as any).__started as number[][] };
   });
-  assert.equal(r.started.length, 2);
-  const [a, b] = r.started;
-  assert.ok(Math.abs(a[0] - b[0] - 0.2) < 0.01, 'the first sound waits for its at');
-  assert.ok(Math.abs(a[1] - 1) < 1e-6 && Math.abs(b[1] - 0.3) < 1e-6, 'each starts at its place in the file');
-  assert.ok(Math.abs(b[2] - 0.3) < 1e-6, 'the second plays out the rest of its dur');
+  // read a 2 s window at a time from the stage server (ops/sound-conform.ts), never decoded whole: the first sound is
+  // its window 0 from 1 s in, then window 1 on the very sample after; the second one window
+  assert.equal(r.started.length, 3, JSON.stringify(r.started));
+  const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
+  const a = r.started.find((s) => near(s[1], 1))!;
+  const b = r.started.find((s) => near(s[1], 0.3))!;
+  const rest = r.started.find((s) => near(s[1], 0))!;
+  assert.ok(a && b && rest, JSON.stringify(r.started));
+  assert.ok(Math.abs(a[3] - b[3] - 0.2) < 1e-6, 'the first sound waits for its at');
+  assert.ok(near(a[2], 1), 'its first window plays from 1 s to its end at 2 s');
+  // (the composition ends at 2 s, so the sound's 1.5 s from 0.5 end 2.5 s into its file)
+  assert.ok(Math.abs(rest[3] - a[3] - 1) < 1e-6 && near(rest[2], 0.5), 'the next window starts on the sample after, and plays the rest');
+  assert.ok(near(b[2], 0.3), 'the second plays out the rest of its dur');
   // the clock still counts whole frames from the playhead, every one of them reached
   const frames = r.seen.map((t) => Math.round(t * 30));
   assert.equal(frames[0], 9);

@@ -241,3 +241,31 @@ test('a video on disk is used where it is: linked, not copied, played from there
   // copy=true still copies a video into the project
   assert.equal((await run('import_file', { path: moved, copy: true })).path, 'media/moved.mp4');
 });
+
+// The stills keep to a disk budget (ops/footage-cache.ts): a clip's stills that went for want of room, while another
+// clip was being played, are made again the next time a frame of it is asked for.
+test("a clip's stills swept for the disk budget are made again when asked for", async () => {
+  const { footageFrameAsync } = await import('../ops/references.ts');
+  const { sweep } = await import('../ops/footage-cache.ts');
+  for (const n of ['a', 'b'])
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=size=64x64:rate=30:duration=2',
+      '-pix_fmt',
+      'yuv420p',
+      path.join(ctx.project.dir, `media/swept-${n}.mp4`),
+    ]);
+  const a = await footageFrameAsync(ctx.project.dir, 'media/swept-a.mp4', 30, 10);
+  const b = await footageFrameAsync(ctx.project.dir, 'media/swept-b.mp4', 30, 10);
+  // an hour on, with a budget of one byte: both go (neither asked for since)
+  const gone = sweep(path.dirname(path.dirname(a)), Date.now() + 3_600_000, 1);
+  assert.ok(gone.includes(path.dirname(a)) && gone.includes(path.dirname(b)), gone.join(', '));
+  assert.equal(fs.existsSync(a), false);
+  assert.equal(await footageFrameAsync(ctx.project.dir, 'media/swept-a.mp4', 30, 10), a);
+  assert.ok(fs.statSync(a).size > 0, 'made again');
+});
