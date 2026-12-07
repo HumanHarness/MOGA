@@ -32,11 +32,88 @@ import {
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { LIVE_ROOTS, syncedBytes, syncedNow } from './sync-kinds.ts';
-import { hashFile, type Cached } from './cloud.ts';
-import { flightOf, move, REFUSED_MS, stateOf, unsureOf, type Flight, type Link } from './live-link.ts';
-import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
+import { hashFile, type Cached, type ManifestFile } from './cloud.ts';
+import { flightOf, move, stateOf, unsureOf, type Flight, type Link, type SyncState } from './live-link.ts';
 
-export type { Agreed, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
+/** What a socket must do for live sync: the browser's WebSocket and Node's are both this. */
+export type Socket = {
+  send(text: string): void;
+  close(): void;
+  onopen: (() => void) | null;
+  onmessage: ((e: { data: unknown }) => void) | null;
+  onclose: (() => void) | null;
+  onerror: ((e: unknown) => void) | null;
+};
+
+export type { SyncState };
+/** joining: this copy has nothing of the project yet (a new device), so it shows 同步中 and takes no edits until the
+ * room's project arrives. */
+/** dropped: how many of this copy's changes the room could not apply since it started (an element another copy
+ * deleted meanwhile); they stay in this copy's history. */
+/** uploading: this copy's file on its way to the Hub; incoming: other copies' (by file, with the device's name);
+ * fetching: files this copy is getting, with how far (total 0 until the first chunk is in); full: set when the Hub refused an upload for want of space (sync.md#media-states). */
+export type SyncStatus = {
+  room: string;
+  state: SyncState;
+  rev: number;
+  joining?: true;
+  dropped?: number;
+  uploading?: { file: string; done: number; total: number };
+  incoming?: Record<string, { done: number; total: number; name?: string }>;
+  fetching?: Record<string, { done: number; total: number }>;
+  /** files a lazy copy left in the cloud, by size: brought when played or exported */
+  away?: Record<string, number>;
+  full?: string;
+  error?: string;
+};
+
+/** How a copy moves a file's bytes (sync.md#media): up to the Hub's chunks before the change that points at them is
+ * sent, down from them once the room says a file is new. */
+export type MediaMover = {
+  upload(abs: string, rel: string, f: ManifestFile, progress: (done: number, total: number) => void): Promise<void>;
+  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void): Promise<Uint8Array>;
+  /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
+   * exports it, and meanwhile leaves it in the cloud. */
+  lazy?: boolean;
+};
+/** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here. */
+export type Agreed = { rev: number; files: Files; fetching?: Record<string, Bytes> };
+
+export type LiveSyncOptions = {
+  token: () => string | undefined;
+  /** A public link's token: this copy follows the room as a viewer (hub/shares.ts), sending nothing. */ share?: string;
+  connect: () => Socket;
+  /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
+  lock?: <T>(fn: () => T) => Promise<T>;
+  /** Where the change about to be sent came from (this device, the commits it carries); asked inside the lock, once
+   * per message sent. */
+  origin?: () => Origin | undefined;
+  /** Records another copy's change in this project's history, inside the lock: `from` is where it came from, absent
+   * for the room's own project taken in whole. */
+  commit?: (from: Origin | undefined) => void;
+  /** What the room and this copy last agreed on, from before a restart. */
+  agreed?: Agreed | null;
+  /** Told what the room and this copy agree on now, to keep it. */
+  onAgreed?: (a: Agreed) => void;
+  /** Told after this copy wrote what the room sent (the Studio shows it). */
+  onRemote?: (files: string[]) => void;
+  /** Told whenever the state changes. */
+  onState?: (s: SyncStatus) => void;
+  /** How long a write waits for the ones that come with it before they are sent together (ms). */
+  gather?: number;
+  /** Media: without it this copy carries documents only (its media files stay as they are). */
+  media?: MediaMover;
+  /** Files not to send yet, though changed: a conversation while a turn runs in it, sent whole once the turn ends. */
+  holds?: (rel: string) => boolean;
+  /** This device, said on joining: the room sends it the asks to the chats whose home it is. */
+  device?: Device;
+  /** Runs an ask here, this device being its chat's home: resolves once the turn ended. */
+  run?: (chat: string, input: Record<string, unknown>) => Promise<void>;
+  /** Stops the turn running here in a chat, another copy having asked. */
+  stop?: (chat: string) => void;
+  /** A chat's shown state changed here without its file changing: an ask came or ended, or the home device's turn grew. */
+  onChat?: (chat: string) => void;
+};
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
 type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running'; later?: 'queued'; [k: string]: unknown };
@@ -342,10 +419,7 @@ export class LiveSync {
 
   private open() {
     const l = this.link;
-    this.link = move(this.link, {
-      s: 'connecting',
-      ...(l.s === 'offline' || l.s === 'connecting' || l.s === 'refused' ? (l.unsure ? { unsure: l.unsure } : {}) : {}),
-    });
+    this.link = move(this.link, { s: 'connecting', ...(l.s === 'offline' || l.s === 'connecting' ? (l.unsure ? { unsure: l.unsure } : {}) : {}) });
     this.emit();
     const s = this.o.connect();
     this.socket = s;
@@ -372,8 +446,6 @@ export class LiveSync {
       if (this.socket !== s) return;
       this.socket = null;
       if (this.stopped || this.link.s === 'error') return;
-      // turned away for the device limit: asked again a while later, what changed here kept on disk meanwhile
-      if (this.link.s === 'refused') return void setTimeout(() => !this.stopped && this.open(), this.o.refusedMs ?? REFUSED_MS);
       this.gone();
       this.emit();
       // back in 1, 2, 4 … 30 seconds; what changed here meanwhile stays on disk and is sent once back
@@ -384,7 +456,7 @@ export class LiveSync {
 
   /** The socket is gone: offline, with the change that was on its way unsure (the room may have applied it). */
   private gone() {
-    if (this.link.s === 'error' || this.link.s === 'refused') return;
+    if (this.link.s === 'error') return;
     const unsure = unsureOf(this.link);
     this.link = move(this.link, { s: 'offline', ...(unsure ? { unsure } : {}) });
   }
@@ -402,14 +474,6 @@ export class LiveSync {
   /** What the room said. */
   private async receive(m: FromRoom) {
     if (m.t === 'state' || m.t === 'catchup') this.keys = m.keys === true;
-    if (m.t === 'error' && m.code === 'devices' && this.link.s === 'connecting') {
-      const unsure = unsureOf(this.link);
-      this.link = move(this.link, { s: 'refused', ...(unsure ? { unsure } : {}) });
-      this.error = m.error;
-      this.emit();
-      this.socket?.close();
-      return;
-    }
     if (m.t === 'error') {
       this.link = move(this.link, { s: 'error' });
       this.error = m.error;
@@ -419,7 +483,7 @@ export class LiveSync {
     }
     if (m.t === 'state') {
       const l = this.link;
-      if (l.s === 'offline' || l.s === 'refused' || l.s === 'error') return;
+      if (l.s === 'offline' || l.s === 'error') return;
       // this copy's change: in this state when the room says it applied it; else still on its way on this socket (a
       // resync), kept on top; else never applied, and measured again from disk (so too with a room from before: no last)
       const flight = l.s === 'connecting' ? l.unsure : flightOf(l);

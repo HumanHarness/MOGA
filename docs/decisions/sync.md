@@ -35,8 +35,6 @@ Every cloud project is live-synced, as a Figma file is: a project saved to the c
 
 How many devices edit a project at once is its owner's plan's ([plans](hub.md#plans)): Free edits on one device at a time, the paid plans on several. A device is a MOGA home (`ops/device.ts`): the desktop app and the agents working through its own `moga mcp` are one device, a browser is another, and an agent signed in to the account on another machine is another.
 
-A device over the limit is turned away when it joins (the room answers `error` with `code: 'devices'`): its link is _refused_ (`ops/live-link.ts`), it shows why, keeps its edits on disk and asks again every minute (`REFUSED_MS`), so it joins and sends them once another device leaves or the plan allows more. The room never lets more devices in than the plan allows, however they join and drop (`DeviceLimit` in formal/sync/Room.tla, checked with `Devices.cfg`; `NoLimit.cfg` shows it fails without the check).
-
 Why always on: the room is the one place that can hold a project to one editing device, keep two copies from ever diverging, and show a [public link](hub.md#public-shares) the project as it is now; a switch would leave projects that have none of that, and a conflict to settle where a room would have none. Why it costs little: a room exists only once a copy connects, and it hibernates between messages (Cloudflare bills its time only while it runs), so an idle cloud project costs its storage alone.
 
 _Changed 2026-12-07, replacing "live sync is off by default, turned on per project or for every project": a switch per project and an account setting (`set_cloud_sync live`) are gone, and a project turned off before is live again once it is open in the app._
