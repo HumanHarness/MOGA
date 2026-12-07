@@ -1,21 +1,23 @@
 // Baking the preview as the Studio goes (docs/decisions/studio.md#baked-frames): every second of the composition shown
-// is baked (ops/registry/bake.ts) when the Studio is quiet (studio/background.ts), one second at a time, so playing
-// soon shows video instead of painting the page. The order:
-//   1. seconds this computer could not paint at the film's rate when they last played, just ahead of the playhead;
-//   2. the other seconds it could not paint, nearest the playhead first;
-//   3. every other second, outward from the playhead (ahead before behind).
-// Before any of them, on a Mac, one frame of each second is timed in WebKit (the bake op's probe), so seconds too heavy
-// to play live are known before they first play, and 等烘焙 (bake-buffer.ts) stops before them the first time too.
+// is baked (ops/registry/bake.ts) when the Studio is quiet (studio/background.ts), and while it plays, one second at a
+// time (moga-capture paints each with one view per performance core), so playing shows video instead of painting the
+// page wherever the bake keeps ahead of the playhead. The order:
+//   0. what bake, then play waits for (bake-buffer.ts), first to last;
+//   1. playing: the seconds ahead of the playhead, nearest first, from the one after the second playing (that one is
+//      played before it could be baked); then the ones already played, so the next time through (a loop) plays them
+//      baked. Frames painted live are not kept: reading them back from the preview costs what baking them does;
+//   2. seconds this computer could not paint at the film's rate when they last played, just ahead of the playhead;
+//   3. the other seconds it could not paint, nearest the playhead first;
+//   4. every other second, outward from the playhead (ahead before behind).
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
 // Only where the Studio has its own MOGA (the desktop app or `moga serve`): the web version has no encoder.
 import { op, WEB } from '../api';
-import { composition, mode, playhead, revision, timeline } from '../store';
+import { composition, duration, mode, playhead, playing, revision, timeline } from '../store';
 import { later, rushWhile } from '../background';
-import { bakeCache, bakeScale, previewMotion } from './preview-quality';
+import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion } from './preview-quality';
 import { here, scopeEffect } from '../scope';
 import { baked, baking, markSlow, slowSeconds, startView } from './bake-status';
 import { resume, waiting } from './bake-buffer';
-import { heavySeconds } from './bake-probe';
 
 let last: { composition: string; t: number; frames: number } | null = null;
 
@@ -33,9 +35,6 @@ export function heardPace(name: string, fps: number, m: { t: number; frames: num
   markSlow(name, seconds);
 }
 
-/** Seconds probed at a time (ops/registry/bake.ts probe): about a second of work on a Mac, so playing stops little. */
-const PROBE = 8;
-
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 const generation = new Map<string, number>();
 
@@ -45,6 +44,9 @@ function priority(name: string, s: number, at: number) {
   const wait = waiting();
   if (wait?.composition === name && wait.seconds.includes(s)) return 10000 - s;
   const d = s - Math.floor(at);
+  // playing: the seconds ahead, nearest first; then the ones it played (live, perhaps dropping frames), in the order it
+  // plays them again, so the next time through plays them baked, as an editor's cache does
+  if (playing()) return d >= 1 ? 5000 - d : 3000 - (d + Math.ceil(duration()));
   const near = d >= 0 ? d : -2 * d;
   const heavy = slowSeconds().get(name)?.has(s);
   return (heavy ? (d >= 0 && d <= 5 ? 2000 : 1000) : 0) - near;
@@ -69,31 +71,12 @@ export function bakeAsShown() {
     const view = `${name}|${theme}|${motion}|${scale}|${gen}`;
     startView(view);
     const seconds = Math.ceil(tl.duration);
-    // first, which seconds are too heavy to play live, before they play (probe), PROBE at a time, nearest first; the
-    // lightest frame of any batch so far is what a frame costs the capture itself
-    let lightest = Infinity;
-    for (let from = 0; from < seconds; from += PROBE) {
-      const batch = Array.from({ length: Math.min(PROBE, seconds - from) }, (_, k) => from + k);
-      later({
-        priority: () => (now() && !w.closed ? w.run(() => 5000 - Math.abs(from - Math.floor(playhead()))) : 1e9),
-        run: async (signal) => {
-          if (!now() || w.closed) return;
-          const r = await op<{ probe?: Record<string, number> | null }>(
-            'bake',
-            { composition: name, theme, motion, scale, seconds: batch, probe: true },
-            w,
-            signal,
-          );
-          const heavy = heavySeconds(r.probe, lightest);
-          lightest = Math.min(lightest, ...Object.values(r.probe ?? {}));
-          if (heavy.length) w.run(() => markSlow(name, heavy));
-        },
-      });
-    }
     for (let s = 0; s < seconds; s++)
       later({
         // one asked for before the latest edit goes first: it is dropped at once
         priority: () => (now() && !w.closed ? w.run(() => priority(name, s, playhead())) : 1e9),
+        // baking ahead of the playhead goes on while it plays, so those seconds play as video when it gets there
+        alongside: () => bakeWhilePlaying() && now() && !w.closed && w.run(() => playing()),
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (signal) => {
           if (!now() || w.closed) return;

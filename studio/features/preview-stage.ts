@@ -32,7 +32,6 @@ import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { holdWhile } from '../background';
 import { heardPace } from './bake-preview';
-import { stall, stallAt } from './bake-buffer';
 import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
@@ -426,9 +425,6 @@ export function onMessage(data: string) {
       post({ type: 'play', t: span.from });
       return;
     }
-    // 等烘焙: a heavy second not baked yet stops playing before it until it is (bake-buffer.ts)
-    const wait = stallAt(composition(), t, timeline()?.fps ?? 30);
-    if (wait !== null) return stall(composition(), wait);
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);
     // the stage plays on its own clock; the Studio's playhead follows it 15 times a second, not on every frame, which

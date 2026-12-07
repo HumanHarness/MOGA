@@ -32,9 +32,11 @@ const row = (app: App) => [
   `tool-row ${app.layout('id:tool-row')!.height}`,
 ];
 /** The controls under the play bar on one line: the loop button level with play. */
-const oneLine = (app: App) => {
+/** The controls on one line at a desktop's size; beside the conversation on an iPad (with bake, then play beside play)
+ * the right group wraps under play, and stays there. */
+const oneLine = (app: App, size: string) => {
   const mid = (id: string) => app.layout(`id:${id}`)!.y + app.layout(`id:${id}`)!.height / 2;
-  return Math.abs(mid('loop') - mid('play')) < 2;
+  return Math.abs(mid('loop') - mid('play')) < 2 === (size === 'desktop');
 };
 /** The chip always floats over the play bar's right end: the play row has no room set aside for it. */
 const where = (app: App) => (app.shows('id:visibility-badge') ? 'badge' : 'row');
@@ -76,7 +78,7 @@ for (const [size, box] of Object.entries(SIZES))
       await app.waitFor('id:stage-ready', { timeout: 20000 });
       await quiet(app);
       expect(chip(app)).toBe(false);
-      expect(oneLine(app)).toBe(true);
+      expect(oneLine(app, size)).toBe(true);
       const before = row(app);
       await app.screenshot(out(`visibility-none-${size}-${colorScheme}`));
 
@@ -86,7 +88,7 @@ for (const [size, box] of Object.entries(SIZES))
       expect(said(app)).toContain('隐藏了：');
       expect(said(app)).not.toContain('只看：');
       expect(row(app)).toEqual(before);
-      expect(oneLine(app)).toBe(true);
+      expect(oneLine(app, size)).toBe(true);
       expect(where(app)).toBe('badge');
       await app.screenshot(out(`visibility-hidden-${size}-${colorScheme}`));
       await showAll(app);
@@ -113,7 +115,7 @@ for (const [size, box] of Object.entries(SIZES))
       expect(said(app)).toContain('隐藏了：');
       expect(said(app)).toContain('只看：');
       expect(row(app)).toEqual(before);
-      expect(oneLine(app)).toBe(true);
+      expect(oneLine(app, size)).toBe(true);
       await quiet(app);
       await app.screenshot(out(`visibility-both-${size}-${colorScheme}`));
 
