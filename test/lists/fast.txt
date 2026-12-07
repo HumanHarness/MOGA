@@ -172,5 +172,6 @@ test/value-tune.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts
+test/web-handles.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
