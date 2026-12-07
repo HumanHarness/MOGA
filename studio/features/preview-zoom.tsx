@@ -1,20 +1,55 @@
 // The preview's zoom in the Studio: the view kept per thing shown, the gestures that change it and the chip over a
 // zoomed-in frame. The rules (framing, zoom about the pointer, which wheel does what) are in preview-view.ts.
-import { computed, Text, View, type JSX, type MouseEvent, type PinchEvent, type WheelEvent } from 'nsh';
-import { ARROW } from '../ui/cursors';
+import { computed, signal, Text, View, type GestureResponderEvent, type JSX, type MouseEvent, type PinchEvent, type WheelEvent } from 'nsh';
+import { ARROW, dragCursor } from '../ui/cursors';
+import { inContent } from '../ui/zoom';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
-import { asset, composition, reference, timeline } from '../store';
+import { asset, composition, playing, reference, timeline } from '../store';
 import { scoped } from '../scope';
 import { frame, isZoomed, MAX_ZOOM, panBy, previewWheel, stepZoom, WHOLE, zoomAt, zoomText, type Size, type View as ZoomView } from './preview-view.ts';
 
-/** What the frame hands to the zoom: a wheel (true when taken, before time takes it), a pinch, and the mouse moving
- * (true when its middle button is held: a drag that moves the picture); positions in the frame's own points. */
-export type FrameZoom = { wheel: (e: WheelEvent) => boolean; pinch: (e: PinchEvent) => void; middle: (e: MouseEvent) => boolean };
+/** What the frame hands to the zoom: a wheel (true when taken, before time takes it), a pinch, the mouse moving (true
+ * when its middle button is held: a drag that moves the picture), and a drag with the hand (`hand`: by how far the
+ * pointer moved since the last step, window points); positions in the frame's own points. */
+export type FrameZoom = {
+  wheel: (e: WheelEvent) => boolean;
+  pinch: (e: PinchEvent) => void;
+  middle: (e: MouseEvent) => boolean;
+  hand: (dx: number, dy: number) => void;
+};
 
 /** The view and what it was for: anything else shown starts whole. */
 const kept = scoped<{ of: string; view: ZoomView }>({ of: '', view: WHOLE });
 const shownNow = () => `${composition()}|${asset()}|${reference()}`;
+
+/** The pointer is over the preview's body: Space there, zoomed in, takes the hand instead of playing (shortcuts.ts). */
+export const overPreview = signal(false);
+/** The hand is held: a drag on the frame moves the picture instead of picking or drawing a box. */
+export const previewHand = signal(false);
+/** Whether the hand moved the picture since it was taken: a tap of Space that moved nothing still plays when let go. */
+let handMoved = false;
+/**
+ * Space over a zoomed-in preview, as in Figma and the curve area: held, the hand moves the picture with a drag; a tap
+ * that moved nothing plays or pauses when it is let go (`spaceUp`). False when the pointer is elsewhere or the frame is
+ * whole, and Space plays at once. A second press puts down a hand whose release was not heard (the focus moved away).
+ */
+export function spaceOverPreview(): boolean {
+  if (previewHand()) {
+    previewHand.set(false);
+    return true;
+  }
+  if (!overPreview() || kept().of !== shownNow() || !isZoomed(kept().view)) return false;
+  handMoved = false;
+  previewHand.set(true);
+  return true;
+}
+/** Space let go over the preview: the hand is put down, and a tap that moved nothing plays or pauses. */
+export function spaceUp() {
+  if (!previewHand()) return;
+  previewHand.set(false);
+  if (!handMoved) playing.set(!playing());
+}
 
 /**
  * The preview's zoom over a body of `room` points: where the frame's box and the frame are (`shown`), and the handlers
@@ -60,6 +95,10 @@ export function previewZoom(room: () => Size, off: () => boolean) {
       from = e.pagePosition;
       return true;
     },
+    hand: (dx, dy) => {
+      handMoved = true;
+      moveBy(dx, dy);
+    },
   };
   return {
     shown,
@@ -96,10 +135,43 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; child
       >
         {props.children}
       </View>
+      {/* with the hand held (Space, zoomed in) a drag anywhere on the frame moves the picture, and picks nothing */}
+      <If when={previewHand()}>
+        <HandLayer move={props.zoom.onFrame.hand} />
+      </If>
       <If when={props.zoom.zoomed()}>
         <ZoomChip zoom={f().view.zoom} step={props.zoom.step} whole={props.zoom.whole} />
       </If>
     </View>
+  );
+}
+
+/** Over the frame while the hand is held: an open hand, closed while it drags the picture. */
+function HandLayer(props: { move: (dx: number, dy: number) => void }) {
+  const held = signal(false);
+  let at = { x: 0, y: 0 };
+  const page = (e: GestureResponderEvent) => {
+    const p = inContent(e);
+    return { x: p.pageX, y: p.pageY };
+  };
+  return (
+    <View
+      class="absolute inset-0"
+      style={{ cursor: dragCursor(held()) }}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e: GestureResponderEvent) => {
+        at = page(e);
+        held.set(true);
+      }}
+      onResponderMove={(e: GestureResponderEvent) => {
+        const p = page(e);
+        props.move(p.x - at.x, p.y - at.y);
+        at = p;
+      }}
+      onResponderRelease={() => held.set(false)}
+      onResponderTerminate={() => held.set(false)}
+      testID="preview-hand"
+    />
   );
 }
 

@@ -10,7 +10,7 @@ import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
-import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
+import { overPreview, previewZoom, spaceUp, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { op, WEB } from '../api';
@@ -660,6 +660,9 @@ export function PreviewPane() {
               class="flex-1"
               onWheel={bind((e: WheelEvent) => zoom.wheel(e) || bodyWheel(e))}
               onPinch={bind((e: PinchEvent) => zoom.pinch(e))}
+              onMouseEnter={() => overPreview.set(true)}
+              onMouseLeave={() => overPreview.set(false)}
+              onKeyUp={(e) => e.key === ' ' && spaceUp()}
             >
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel), and a tap plays or pauses, around compare mode's frames too; a frame keeps its presses */}
