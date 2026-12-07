@@ -89,13 +89,21 @@ export type FromRoom =
   | { t: 'turn'; by: string; chat: string; messages: unknown[] }
   | { t: 'done'; id: string }
   | { t: 'stop'; chat: string }
-  | { t: 'error'; error: string; code?: 'devices' };
+  | { t: 'error'; error: string; code?: 'devices' | 'read' }
+  /** this copy only views and takes notes now (limit: the plan's devices, all editing), or edits again (null) */
+  | { t: 'read'; limit: number | null };
 
 /** What a room says to a device one past its plan's limit (hub/room.ts), and how a copy knows it was that (ops/live-sync.ts
  * keeps the project read-only then, and asks again). */
 export const devicesFull = (limit: number) =>
   `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows: close it on one (this one joins again by itself), or upgrade (Plus edits on 3)`;
 export const isDevicesFull = (error: string | undefined) => !!error && /^this project is open on \d+ devices? at once/.test(error);
+/** What a device past its plan's limit may still do (hub/room.ts lets it join as a reader): view the project as it
+ * changes and take notes on it, never change the project itself. */
+export const readOnly = (limit: number) =>
+  `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows, so this one views it and takes notes, and changes nothing else: it edits by itself once another device closes the project, or upgrade (Plus edits on 3)`;
+/** The files a reader's changes may touch: its notes (library/examples/, Library) and which of them it has read. */
+export const isNoteFile = (file: string) => file.startsWith('library/examples/') || file === 'library/reads.json';
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
