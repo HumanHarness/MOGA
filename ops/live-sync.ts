@@ -8,6 +8,7 @@ import path from 'node:path';
 import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
 import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
+import { liveMediaFrom } from './media-away.ts';
 import { hubUrl, token } from './hub.ts';
 import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
@@ -383,6 +384,7 @@ export function liveMedia(dir: string): Pick<SyncStatus, 'incoming' | 'fetching'
   const s = r?.sync.status();
   return { incoming: s?.incoming, fetching: s?.fetching, away: s?.away };
 }
+liveMediaFrom(liveMedia);
 
 function end(dir: string) {
   const r = running.get(dir);

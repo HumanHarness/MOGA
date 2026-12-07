@@ -2,7 +2,7 @@
 // disk (videos are references, listed apart), and the media live sync left in the cloud (the web version keeps another
 // device's there, and its own once its storage budget runs short, web/src/budget.ts): listed as they are, marked
 // cloud, and brought when played.
-import { liveMedia } from './live-sync.ts';
+import { liveMedia } from './media-away.ts';
 import { listMedia, mediaKind, type MediaKind } from './references.ts';
 
 export type MediaRow = {

@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listDownloads } from './download.ts';
 import { kindOf, laterKey, mediaLater } from './media-later.ts';
-import { liveMedia } from './live-sync.ts';
+import { liveMedia } from './media-away.ts';
 import { entryAt } from './media-ids.ts';
 import { shown, type CloudState, type DeviceState, type Elsewhere, type MediaPhase } from './media-machine.ts';
 

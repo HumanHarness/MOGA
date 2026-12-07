@@ -12,7 +12,7 @@ import type { Doc } from '../core/types.ts';
 import { download, type Download } from './download.ts';
 import { hubUrl, info, parseRef } from './hub.ts';
 import { addLater, dropLater, fetchLater, mediaLater } from './media-later.ts';
-import { liveMedia } from './live-sync.ts';
+import { liveMedia } from './media-away.ts';
 import { idOf, mediaTable, MEDIA_REF, pathOf, repoint, type MediaFrom } from './media-ids.ts';
 import { readAny } from './package-format.ts';
 import type { Project } from './project.ts';

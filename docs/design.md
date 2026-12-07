@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/pointer-path.ts`, `core/bake-key.ts`, `core/frame-keyer.ts`, `core/formats.ts`, `core/relative.ts`, `core/depth.ts`, `core/collapse.ts`, `core/fit.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/labels.ts`, `ops/labels.ts`, `core/props.ts`, `core/params.ts`, `core/sampler.ts`, `core/fit-keys.ts`, `core/grade.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/component-build.ts`, `ops/ink.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `ops/script.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/browse-media.ts`, `ops/footage-cache.ts`, `ops/proxy.ts`, `ops/sound-conform.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/documents.ts`, `ops/site-style.ts`, `ops/organize.ts`, `ops/tags.ts`, `ops/item-tags.ts`, `ops/media-ids.ts`, `ops/placeholder.ts`, `ops/thumb.ts`, `ops/thumb-file.ts`, `ops/webp.ts`, `ops/library-sort.ts`, `ops/history.ts`, `ops/element-history.ts`, `ops/device.ts`, `ops/revert.ts`, `core/sequence.ts`, `core/isolate.ts`, `core/ground.ts`, `ops/trail.ts`, `ops/inbox.ts`, `ops/projects.ts`, `ops/trash.ts`, `ops/write-atomic.ts`, `ops/disk-guard.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/market-preview.ts`, `ops/bundle-compositions.ts`, `ops/media-meta.ts`, `ops/media-info.ts`, `ops/media-package.ts`, `ops/media-import.ts`, `ops/project-package.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/hub-billing.ts`, `ops/hub-covers.ts`, `ops/hub-session.ts`, `ops/hub-review.ts`, `ops/hub-orgs.ts`, `ops/curve-presets.ts`, `ops/curve-preset-format.ts`, `ops/cloud.ts`, `ops/cloud-share.ts`, `ops/cloud-sync.ts`, `ops/live-sync.ts`, `ops/project-link.ts`, `ops/live-copy.ts`, `ops/live-link.ts`, `ops/live-options.ts`, `ops/live-over.ts`, `ops/presence.ts`, `ops/presence-live.ts`, `ops/sync-kinds.ts`, `core/sync-patch.ts`, `core/machine.ts`, `ops/download.ts`, `ops/media-later.ts`, `ops/media-state.ts`, `ops/media-machine.ts`, `ops/media-used.ts`, `ops/media-missing.ts`, `ops/open-link.ts`, `ops/review.ts`, `ops/change-conflicts.ts`, `ops/plays.ts`, `ops/search-text.ts`, `ops/search-index.ts`, `ops/element-search.ts`, `ops/search-words.ts`, `ops/search-rank.ts`, `ops/memo.ts`, `ops/descriptions.ts`, `ops/fonts.ts`, `ops/tokens.ts`)
+  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/pointer-path.ts`, `core/bake-key.ts`, `core/frame-keyer.ts`, `core/formats.ts`, `core/relative.ts`, `core/depth.ts`, `core/collapse.ts`, `core/fit.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/labels.ts`, `ops/labels.ts`, `core/props.ts`, `core/params.ts`, `core/sampler.ts`, `core/fit-keys.ts`, `core/grade.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/component-build.ts`, `ops/ink.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `ops/script.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/browse-media.ts`, `ops/footage-cache.ts`, `ops/proxy.ts`, `ops/sound-conform.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/documents.ts`, `ops/site-style.ts`, `ops/organize.ts`, `ops/tags.ts`, `ops/item-tags.ts`, `ops/media-ids.ts`, `ops/placeholder.ts`, `ops/thumb.ts`, `ops/thumb-file.ts`, `ops/webp.ts`, `ops/library-sort.ts`, `ops/history.ts`, `ops/element-history.ts`, `ops/revert.ts`, `core/sequence.ts`, `core/isolate.ts`, `core/ground.ts`, `ops/trail.ts`, `ops/inbox.ts`, `ops/projects.ts`, `ops/trash.ts`, `ops/write-atomic.ts`, `ops/disk-guard.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/market-preview.ts`, `ops/bundle-compositions.ts`, `ops/media-meta.ts`, `ops/media-info.ts`, `ops/media-package.ts`, `ops/media-import.ts`, `ops/project-package.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/hub-covers.ts`, `ops/hub-review.ts`, `ops/curve-presets.ts`, `ops/curve-preset-format.ts`, `core/sync-patch.ts`, `core/machine.ts`, `ops/media-used.ts`, `ops/media-missing.ts`, `ops/open-link.ts`, `ops/review.ts`, `ops/change-conflicts.ts`, `ops/plays.ts`, `ops/search-text.ts`, `ops/search-index.ts`, `ops/element-search.ts`, `ops/search-words.ts`, `ops/search-rank.ts`, `ops/memo.ts`, `ops/descriptions.ts`, `ops/fonts.ts`, `ops/tokens.ts`, `ops/device.ts`, `ops/hub-session.ts`, `ops/download.ts`, `ops/media-later.ts`, `ops/media-away.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -73,28 +73,37 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`studio/`, `runtime/camera.html`)
 - **FR14** Let people find, take and share pieces others made, beyond one computer.
   DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does. (`hub/`)
+- **FR15** Let people who paid use what their plan includes, and keep people who did not pay from using it.
+  DP15 Accounts and plans: sign-in sessions, each space's plan, seats and quota with the payments applied to it, and the device seat (sign-in session, fingerprint and network) that a plan's device limit counts. (`hub/base.ts`, `hub/audit.ts`, `hub/who.ts`, `hub/workos.ts`, `hub/space.ts`, `hub/billing.ts`, `hub/billing-live.ts`, `hub/billing-pay.ts`, `hub/org-life.ts`, `hub/org-pay.ts`, `hub/sub-life.ts`, `hub/orgs.ts`, `hub/plans.ts`, `ops/hub-billing.ts`, `ops/hub-orgs.ts`)
+- **FR16** Keep a person's projects and media safe beyond one computer, within the space their plan gives.
+  DP16 Cloud storage: media in content-addressed chunks, a reservation before each upload, cloud saves, a project's life from live to gone, and read-only public links. (`hub/projects.ts`, `hub/project-life.ts`, `hub/move-projects.ts`, `hub/shares.ts`, `ops/cloud.ts`, `ops/cloud-share.ts`, `ops/media-state.ts`, `ops/media-machine.ts`)
+- **FR17** Let several devices and people edit one project at once without losing anyone's change.
+  DP17 Live sync: one room per project that orders every change, the copy on each device that keeps its own changes on top of the room's, who is on the project now, and the edge entry that routes every request to the Hub. (`hub/room.ts`, `hub/edge.ts`, `hub/local.ts`, `hub/worker.ts`, `ops/live-sync.ts`, `ops/live-copy.ts`, `ops/live-link.ts`, `ops/live-options.ts`, `ops/live-over.ts`, `ops/presence.ts`, `ops/presence-live.ts`, `ops/project-link.ts`, `ops/sync-kinds.ts`, `ops/cloud-sync.ts`)
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
   DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach. (`web/`)
 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP14 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP17 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP13 | DP6 | DP7 | DP14 | DP9 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |  |  |
-| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |  |  |
-| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |  |  |
-| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |  |  |
-| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |  |  |
-| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |  |  |
-| **FR13** | X |  |  |  |  |  |  |  |  | **X** |  |  |  |  |
-| **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  |  |
-| **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |  |
-| **FR14** | X |  |  |  |  |  |  |  |  |  |  |  | **X** |  |
-| **FR9** | X | X | X | X |  | X |  | X | X | X | X | X |  | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP13 | DP6 | DP7 | DP14 | DP15 | DP16 | DP17 | DP9 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |  |  |  |  |  |
+| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |  |  |  | X |  |
+| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |  |  |  |  |  |
+| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |  |  |  |  |  |
+| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |  |  |  |  |  |
+| **FR13** | X |  |  |  |  |  |  |  |  | **X** |  |  |  |  |  |  |  |
+| **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  | X | X | X |  |
+| **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |  |  |  |  |
+| **FR14** | X |  |  |  |  |  |  |  |  |  |  |  | **X** | X |  |  |  |
+| **FR15** | X |  |  |  |  |  |  |  |  |  |  |  |  | **X** |  |  |  |
+| **FR16** | X |  |  |  |  |  |  |  |  |  |  |  | X | X | **X** |  |  |
+| **FR17** | X |  |  |  |  |  |  |  |  |  |  |  | X | X | X | **X** |  |
+| **FR9** | X | X | X | X |  | X |  | X | X | X | X | X |  | X | X | X | **X** |
