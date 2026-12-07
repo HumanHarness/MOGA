@@ -5,7 +5,9 @@
 // Rules (see AGENTS.md):
 //   axiom/*  FRs free of technology names, matrix lower-triangular, every source file owned by one DP,
 //            every import declared and pointing down the matrix, no import cycles, every operation has an FR,
-//            scoped packages (e.g. effect) imported only by the DPs allowed to use them
+//            scoped packages (e.g. effect) imported only by the DPs allowed to use them; the two ends of a protocol
+//            (messages over a socket, which no import shows) in one DP, both taking their messages from its
+//            contract, and a model that checks them together (axiom/protocol)
 //   size/*   no source file over the line limit in design/max-lines.json; files already over it are listed there
 //            with their length and may only shrink (`pnpm design` lowers the recorded lengths)
 //   style/*  the Studio (studio/) separates regions and shows states with tonal colour blocks, never lines:
@@ -47,6 +49,8 @@ export type Design = {
   tooling?: { modules: string[] };
   packages?: Record<string, string[] | string>;
   bannedInFR?: string[];
+  /** messages between two parts that no import shows: name, the file the messages are typed in, both ends, the model */
+  protocols?: { name: string; contract: string; ends: [string, string]; model: string; $comment?: string }[];
 };
 export type Finding = { rule: string; message: string; fix: string; file?: string; line?: number };
 export type SourceFile = { rel: string; text: string };
@@ -92,6 +96,32 @@ export function checkDesign(design: Design, operations: { name: string; fr?: str
   return out;
 }
 const dpId = (f: { id: string }) => f.id.replace(/^FR/, 'DP');
+
+/** A protocol couples its ends where the import check cannot see it: they must sit in one DP, both take their messages
+ * from the contract, and a model must check them together. */
+export function checkProtocols(design: Design, files: SourceFile[], exists = (rel: string) => fs.existsSync(path.join(REPO, rel))): Finding[] {
+  const out: Finding[] = [];
+  const byDp = new Map(design.frs.map((f) => [dpId(f), f]));
+  const text = new Map(files.map((f) => [f.rel, f.text]));
+  for (const p of design.protocols || []) {
+    const err = (message: string, fix: string, file?: string) => out.push({ rule: 'axiom/protocol', message: `${p.name}: ${message}`, fix, file });
+    const [a, b] = p.ends.map((e) => owner(design, e));
+    if (!a || !b) err(`an end belongs to no DP (${p.ends.join(', ')})`, 'Name files a DP owns as its ends.');
+    else if (a !== b)
+      err(
+        `its ends are in ${a} and ${b}: each relies on how the other answers, which no import shows, so neither level is below the other`,
+        'Put both ends in one DP.',
+      );
+    for (const e of p.ends) {
+      const t = text.get(e);
+      if (t === undefined) err(`its end ${e} does not exist`, 'Name the files that send and answer its messages.', e);
+      else if (!importsOf(e, t).files.includes(p.contract))
+        err(`${e} does not take its messages from ${p.contract}`, 'Type both ends from the one contract, so a message changes in one place.', e);
+    }
+    if (!exists(p.model)) err(`its model ${p.model} does not exist`, 'Check both ends together in a model (formal/), or name the one that does.');
+  }
+  return out;
+}
 
 // which DP owns a repo-relative path (longest module prefix wins)
 export function owner(design: Design, rel: string): string | null {
@@ -419,6 +449,7 @@ async function main() {
   const issues = [
     ...checkDesign(design, OPERATIONS),
     ...checkImports(design, files),
+    ...checkProtocols(design, files),
     ...checkSize(limits, sourceFiles(SIZE_DIRS)),
     ...files.filter((f) => f.rel.startsWith('studio/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStudioStyle(f.rel, f.text)),
     ...checkCorners(files, corners),
