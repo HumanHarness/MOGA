@@ -12,7 +12,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { keptLink, LEAVING_STALE_MS, moveLink, PROJECT_LINK, unmade } from '../ops/project-link.ts';
-import { deleteUnmade, linkState, leftCloud, liveSyncStatus, leaveCloud } from '../ops/live-sync.ts';
+import { deleteUnmade, linkState, leftCloud, liveSyncStatus, leaveCloud, readOnlyWhy } from '../ops/live-sync.ts';
 import { idOf } from '../ops/projects.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -143,4 +143,16 @@ test('one the Hub cannot delete then is kept, and deleted once the Hub answers',
   await deleteUnmade();
   assert.deepEqual(unmade(), []);
   assert.deepEqual(await cloudIds(), before);
+});
+
+test('whether a project may change is said in one place: a link’s view changes nothing, a folder of its own anything', () => {
+  const dir = tmpProject();
+  assert.equal(readOnlyWhy(dir), null, 'local');
+  const f = path.join(dir, 'moga.json');
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), view: { project: 'pjviewed1111', token: 'x' } }));
+  const ro = readOnlyWhy(dir);
+  assert.equal(ro?.notes, false);
+  assert.match(ro!.why, /view of a public link/);
+  leftCloud(dir, 'pjviewed1111');
+  assert.equal(readOnlyWhy(dir), null, 'left: a project of its own, its edits stay here');
 });
