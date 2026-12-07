@@ -189,6 +189,12 @@ jobs:
           if [ "$ALLOW_ROLLBACK" = "true" ]; then ARGS+=(--allow-rollback); fi
           node scripts/uat-deploy.ts "${ARGS[@]}"
 
+      - name: Require Cloudflare credentials for a real deploy
+        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: ': "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the GitHub uat environment}"'
+
       - name: Validate UAT Hub config and dry-run bundle
         if: env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true'
         env:
@@ -197,7 +203,7 @@ jobs:
           WORKOS_STAGING_ADMIN_ORG: ${{ vars.WORKOS_STAGING_ADMIN_ORG }}
         run: |
           set -euo pipefail
-          node scripts/uat-deploy.ts migrate-hub --dry-run
+          node scripts/uat-deploy.ts migrate-hub --dry-run --require-config
           node scripts/uat-deploy.ts deploy-hub --dry-run --sha "$TARGET_SHA"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

@@ -113,7 +113,8 @@ test('hub/wrangler.uat.jsonc uses uat-hub.trymoga.app with workers_dev/preview_u
   assert.throws(() => renderHubUatConfig(raw, { mode: 'migrate', d1DatabaseId: PROD_D1_DATABASE_ID }), /production D1/);
   assert.throws(() => renderHubUatConfig(raw, { mode: 'dry-run', d1DatabaseId: PROD_D1_DATABASE_ID }), /production D1/);
 
-  // real deploy requires WorkOS Staging client id and rejects production WorkOS ids
+  // Remote migrations and deployments require the WorkOS Staging client id.
+  assert.throws(() => renderHubUatConfig(raw, { mode: 'migrate', d1DatabaseId: SAMPLE_D1_ID }), /WORKOS_STAGING_CLIENT_ID is required/);
   assert.throws(() => renderHubUatConfig(raw, { mode: 'deploy', d1DatabaseId: SAMPLE_D1_ID }), /WORKOS_STAGING_CLIENT_ID is required/);
   assert.throws(
     () => renderHubUatConfig(raw, { mode: 'deploy', d1DatabaseId: SAMPLE_D1_ID, workosStagingClientId: PROD_WORKOS_CLIENT_ID }),

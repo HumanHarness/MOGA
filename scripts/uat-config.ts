@@ -172,8 +172,8 @@ export function renderHubUatConfig(raw: HubConfig, opts: HubRenderOptions): HubC
     if (!WORKOS_CLIENT_RE.test(clientId)) throw new Error(`WORKOS_STAGING_CLIENT_ID must match client_... (got "${clientId}")`);
     if (clientId === PROD_WORKOS_CLIENT_ID) throw new Error('Refusing to use production WORKOS_CLIENT_ID in UAT');
     vars.WORKOS_CLIENT_ID = clientId;
-  } else if (opts.mode === 'deploy') {
-    throw new Error('WORKOS_STAGING_CLIENT_ID is required for UAT Hub deploy');
+  } else if (opts.mode !== 'dry-run') {
+    throw new Error(`WORKOS_STAGING_CLIENT_ID is required for UAT Hub ${opts.mode}`);
   }
 
   const adminOrg = opts.hubAdminOrg?.trim() ?? '';

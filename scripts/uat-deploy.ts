@@ -121,10 +121,10 @@ async function cmdCheckStale(opts: {
   });
 }
 
-function cmdMigrateHub(dryRun: boolean) {
+function cmdMigrateHub(dryRun: boolean, requireConfig: boolean) {
   const raw = parseJsonc<HubConfig>(fs.readFileSync(HUB_TEMPLATE, 'utf8'));
   const rendered = renderHubUatConfig(raw, {
-    mode: dryRun ? 'dry-run' : 'migrate',
+    mode: dryRun && !requireConfig ? 'dry-run' : 'migrate',
     d1DatabaseId: process.env.MOGA_UAT_D1_DATABASE_ID,
     workosStagingClientId: process.env.WORKOS_STAGING_CLIENT_ID,
     hubAdminOrg: process.env.WORKOS_STAGING_ADMIN_ORG,
@@ -310,6 +310,7 @@ async function main() {
     args: rest,
     options: {
       'dry-run': { type: 'boolean', default: false },
+      'require-config': { type: 'boolean', default: false },
       'skip-studio': { type: 'boolean', default: false },
       'skip-web': { type: 'boolean', default: false },
       'allow-rollback': { type: 'boolean', default: false },
@@ -332,7 +333,7 @@ async function main() {
         allowRollback: !!values['allow-rollback'],
       });
     case 'migrate-hub':
-      return cmdMigrateHub(!!values['dry-run']);
+      return cmdMigrateHub(!!values['dry-run'], !!values['require-config']);
     case 'deploy-hub':
       return cmdDeployHub(!!values['dry-run'], values.sha);
     case 'build-web':
