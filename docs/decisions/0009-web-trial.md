@@ -43,6 +43,14 @@ iframe for stills, looks and exports (`stage-host.ts`, `stage-remote.ts`) and th
 read from OPFS a range at a time (`web/src/node/handles.ts`) instead of held in memory. `?engine=page` runs MOGA in the
 page as before. The phone app's engine page still runs it in its page.
 
+That stage iframe is sandboxed (`sandbox="allow-scripts"`, its page given as `srcdoc`), so its origin is opaque and
+Chrome, with site isolation on as it ships, runs it in a process of its own: a render, a cover or a bake drawing frames
+never holds up the Studio's own thread (measured: a 1 s busy loop in the stage left the page with no gap over 250 ms,
+against 1000 ms in a same-origin iframe). A subdomain would not do this, being the same site. With no origin the stage
+cannot reach the service worker, so the page hands it the document's media as blobs before a load, fetches a still it
+asks for, and the stage sends each picture back as an `ImageBitmap` (`web/src/stage-bridge.ts`). Safari has no
+out-of-process iframes; there the stage still shares the page's thread.
+
 The agent is the `api` engine (`agent/providers.ts`, `agent/api-chat.ts`): one OpenAI-compatible tool-calling loop on
 the person's own key for DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini or any compatible URL. It is the
 same on the desktop (tools from the MCP server) and on the web (tools from the registry in the tab), and is set up in

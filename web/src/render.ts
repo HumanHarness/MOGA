@@ -10,6 +10,7 @@ import type { Crop, Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, type Stage, canvasPng, inlineCode, stagePayload, type Theme } from './stage.ts';
+import { docPayload, type StagePayload } from './stage-doc.ts';
 import { exportVideo } from './export.ts';
 import { mediaStill, probe } from './media.ts';
 
@@ -69,7 +70,7 @@ function oneAtATime<A>(run: () => Promise<A>): Promise<A> {
 const WARM_MS = 5000;
 let warm: Stage | null = null;
 let cool: ReturnType<typeof setTimeout> | undefined;
-async function stillPage(payload: { doc: { meta?: { width?: number; height?: number } }; tokens: unknown }, scale: number): Promise<Stage> {
+async function stillPage(payload: StagePayload, scale: number): Promise<Stage> {
   clearTimeout(cool);
   if (warm) {
     try {
@@ -131,7 +132,7 @@ export class Renderer extends EventEmitter {
   }
   private async docStillsNow(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
     const themed = { ...doc, meta: { ...doc.meta, ...(o.theme ? { theme: o.theme } : {}) } };
-    const p = await stillPage({ doc: inlineCode(themed, this.project.dir), tokens: this.project.tokens() }, 0.5);
+    const p = await stillPage(docPayload(this.project, inlineCode(themed, this.project.dir), this.project.tokens()), 0.5);
     try {
       fs.mkdirSync(o.outDir, { recursive: true });
       const files: Still[] = [];

@@ -26,7 +26,7 @@ function stagePage(): Plugin {
       .replace(/src="(runtime|host)\.ts"/g, 'src="../runtime/$1.ts"')
       .replace(
         '</body>',
-        '    <script type="module" src="../runtime/inspect.ts"></script>\n    <script type="module" src="./src/stage-capture.ts"></script>\n  </body>',
+        '    <script type="module" src="../runtime/inspect.ts"></script>\n    <script type="module" src="./src/stage-capture.ts"></script>\n    <script type="module" src="./src/stage-bridge.ts"></script>\n  </body>',
       )
       .replace('<head>', '<head>\n    <!-- generated from runtime/stage.html by web/vite.config.ts; do not edit -->');
     fs.writeFileSync(path.join(web, 'stage.html'), out);
