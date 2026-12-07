@@ -59,6 +59,10 @@ _Changed 2026-12-06, replacing "the room writes a snapshot to R2 every 200 chang
 
 A copy that loses the room keeps editing; its changes queue in order. On reconnect, however long it was away, it catches up and then sends its queue. Each queued change is applied against the room's document as it is now: a property someone else set since is overwritten by this later change, and a change to an element that no longer exists is dropped. The person sees "N 处修改没能应用" when any were dropped; they stay in this copy's history and can be brought back.
 
+**Nobody is overwritten without knowing it** (`ops/live-over.ts`). When a value this copy changed while away was also set by another copy meanwhile, this copy's change still wins (it comes later), but it says so: its change carries which values it set over newer ones and whose they were (`over`, passed on by the room), and both devices are told once, "离线时改的 N 处覆盖了 Desk 后来改的值" here and "Laptop 离线时的修改覆盖了你后来改的 N 处" there. Each side keeps the value it lost and can put it back with one press (改回对方的 / 改回我的, `live_sync_restore`), which is an edit like any other and syncs. Two copies online that change one value within the same moment are told the same way.
+
+Why not keep the newer value and ask: that would make a copy's edits depend on whether it was online when it made them, and hold changes back until someone answers; a later change winning per property is the rule everywhere else (#room), so it stays, and what is lost is said and recoverable instead.
+
 Why: replaying operations per property needs no merge of files, so there is never the auto-sync conflict that opens two copies side by side.
 
 <a id="reconnect"></a>
