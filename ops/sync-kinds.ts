@@ -80,3 +80,12 @@ export const LIVE_ROOTS = [
   'cover.webp',
   'chats',
 ];
+
+/** What a copy opened from a public link writes from its room: the owner's files, with this computer's mark that it is
+ * a view of the link (`view` in moga.json, cloud-share.ts shareOpen) kept, so it stays read-only through every change. */
+export function keepView<F extends Record<string, unknown>>(have: F, want: F): F {
+  const view = (have['moga.json'] as { view?: unknown } | undefined)?.view;
+  const room = want['moga.json'];
+  if (!view || !room || typeof room !== 'object') return want;
+  return { ...want, 'moga.json': { ...room, view } };
+}
