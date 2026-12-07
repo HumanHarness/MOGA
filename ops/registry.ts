@@ -11,9 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
-import { PACKAGE_OPERATIONS } from './registry/packages.ts';
+import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
-import { PROJECT_OPERATIONS } from './registry/new-project.ts';
+import { PROJECT_OPERATIONS, project_cover } from './registry/new-project.ts';
+import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
 import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
@@ -2894,74 +2895,6 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'show_in_studio',
-    writes: true,
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the element; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch). Nothing in the project changes; an open Studio follows at once.",
-    input: {
-      type: 'object',
-      properties: {
-        composition: S.composition,
-        asset: { type: 'string', description: 'Asset name, instead of composition' },
-        t: { type: 'number', minimum: 0, description: 'Second to go to' },
-        element: { type: 'string', description: 'An element to pick (an element id is the same in every composition nested in it)' },
-        guide: {
-          type: 'string',
-          enum: ['onboarding', 'studio', 'library', 'timeline', 'preview', 'chat', 'comments', 'history', 'exports', 'projects'],
-          description:
-            "Plays a guide instead. onboarding (studio is the same one): six tasks (new composition, Claude Code as the agent, a stretch on the timeline, feedback, a message and its reply, an @-mentioned picture put to use); in each a pointer does it on the real Studio, then the person does it. library, timeline, preview, chat, comments (feedback), history, exports, projects: that panel's own guide, as its tab's ⓘ plays it (the pointer shows each use and says the mouse, touchpad and touch ways; rows the library demo needs are shown for the guide only, never saved).",
-        },
-        task: {
-          type: 'string',
-          enum: [
-            'composition',
-            'agent',
-            'range',
-            'feedback',
-            'chat',
-            'mention',
-            'find',
-            'filter',
-            'pick',
-            'bring',
-            'scrub',
-            'zoom',
-            'brush',
-            'circle',
-            'write',
-            'model',
-            'say',
-            'narrow',
-            'go',
-            'read',
-            'back',
-            'snapshot',
-            'start',
-            'queue',
-            'switch',
-            'new',
-            'move',
-          ],
-          description:
-            'With guide: start at this task. onboarding: composition … mention; library: find, filter, pick, bring; timeline: scrub, zoom, brush; preview: scrub, pick, circle; chat: write, mention, model; comments: say, narrow, go; history: read, back, snapshot; exports: start, queue; projects: switch, new, move.',
-        },
-        auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
-      },
-    },
-    run: (ctx, i) => {
-      if (!i.composition && !i.asset && !i.guide) throw new Error('say what to show: composition, asset or guide');
-      if (i.composition && !ctx.project.list('compositions').includes(i.composition)) throw new Error(`no composition "${i.composition}"`);
-      if (i.asset && !ctx.project.list('assets').includes(i.asset)) throw new Error(`no asset "${i.asset}"`);
-      // the Studio hears this file change on its event stream; out/ is never versioned
-      const show = { ...i, at: new Date().toISOString() };
-      fs.mkdirSync(path.join(ctx.project.dir, 'out'), { recursive: true });
-      fs.writeFileSync(path.join(ctx.project.dir, 'out', 'show.json'), JSON.stringify(show));
-      return show;
-    },
-  },
-  {
     name: 'elements_at',
     fr: 'FR4',
     description:
@@ -3392,6 +3325,7 @@ export const OPERATIONS: Operation[] = [
     },
   },
   ...PROJECT_OPERATIONS,
+  ...PRESENCE_OPERATIONS,
   {
     name: 'import_item',
     fr: 'FR1',
@@ -3874,11 +3808,11 @@ export const ANY_PROJECT = new Set([
   'list_projects',
   'working_projects',
   'open_project',
-  ...PROJECT_OPERATIONS.map((o) => o.name),
+  ...PROJECT_OPERATIONS.filter((o) => o !== project_cover).map((o) => o.name),
   'indexed_folders',
   'index_folder',
-  // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)
-  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name),
+  // what MOGA keeps for the person (usage, the log, analytics, the beta), what it needs on the computer (doctor), and the account
+  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name).concat(ACCOUNT_ANYWHERE),
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
@@ -4048,6 +3982,8 @@ export const registry = {
     return withScope(scope, async () => {
       const t0 = performance.now();
       const mutates = !!OPS[name]?.mutates;
+      // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
+      const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
         const r = await registry.runOp(name, input, ctx);
         // a change is a step a person would look for; a read is kept only in memory, for an export
@@ -4057,6 +3993,8 @@ export const registry = {
       } catch (e) {
         logError(`op.${name}`, e, { ms: Math.round(performance.now() - t0), data: { input } });
         throw e;
+      } finally {
+        ended();
       }
     });
   },

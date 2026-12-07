@@ -148,7 +148,7 @@ test('an organization: made by its owner, paid by the seat, invitations by WorkO
   assert.equal(second.status, 409);
   assert.match(second.body.error, /waiting to be paid for/);
   const paid = await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 3 });
-  assert.deepEqual([paid.quota, paid.state], [150 * 1024 ** 3, 'active'], 'Team: 50 GB a seat, pooled; paid, it opens');
+  assert.deepEqual([paid.quota, paid.state], [300 * 1024 ** 3, 'active'], 'Team: 100 GB a seat, pooled; paid, it opens');
   assert.deepEqual(
     (await ana('/v1/me/orgs')).body.orgs.map((o: any) => [o.name, o.role]),
     [['Studio A', 'owner']],
@@ -179,7 +179,7 @@ test('an organization: made by its owner, paid by the seat, invitations by WorkO
   assert.equal((await bo(`/v1/orgs/${org}/members/user_bo`, { method: 'PUT', body: { role: 'owner' } })).status, 403);
 
   // MOGA gives it more seats
-  assert.equal((await moga(`/v1/admin/orgs/${org}`, { seats: 5 })).quota, 250 * 1024 ** 3);
+  assert.equal((await moga(`/v1/admin/orgs/${org}`, { seats: 5 })).quota, 500 * 1024 ** 3);
 });
 
 test("an organization's projects: its members work on them, its space counts them, a project moves in and out", async () => {

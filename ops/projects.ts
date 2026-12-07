@@ -17,6 +17,9 @@ export type ProjectEntry = {
   missing?: boolean;
   /** Found in this indexed folder, not opened here yet. */ found?: string;
   /** The project package it was opened from (moga.json from). */ from?: { package: string; version: string };
+  /** The indexed folder it is kept in, if any (the Home's folders). */ folder?: string;
+  /** Its cover in each theme, relative to its folder (project_cover makes them). */ cover?: { light?: string; dark?: string };
+  /** How many compositions it has. */ compositions?: number;
 };
 
 export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
@@ -28,7 +31,8 @@ function load(): ProjectEntry[] {
 }
 function save(all: ProjectEntry[]) {
   fs.mkdirSync(home(), { recursive: true });
-  writeFileAtomic(file(), JSON.stringify({ projects: all.map(({ missing: _m, from: _f, ...e }) => e) }, null, 2) + '\n');
+  const kept = all.map(({ missing: _m, from: _f, folder: _d, cover: _c, compositions: _n, ...e }) => e);
+  writeFileAtomic(file(), JSON.stringify({ projects: kept }, null, 2) + '\n');
 }
 /** A project's name, and the project package it was opened from, as its moga.json says. */
 const metaIn = (dir: string): { name: string; from?: ProjectEntry['from'] } => {
@@ -111,7 +115,57 @@ export function listProjects(): ProjectEntry[] {
   const opened = load()
     .map((e) => (fs.existsSync(path.join(e.dir, 'moga.json')) ? { ...e, ...metaIn(e.dir) } : { ...e, missing: true }))
     .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
-  return [...opened, ...foundProjects().filter((f) => !opened.some((o) => o.id === f.id))];
+  const folders = indexedFolders();
+  return [...opened, ...foundProjects().filter((f) => !opened.some((o) => o.id === f.id))].map((e) => (e.missing ? e : { ...e, ...placeOf(e.dir, folders) }));
+}
+
+/** Where the cover of a project is kept, in each theme (project_cover makes it), relative to its folder. */
+export const COVER_FILE = (theme: 'light' | 'dark') => `out/cover/${theme}.png`;
+/** What the Home shows of a project besides its name: the indexed folder it is in, its cover and how many compositions
+ * it has. */
+function placeOf(dir: string, folders: string[]): Pick<ProjectEntry, 'folder' | 'cover' | 'compositions'> {
+  const folder = folders.filter((f) => dir.startsWith(f + path.sep)).sort((a, b) => b.length - a.length)[0];
+  const cover: NonNullable<ProjectEntry['cover']> = {};
+  for (const t of ['light', 'dark'] as const) if (fs.existsSync(path.join(dir, COVER_FILE(t)))) cover[t] = COVER_FILE(t);
+  let compositions = 0;
+  try {
+    compositions = fs.readdirSync(path.join(dir, 'compositions')).filter((f) => f.endsWith('.json')).length;
+  } catch {
+    /* none yet */
+  }
+  return { ...(folder ? { folder } : {}), ...(cover.light || cover.dark ? { cover } : {}), compositions };
+}
+
+/** Moves a project's folder into another folder (one of the indexed folders, or any folder), keeping its name there
+ * (with -2, -3… if taken), and lists it at its new place, opened when it was. Its id follows its folder, so it changes:
+ * the new entry says which it was (`was`). A project already in that folder stays where it is. */
+export function moveProject(id: string, to: string): ProjectEntry & { was: string } {
+  const e = projectById(id);
+  const into = path.resolve(to);
+  if (!fs.existsSync(into) || !fs.statSync(into).isDirectory()) throw new Error(`no folder at ${into}`);
+  if (path.dirname(e.dir) === into) return { ...e, was: id };
+  if (into === e.dir || into.startsWith(e.dir + path.sep)) throw new Error('a project cannot move into its own folder');
+  const base = path.join(into, path.basename(e.dir));
+  let dest = base;
+  for (let n = 2; fs.existsSync(dest); n++) dest = `${base}-${n}`;
+  for (const f of onClosed) f(id, e.dir);
+  try {
+    fs.renameSync(e.dir, dest);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
+    // another disk: copied whole, then the old folder goes
+    fs.cpSync(e.dir, dest, { recursive: true });
+    fs.rmSync(e.dir, { recursive: true, force: true });
+  }
+  const moved = { id: idOf(dest), dir: dest, name: e.name, openedAt: e.openedAt };
+  // kept at its place in the list (or added, for one found in an indexed folder and never opened here)
+  const all = load().filter((x) => x.id !== moved.id);
+  const at = all.findIndex((x) => x.id === id);
+  if (at >= 0) all[at] = moved;
+  else all.push(moved);
+  save(all);
+  for (const f of onMoved) f(e.dir, dest);
+  return { ...moved, ...metaIn(dest), ...placeOf(dest, indexedFolders()), was: id };
 }
 
 /** Copies a project's folder (all but out/, which is made again) to <to>/<its name>, where another computer finds it. */
@@ -202,6 +256,9 @@ export function duplicateProject(id: string, name: string): ProjectEntry {
  * `moga serve` and the web version drop the handler they keep for it, which ends its live updates (their folder
  * watches) and closes its renderer. */
 export const onClosed = new Set<(id: string, dir: string) => void>();
+/** Heard after a project's folder moved (moveProject), with its old and new folder: what MOGA keeps for it by its id in
+ * the MOGA home (its cloud project, its live-sync room) follows it to its new id. */
+export const onMoved = new Set<(from: string, to: string) => void>();
 
 /** Closes a project in this process: whatever serves it lets it go (onClosed). */
 export function closeProject(id: string, dir: string) {

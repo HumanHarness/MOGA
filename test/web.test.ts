@@ -142,14 +142,21 @@ test('what a tab cannot run names real operations, fields and values, and the we
   assert.equal(webRefusal('look', { t: [1, 2] }), undefined);
 });
 
-test("a public link (/s/<token>) is the Studio's own page, kept out of search engines", async () => {
+test("a public link (/s/<token>) is the Studio's own page, its scripts loaded from the root, kept out of search engines", async () => {
   const asked: string[] = [];
   const env = {
-    ASSETS: { fetch: async (r: Request) => (asked.push(new URL(r.url).pathname), new Response('<html>', { headers: { 'content-type': 'text/html' } })) },
+    ASSETS: {
+      fetch: async (r: Request) => (
+        asked.push(new URL(r.url).pathname),
+        new Response('<html><head><script src="nsh-prefetch.1.js"></script></head>', { headers: { 'content-type': 'text/html' } })
+      ),
+    },
   };
   const res = await worker.fetch(new Request('https://app.trymoga.app/s/sh_abcdefghijklmnopqrstuv?c=main'), env as never);
   assert.deepEqual(asked, ['/']);
   assert.equal(res.headers.get('x-robots-tag'), 'noindex');
+  // its relative scripts load from the root, not from /s/: the page starts
+  assert.match(await res.text(), /^<html><head><base href="\/"><script src="nsh-prefetch\.1\.js">/);
   await worker.fetch(new Request('https://app.trymoga.app/s/nope'), env as never);
   assert.deepEqual(asked, ['/', '/s/nope']);
 });

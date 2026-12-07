@@ -2,13 +2,13 @@
 // (全部工程 at the top of the rail); this module moves a window to one, and keeps what a whole project does: go out as
 // one .moga file (saved beside the renders on the desktop, downloaded on the web), come in from one as a new project,
 // or be copied into the first folder indexed in Settings. The control bar's 工程 menu and the start screen offer them.
-import { Picker as Files, Storage } from 'nsh';
+import { Picker as Files, Storage, UrlScheme } from 'nsh';
 import { op, projectId, WEB, type ProjectEntry } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
 import { download, reveal } from './export';
 import { launching, loadProject, switchProject, tell, tellError } from '../store';
-import { linkedCloud, openCloud } from './cloud-link';
+import { finishSignIn, linkedCloud, openCloud, signInAway } from './cloud-link';
 import { linkedShare, openShare } from './public-share';
 import { loadAccount, requireSignIn } from './account';
 import { loadPlugins } from './plugins';
@@ -170,6 +170,22 @@ export async function openLinked(): Promise<boolean> {
   if (!WEB) return false;
   // NSH runs the Studio in a frame of the page: the address is the page's
   const page = (globalThis.top ?? globalThis) as Window;
+  // back from the sign-in page a cloud project's address sent the person to: signed in now, the address as it was
+  let back: { back: string } | null = null;
+  try {
+    back = await finishSignIn(
+      page.location.href,
+      (k) => Storage.getItem(k),
+      (k) => Storage.removeItem(k),
+    );
+  } catch (e) {
+    tellError(tr('account.sign_in_failed', { error: (e as Error).message }), e);
+  }
+  if (back) {
+    // through NSH, which keeps the page's address (features/place.ts reads it from there)
+    await UrlScheme.setUrl(back.back);
+    await loadAccount().catch(() => null);
+  }
   const href = page.location.href;
   const cloud = linkedCloud(href);
   // a reload of a cloud project's address (features/place.ts keeps it there): the copy on this computer the address
@@ -228,6 +244,17 @@ export async function openLinked(): Promise<boolean> {
 export async function openLinkedCloud(id: string): Promise<boolean> {
   const w = here();
   if (!(await loadAccount().catch(() => null))) {
+    // the web version goes to the sign-in page, which brings it back to this address signed in (openLinked)
+    if (WEB) {
+      const page = (globalThis.top ?? globalThis) as Window;
+      try {
+        await signInAway(page, (k, v) => Storage.setItem(k, v));
+        return false;
+      } catch (e) {
+        // the Hub not reached: the sign-in dialog, as before
+        console.warn('signing in away failed', e);
+      }
+    }
     // the start screen stays, with the sign-in over it; signed in, the project opens from there
     requireSignIn(() => void w.run(() => openCloudNow(id).then((ok) => ok && w.run(() => launching.set(false)))));
     return false;

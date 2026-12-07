@@ -74,7 +74,8 @@ export function Chip(props: {
   /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. md: as tall as a field or button
    * beside it (40 px, ui/control.ts), in a row of controls such as the play bar. lg: at least 44 px tall, its ✕ 44 px
    * wide, for a finger (ui/touch.ts). inline: in a line of text (a reply's mentions), no taller than the line, its
-   * label in the label role and a smaller icon, so the line keeps its height. */
+   * label in the label role on one line (a long one ends in …; the hint has it whole) and a smaller icon, so the line keeps
+   * its height. */
   size?: 'inline' | 'sm' | 'md' | 'lg';
   /** What a chip that shows only an icon and a figure (or only an icon: an empty label) says in words: read out, and
    * shown on hover. */
@@ -109,7 +110,7 @@ export function Chip(props: {
       ) : null}
       {props.label ? (
         <Text
-          class={`min-w-0 shrink tabular-nums ${props.size === 'sm' || props.size === 'inline' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
+          class={`min-w-0 shrink tabular-nums ${props.size === 'inline' ? 'truncate' : ''} ${props.size === 'sm' || props.size === 'inline' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
         >
           {props.label}
         </Text>
