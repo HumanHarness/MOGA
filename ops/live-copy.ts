@@ -372,7 +372,7 @@ export class LiveSync {
       this.retry = 0;
       // a copy that has the project says which revision, and catches up from it; a new one gets the whole project. Its
       // id and last number: the answer says whether the change on its way when the socket dropped was applied
-      const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}) };
+      const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}), ...(this.o.fp ? { fp: this.o.fp } : {}) };
       this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy: this.id, seq: this.seq, keys: true, ...has });
     };
     s.onmessage = (e) => {

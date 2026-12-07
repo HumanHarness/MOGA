@@ -42,6 +42,8 @@ export type ToRoom =
       share?: string;
       rev?: number;
       device?: Device;
+      /** this device's fingerprint (ops/device.ts): with the sign-in and the address, how the room counts devices */
+      fp?: string;
       copy?: string;
       seq?: number;
       keys?: boolean;

@@ -401,6 +401,14 @@ type Attachment = {
   id: string;
   who: Who | null;
   device: string | null;
+  /** the device as the plan counts it: its sign-in's session (one per sign-in, so a client cannot say it is another
+   * device), its fingerprint and the network it came from (so one sign-in copied to another machine is another device);
+   * else the device it said (the admin token's) */
+  seat?: string | null;
+  /** the network the socket came from (Cloudflare's CF-Connecting-IP: an IPv4 address, an IPv6 /64) and the fingerprint
+   * its hello said (ops/device.ts) */
+  net?: string;
+  fp?: string;
   copy?: string | null;
   keys?: boolean;
   view?: Viewer;
@@ -410,6 +418,10 @@ type Attachment = {
   /** past the plan's limit: it only views the project and changes nothing, notes included (readOnly) */
   read?: boolean;
 };
+/** The network an address is on, as a seat counts it: an IPv4 address whole, an IPv6 address's /64. */
+export const netOf = (ip: string | null) => (!ip ? undefined : ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip);
+/** The device a socket is as the plan counts it (Attachment.seat). */
+const seatOf = (x: { seat?: string | null; device: string | null }) => x.seat ?? x.device;
 /** How often a joined copy's plan is read again: a downgrade turns away the devices past the new limit. */
 const PLAN_CHECK_MS = 60_000;
 
@@ -517,7 +529,7 @@ export class Room {
     if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
     const [client, server] = new WebSocketPair();
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null, keys: false });
+    server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null, keys: false, net: netOf(req.headers.get('cf-connecting-ip')) });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
@@ -593,6 +605,18 @@ export class Room {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
       // a hello that names no device is a device of its own: together, such copies would edit as one (formal/access)
       a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
+      // the plan counts sign-ins, fingerprints and networks, not the ids copies say: a changed client saying another
+      // device's id is still a device of its own, and so is one sign-in copied to another machine (formal/access)
+      a.fp = typeof m.fp === 'string' ? m.fp.slice(0, 64) : '';
+      a.seat = a.who?.session ? `${a.who.session}|${a.fp}|${a.net ?? ''}` : a.device;
+      // the same sign-in and fingerprint from another network: the device moved (Wi-Fi to cellular), or the sign-in was
+      // copied with its fingerprint; either way the copy there only views from now on, never both editing at once
+      if (a.who?.session)
+        for (const o of this.editing())
+          if (o.ws !== ws && !o.read && o.who?.session === a.who.session && o.fp === a.fp && o.net !== a.net) {
+            const { ws: other, ...x } = o;
+            this.demote(other, x, (await this.limit()) ?? 0);
+          }
       a.keys = m.keys === true;
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
@@ -601,11 +625,7 @@ export class Room {
       const others = this.editing().filter((o) => o.ws !== ws && !o.read);
       // one more device than the plan allows joins as a reader: it sees every change but changes
       // nothing, notes included, so the person reviewing in a browser while their agent edits elsewhere is never shut out
-      a.read = !deviceRoom(
-        others.map((o) => o.device),
-        a.device,
-        limit,
-      );
+      a.read = !deviceRoom(others.map(seatOf), seatOf(a), limit);
       a.joined = Date.now();
       a.checked = Date.now();
       ws.serializeAttachment(a);
@@ -619,9 +639,9 @@ export class Room {
         pastLimit(
           this.editing()
             .filter((o) => !o.read)
-            .map((o) => ({ device: o.device, joined: o.joined ?? 0 })),
+            .map((o) => ({ device: seatOf(o), joined: o.joined ?? 0 })),
           limit,
-        ).has(a.device)
+        ).has(seatOf(a))
       )
         this.demote(ws, a, limit!);
       // and a reader edits again once the plan has room for it (an organization paid again after it was suspended)
@@ -630,8 +650,8 @@ export class Room {
         deviceRoom(
           this.editing()
             .filter((o) => !o.read && o.ws !== ws)
-            .map((o) => o.device),
-          a.device,
+            .map(seatOf),
+          seatOf(a),
           limit,
         )
       ) {
@@ -715,14 +735,7 @@ export class Room {
     const limit = await this.limit();
     for (const r of readers) {
       const others = this.editing().filter((o) => !o.read && o.ws !== r.ws);
-      if (
-        !deviceRoom(
-          others.map((o) => o.device),
-          r.device,
-          limit,
-        )
-      )
-        continue;
+      if (!deviceRoom(others.map(seatOf), seatOf(r), limit)) continue;
       const { ws, ...a } = r;
       ws.serializeAttachment({ ...a, read: false, checked: Date.now() });
       ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
