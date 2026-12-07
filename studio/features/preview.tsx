@@ -703,19 +703,15 @@ export function PreviewPane() {
                 <View class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)">
                   {/* compare mode: the way out, how the two versions are looked at, over the bar they play on, and taking the change back */}
                   <CompareBar start={<ExitCompare />} end={<RevertButton />} />
-                  {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}
-                  <View class="flex-row">
+                  {/* the play bar, a line of its own as wide as the preview, with air under its handle: rows of moments grow it upward */}
+                  <View class="flex-row pb-(--space-2)">
                     <PlayBar d={d()} onDown={takeKeys} badge />
                   </View>
                   {/* an element's tab: the curve of the value picked, right under the track, its time lined up with it (curve-area.tsx) */}
                   <CurveArea />
                   {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
                   heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
-                  <View
-                    class="flex-row flex-wrap items-center gap-(--space-3) pt-(--space-2)"
-                    onLayout={(e) => rowWidth.set(e.bounds.size.width)}
-                    testID="tool-row"
-                  >
+                  <View class="flex-row flex-wrap items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
                     <View class="flex-row items-center gap-(--space-3)" testID="tool-row-start">
                       <IconButton
                         icon={playing() ? 'pause' : 'play'}
