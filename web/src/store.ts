@@ -4,7 +4,7 @@
 // opened from the Marketplace like any project there (its components' builds come with the page: web/vite.config.ts).
 import { Buffer } from 'buffer';
 import fs, { touched, vol } from './node/fs.ts';
-import { backed, backWith, type ByteSource } from './node/handles.ts';
+import { backCold, backed, backWith, type ByteSource, type ColdSource } from './node/handles.ts';
 import { budgetSoon } from './budget.ts';
 import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
@@ -123,6 +123,22 @@ async function readHandle(h: FileSystemFileHandle): Promise<ByteSource | null> {
     return null; // another tab holds it, or this browser cannot: its bytes are read into memory
   }
 }
+/** A baked second of the preview (ops/registry/bake.ts): only ever read by range, asynchronously, as the preview plays
+ * it (serve-baked.ts), so it stays in storage whatever its size, with no handle held open. */
+const BAKED = /\/out\/baked\/[^/]+\.mp4$/;
+const coldReader =
+  (h: FileSystemFileHandle): ColdSource =>
+  async (lo, hi) =>
+    new Uint8Array(await (await h.getFile()).slice(lo, hi + 1).arrayBuffer());
+/** Leaves a baked second's bytes in storage: in memory, an empty stand-in with its size and time. */
+function keepCold(abs: string, size: number, lastModified: number, h: FileSystemFileHandle) {
+  vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
+  vol.writeFileSync(abs, '');
+  const t = new Date(lastModified);
+  vol.utimesSync(abs, t, t);
+  backCold(vol, abs, size, coldReader(h));
+}
+
 /** Leaves a media file's bytes in storage: in memory it is an empty stand-in with the stored file's time. */
 async function keepInStorage(abs: string, file: { size: number; lastModified: number }, h: FileSystemFileHandle): Promise<boolean> {
   if (!canBack() || file.size < IN_STORAGE || !MEDIA.test(abs)) return false;
@@ -195,6 +211,10 @@ async function take(root: FileSystemDirectoryHandle, rel: string, file: File, ha
   // between leaves an empty one: no JSON file is empty, so one is a write that never finished, and is treated as never
   // written
   if (!file.size && rel.endsWith('.json')) return false;
+  if (handle && BAKED.test(`${ROOT}/${rel}`)) {
+    keepCold(`${ROOT}/${rel}`, file.size, file.lastModified, handle);
+    return true;
+  }
   if (handle && (await keepInStorage(`${ROOT}/${rel}`, file, handle))) return true;
   const data = new Uint8Array(await file.arrayBuffer());
   put(`${ROOT}/${rel}`, data);
@@ -342,7 +362,8 @@ async function mirror(): Promise<void> {
         }
         await writeOpfs(root, f.slice(ROOT.length + 1), data);
         // a media file now in storage leaves memory, unless it was written again meanwhile
-        if (!touched.has(f) && data.length >= IN_STORAGE && MEDIA.test(f) && canBack()) {
+        if (!touched.has(f) && BAKED.test(f)) await coldNow(root, f, data.length);
+        else if (!touched.has(f) && data.length >= IN_STORAGE && MEDIA.test(f) && canBack()) {
           await storedNow(root, f, data.length);
           // storage grew: past its budget, the media read least lately go back to the cloud (budget.ts)
           budgetSoon();
@@ -363,6 +384,20 @@ async function mirror(): Promise<void> {
 
 // for checks (test/web-opfs-media.test.ts): the files read from storage now
 (globalThis as { mogaInStorage?: () => string[] }).mogaInStorage = backed;
+
+/** A baked second the mirror just wrote: read from storage by range from now on, its bytes let go from memory. */
+async function coldNow(root: FileSystemDirectoryHandle, abs: string, size: number) {
+  try {
+    const { dir, name } = await dirFor(root, abs.slice(ROOT.length + 1), false);
+    const h = await dir.getFileHandle(name);
+    if ((await h.getFile()).size !== size) return;
+    // written again meanwhile: memory keeps the newer bytes
+    if (touched.has(abs) || !fs.existsSync(abs) || fs.statSync(abs).size !== size) return;
+    backCold(vol, abs, size, coldReader(h));
+  } catch {
+    // stays in memory
+  }
+}
 
 /** A media file the mirror just wrote: read from storage from now on, its bytes let go from memory. */
 async function storedNow(root: FileSystemDirectoryHandle, abs: string, size: number) {

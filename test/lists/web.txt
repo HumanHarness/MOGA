@@ -1,4 +1,5 @@
 # The web Studio check (a real browser): `pnpm test:web`, on GitHub CI. One file per line, kept sorted.
+test/web-bake-cold.test.ts
 test/web-bake.test.ts
 test/web-boot.test.ts
 test/web-opfs-media.test.ts
