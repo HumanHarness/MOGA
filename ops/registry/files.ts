@@ -72,7 +72,7 @@ export const FILE_OPERATIONS: Operation[] = [
     name: 'media_state',
     fr: 'FR1',
     description:
-      'Where media files stand, and whether the preview can show them now: each with path, kind, phase (ready: in the project; coming: still to come from the web it was opened from; downloading: on its way, received of size bytes; failed: its last download failed, with error, and fetch_media tries again; missing: named by an element but not in the project and not coming) and preview (plays: drawn now; waits: drawn once it arrives; none: failed, missing, or a format MOGA does not read). composition or asset: the media it uses (nested compositions and assets included); path: one file; nothing: every file still to come. Read-only.',
+      'Where media files stand, and whether the preview can show them now: each with path, kind, phase (ready: in the project; coming: still to come from the web it was opened from; downloading: on its way, received of size bytes; failed: its last download failed, with error, and fetch_media tries again; elsewhere: its bytes are only on another device, with only {from: that device, why: over-quota (the cloud space was full; need: the bytes short), kept (kept off the cloud) or paused}, and it goes up by itself once it can; missing: named by an element but not in the project, not coming and on no other device) and preview (plays: drawn now; waits: drawn once it arrives; none: failed, elsewhere, missing, or a format MOGA does not read). composition or asset: the media it uses (nested compositions and assets included); path: one file; nothing: every file still to come. Read-only.',
     input: {
       type: 'object',
       properties: {

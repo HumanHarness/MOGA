@@ -29,9 +29,11 @@
 //   DELETE /v1/projects/<id>/cover
 //   (public links to a project, /v1/projects/<id>/share and /v1/shares/<token>: shares.ts)
 //   GET    /v1/me/projects[?space=<org>|all]    your cloud projects, with what you use and may keep    (signed in)
+//   POST   /v1/projects/<id>/reserve { sha256, size }  room for one file of its live-synced room before its first
+//                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 import { dayOf, RISING_FLOOR } from './listing.ts';
-import { chunkSizes, exportScopes, link, reads, spaceUsed, unlink } from './space.ts';
+import { chunkSizes, exportScopes, holds, link, reads, reserve, spaceUsed, unlink } from './space.ts';
 import { ORG_ID } from './orgs.ts';
 import { mb, quotaOf } from './plans.ts';
 
@@ -164,11 +166,12 @@ async function missing(env: Env, req: Request): Promise<Response> {
 async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise<Response> {
   // a chunk is not anyone's until a save, a room or a package uses it: refused only when every space this person
   // may fill is full (their own first, then their organizations')
+  // a chunk a space already holds (a reservation's, sync.md#media-quota) has its room: taken when it was reserved
   let room = false;
   let quota: number | null = null;
   for (const space of [who.id, ...Object.keys(who.orgs ?? {})]) {
     quota = await quotaOf(env, space === who.id ? who : { id: space, admin: false });
-    if (quota === null || (await spaceUsed(env, space)) < quota) {
+    if (quota === null || (await holds(env, space, hash)) || (await spaceUsed(env, space)) < quota) {
       room = true;
       break;
     }
@@ -182,7 +185,12 @@ async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise
   const got = 'sha256-' + [...digest].map((x) => x.toString(16).padStart(2, '0')).join('');
   if (got !== hash) return fail(400, `the chunk is ${got}, not ${hash}`);
   await env.BLOBS.put(`chunks/${hash.slice(7)}`, bytes, { httpMetadata: { contentType: 'application/octet-stream' } });
-  await env.DB.prepare(`INSERT INTO chunks (hash, size, created_at) VALUES (?, ?, ?) ON CONFLICT (hash) DO NOTHING`).bind(hash, bytes.length, now()).run();
+  // a reserved chunk already has its row (size 0, counted by its space): it gets its size now
+  await env.DB.prepare(
+    `INSERT INTO chunks (hash, size, created_at) VALUES (?, ?, ?) ON CONFLICT (hash) DO UPDATE SET size = excluded.size WHERE chunks.size = 0`,
+  )
+    .bind(hash, bytes.length, now())
+    .run();
   return json({ hash, size: bytes.length }, 201, 'no-store');
 }
 
@@ -514,6 +522,30 @@ async function setCover(env: Env, req: Request, u: URL, p: Row, clear: boolean):
 }
 
 /** Answers a request about whole projects, or null when it is about something else. */
+/** Takes room in the project's space for one file of its room before its first chunk is sent (sync.md#media-quota):
+ * its chunks' sizes, less those the space holds already, count from now; refused at once when they do not fit. The
+ * reservation is let go when the room links the file, or a day after its last chunk. */
+async function reserveUpload(env: Env, req: Request, p: Row): Promise<Response> {
+  const b = (await req.json().catch(() => null)) as { sha256?: unknown; size?: unknown; chunks?: unknown } | null;
+  const size = Number(b?.size);
+  const chunks = Array.isArray(b?.chunks) ? b.chunks.map(String) : [];
+  if (typeof b?.sha256 !== 'string' || !HASH.test(b.sha256) || !Number.isSafeInteger(size) || size < 0) return fail(400, 'sha256 and size of the file');
+  if (chunks.length !== Math.ceil(size / CHUNK) || !chunks.every((c) => HASH.test(c))) return fail(400, "chunks: the file's chunk hashes, in order");
+  const items = chunks.map((hash, i) => ({ hash, size: i < chunks.length - 1 ? CHUNK : size - CHUNK * (chunks.length - 1) }));
+  const owner = String(p.owner);
+  const quota = await quotaOf(env, owner === 'moga' ? { id: owner, admin: true } : { id: owner, admin: false });
+  const r = await reserve(env, owner, `u:${p.id}:${b.sha256}`, items, quota);
+  if (!r.ok) {
+    const need = r.used + r.adds - (quota ?? 0);
+    return json(
+      { error: `the cloud space is full: ${mb(r.adds)} more does not fit in ${mb(quota ?? 0)}`, full: true, used: r.used, quota, need },
+      413,
+      'no-store',
+    );
+  }
+  return json({ ok: true, used: r.used, quota, adds: r.adds }, 200, 'no-store');
+}
+
 export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Promise<Response | null> {
   const path = u.pathname;
   const m = req.method;
@@ -543,7 +575,7 @@ export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Pr
     }
     return fail(405, 'method not allowed');
   }
-  const r = /^\/v1\/projects\/([^/]+)(?:\/(snapshots|publish|unpublish|cover|move)(?:\/([^/]+))?)?$/.exec(path);
+  const r = /^\/v1\/projects\/([^/]+)(?:\/(snapshots|publish|unpublish|cover|move|reserve)(?:\/([^/]+))?)?$/.exec(path);
   if (!r) return path.startsWith('/v1/projects/') ? fail(404, 'not found') : null;
   const [, id, action, sid] = r;
   if (m === 'GET' && !action) {
@@ -560,6 +592,7 @@ export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Pr
   if (m === 'DELETE' && !action) return remove(env, ctx, p);
   if (m === 'POST' && action === 'move' && !sid) return move(env, req, u, who, p);
   if (m === 'POST' && action === 'snapshots' && !sid) return save(env, ctx, req, u, who, p);
+  if (m === 'POST' && action === 'reserve' && !sid) return reserveUpload(env, req, p);
   // a project goes public as a package now (kind project): one library, docs/decisions/hub.md#project-packages
   if (m === 'POST' && action === 'publish' && !sid)
     return fail(410, 'publish the project to the Marketplace as a project package (hub_publish { whole_project: true }); public projects moved there');

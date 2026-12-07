@@ -100,6 +100,7 @@ test/m3e-shape.test.ts
 test/market-preview.test.ts
 test/mcp.test.ts
 test/media-later.test.ts
+test/media-machine.test.ts
 test/media-packages.test.ts
 test/media-state.test.ts
 test/migrate.test.ts
