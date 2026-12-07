@@ -1,7 +1,7 @@
 // Auto sync in the Studio (ops/cloud-sync.ts does the syncing, in MOGA): Settings › 账号's switch, the open project's
 // last sync there and in the control bar (a turning ring while one runs), and a notice in each project window when
-// another computer's save and this one's changes meet. Live sync (ops/live-sync.ts) has its two switches beside it, this
-// project and every project, and the control bar says where the project's room stands once it is on.
+// another computer's save and this one's changes meet. Every cloud project is live-synced (ops/live-sync.ts), with no
+// switch; the control bar says where the project's room stands.
 import type { Job } from './imports';
 import { signal, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';

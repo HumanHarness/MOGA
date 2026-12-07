@@ -151,6 +151,7 @@ export async function shareOpen(link: string, o: Progress & { name?: string } = 
     ...(s.publisher ? { publisher: s.publisher.name } : {}),
     include: s.include,
     allow_copy: s.allow_copy,
+    size: total + Object.values(s.files).reduce<number>((n, v) => n + (isBytes(v) ? 0 : (typeof v === 'string' ? v : JSON.stringify(v)).length), 0),
     opened: new Date().toISOString(),
   };
   setConfig(dir, { view });

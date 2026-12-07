@@ -67,6 +67,7 @@ import { MissingDialog } from './features/missing';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { AskFirst } from './ui/ask';
 import { FeedbackShareDialog } from './features/feedback-share';
+import { CopySharedDialog, PublicShareDialog, ViewBanner } from './features/public-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
 import { PublishDialog } from './features/publish';
@@ -83,7 +84,7 @@ import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
-import { openLinked } from './features/projects';
+import { goTo, openLinked, openShared } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
@@ -484,16 +485,20 @@ function App() {
           else={
             <>
               <Rail />
-              <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
-                {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
-                {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
-                {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
-                <KeptPreview />
-                {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
+              <View class="flex-1 gap-(--panel-gap)">
+                {/* a project opened from a public link: whose it is, what it shows, and a copy of one's own (public-share.tsx) */}
+                <ViewBanner onRefresh={(t) => void openShared(t)} />
+                <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
+                  {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
+                  {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
+                  {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
+                  <KeptPreview />
+                  {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
                     screen it is the start screen's own: features/home-settings.tsx) */}
-                <If when={settingsOpen() && !launching()}>
-                  <SettingsScreen />
-                </If>
+                  <If when={settingsOpen() && !launching()}>
+                    <SettingsScreen />
+                  </If>
+                </View>
               </View>
             </>
           }
@@ -526,6 +531,8 @@ function App() {
         <MissingDialog />
         <AnalyticsDialog />
         <FeedbackShareDialog />
+        <PublicShareDialog />
+        <CopySharedDialog onCopied={(p) => void goTo(p.id)} />
         <LayoutDialog />
         <AccountDialogs />
         <PublishDialog />

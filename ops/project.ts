@@ -55,6 +55,8 @@ export type ShareView = {
   publisher?: string;
   include: string[];
   allow_copy: boolean;
+  /** The bytes a copy takes: what the link showed when it was opened. */
+  size: number;
   opened: string;
 };
 
