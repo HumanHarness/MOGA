@@ -311,3 +311,78 @@ test('a reference video plays in its own <video>: Play runs it and says its time
   await page.waitForFunction(() => ((window as any).heard as { type: string }[]).some((a) => a.type === 'ended'), null, { timeout: 5000 });
   await page.close();
 });
+
+test('a clip the page cannot decode plays from its proxy, and every frame painted is the frame its still shows', async () => {
+  const { makeProxy } = await import('../ops/proxy.ts');
+  // the same numbered frames, as ProRes: no WebCodecs decoder, so without a proxy the layer keeps to stills
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    `nullsrc=size=320x180:rate=24:duration=3,format=yuv444p,geq=lum='if(lt(X,W/2),16+mod(N,14)*16,16+floor(N/14)*16)':cb=128:cr=128`,
+    '-c:v',
+    'prores_ks',
+    path.join(dir, 'media', 'master.mov'),
+  ]);
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'master.json'),
+    JSON.stringify({
+      version: 1,
+      meta: { width: 320, height: 180, fps: FPS, theme: 'dark' },
+      scenes: [
+        {
+          id: 'one',
+          start: 0,
+          end: 2,
+          layers: [{ id: 'clip', type: 'video', props: { src: '/media/master.mov', in: 0.4, start: 0.1, x: 160, y: 90, w: 320, h: 180 } }],
+        },
+      ],
+    }),
+  );
+  assert.ok(await makeProxy(dir, 'media/master.mov'));
+  const still = (n: number) => {
+    const px = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-i',
+      footageFrame(dir, 'media/master.mov', FPS, n),
+      '-vf',
+      'scale=2:1:flags=area,format=gray',
+      '-f',
+      'rawvideo',
+      '-',
+    ]);
+    return code(px[0], px[1]);
+  };
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  const asked: string[] = [];
+  page.on('request', (r) => r.url().includes('/footage?') && asked.push(r.url()));
+  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any`);
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'load', composition: 'master' }), '*'));
+  await page.waitForFunction(() => typeof window.TOTAL === 'number');
+  const seen = await page.evaluate(async () => {
+    const out: { n: number; painted: boolean; left: number; right: number }[] = [];
+    document.addEventListener('moga:frame', (e) => {
+      const d = (e as CustomEvent).detail as { n: number; painted: boolean };
+      const cv = (e.target as HTMLElement).querySelector('canvas')!;
+      const copy = document.createElement('canvas');
+      [copy.width, copy.height] = [cv.width, cv.height];
+      copy.getContext('2d')!.drawImage(cv, 0, 0);
+      const at = (x: number) => copy.getContext('2d')!.getImageData(x, cv.height >> 1, 1, 1).data[0];
+      out.push({ n: d.n, painted: d.painted, left: at(cv.width >> 2), right: at((3 * cv.width) >> 2) });
+    });
+    await new Promise<void>((done) => window.MOGA.play(0, (t) => t === null && done()));
+    return out;
+  });
+  const painted = seen.filter((s) => s.painted);
+  assert.ok(painted.length > 40, `${painted.length} frames painted while playing`);
+  for (const s of painted) assert.equal(code(s.left, s.right), still(s.n), `clip frame ${s.n}`);
+  assert.ok(
+    asked.some((u) => u.includes('bytes') && u.includes('proxy')),
+    'played from the proxy',
+  );
+  await page.close();
+});
