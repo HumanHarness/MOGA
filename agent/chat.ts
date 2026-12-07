@@ -361,7 +361,7 @@ export class Chats {
             .readdirSync(dir)
             .filter((n) => fs.existsSync(path.join(dir, n, 'SKILL.md')))
             .map((n) => {
-              const raw = fs.readFileSync(path.join(dir, n, 'SKILL.md'), 'utf8');
+              const raw = fs.readFileSync(path.join(dir, n, 'SKILL.md'), 'utf8').replaceAll('{skill_dir}', path.join(dir, n)); // its own folder, for its scripts
               const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
               const head = (m ? YAML.parse(m[1]) : {}) as { name?: string; description?: string; kind?: string };
               const s: Skill = { name: head.name || n, description: head.description || '', body: (m ? m[2] : raw).trim(), source };
