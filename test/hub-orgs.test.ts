@@ -34,7 +34,12 @@ const workos = http.createServer(async (req, res) => {
   }
   const org = /^\/organizations\/(org_\w+)$/.exec(u.pathname);
   if (org && req.method === 'PUT') return send({ ...orgs.get(org[1]!), name: b.name });
-  if (org && req.method === 'DELETE') return (orgs.delete(org[1]!), res.writeHead(202).end());
+  // WorkOS answers a delete with 202 and a plain-text body, not JSON (E-C280); one already gone with 404
+  if (org && req.method === 'DELETE') {
+    if (!orgs.has(org[1]!)) return send({ message: 'Organization not found' }, 404);
+    orgs.delete(org[1]!);
+    return res.writeHead(202, { 'content-type': 'text/plain' }).end('Accepted');
+  }
   if (u.pathname === '/user_management/organization_memberships' && req.method === 'POST') {
     const m = { id: `om_${++n}`, user_id: b.user_id, organization_id: b.organization_id, status: 'active' };
     memberships.push(m);
@@ -44,11 +49,10 @@ const workos = http.createServer(async (req, res) => {
     return send({ data: memberships.filter((m) => m.user_id === u.searchParams.get('user_id') && orgs.has(m.organization_id)) });
   const om = /^\/user_management\/organization_memberships\/(om_\w+)$/.exec(u.pathname);
   if (om && req.method === 'DELETE') {
-    memberships.splice(
-      memberships.findIndex((m) => m.id === om[1]),
-      1,
-    );
-    return res.writeHead(202).end();
+    const at = memberships.findIndex((m) => m.id === om[1]);
+    if (at < 0) return send({ message: 'Organization membership not found' }, 404);
+    memberships.splice(at, 1);
+    return res.writeHead(202, { 'content-type': 'text/plain' }).end('Accepted');
   }
   if (u.pathname === '/user_management/invitations' && req.method === 'POST') {
     const i = { id: `inv_${++n}`, email: b.email, organization_id: b.organization_id, state: 'pending' };
@@ -216,6 +220,19 @@ test('leaving, removing, and deleting an organization once it owns nothing', asy
   for (const x of projects) await ana(`/v1/projects/${x.id}`, { method: 'DELETE' });
   assert.deepEqual((await ana(`/v1/orgs/${org}`, { method: 'DELETE' })).body, { id: org, deleted: true });
   assert.deepEqual((await ana('/v1/me/orgs')).body.orgs, []);
+});
+
+test('deleting an organization WorkOS already deleted (a try that failed half way) finishes the job', async () => {
+  const made = (await ana('/v1/orgs', { body: { name: 'Half gone' } })).body;
+  await moga(`/v1/admin/plans/${made.id}`, { plan: 'team', seats: 2 });
+  await ana(`/v1/orgs/${made.id}/invitations`, { body: { email: 'cy@example.com' } });
+  // an earlier try deleted it at WorkOS, memberships and all, and failed before the Hub marked it deleted
+  orgs.delete(made.id);
+  for (let i = memberships.length - 1; i >= 0; i--) if (memberships[i]!.organization_id === made.id) memberships.splice(i, 1);
+  assert.deepEqual((await ana(`/v1/orgs/${made.id}`, { method: 'DELETE' })).body, { id: made.id, deleted: true });
+  assert.deepEqual((await ana('/v1/me/orgs')).body.orgs, []);
+  assert.equal(invitations.find((i) => i.organization_id === made.id)?.state, 'revoked', 'its open invitations are taken back');
+  assert.equal((await ana(`/v1/orgs/${made.id}`)).status, 404);
 });
 
 test('the operations: an organization made, a project saved into it and moved out, as the Studio and agents ask', async () => {
