@@ -1,5 +1,6 @@
-// Waffo Pancake Test Mode checkout on MOGA Hub (hub/billing.ts, docs/decisions/hub.md#billing-test), as this computer
-// calls it. Test-only: the Hub refuses unless WAFFO_TEST_MODE is enabled on the server.
+// Waffo Pancake checkout on MOGA Hub, as this computer calls it: the live subscription (hub/billing-live.ts,
+// docs/decisions/hub.md#billing-live), open once the Hub opens sales, and Test Mode (hub/billing.ts, #billing-test),
+// which the Hub refuses unless WAFFO_TEST_MODE is enabled on the server.
 import { authed, call, token } from './hub.ts';
 
 export type TestCheckoutPlan = 'plus' | 'pro' | 'studio';
@@ -29,7 +30,7 @@ const look = (o: Look) => ({
   ...(o.language ? { language: o.language } : {}),
 });
 const post = <T>(p: string, body: unknown) => {
-  if (!token()) throw new Error('test checkout needs an account: sign in first (hub_sign_in)');
+  if (!token()) throw new Error('checkout needs an account: sign in first (hub_sign_in)');
   return call<T>(p, { method: 'POST', headers: { ...authed(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
 };
 
@@ -48,3 +49,24 @@ export const testCancel = () => post<{ ok: true; canceling: true; until: string 
 
 /** A link into the payment portal (card, receipts, a cancellation taken back). */
 export const testPortal = () => post<{ portal_url: string }>('/v1/billing/test/portal', {});
+
+export type CheckoutResult = {
+  mode: 'live';
+  plan: TestCheckoutPlan;
+  interval: TestCheckoutInterval;
+  currency: 'USD';
+  amount: number;
+  checkout_id: string;
+  checkout_url: string;
+  expires_at: string | null;
+};
+
+/** Starts a checkout for the signed-in person's own subscription: what they pay for is their plan once it is paid. */
+export const checkout = (o: { plan: TestCheckoutPlan; interval: TestCheckoutInterval } & Look) =>
+  post<CheckoutResult>('/v1/billing/checkout', { plan: o.plan, interval: o.interval, ...look(o) });
+
+/** Stops their subscription renewing; it lasts until its paid period ends. */
+export const cancelPlan = () => post<{ ok: true; canceling: true; until: string | null }>('/v1/billing/cancel', {});
+
+/** A link into the payment portal (card, receipts, invoices). */
+export const billingPortal = () => post<{ portal_url: string }>('/v1/billing/portal', {});

@@ -1,5 +1,6 @@
 // A person's feedback is marked handled and taken back from the card its icon on the play bar opens over the frame
-// (a mark is a note too; here in the chip it shares with a comment); it stays on the bar, quiet once handled.
+// (a mark is a note too; here in the chip it shares with a comment). Handled, it stays on the bar as the open island
+// while its card is open, and leaves the bar once the card closes (反馈与历史 keeps it).
 // nsh test --target web test/feedback-settle.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { said } from './said';
@@ -29,10 +30,20 @@ for (const colorScheme of ['light', 'dark'] as const)
     }
     await app.press('id:resolve-note');
     await app.waitFor('id:reopen-note', { timeout: 5000 });
-    expect(await said(app, TEXT)).toBe(`id:tick-cluster-list >> label:${TEXT}`);
-    await app.keyboard.press('Escape');
+    // the one open: its island, out of the chip it shared
+    await app.waitFor(`id:playbar-ticks >> id:tick-island-words`, { timeout: 3000 });
+    expect(app.shows(`id:playbar-ticks >> label:${TEXT}`)).toBe(true);
     await app.screenshot(out(`feedback-settled-${colorScheme}`));
     await app.press('id:reopen-note');
     await app.waitFor('id:resolve-note', { timeout: 5000 });
     await app.screenshot(out(`feedback-settle-card-${colorScheme}`));
+    if (colorScheme === 'light') return; // light runs first and leaves it open; the dark run leaves it handled
+    // handled and closed: off the bar
+    await app.press('id:resolve-note');
+    await app.waitFor('id:reopen-note', { timeout: 5000 });
+    await app.press('id:said-close');
+    await app.waitUntil(() => !app.shows('id:said-card'), { timeout: 3000 });
+    await app.waitUntil(() => !app.shows(`id:playbar-ticks >> label:${TEXT}`), { timeout: 3000 });
+    await app.wait(300);
+    expect(await said(app, TEXT, 600).catch(() => null)).toBe(null);
   }, 90000);

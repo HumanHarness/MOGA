@@ -1,0 +1,55 @@
+# The Studio's words for a project's cover, the picture its card on the Home shows: picking it by hand (a composition,
+# the preview's frame, a picture or a video) and going back to the default, in every language the Studio speaks. Keys
+# name what a text is for; edit every language together.
+_version: 2
+
+cover.set:
+  en: 'Set as cover'
+  zh: '设为封面'
+  zh-Hant: '設為封面'
+  ja: 'カバーに設定'
+  ko: '커버로 설정'
+  es: 'Usar como portada'
+  de: 'Als Titelbild festlegen'
+  fr: 'Définir comme couverture'
+  pt: 'Definir como capa'
+cover.set_frame:
+  en: 'Set this frame as cover'
+  zh: '把这一帧设为封面'
+  zh-Hant: '把這一格設為封面'
+  ja: 'このフレームをカバーに設定'
+  ko: '이 프레임을 커버로 설정'
+  es: 'Usar este fotograma como portada'
+  de: 'Dieses Bild als Titelbild festlegen'
+  fr: 'Définir cette image comme couverture'
+  pt: 'Definir este quadro como capa'
+cover.reset:
+  en: 'Restore default cover'
+  zh: '恢复默认封面'
+  zh-Hant: '恢復預設封面'
+  ja: 'デフォルトのカバーに戻す'
+  ko: '기본 커버로 되돌리기'
+  es: 'Restaurar la portada predeterminada'
+  de: 'Standard-Titelbild wiederherstellen'
+  fr: 'Rétablir la couverture par défaut'
+  pt: 'Restaurar a capa padrão'
+cover.done:
+  en: 'Cover set: %{name}'
+  zh: '已设为封面：%{name}'
+  zh-Hant: '已設為封面：%{name}'
+  ja: 'カバーに設定しました：%{name}'
+  ko: '커버로 설정했습니다: %{name}'
+  es: 'Portada: %{name}'
+  de: 'Titelbild festgelegt: %{name}'
+  fr: 'Couverture définie : %{name}'
+  pt: 'Capa definida: %{name}'
+cover.reset_done:
+  en: 'The cover is the default again'
+  zh: '已恢复默认封面'
+  zh-Hant: '已恢復預設封面'
+  ja: 'デフォルトのカバーに戻しました'
+  ko: '기본 커버로 되돌렸습니다'
+  es: 'Se restauró la portada predeterminada'
+  de: 'Standard-Titelbild wiederhergestellt'
+  fr: 'Couverture par défaut rétablie'
+  pt: 'Capa padrão restaurada'

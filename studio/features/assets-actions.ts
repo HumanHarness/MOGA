@@ -16,11 +16,12 @@ import type { Gone } from './tabs-gone';
 import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
-import { allFolders, moveRows, pickedRows } from './assets-folders';
+import { allFolders, askRenameFolder, enter, moveFolder, moveRows, pickedRows, removeFolder } from './assets-folders';
 import { browse, importing, keyOf, picked, type Row } from './assets-library';
 import { tagging, taggable } from './assets-tags';
 import { importTokens } from './assets-tokens';
 import { openExport } from './export';
+import { coverEntry } from './project-cover';
 import { importFromProject } from './imports';
 import { exportVia, outOf } from './library-export';
 import { kindOf, openTokens } from './tokens';
@@ -143,6 +144,9 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     if (lost.from) out.push({ label: tr('missing.refetch'), icon: 'download', onSelect: () => void refetch(lost), testID: `menu-refetch-${r.name}` });
   }
   if (!many && opens(r) && !r.missing) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
+  // the project's cover: a composition's frame, or a picture or a video kept with it
+  if (!many && !r.missing && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
+    out.push(coverEntry(r.kind === 'composition' ? { composition: r.name } : { media: r.name }, r.title, `menu-cover-${r.kind}-${r.name}`));
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
     out.push({
@@ -257,13 +261,43 @@ export function publishEntry(rows: Row[]): MenuEntry | null {
     testID: `menu-publish-${r.kind}-${r.name}`,
   };
 }
-export const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
-  {
-    label: tr('account.publish_folder_menu'),
-    icon: 'cloud-upload',
-    onSelect: () => void startPublishFolder(f.path, f.name),
-  },
-];
+/** A folder's right-click menu: open, rename, move it into another, publish it as a bundle, and remove it (what it
+ * holds moves up a level, nothing is deleted). */
+export const folderMenu = (f: { path: string; name: string }) => (): MenuEntries => {
+  const parent = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
+  // not into itself or a folder inside it, and not where it already is
+  const into = allFolders().filter((x) => x !== f.path && !x.startsWith(`${f.path}/`) && x !== parent);
+  return [
+    { label: tr('library.folder_open'), icon: 'folder-open', onSelect: () => enter(f.path), testID: `menu-open-folder-${f.path}` },
+    { label: tr('menu.library.rename'), icon: 'pencil-line', onSelect: () => void askRenameFolder(f), testID: `menu-rename-folder-${f.path}` },
+    (parent || into.length > 0) && {
+      label: tr('menu.library.move'),
+      icon: 'folder-input',
+      submenu: [
+        ...(parent ? [{ label: tr('library.top'), icon: 'house' as const, onSelect: () => void moveFolder(f.path, '') }] : []),
+        ...into.map((x) => ({ label: x, icon: 'folder' as const, onSelect: () => void moveFolder(f.path, x) })),
+      ],
+      testID: `menu-move-folder-${f.path}`,
+    },
+    { type: 'separator' },
+    {
+      label: tr('account.publish_folder_menu'),
+      icon: 'cloud-upload',
+      onSelect: () => void startPublishFolder(f.path, f.name),
+    },
+    { type: 'separator' },
+    {
+      label: tr('menu.library.delete_folder'),
+      icon: 'trash',
+      destructive: true,
+      onSelect: afterYes(
+        { title: tr('menu.library.delete_folder_ask', { name: f.name }), body: tr('menu.library.delete_folder_body'), action: tr('menu.delete') },
+        () => void removeFolder(f),
+      ),
+      testID: `menu-delete-folder-${f.path}`,
+    },
+  ];
+};
 export function citeAll(rows: Row[]) {
   rows.forEach((r) => cite(r, true));
   said(

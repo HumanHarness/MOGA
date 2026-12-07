@@ -21,6 +21,8 @@ type Index = {
   height: number;
   samples: { o: number; s: number; k: boolean; t: number }[];
   frames: number[];
+  /** from the clip's proxy: its bytes are asked for with &proxy */
+  proxy?: true;
 };
 
 /** Frames decoded ahead of the one on screen: 8, or fewer where 8 would hold more than BUDGET bytes of picture. */
@@ -62,7 +64,9 @@ export class Footage {
   static async open(src: string, fps: number): Promise<Footage | null> {
     if (typeof VideoDecoder === 'undefined' || !SERVED) return null;
     const q = 'src=' + encodeURIComponent(src) + '&fps=' + fps;
-    const ix = (await fetch('../footage?' + q + '&index').then((r) => (r.ok ? r.json() : null))) as Index | null;
+    // a heavy clip plays from its proxy when it has one (ops/proxy.ts); stage.html?proxy=off plays the clip itself
+    const proxy = new URLSearchParams(location.search).get('proxy') === 'off' ? '' : '&proxy';
+    const ix = (await fetch('../footage?' + q + proxy + '&index').then((r) => (r.ok ? r.json() : null))) as Index | null;
     if (!ix) return null;
     const config = {
       codec: ix.codec,
@@ -73,7 +77,7 @@ export class Footage {
     const any = new URLSearchParams(location.search).get('decode') === 'any';
     const want: VideoDecoderConfig = any ? config : { ...config, hardwareAcceleration: 'prefer-hardware' };
     if (!(await VideoDecoder.isConfigSupported(want).catch(() => ({ supported: false }))).supported) return null;
-    return new Footage(ix, '../footage?' + q + '&bytes', want);
+    return new Footage(ix, '../footage?' + q + (ix.proxy ? '&proxy' : '') + '&bytes', want);
   }
 
   private constructor(ix: Index, url: string, config: VideoDecoderConfig) {

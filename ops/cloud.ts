@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, idOf, onMoved, openProject, viewIn, type ProjectEntry } from './projects.ts';
+import { COVER_FILE, home, idOf, onMoved, openProject, viewIn, type ProjectEntry } from './projects.ts';
 import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
 import { addLater, comesLater } from './media-later.ts';
 import { download, downloadGroup, type Download } from './download.ts';
@@ -68,6 +68,8 @@ type State = {
   baseFiles: Record<string, string>;
   cache: Record<string, Cached>;
   sync?: SyncReport;
+  /** The SHA-256 of the cover last sent to the cloud project (sendCover). */
+  coverSha?: string;
 };
 
 const stateFile = (dir: string) => path.join(home(), 'cloud', `${idOf(dir)}.json`);
@@ -305,7 +307,30 @@ export async function cloudSave(dir: string, name: string, o: Progress & { force
   s.base = r.snapshot;
   s.baseFiles = Object.fromEntries(Object.entries(manifest.files).map(([p, f]) => [p, f.sha256]));
   saveState(s);
+  // its card's picture goes with it; a cover that does not go stays for the next save
+  await sendCover(d).catch(() => false);
   return { ...r, outside };
+}
+
+/** The most the Hub keeps of a cover (hub/projects.ts setCover). */
+const MAX_COVER = 2 * 1024 * 1024;
+
+/** Sends the folder's cover (project_cover's light picture) to its cloud project, the picture its card shows on the
+ * Home and the Hub, when it changed since it was last sent. Nothing when the folder is not in the cloud, no one is
+ * signed in, or it has no cover yet. Whether it sent one. */
+export async function sendCover(dir: string): Promise<boolean> {
+  const d = path.resolve(dir);
+  const s = loadState(d);
+  const file = path.join(d, COVER_FILE('light'));
+  if (!s || s.hub !== hubUrl() || !token() || !fs.existsSync(file)) return false;
+  const bytes = fs.readFileSync(file);
+  const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+  if (s.coverSha === sha || bytes.length > MAX_COVER) return false;
+  const r = await raw(`/v1/projects/${s.project}/cover`, { method: 'POST', body: bytes, headers: { 'content-type': 'image/png' } });
+  if (r.status !== 200) throw new Error(r.body?.error ?? `sending the cover failed (${r.status})`);
+  const now = loadState(d);
+  if (now?.project === s.project) saveState({ ...now, coverSha: sha });
+  return true;
 }
 
 async function commit(project: string, manifest: Manifest, entries: Entry[], o: Progress & { base?: string | null; force?: boolean }) {
@@ -344,7 +369,9 @@ export async function cloudProjects(space?: string): Promise<{ projects: (OwnCar
   try {
     for (const f of fs.readdirSync(path.join(home(), 'cloud'))) {
       const s = JSON.parse(fs.readFileSync(path.join(home(), 'cloud', f), 'utf8')) as State;
-      if (s.hub === hubUrl() && fs.existsSync(path.join(s.dir, 'moga.json'))) here.set(s.project, s.dir);
+      // only the folder's own binding: a stale one for the same folder (left by a path that changed) would open this
+      // cloud project in a folder now bound to another (bindingOf reads the same file)
+      if (s.hub === hubUrl() && path.join(home(), 'cloud', f) === stateFile(s.dir) && fs.existsSync(path.join(s.dir, 'moga.json'))) here.set(s.project, s.dir);
     }
   } catch {
     // nothing bound yet

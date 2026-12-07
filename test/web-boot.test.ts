@@ -695,3 +695,62 @@ test("the preview's media go to the stage's frame once, as files: a load carries
   assert.equal(r.loaded.type, 'loaded', r.loaded.message);
   assert.deepEqual(errors, []);
 });
+
+test(
+  'MOGA runs in a worker of the tab, and a render with sound goes through: the page draws the frames and mixes the sound',
+  { timeout: 120_000 },
+  async () => {
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(base);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    assert.ok(
+      page.workers().some((w) => /engine-worker/.test(w.url())),
+      `workers: ${page
+        .workers()
+        .map((w) => w.url())
+        .join(', ')}`,
+    );
+    const r = await page.evaluate(async () => {
+      const op = async (name: string, input: unknown) =>
+        (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+      // a second of a 440 Hz tone, as a 16-bit mono WAV
+      const rate = 8000,
+        n = rate;
+      const wav = new DataView(new ArrayBuffer(44 + n * 2));
+      const text = (at: number, s: string) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+      text(0, 'RIFF');
+      wav.setUint32(4, 36 + n * 2, true);
+      text(8, 'WAVEfmt ');
+      wav.setUint32(16, 16, true);
+      wav.setUint16(20, 1, true);
+      wav.setUint16(22, 1, true);
+      wav.setUint32(24, rate, true);
+      wav.setUint32(28, rate * 2, true);
+      wav.setUint16(32, 2, true);
+      wav.setUint16(34, 16, true);
+      text(36, 'data');
+      wav.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) wav.setInt16(44 + i * 2, Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / rate)), true);
+      const bytes = new Uint8Array(wav.buffer);
+      let bin = '';
+      for (const b of bytes) bin += String.fromCharCode(b);
+      const tone = await op('import_file', { name: 'tone.wav', data: btoa(bin) });
+      const put = await op('put_composition', {
+        name: 'worker-render',
+        composition: {
+          version: 2,
+          meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#3366ff' },
+          elements: [{ id: 'tone', type: 'audio', start: 0, end: 1, props: { src: tone.result.src } }],
+        },
+      });
+      const render = await op('render', { composition: 'worker-render', quality: 'draft' });
+      return { tone, put, render };
+    });
+    assert.ok(r.tone.ok, r.tone.error);
+    assert.ok(r.put.ok, r.put.error);
+    assert.ok(r.render.ok, r.render.error);
+    assert.deepEqual(errors, []);
+  },
+);

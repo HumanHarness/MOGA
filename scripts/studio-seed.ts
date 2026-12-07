@@ -24,17 +24,13 @@ fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) 
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
-// the library's dimensions, and feedback said before (reused by typing a few letters)
-for (const id of [L('可读性', 'Readability'), L('节奏', 'Pacing'), L('品牌感', 'On-brand')]) await run('set_dimension', { id });
+// feedback said before
 const good = await run('mark_example', {
   composition: 'teaser',
   scope: 'element',
   element: 'team',
   verdict: 'good',
   note: L('三张卡片依次弹出，节奏刚好', 'The three cards pop in one after another, nicely paced'),
-  phrases: [L('节奏刚好', 'nicely paced')],
-  scores: { [L('节奏', 'Pacing')]: 5 },
-  tags: ['cards'],
 });
 await run('mark_example', {
   composition: 'teaser',
@@ -42,13 +38,7 @@ await run('mark_example', {
   t: 2.2,
   verdict: 'bad',
   note: L('标题停太久，最后半秒画面是死的', 'The title holds too long; the last half second is dead'),
-  phrases: [L('画面太简陋', 'looks too plain'), L('停太久', 'holds too long')],
-  scores: { [L('节奏', 'Pacing')]: 2, [L('可读性', 'Readability')]: 4 },
-  tags: ['title'],
 });
-// a complaint that speaks to a dimension: picking it scores that dimension low
-const [late] = await run('list_phrases', { q: L('停太久', 'holds too long') });
-await run('set_phrase', { id: late.id, dimension: L('节奏', 'Pacing') });
 const logoGood = await run('mark_example', {
   composition: 'teaser',
   scope: 'element',

@@ -10,6 +10,7 @@ import { DragHandle, H_HANDLE, slotAmong, type DragMoves } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { dragAt, draggingTab, dropAt } from '../panels';
 import { bind, here } from '../scope';
+import { noteHandle } from '../ui/collapse';
 import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
@@ -61,6 +62,7 @@ const resetOnDouble = doubleClicks(() => queueMicrotask(() => setTabs({ width: T
 export function TabSide(props: { children: JSX.Element }) {
   const handle = (h: ResizeHandleContext) => {
     resetOnDouble(h.state);
+    noteHandle(h.state);
     return <View />;
   };
   // the stage keeps STAGE_MIN beside the column: a column kept wider than the preview now has room for shows narrower

@@ -102,7 +102,13 @@ export const isDevicesFull = (error: string | undefined) => !!error && /^this pr
 /** What a device past its plan's limit may still do (hub/room.ts lets it join as a reader): view the project as it
  * changes and take notes on it, never change the project itself. */
 export const readOnly = (limit: number) =>
-  `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows, so this one views it and takes notes, and changes nothing else: it edits by itself once another device closes the project, or upgrade (Plus edits on 3)`;
+  limit === 0
+    ? READ_ONLY_ORG
+    : `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows, so this one views it and takes notes, and changes nothing else: it edits by itself once another device closes the project, or upgrade (Plus edits on 3)`;
+/** What every device of an organization that may not be written to (unpaid or suspended: hub/org-life.ts, its devices
+ * limit 0) hears: it views the project and takes notes until the plan is paid again. */
+export const READ_ONLY_ORG =
+  "this project's organization may not edit now (its plan is unpaid or suspended), so this device views it and takes notes, and changes nothing else: it edits by itself once the plan is paid again";
 /** The files a reader's changes may touch: its notes (library/examples/, Library) and which of them it has read. */
 export const isNoteFile = (file: string) => file.startsWith('library/examples/') || file === 'library/reads.json';
 

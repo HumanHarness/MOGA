@@ -24,7 +24,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.waitFor('id:toolbar-picked', { timeout: 3000 });
-    await app.waitFor('id:toolbar-selected', { timeout: 3000 });
+    await app.waitFor('id:toolbar-cards', { timeout: 3000 });
     expect(app.shows('id:level-layers')).toBe(false);
     expect(app.texts().some((t) => t.includes('headline'))).toBe(true);
     await app.wait(400);

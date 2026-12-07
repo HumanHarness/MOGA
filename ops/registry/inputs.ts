@@ -42,17 +42,6 @@ export const S = {
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
   reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (search kind reference)' },
-  scores: {
-    type: 'object',
-    additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
-    description: 'Scores from 1 to 5 on the dimensions the library defines (search kind dimension), e.g. { "可读性": 2, "节奏": 4 }',
-  },
-  phrases: {
-    type: 'array',
-    items: { type: 'string' },
-    description:
-      'Reusable feedback: phrase ids or texts (search kind phrase). An existing text is linked, not copied; a new one becomes a phrase. Their tags are added.',
-  },
   theme: { type: 'string', enum: ['light', 'dark'] },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
   time: {

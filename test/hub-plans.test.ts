@@ -207,3 +207,47 @@ test('a device past the limit joins as a reader: its notes go through, nothing e
   assert.deepEqual(said(tab).at(-1), { t: 'read', limit: null });
   assert.ok(!tab.att.read);
 });
+
+test('an organization that may not edit makes every device a reader that says why; paid again, they edit by themselves', async () => {
+  const { Room } = await import('../hub/room.ts');
+  const { READ_ONLY_ORG } = await import('../core/sync-patch.ts');
+  const sock = (att: Record<string, unknown>) => ({
+    att,
+    sent: [] as string[],
+    send(t: string) {
+      this.sent.push(t);
+    },
+    close() {},
+    serializeAttachment(v: unknown) {
+      this.att = structuredClone(v) as Record<string, unknown>;
+    },
+    deserializeAttachment() {
+      return structuredClone(this.att);
+    },
+  });
+  const kept = new Map<string, unknown>();
+  const storage = {
+    get: async (k: string) => kept.get(k),
+    list: async () => new Map(),
+    put: async (o: Record<string, unknown>) => {
+      for (const [k, v] of Object.entries(o)) kept.set(k, v);
+    },
+    delete: async () => 0,
+  };
+  const mac = sock({ id: 'm', who: null, device: null });
+  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => [mac], storage } as never, { HUB_ADMIN_TOKEN: 'secret' } as never);
+  const r = room as unknown as { limit(): Promise<number | null>; webSocketMessage(ws: unknown, d: string): Promise<unknown> };
+  // suspended (org-life.ts): plans.ts devicesOf answers 0
+  r.limit = async () => 0;
+  await r.webSocketMessage(mac, JSON.stringify({ t: 'hello', token: 'secret', device: { id: 'mac', name: 'mac' }, copy: 'copy-mac', seq: 0, keys: true }));
+  const said = () => mac.sent.map((t) => JSON.parse(t) as { t: string; limit?: number | null; error?: string; code?: string });
+  assert.deepEqual(said()[0], { t: 'read', limit: 0 });
+  await r.webSocketMessage(mac, JSON.stringify({ t: 'ask', ask: { id: 'a1', chat: 'c', home: { id: 'mac', name: 'mac' }, input: {}, at: '' } }));
+  assert.equal(said().at(-1)?.error, READ_ONLY_ORG, 'it says the organization, not a device limit');
+  // paid again: the next look at the plan lets it edit, with no device closing first
+  r.limit = async () => 5;
+  mac.att.checked = 0;
+  await r.webSocketMessage(mac, JSON.stringify({ t: 'resync' }));
+  assert.ok(said().some((m) => m.t === 'read' && m.limit === null));
+  assert.ok(!mac.att.read);
+});

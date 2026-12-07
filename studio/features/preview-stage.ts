@@ -23,6 +23,7 @@ import {
 import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
 import { looking, picksOf } from './feedback';
+import { othersPicks } from './presence';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
@@ -36,7 +37,8 @@ import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
-export type Near = { element: string; scene: string; box: Region; gap: number };
+/** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
+export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number] };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
@@ -76,7 +78,14 @@ export const st = perScope(() => ({
   headAt: 0,
   headT: -1,
   lastT: -1,
+  /** The stall last noted from the stage's heartbeat (its phase), so one stall is one log entry. */
+  stalled: '',
 }));
+
+/** How long the stage may stay starting to play (opening clips, first frame, sounds), and its running clock go without
+ * drawing, before the Studio notes it stalled (ms; #679). */
+const START_STALL_MS = 3000;
+const DRAW_STALL_MS = 1500;
 
 /** How often the Studio's playhead follows the playing stage, ms. */
 const HEAD_MS = 1000 / 15;
@@ -118,6 +127,12 @@ function handFiles(files: Record<string, { stamp: string; data: string }>) {
   own.web.postMessage(JSON.stringify({ type: 'files', files: Object.fromEntries(Object.entries(files).map(([k, f]) => [k, f.data])) }));
   for (const [rel, f] of Object.entries(files)) own.handed.set(rel, f.stamp);
 }
+
+/** The web version's stage names a handed file by its path (media/…), which the app reads from its own server. */
+const fromHere = (m: SoundMsg): SoundMsg =>
+  m.voices
+    ? { ...m, voices: m.voices.map((v) => (v.url.startsWith('media/') ? { ...v, url: `${base()}/${v.url.split('/').map(encodeURIComponent).join('/')}` } : v)) }
+    : m;
 
 /** Values tuned by hand and not yet written, by element and prop: the stage draws them in place of the document's own
  * (the host's `tune`). */
@@ -369,8 +384,14 @@ export const colorsOf = scoped<Record<string, string[]>>({});
 export type FollowedBox = { scene: string; layer: string; box: Region };
 export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
 export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
+/** What the stage follows: this window's picks, then the elements others on the composition have picked or are
+ * changing (presence.tsx), each once. */
+export const followList = (): ElementPick[] => {
+  const mine = picksOf(selection());
+  return [...mine, ...othersPicks().filter((o) => !mine.some((m) => m.layer === o.layer))];
+};
 scopeEffect(() => {
-  const picks = picksOf(selection());
+  const picks = followList();
   // a stage started again follows nothing: tell it once it is ready
   if (!ready()) return followed.set(null);
   const key = picksKey(picks);
@@ -379,7 +400,7 @@ scopeEffect(() => {
   post({ type: 'follow', picks });
 });
 export function onBoxes(boxes: FollowedBox[]) {
-  followed.set({ key: picksKey(picksOf(untracked(selection))), boxes });
+  followed.set({ key: picksKey(untracked(followList)), boxes });
 }
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
@@ -472,8 +493,18 @@ export function onMessage(data: string) {
     own.headT = t;
     tick('playhead.follow');
     playhead.set(t);
-  } else if (m.type === 'sound') onStageSound(m as SoundMsg);
-  else if (m.type === 'perf') {
+  } else if (m.type === 'sound') onStageSound(fromHere(m as SoundMsg));
+  else if (m.type === 'beat') {
+    // the stage's heartbeat while it plays (runtime/host.ts): a start or a clock that stopped is noted once
+    const b = m as unknown as { phase: string; ms: number; step: number };
+    const own = st();
+    const stuck = b.phase === 'run' ? b.step > DRAW_STALL_MS : b.phase !== 'still' && b.ms > START_STALL_MS;
+    if (!stuck) own.stalled = '';
+    else if (own.stalled !== b.phase) {
+      own.stalled = b.phase;
+      note('warn', 'stage.stalled', { data: { phase: b.phase, ms: b.ms, step: b.step, t: playhead(), playing: playing() } });
+    }
+  } else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {

@@ -110,7 +110,7 @@ for (const size of SIZES)
         // the toolbar's chips: what is picked over what is near it, a chip moving between the two rows
         await app.wait(500);
         await app.drag('id:inspector', { x: 0, y: 0 });
-        await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
+        await app.waitFor('id:toolbar-cards', { timeout: 5000 });
         await app.wait(800);
         expect(inPick(app, 'demo-card')).toBe(true);
         // the path does not say the pick again: the 已选 row does

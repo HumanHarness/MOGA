@@ -1,7 +1,7 @@
 // Settings from the start screen (features/launcher.tsx), before any project is open: the gear at its top right opens
 // them over the page. A desktop or a browser shows the Studio's own Settings screen; a phone shows its list of
 // sections, and a section's page in place of the list, each with a way back (and Android's back). What needs a
-// project (its rating dimensions, its preview language, the guide that runs in it) is left out until one is open.
+// project (its preview language, the guide that runs in it) is left out until one is open.
 import { cleanup, View } from 'nsh';
 import { bind, scoped } from '../scope';
 import { onBack, phone } from './phone-mode';

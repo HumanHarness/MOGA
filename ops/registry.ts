@@ -13,7 +13,7 @@ import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
-import { PROJECT_OPERATIONS, project_cover } from './registry/new-project.ts';
+import { PROJECT_OPERATIONS, project_cover, set_cover } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
@@ -69,13 +69,11 @@ import {
   writeComponent,
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
-import { previewDoc, previewHint } from './component-build.ts';
 import { listSites } from './sites.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
-import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
-import { COMPONENT_ERRORS, layerMoves, lintDoc, RULES, schemaReview } from '../core/lint.ts';
+import { layerMoves, RULES, schemaReview } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
@@ -106,13 +104,14 @@ import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { nearIn, withPlace } from './registry/place.ts';
+import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
 export { geometry } from './registry/place.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'rule', 'commit'] as const;
 /** Kinds search lists through the operation that already lists them (its filter is that operation's own input), and
  * indexed kinds that one lists when a filter asks for more than words: examples by verdict or score, missing references. */
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
@@ -128,14 +127,12 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   style: { op: () => 'list_styles' },
   note: { op: () => 'list_notes' },
   feature: { op: () => 'list_features', rows: (r) => r.features },
-  dimension: { op: () => 'list_dimensions' },
   plugin: { op: () => 'list_plugins' },
   computer_file: { op: () => 'find_media' },
   hub_package: { op: () => 'hub_search' },
   example: { op: () => 'list_examples' },
   feedback: { op: () => 'list_examples' },
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
-  phrase: { op: () => 'list_phrases' },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
 const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ...Object.keys(LISTS)])];
@@ -447,7 +444,7 @@ export const OPERATIONS: Operation[] = [
     name: 'info',
     fr: 'FR1',
     description:
-      'Project summary: name, compositions with their duration, assets, token count, and from ({ package, version }) when it was opened from a project package. A quick first look at a project; search lists every item in it.',
+      'Project summary: name, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
       id: projects.idOf(ctx.project.dir),
@@ -472,8 +469,8 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
-      // what came from elsewhere: media still to come (fetch_media brings them), the project package it was opened from
-      ...projects.cameFrom(ctx.project.dir, mediaLater(ctx.project.dir).length),
+      // what came from elsewhere (media still to come, the project package it was opened from), the cover picked by hand
+      ...projects.cameFromAndCover(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config.cover),
     }),
   },
   {
@@ -784,57 +781,7 @@ export const OPERATIONS: Operation[] = [
       return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), usedBy: used, ...schemaReview(i.tag, ctx.project.components()[i.tag]) };
     },
   },
-  {
-    name: 'preview_component',
-    fr: 'FR4',
-    description:
-      'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), in a 1920×1080 frame, with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]). Unset, they come from its schema\'s "x-moga-preview" { w, h, x?, y?, attrs, anim, dur } (how the Hub\'s live preview and its packed cover show it: write one before publishing), else it covers the whole frame and every animatable number of a project component runs from its minimum to its maximum (else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
-    input: {
-      type: 'object',
-      required: ['tag'],
-      properties: {
-        tag: { type: 'string' },
-        attrs: { type: 'object', description: 'Props, as an element sets them' },
-        anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as an element's anim[]" },
-        dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, description: 'Seconds (default: its x-moga-preview dur, else 2)' },
-        frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
-        w: { type: 'number', minimum: 16, maximum: 1920, description: 'Its box (default: its x-moga-preview w, else the whole frame)' },
-        h: { type: 'number', minimum: 16, maximum: 1080, description: 'Its box (default: its x-moga-preview h, else the whole frame)' },
-        theme: { enum: ['light', 'dark', 'both'], default: 'both' },
-      },
-    },
-    positional: ['tag'],
-    image: true,
-    run: async (ctx, i) => {
-      const schema = ctx.project.components()[i.tag];
-      if (!schema) {
-        const broken = readProjectComponents(ctx.project.dir).problems.find((p) => p.tag === i.tag);
-        throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
-      }
-      const dur = i.dur ?? previewHint(schema).dur ?? 2;
-      const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
-      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => COMPONENT_ERRORS.has(x.rule));
-      if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
-      const n = i.frames ?? 6;
-      const frames = Array.from({ length: n }, (_, k) => Math.round(((dur * 30 - 1) * k) / Math.max(1, n - 1)));
-      const themes = i.theme === 'light' || i.theme === 'dark' ? [i.theme] : (['light', 'dark'] as const);
-      const out = path.join(ctx.outDir, 'components', i.tag);
-      const sheets: Record<string, string> = {};
-      const errors = new Set<string>();
-      let stills: { frame: number; t: number; file: string; theme: string }[] = [];
-      for (const theme of themes) {
-        const r = await ctx.renderer.docStills(ctx.project.withStageComponents(doc), frames, { theme, outDir: path.join(out, theme) });
-        r.errors.forEach((e) => errors.add(e));
-        stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
-        // one frame is its own sheet
-        sheets[theme] = rel(
-          ctx,
-          r.files.length > 1 ? await contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file,
-        );
-      }
-      return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
-    },
-  },
+  PREVIEW_COMPONENT,
   // ------------------------------------------------------------------ write
   ...PACKAGE_OPERATIONS,
   {
@@ -1328,10 +1275,7 @@ export const OPERATIONS: Operation[] = [
           description: 'The circled part of the frame, in composition pixels (a reference: in its own pixels)',
         },
         elements: { type: 'array', items: { type: 'string' }, description: 'Elements inside the region' },
-        note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence (may be left out when phrases say it)' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'e.g. typing, cursor-click, transition' },
-        scores: S.scores,
-        phrases: S.phrases,
+        note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
         mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
 
@@ -1347,20 +1291,12 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
       // kept as the library keeps it: an element is a layer there
-      const { still, clip, phrases: said, element, elements, ...rest } = i;
+      const { still, clip, element, elements, ...rest } = i;
       if (rest.scope === 'element') rest.scope = 'layer';
       if (element !== undefined) rest.layer = element;
       if (elements !== undefined) rest.layers = elements;
       if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
-      rest.scores = checkScores(ctx.project, rest.scores);
-      if (!rest.scores) delete rest.scores;
-      if (!rest.note && !said?.length) throw new Error('say what is good or bad: a note, or phrases');
-      if (said?.length) {
-        const used = usePhrases(ctx.project, said, { verdict: rest.verdict, tags: rest.tags });
-        rest.phrases = used.ids;
-        rest.tags = [...new Set([...(rest.tags ?? []), ...used.tags])];
-        rest.note ??= used.texts.join('；');
-      }
+      if (!rest.note) throw new Error('say what is good or bad: a note');
       const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
@@ -1396,131 +1332,15 @@ export const OPERATIONS: Operation[] = [
         asset: S.asset,
         reference: S.reference,
         open: { type: 'boolean', description: 'Only open lessons' },
-        dimension: { type: 'string', description: 'Only marks scored on this dimension (search kind dimension), between min and max' },
-        min: { type: 'integer', minimum: 1, maximum: 5, description: 'Lowest score on dimension' },
-        max: { type: 'integer', minimum: 1, maximum: 5, description: 'Highest score on dimension' },
-        phrase: { type: 'string', description: 'Only marks that say this phrase (its id, search kind phrase)' },
       },
     },
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
   },
   {
-    name: 'rate_example',
-    fr: 'FR1',
-    description:
-      'Add scores, reusable phrases, tags or a note to a judged example after the fact, e.g. scoring it on a dimension defined later. Scores merge (a dimension set again is replaced); phrases and tags are added.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string' },
-        scores: S.scores,
-        phrases: S.phrases,
-        tags: { type: 'array', items: { type: 'string' } },
-        note: { type: 'string', minLength: 1 },
-      },
-    },
-    positional: ['id'],
-    run: (ctx, i) => {
-      const lib = new Library(ctx.project);
-      const e = lib.example(i.id);
-      const scores = checkScores(ctx.project, i.scores);
-      if (scores) e.scores = { ...e.scores, ...scores };
-      if (i.tags?.length) e.tags = [...new Set([...e.tags, ...i.tags])];
-      if (i.phrases?.length) {
-        const used = usePhrases(ctx.project, i.phrases, { verdict: e.verdict, tags: e.tags });
-        e.phrases = [...new Set([...(e.phrases ?? []), ...used.ids])];
-        e.tags = [...new Set([...e.tags, ...used.tags])];
-      }
-      if (i.note) e.note = i.note;
-      lib.save(e);
-      const { snapshot: _s, ...shown } = e;
-      return shown;
-    },
-  },
-  {
-    name: 'list_dimensions',
-    fr: 'FR1',
-    description:
-      'The dimensions this library judges along (e.g. 可读性, 节奏, 品牌感), each scored 1 to 5 on marks, with how many marks are scored on it and their mean.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => {
-      const all = new Library(ctx.project).examples();
-      return dimensions(ctx.project).map((d) => {
-        const v = all.map((e) => e.scores?.[d.id]).filter((x): x is number => x !== undefined);
-        return { ...d, scored: v.length, mean: v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : null };
-      });
-    },
-  },
-  {
-    name: 'set_dimension',
-    fr: 'FR1',
-    description:
-      'Define or change a dimension to score marks on, for the whole library, e.g. { id: "可读性", description: "文字能不能一眼读完", scale: { "1": "读不完", "5": "一眼读完" } }.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', description: 'Short and stable: letters, digits, _ and -' },
-        name: { type: 'string' },
-        description: { type: 'string' },
-        scale: { type: 'object', additionalProperties: { type: 'string' }, description: 'What 1 and 5 (and steps between) mean' },
-      },
-    },
-    positional: ['id'],
-    run: (ctx, i) => setDimension(ctx.project, { id: i.id, name: i.name ?? i.id, description: i.description, scale: i.scale }),
-  },
-  {
-    name: 'remove_dimension',
-    fr: 'FR1',
-    description: 'Stop scoring on a dimension. Scores already given stay on the marks.',
-    mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    positional: ['id'],
-    run: (ctx, i) => (removeDimension(ctx.project, i.id), { removed: i.id }),
-  },
-  {
-    name: 'list_phrases',
-    fr: 'FR1',
-    description:
-      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example.',
-    input: {
-      type: 'object',
-      properties: {
-        q: { type: 'string', description: 'Words to look for' },
-        tag: { type: 'string', description: 'Only phrases with this tag' },
-        verdict: { enum: ['good', 'bad'], description: 'Only phrases for good or for bad' },
-        limit: { type: 'integer', minimum: 1, maximum: 200, default: 20, description: 'Most phrases to return' },
-      },
-    },
-    positional: ['q'],
-    run: (ctx, i) => findPhrases(ctx.project, i),
-  },
-  {
-    name: 'set_phrase',
-    fr: 'FR1',
-    description: 'Edit a reusable phrase: its text, the verdict and dimension it speaks to, and the tags it goes with. Marks keep linking to it by id.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string' },
-        text: { type: 'string', minLength: 1 },
-        verdict: { enum: ['good', 'bad'] },
-        dimension: { type: 'string' },
-        tags: { type: 'array', items: { type: 'string' } },
-      },
-    },
-    run: (ctx, i) => setPhrase(ctx.project, i as Parameters<typeof setPhrase>[1]),
-  },
-  {
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, phrases, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
+      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
     input: {
       type: 'object',
       properties: {
@@ -1567,17 +1387,8 @@ export const OPERATIONS: Operation[] = [
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
       const verdict = words.map((w) => verdictWords[w]).find(Boolean);
-      // 可读性<=2, 节奏>=4, readability=3: marks scored that way on a dimension
-      const cmp = words.map((w) => /^(.+?)(<=|>=|=|<|>)([1-5])$/u.exec(w)).filter((m): m is RegExpExecArray => !!m);
       // "screen recording" is one word to look for, not two
-      const terms = joinPhrases(words.filter((w) => !verdictWords[w] && !cmp.some((m) => m[0] === w)));
-      const okScore = (sc?: Record<string, number>) =>
-        cmp.every(([, d, op, n]) => {
-          const v = Object.entries(sc ?? {}).find(([k]) => k.toLowerCase() === d)?.[1];
-          if (v === undefined) return false;
-          return op === '<=' ? v <= +n : op === '>=' ? v >= +n : op === '<' ? v < +n : op === '>' ? v > +n : v === +n;
-        });
-      const said = new Map(phrases(ctx.project).map((f) => [f.id, f.text]));
+      const terms = joinPhrases(words.filter((w) => !verdictWords[w]));
       // feedback is what refs call an example (feedback:<id>)
       const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
       const want = (k: string) => !kinds || kinds.has(k);
@@ -1631,18 +1442,8 @@ export const OPERATIONS: Operation[] = [
           title: e.note,
           address: e.address!,
           verdict: e.verdict,
-          tags: [...e.tags, ...(e.mentions ?? []).map((m) => '@' + m), ...(e.phrases ?? []).map((f) => said.get(f) ?? f)],
+          tags: (e.mentions ?? []).map((m) => '@' + m),
           detail: [e.layer, e.track, e.asset, ...(e.layers ?? [])].filter(Boolean).join(' '),
-          ...(e.scores ? { scores: e.scores } : {}),
-        })),
-        ...phrases(ctx.project).map((f) => ({
-          kind: 'phrase',
-          id: f.id,
-          title: f.text,
-          address: `phrase:${f.id}`,
-          detail: `用过 ${f.uses} 次${f.dimension ? ` · ${f.dimension}` : ''}`,
-          tags: f.tags,
-          ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
         // the rest of the library, for a search without kind (asked for by kind, each comes from its own list, in full)
@@ -1690,7 +1491,7 @@ export const OPERATIONS: Operation[] = [
         ...out,
         ...all
           .filter((h) => found(h) && inComposition(h))
-          .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
+          .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict))
           // in brief: a title and one line, so a page of hits stays small; lookup has the rest
           .map((full) => {
             const { words: _, ...h } = full;
@@ -2433,7 +2234,7 @@ export const OPERATIONS: Operation[] = [
           title: e.note,
           detail: e.address ?? '',
           folder: folderOf('example', e.id),
-          tags: e.tags,
+          tags: [],
           verdict: e.verdict,
           ...(e.still ? { still: e.still } : {}),
           ...(e.clip ? { clip: e.clip } : {}),
@@ -2617,7 +2418,7 @@ export const OPERATIONS: Operation[] = [
     name: 'get_example',
     fr: 'FR1',
     description:
-      'One judged example in full: its verdict, note, scores, address, snapshot (exactly what was judged) and its frame as an image. search kind example lists the ids.',
+      'One judged example in full: its verdict, note, address, snapshot (exactly what was judged) and its frame as an image. search kind example lists the ids.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id (search kind example)' } } },
     positional: ['id'],
     image: true,
@@ -2704,7 +2505,7 @@ export const OPERATIONS: Operation[] = [
       return {
         verdict: guarded.every((g) => g.caught) && !repeated.length ? 'pass' : 'fail',
         guarded,
-        open: bad.filter((x) => !x.guard).map((e) => ({ id: e.id, scope: e.scope, note: e.note, tags: e.tags })),
+        open: bad.filter((x) => !x.guard).map((e) => ({ id: e.id, scope: e.scope, note: e.note })),
         repeated,
       };
     },
@@ -3510,7 +3311,7 @@ export const OPERATIONS: Operation[] = [
     name: 'lookup',
     fr: 'FR1',
     description:
-      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
     input: {
       type: 'object',
       required: ['ref'],
@@ -3518,7 +3319,7 @@ export const OPERATIONS: Operation[] = [
         ref: {
           anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
           description:
-            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
         },
       },
     },
@@ -3654,7 +3455,6 @@ export const OPERATIONS: Operation[] = [
             ...((u.layer ?? u.scene) ? { element: u.layer ?? u.scene } : {}),
             text: `留下了，但微调了：${review.tunedText(all.units, mine)}`,
             author: 'human',
-            tags: ['tuned'],
           })) as Note | undefined;
           if (note) await OPS.set_note_status!.run(ctx, { composition: u.composition, id: note.id, status: 'resolved' });
         }
@@ -3808,7 +3608,7 @@ export const ANY_PROJECT = new Set([
   'list_projects',
   'working_projects',
   'open_project',
-  ...PROJECT_OPERATIONS.filter((o) => o !== project_cover).map((o) => o.name),
+  ...PROJECT_OPERATIONS.filter((o) => o !== project_cover && o !== set_cover).map((o) => o.name),
   'indexed_folders',
   'index_folder',
   // what MOGA keeps for the person (usage, the log, analytics, the beta), what it needs on the computer (doctor), and the account

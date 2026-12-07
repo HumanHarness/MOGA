@@ -15,6 +15,7 @@ test/camera-view.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat.test.ts
+test/cloud-cover.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
@@ -65,6 +66,7 @@ test/history-list.test.ts
 test/history.test.ts
 test/home-account.test.ts
 test/hub-admins.test.ts
+test/hub-billing-live.test.ts
 test/hub-billing.test.ts
 test/hub-browser-sign-in.test.ts
 test/hub-counts.test.ts
@@ -78,6 +80,7 @@ test/hub-tags.test.ts
 test/hub-thumbs.test.ts
 test/hub-web-import.test.ts
 test/hub.test.ts
+test/import-job.test.ts
 test/import.test.ts
 test/inbox.test.ts
 test/industrial-ui.test.ts
@@ -125,6 +128,7 @@ test/path.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
+test/presence-where.test.ts
 test/presence.test.ts
 test/preview-framing.test.ts
 test/product-ui.test.ts
@@ -171,5 +175,6 @@ test/value-tune.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts
+test/web-handles.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts

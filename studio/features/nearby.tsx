@@ -1,24 +1,28 @@
-// What is picked and what sits next to it, on the frame shown: two rows of chips in the selection toolbar
-// (docs/decisions/studio.md#selection-model). 已选 holds every picked element, in the order it was picked; 附近 the
-// elements drawn nearest the pick and not in it (the stage ranks them by the gap between boxes, core/near.ts), each with
-// its main colours as dots. A chip moves between the rows: pressed under 附近, its element joins the pick and its chip
-// goes up to 已选; pressed under 已选, it leaves the pick and comes back down to 附近, where it stood (the last one picked
-// stays: taking it out would close the toolbar and its words). A press keeps every other chip of 附近 where it was and
-// adds what is near the grown pick after them, so the row only grows while a person picks from it. A pick made anywhere
-// else (the frame, the element list) or another frame asks for the row again. Hovered, or held by a finger, a chip
-// outlines its element on the preview (peek.ts). With the toolbar's stretch this is how several elements and a time
-// range are picked without a timeline.
-import { cleanup, computed, effect, signal, Text, untracked, View } from 'nsh';
+// What is picked and what sits next to it, on the frame shown: one row of cards in the selection toolbar that scrolls
+// sideways (docs/decisions/studio.md#selection-model). First every picked element the row did not offer, then the
+// elements drawn nearest the pick (the stage ranks them by the gap between boxes, core/near.ts). Each card shows its
+// element as drawn on this frame (cut from one still of the frame, fitted into the card's height, so the card is as wide
+// as the element's shape), its name and what it holds: a text's words, a clip's length, a picture's size, a
+// component's tag. A picked card is told apart by its background alone. Pressed, a card's element joins the pick or
+// leaves it and the card stays where it is (the last one picked stays: taking it out would close the toolbar and its
+// words); what is near the grown pick comes after the rest, so the row only grows while a person picks from it. A pick
+// made anywhere else (the frame, the element list) or another frame asks for the row again. Hovered, or held by a
+// finger, a card outlines its element on the preview (peek.ts). With the toolbar's stretch this is how several elements
+// and a time range are picked without a timeline.
+import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View } from 'nsh';
+import { Button } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { playhead, playing, selection, timeline } from '../store';
-import { Chip } from '../ui/chip';
+import { asset, composition, mode, playhead, playing, selection, stamp, timeline } from '../store';
+import { Icon } from '../ui/icon';
+import { LOOK } from '../ui/labels';
+import { POINTER } from '../ui/cursors';
 import { LABEL, PASS } from '../ui/floating';
 import { here } from '../scope';
 import { elementsOf, toggleLayer } from './feedback';
-import { colorsOf, hovered, near, type Near } from './preview-stage';
-import { drawnOf, peek } from './peek';
+import { drawn, hovered, near, type Near } from './preview-stage';
+import { peek } from './peek';
 import { elementIcon, elementLabel } from './labels';
-import type { Region } from '../api';
+import { op, outUrl, viewable, type Region } from '../api';
 
 /** The element's name as the Studio shows it: its own name when it has one, else its id. */
 const nameOf = (layer: string) => {
@@ -32,120 +36,208 @@ export function toggleNearby(n: { scene: string; element: string; box?: Region }
   toggleLayer(n.scene, n.element, n.box);
 }
 
-/** The rows' chips in one order: what was there stays where it was, what is new comes after it. */
+/** A card's picture is this tall; its width follows the element's shape, between these. */
+const TALL = 56;
+const NARROW = 64;
+const WIDE = 168;
+/** A small element is drawn at most this much larger than on the frame, so it stays sharp. */
+const GROW = 3;
+
+/** What a card says of its element besides its name: a text's words, a clip's length, a picture's size, a component's
+ * tag (and the words it draws), else its size on the frame. */
+export function aboutOf(layer: string, n: { box?: Region; text?: string; size?: [number, number] } | undefined): string {
+  const track = timeline()?.tracks.find((t) => t.parts.some((p) => p.layer === layer));
+  const part = track?.parts.find((p) => p.layer === layer);
+  const type = track?.type;
+  if (type === 'video' && part) return stamp(part.end - part.start);
+  if (type === 'image' && n?.size) return `${n.size[0]}×${n.size[1]}`;
+  if (type === 'component' && track?.component) return n?.text ? `${track.component} · ${n.text}` : track.component;
+  if (n?.text) return n.text;
+  return n?.box ? `${Math.round(n.box.w)}×${Math.round(n.box.h)}` : '';
+}
+
+/** How a card draws its element: the picture's width, and where the frame's still sits in it so the element's box is
+ * fitted and centred (its surroundings showing around it). */
+export function cutOf(box: Region, frame: { w: number; h: number }) {
+  const w = Math.round(Math.min(WIDE, Math.max(NARROW, (box.w / Math.max(1, box.h)) * TALL)));
+  const k = Math.min(TALL / Math.max(1, box.h), w / Math.max(1, box.w), GROW);
+  return {
+    w,
+    image: {
+      position: 'absolute' as const,
+      width: frame.w * k,
+      height: frame.h * k,
+      left: (w - box.w * k) / 2 - box.x * k,
+      top: (TALL - box.h * k) / 2 - box.y * k,
+    },
+  };
+}
+
+type Card = { scene: string; element: string; box?: Region; text?: string; size?: [number, number] };
+
+/** The cards in one order: what was offered stays where it was, picked or not, and what is new comes after it. */
 export function merged(was: Near[], now: Near[]): Near[] {
   const have = new Set(was.map((n) => n.element));
   return [...was, ...now.filter((n) => !have.has(n.element))];
 }
 
-const ROW = 'flex-row flex-wrap items-center gap-(--space-1)';
-const ROW_LABEL = 'mr-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground';
+/** A frame of what is shown, as a still (its URL, '' until it is in): the cards' pictures are cut from it. Asked again
+ * for another frame or theme; each answer gets its own URL, so a frame drawn again after an edit is not the old one. */
+function frameStill() {
+  const url = signal('');
+  const w = here();
+  let key = '';
+  let asked = 0;
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  const ask = (t: number) => {
+    const target = untracked(composition) ? { composition: untracked(composition) } : untracked(asset) ? { asset: untracked(asset) } : null;
+    const theme = untracked(mode);
+    const k = target ? `${JSON.stringify(target)}@${t}:${theme}` : '';
+    if (k === key) return;
+    key = k;
+    const n = ++asked;
+    clearTimeout(wait);
+    if (!target) return url.set('');
+    wait = setTimeout(
+      () =>
+        void op<{ file: string }[]>('still', { ...target, theme, t: [t] }, w)
+          .then((r) => w.run(() => n === asked && url.set(r[0] ? `${outUrl(r[0].file)}?v=${n}` : '')))
+          .catch(() => w.run(() => n === asked && url.set(''))),
+      200,
+    );
+  };
+  const stop = () => {
+    asked++;
+    clearTimeout(wait);
+  };
+  return { url, ask, stop };
+}
 
 export function PickRows() {
   const found = signal<Near[]>([]);
+  // what the stage says of every element drawn (its box, words, picture size): for the picked ones the row did not offer
+  const seen = signal<Record<string, Near>>({});
+  const still = frameStill();
   const picks = computed(() => elementsOf(selection()));
   const layers = computed(() => picks().map((k) => k.layer));
   const picked = computed(() => new Set(layers()));
   const key = computed(() => layers().join('|'));
-  const offered = computed(() => found().filter((n) => !picked().has(n.element)));
+  const cards = computed<Card[]>(() => {
+    const offered = new Set(found().map((n) => n.element));
+    const s = selection();
+    const own = picks()
+      .filter((k) => !offered.has(k.layer))
+      .map((k) => ({
+        ...seen()[k.layer],
+        scene: k.scene,
+        element: k.layer,
+        box: s?.boxes?.[k.layer] ?? (s?.layer === k.layer ? s.box : undefined) ?? seen()[k.layer]?.box,
+      }));
+    return [...own, ...found()];
+  });
   const w = here();
   let asked = 0;
   let wait: ReturnType<typeof setTimeout> | undefined;
-  // the pick a chip's own press made, at the frame the row was asked on: that one grows the row instead of replacing it
-  let kept = { key: '', t: -1 };
-  let chipping = false;
+  // the pick a card's own press made, at the frame the row was asked on: that one grows the row instead of replacing it
+  let kept = { key: '', t: -1, theme: '' };
+  let carding = false;
   const ask = (ls: string[], grow: boolean) => {
     const n = ++asked;
     clearTimeout(wait);
-    wait = setTimeout(() => void near(ls).then((r) => w.run(() => n === asked && found.set(grow ? merged(untracked(found), r) : r))), 120);
+    wait = setTimeout(
+      () =>
+        void Promise.all([near(ls), drawn()]).then(([r, all]) =>
+          w.run(() => {
+            if (n !== asked) return;
+            found.set(grow ? merged(untracked(found), r) : r);
+            seen.set(Object.fromEntries(all.map((d) => [d.element, d])));
+          }),
+        ),
+      120,
+    );
   };
-  // asked again when the pick changes or the playhead settles on another frame (not on every frame while it plays)
+  // asked again when the pick changes or the playhead settles on another frame (not on every frame while it plays); the
+  // still again on another frame or theme
   effect(() => {
     const k = key();
     const t = playing() ? -1 : playhead();
+    const theme = mode();
     if (t < 0) return;
-    if (k === kept.key && t === kept.t) return;
+    if (k && (t !== kept.t || theme !== kept.theme)) still.ask(t);
+    if (k === kept.key && t === kept.t) return void (kept.theme = theme);
     const ls = untracked(layers);
-    const grow = chipping && t === kept.t;
-    kept = { key: k, t };
+    const grow = carding && t === kept.t;
+    kept = { key: k, t, theme };
     if (!ls.length) return void (asked++, found.set([]));
     ask(ls, grow);
   });
-  const press = (n: { scene: string; element: string; box?: Region }) => {
+  const press = (n: Card) => {
     hovered.set(null);
-    // taken out of the pick, it comes back to 附近 in the place it had, or after the rest when it was never there
+    // taken out of the pick, a card the row did not offer stays where it is: it joins the offered ones, first
     if (untracked(picked).has(n.element) && !untracked(found).some((x) => x.element === n.element))
-      found.set([...untracked(found), { scene: n.scene, element: n.element, box: n.box ?? { x: 0, y: 0, w: 0, h: 0 }, gap: 0 }]);
-    chipping = true;
+      found.set([{ ...n, box: n.box ?? { x: 0, y: 0, w: 0, h: 0 }, gap: 0 }, ...untracked(found)]);
+    carding = true;
     toggleNearby(n);
-    chipping = false;
+    carding = false;
   };
-  const boxOf = (layer: string) => {
-    const s = selection();
-    return s?.boxes?.[layer] ?? (s?.layer === layer ? s.box : undefined);
-  };
-  // a chip under the pointer outlines its element: let it go when the rows go (nothing is picked any more)
+  // a card under the pointer outlines its element: let it go when the row goes (nothing is picked any more)
   cleanup(() => {
     asked++;
     clearTimeout(wait);
+    still.stop();
     hovered.set(null);
   });
   return (
-    <View class="gap-(--space-2)" style={PASS} testID="toolbar-chips">
-      <If when={picks().length}>
-        <View class={ROW} style={PASS} testID="toolbar-selected">
-          <Text testID="toolbar-selected-label" style={LABEL} class={ROW_LABEL}>
-            {tr('toolbar.selected')}
-          </Text>
-          {picks().map((k) => {
-            const p = peek(() => drawnOf([k.layer]));
-            // the last one picked stays: its press would close the toolbar
-            const alone = () => picks().length < 2;
-            return (
-              <View class="min-w-0 max-w-56" {...p.hover}>
-                <Chip
-                  label={nameOf(k.layer)}
-                  icon="check"
-                  colors={colorsOf()[k.layer]}
-                  {...p.press}
-                  size="sm"
-                  selected
-                  selectedTone="secondary"
-                  hint={alone() ? nameOf(k.layer) : tr('toolbar.nearby_remove', { name: nameOf(k.layer) })}
-                  onPress={alone() ? undefined : () => press({ scene: k.scene, element: k.layer, box: boxOf(k.layer) })}
-                  testID={`toolbar-selected-${k.layer}`}
-                />
-              </View>
-            );
-          })}
+    <Scroll horizontal contentClass="flex-row gap-(--space-2)" style={PASS} testID="toolbar-cards">
+      {cards().map((n) => (
+        <PickCard card={n} on={picked().has(n.element)} alone={picks().length < 2} still={still.url()} onPress={() => press(n)} />
+      ))}
+    </Scroll>
+  );
+}
+
+/** One element as a card: its picture on this frame, its name and what it holds; picked, on the primary colour. */
+function PickCard(props: { card: Card; on: boolean; alone: boolean; still: string; onPress: () => void }) {
+  const n = props.card;
+  const name = nameOf(n.element);
+  const p = peek(() => (n.box ? { layer: n.element, box: n.box } : null));
+  const frame = () => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 });
+  const cut = () => cutOf(n.box ?? { x: 0, y: 0, w: frame().w, h: frame().h }, frame());
+  const about = () => aboutOf(n.element, n);
+  // the last one picked stays: its press would close the toolbar. No tooltip: the card says it all, and one open over
+  // the row kept Escape from letting the pick go
+  const fixed = () => props.on && props.alone;
+  const hint = () => (fixed() ? name : tr(props.on ? 'toolbar.nearby_remove' : 'toolbar.nearby_add', { name }));
+  return (
+    <View {...p.hover}>
+      <Button
+        onPress={fixed() ? undefined : props.onPress}
+        {...p.press}
+        selected={props.on}
+        accessibilityLabel={hint()}
+        class={`gap-(--space-2) rounded-(--radius) p-(--space-2) ${props.on ? 'bg-primary' : 'bg-surface-container-low hover:bg-surface-container'}`}
+        style={{ width: cut().w + 8, cursor: fixed() ? undefined : POINTER }}
+        testID={`toolbar-${props.on ? 'selected' : 'nearby'}-${n.element}`}
+      >
+        <View class="items-center justify-center overflow-hidden rounded-(--radius-sm) bg-surface-container-highest" style={{ height: TALL, ...LABEL }}>
+          <If when={props.still && n.box} else={<Icon name={elementIcon(n.element)} size={20} tone={LOOK[elementLabel(n.element)].ink} />}>
+            <Image src={viewable(props.still)} style={cut().image} testID={`toolbar-card-picture-${n.element}`} />
+          </If>
         </View>
-      </If>
-      <If when={offered().length}>
-        <View class={ROW} style={PASS} testID="toolbar-nearby">
-          <Text testID="toolbar-nearby-label" style={LABEL} class={ROW_LABEL}>
-            {tr('toolbar.nearby')}
+        <View class="min-w-0 px-(--space-1)" style={LABEL}>
+          <Text
+            class={`truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${props.on ? 'text-primary-foreground' : 'text-foreground'}`}
+          >
+            {name}
           </Text>
-          {offered().map((n) => {
-            const p = peek(() => ({ layer: n.element, box: n.box }));
-            return (
-              // a long name wraps inside its chip, which keeps to a width a short name never needs
-              <View class="min-w-0 max-w-56" {...p.hover}>
-                <Chip
-                  label={nameOf(n.element)}
-                  icon={elementIcon(n.element)}
-                  look={elementLabel(n.element)}
-                  colors={colorsOf()[n.element]}
-                  {...p.press}
-                  size="sm"
-                  hint={tr('toolbar.nearby_add', { name: nameOf(n.element) })}
-                  onPress={() => press(n)}
-                  testID={`toolbar-nearby-${n.element}`}
-                />
-              </View>
-            );
-          })}
+          <Text
+            class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${props.on ? 'text-primary-foreground opacity-80' : 'text-muted-foreground'}`}
+            testID={`toolbar-card-about-${n.element}`}
+          >
+            {about() || ' '}
+          </Text>
         </View>
-      </If>
+      </Button>
     </View>
   );
 }

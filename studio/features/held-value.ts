@@ -44,6 +44,20 @@ export type Adapter = {
  * idle again, so a hold started over it and cancelled goes back to it). */
 type Entry = { st: HeldState; a: Adapter; v: unknown; seq: number; sent?: { v: unknown; written: Promise<boolean>; back: boolean } };
 
+/** Every holder made, so a project turning read-only lets go of what each holds (cancelHeld). */
+const holders = new Set<WeakRef<{ cancelAll(): void }>>();
+
+/** The project may no longer change (a reader past its plan's limit, an unpaid organization's, a public link's view):
+ * every value held is let go without writing, as Escape would. A write already on its way goes on: the server takes or
+ * refuses it, and a refused one shows the document's value again. */
+export function cancelHeld() {
+  for (const r of holders) {
+    const h = r.deref();
+    if (h) h.cancelAll();
+    else holders.delete(r);
+  }
+}
+
 /** One window's held values: at most one holding at a time (holding another commits it first). `log` hears a move the
  * table does not allow, which is a bug, before it throws. */
 export function holder(log: (msg: string) => void = console.error) {
@@ -133,10 +147,14 @@ export function holder(log: (msg: string) => void = console.error) {
     if (e?.st === 'holding') go(e, 'idle');
   }
 
-  return {
+  const api = {
     hold,
     commit,
     cancel,
+    /** Let go of every value held, without writing (cancelHeld). */
+    cancelAll: () => {
+      for (const k of entries.keys()) cancel(k);
+    },
     forget,
     /** A value's state. */
     state: (key: string): HeldState => entries.get(key)?.st ?? 'idle',
@@ -148,6 +166,8 @@ export function holder(log: (msg: string) => void = console.error) {
     /** The value holding now, if any. */
     holding: () => [...entries.values()].find((e) => e.st === 'holding')?.a.key,
   };
+  holders.add(new WeakRef(api));
+  return api;
 }
 
 export type Holder = ReturnType<typeof holder>;

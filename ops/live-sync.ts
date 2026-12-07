@@ -9,9 +9,9 @@ import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type 
 import { thisDevice } from './device.ts';
 import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudSave, deleteCloudProject, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
+import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
-import { Project, type ShareView } from './project.ts';
+import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
@@ -191,6 +191,17 @@ export function refusedHere(dir: string): { why: string; read: boolean } | null 
   return isDevicesFull(s?.error) ? { why: s!.error!, read: false } : null;
 }
 
+/** Why nothing in a project may change now, or null: the one answer the agent, the CLI and the Studio go by
+ * (docs/decisions/sync.md#project-link). A public link's view changes nothing (notes: false); a device its room made a
+ * reader (past the plan's devices, or an organization that may not edit now) takes notes only; a device turned away
+ * changes nothing. A local, left or leaving folder may change: its edits stay on this computer. */
+export function readOnlyWhy(dir: string): { why: string; notes: boolean } | null {
+  const v = viewOf(dir);
+  if (v) return { why: viewOnly(v)!, notes: false };
+  const r = refusedHere(dir);
+  return r ? { why: r.why, notes: r.read } : null;
+}
+
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;
 
 /** The public link a project was opened from (cloud-share.ts shareOpen): it follows that link's room as a viewer. */
@@ -368,7 +379,7 @@ export async function setLiveSync(
   dir: string,
   on: boolean,
   room?: string,
-  o: Progress = {},
+  o: Progress & { fresh?: boolean } = {},
 ): Promise<SyncStatus | { state: 'off' } | { room: string; state: 'on' }> {
   const id = idOf(dir);
   const r = rooms();
@@ -384,9 +395,19 @@ export async function setLiveSync(
   const from = linkState(dir);
   const joining = from === 'local' || from === 'left';
   if (from === 'leaving') throw new Error('this project is being deleted from the cloud: wait for that to finish, then turn it on again');
+  const had = bindingOf(dir)?.project;
+  // a new cloud project only when none of the person's has this folder's name, or when asked for one (fresh): a folder
+  // that lost its binding, or a copy of a cloud project, would otherwise make a second one of the same name (empty if
+  // its save fails). A list the Hub cannot give makes none.
+  if (!room && !had && !o.fresh) {
+    const same = (await cloudProjects('all')).projects.filter((p) => p.name === nameOf(dir));
+    if (same.length)
+      throw new Error(
+        `a cloud project named "${nameOf(dir)}" already exists (${same.map((p) => p.id).join(', ')}): open it (cloud_open), or join it from this folder (live_sync room=<its id>, which makes this folder that project), or pass fresh: true to make another cloud project`,
+      );
+  }
   if (joining) moveLink(dir, from, 'joining');
   let name: string;
-  const had = bindingOf(dir)?.project;
   try {
     name = room ?? had ?? (await cloudSave(dir, nameOf(dir), o)).project;
   } catch (e) {

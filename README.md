@@ -85,7 +85,7 @@ Circle a region on the frame or pick a layer. The note knows the layer, the scen
 
 ![Good or bad, with one line of why](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-en.webp)
 
-Thumbs up or down, a line of why, scores on your own dimensions and tags. Each one is a case of your taste.
+Thumbs up or down, and a line of why. Each one is a case of your taste.
 
 <details><summary>In the real Studio</summary>
 
@@ -230,7 +230,7 @@ Drag a box on the frame to talk about exactly that part.
 
 ### Good or bad, with one line of why
 
-A bad mark becomes a regression case lint runs every time; a good one becomes a reusable example. Score it on your rating dimensions.
+A bad mark becomes a regression case lint runs every time; a good one becomes a reusable example.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-dark.webp">
@@ -411,15 +411,6 @@ Every shortcut, and your own keys for any of them.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-keys-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-keys-en-light.webp" alt="Shortcuts" width="100%">
-</picture>
-
-### Rating dimensions
-
-The dimensions every good or bad mark is scored on, shared by the whole library.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-en-light.webp" alt="Rating dimensions" width="100%">
 </picture>
 
 ### Panels

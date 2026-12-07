@@ -1,9 +1,12 @@
 // node:fs in the browser (DP9): a synchronous in-memory file system, so the operations run unchanged. Every write is
 // noted, and store.ts mirrors the project's files to the origin private file system (OPFS) after each operation.
 import { Volume, createFsFromVolume } from 'memfs';
+import { routeReads } from './handles.ts';
 
 export const vol = new Volume();
 const fs = createFsFromVolume(vol) as unknown as typeof import('node:fs');
+// a media file whose bytes stay in browser storage is read through its handle (handles.ts)
+routeReads(fs, vol);
 
 /** Paths written or removed since the last flush. */
 export const touched = new Set<string>();
@@ -45,6 +48,10 @@ export const {
   cpSync,
   appendFileSync,
   unlinkSync,
+  openSync,
+  readSync,
+  closeSync,
+  fstatSync,
   promises,
 } = fs;
 export const Dirent = (fs as any).Dirent;

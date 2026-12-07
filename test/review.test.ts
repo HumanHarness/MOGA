@@ -404,7 +404,7 @@ test('a person tunes a value of the change before keeping it; the agent hears wh
   assert.match(n.thread.at(-1).text, /fontSize：agent 给 260，我调到 240/);
   assert.deepEqual(n.attempts.at(-1).tuned, [{ unit: 'c:teaser/endcard/logo', path: fontSize, agent: 260, person: 240 }]);
   // the other element answered nothing: a resolved note on it says the same
-  const told = notes.find((x: any) => x.tags?.includes('tuned'));
+  const told = notes.find((x: any) => x.text?.startsWith('留下了，但微调了'));
   assert.match(told.text, /opacity：agent 给 0.35，我调到 0.6/);
   assert.equal(told.status, 'resolved');
 });

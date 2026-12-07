@@ -15,19 +15,19 @@ export const PERSONAL_OFFERS = {
   studio: { monthly: { usd: 24 }, yearly: { usd: 240 } },
 } as const satisfies Record<PaidPlan, Record<BillingInterval, { usd: number }>>;
 
-const SKU_KEYS = ['plus_monthly', 'plus_yearly', 'pro_monthly', 'pro_yearly', 'studio_monthly', 'studio_yearly'] as const;
-type SkuKey = (typeof SKU_KEYS)[number];
+export const SKU_KEYS = ['plus_monthly', 'plus_yearly', 'pro_monthly', 'pro_yearly', 'studio_monthly', 'studio_yearly'] as const;
+export type SkuKey = (typeof SKU_KEYS)[number];
 export const skuKey = (plan: PaidPlan, interval: BillingInterval): SkuKey => `${plan}_${interval}`;
-const skuParts = (k: SkuKey): { plan: PaidPlan; interval: BillingInterval } => {
+export const skuParts = (k: SkuKey): { plan: PaidPlan; interval: BillingInterval } => {
   const [plan, interval] = k.split('_') as [PaidPlan, BillingInterval];
   return { plan, interval };
 };
 
-const PRODUCT_ID = /^PROD_[A-Za-z0-9]+$/;
-const STORE_ID = /^STO_[A-Za-z0-9]+$/;
-const MERCHANT_ID = /^MER_[A-Za-z0-9]+$/;
-const DEFAULT_API = 'https://api.waffo.ai';
-const CREATE_SESSION_PATH = '/v1/actions/checkout/create-session';
+export const PRODUCT_ID = /^PROD_[A-Za-z0-9]+$/;
+export const STORE_ID = /^STO_[A-Za-z0-9]+$/;
+export const MERCHANT_ID = /^MER_[A-Za-z0-9]+$/;
+export const DEFAULT_API = 'https://api.waffo.ai';
+export const CREATE_SESSION_PATH = '/v1/actions/checkout/create-session';
 export const CANCEL_PATH = '/v1/actions/subscription-order/cancel-order';
 /** Retries replay the original signature header up to 31+ minutes after first delivery (Waffo webhook docs). */
 export const WEBHOOK_TOLERANCE_MS = 45 * 60 * 1000;
@@ -70,7 +70,7 @@ const LANGUAGE_MAP: Record<string, string> = {
   pt: 'pt-BR',
 };
 
-const normalizePem = (raw: string | undefined) => (raw ? raw.replace(/\\n/g, '\n').trim() : '');
+export const normalizePem = (raw: string | undefined) => (raw ? raw.replace(/\\n/g, '\n').trim() : '');
 
 /** Whether Waffo Test Mode billing is explicitly opted in on this Hub (off in production). */
 export const testBillingEnabled = (env: Env): boolean => env.WAFFO_TEST_MODE === '1' || env.WAFFO_TEST_MODE === 'true';
@@ -251,7 +251,7 @@ function mapLanguage(raw: string | undefined): string | undefined {
   return LANGUAGE_MAP[trimmed.toLowerCase()];
 }
 
-function normalizePeriodDate(raw: unknown, endOfDay: boolean): string | null {
+export function normalizePeriodDate(raw: unknown, endOfDay: boolean): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   const s = raw.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s}${endOfDay ? 'T23:59:59.999Z' : 'T00:00:00.000Z'}`;
@@ -259,7 +259,7 @@ function normalizePeriodDate(raw: unknown, endOfDay: boolean): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-function normalizeTimestamp(raw: unknown): string | null {
+export function normalizeTimestamp(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   const ms = Date.parse(raw.trim());
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
@@ -297,7 +297,7 @@ export function lookOf(body: CheckoutBody): Look | { error: string } {
 
 /** Signs and sends one Waffo action with the merchant key; its `data`, or why it failed. */
 export async function waffo<T>(
-  cfg: CheckoutConfig,
+  cfg: Pick<CheckoutConfig, 'apiBase' | 'merchantId' | 'privateKey'>,
   path: string,
   payload: Record<string, unknown>,
 ): Promise<{ ok: true; data: T } | { ok: false; status: number; message: string }> {
@@ -432,7 +432,7 @@ const LIFECYCLE_EVENTS = new Set<string>([
   'subscription.canceled',
   'subscription.plan_changed',
 ]);
-const EXPECTED_ORDER_STATUS: Record<string, string> = {
+export const EXPECTED_ORDER_STATUS: Record<string, string> = {
   'subscription.activated': 'active',
   'subscription.renewed': 'active',
   'subscription.recovered': 'active',

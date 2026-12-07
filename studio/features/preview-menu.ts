@@ -5,7 +5,8 @@
 // nested composition picked as a whole (its row in the element list) has it too.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { composition, selection, timeline } from '../store';
+import { composition, info, playhead, selection, timeline } from '../store';
+import { frameCoverEntry } from './project-cover';
 import { keysFor } from '../shortcuts';
 import type { MenuEntries } from '../ui/menu';
 import { copy } from './copy';
@@ -77,6 +78,9 @@ export function previewMenu(): MenuEntries {
         onSelect: quotePreviewed,
         testID: 'menu-quote',
       },
+      { type: 'separator' },
+      // the project's cover: this frame of this composition (a composition's own preview, not an element's)
+      frameCoverEntry(composition()!, info()?.compositions.find((c) => c.name === composition())?.title ?? composition()!, untracked(playhead)),
     ];
   const one = picks.length === 1 ? picks[0]! : null;
   const tracks = pickedTracks().length > 0;

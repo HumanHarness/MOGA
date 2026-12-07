@@ -406,7 +406,8 @@ function CloudPanel() {
             icon="cloud-upload"
             variant="filled"
             disabled={busy() || !!s()?.syncing}
-            onPress={() => void act('live_sync', { on: true }, () => tr('cloud.turned_on'))}
+            // the person asked for this cloud project here: a new one even when another has its name
+            onPress={() => void act('live_sync', { on: true, fresh: true }, () => tr('cloud.turned_on'))}
             testID="cloud-turn-on"
           />
         </View>

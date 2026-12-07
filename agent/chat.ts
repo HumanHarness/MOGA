@@ -55,10 +55,6 @@ const exampleAttrs = (e: Example) =>
     e.to !== undefined && `to="${e.to}"`,
     e.local && `element_seconds="${e.local.from}-${e.local.to}"`,
     e.layers?.length && `elements="${e.layers.join(', ')}"`,
-    e.scores &&
-      `scores="${Object.entries(e.scores)
-        .map(([k, v]) => `${k} ${v}/5`)
-        .join(', ')}"`,
     e.region &&
       `region="x ${Math.round(e.region.x)}, y ${Math.round(e.region.y)}, w ${Math.round(e.region.w)}, h ${Math.round(e.region.h)} (${e.reference ? 'its own' : 'composition'} pixels)"`,
     e.mentions?.length && `mentions="${e.mentions.join(', ')}"`,
