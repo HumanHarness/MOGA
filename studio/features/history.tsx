@@ -117,19 +117,38 @@ export function showVersion(id: string) {
 const looked = () => (comparing() && !against() ? (target()?.to ?? null) : null);
 /** The tab in front is its own composition or element looked at as it is now against a version (diffAgainst). */
 export const against = () => !!activeTab()?.compare?.against;
-/** At the end of the compare bar: back to how the project was before the version looked at (a version still waiting is
- * rejected), or against a version, the element or composition in front back to that version; then ✕, the tab out of
- * compare mode. */
+/** At the start of the compare bar, before how the two versions are looked at: the tab out of compare mode, back to its
+ * composition or element as it is. A filled pill, the bar's one, so the way out is found at once; not the bad colour,
+ * since leaving changes nothing. */
+export function ExitCompare() {
+  return <Button label={tr('history.diff_close')} icon="x" size="sm" onPress={endDiff} testID="diff-close" />;
+}
+
+/** At the end of the compare bar, with the history row's icons and a word each: the version looked at taken back (only
+ * what it changed, later versions kept; a version still waiting is rejected), or against a version, the element or
+ * composition in front back to that version. The longer words are what a screen reader says. */
 export function RevertButton() {
   const c = () => versions().find((x) => x.id === looked());
   return (
     <>
       <If when={!against() && c()?.parent && !target()?.chat}>
-        <Button label={tr('history.before')} icon="undo-2" variant="tonal" size="sm" onPress={() => void revertVersion(c()!.id)} testID="compare-revert" />
+        <Button
+          label={tr('history.revert_short')}
+          accessibilityLabel={tr('history.revert')}
+          icon="undo-2"
+          variant="tonal"
+          size="sm"
+          onPress={() => {
+            const v = c()!;
+            void (waitsFor(v) ? decideVersion(v, 'rollback') : revertChange(v, null));
+          }}
+          testID="compare-revert"
+        />
       </If>
       <If when={against()}>
         <Button
-          label={tr('history.restore')}
+          label={tr('history.restore_short')}
+          accessibilityLabel={tr('history.restore')}
           icon="rotate-ccw-clock"
           variant="tonal"
           size="sm"
@@ -142,7 +161,6 @@ export function RevertButton() {
           testID="diff-restore"
         />
       </If>
-      <IconButton icon="x" label={tr('history.diff_close')} size="sm" onPress={endDiff} testID="diff-close" />
     </>
   );
 }
@@ -509,7 +527,7 @@ export function HistoryPane() {
           <Looking />
           {/* no preview on screen: the version before and after, held in view over the list while it scrolls */}
           <If when={inline() && !inChat()}>
-            <InlineCompare bar={<CompareBar end={<RevertButton />} />} />
+            <InlineCompare bar={<CompareBar start={<ExitCompare />} end={<RevertButton />} />} />
           </If>
         </View>
       </If>

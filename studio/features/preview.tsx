@@ -31,7 +31,7 @@ import { ExportButton } from './export';
 import { BakeCount, BakePlayButton } from './bake-play';
 import { PreviewQuality } from './preview-quality-menu';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
-import { RevertButton } from './history';
+import { ExitCompare, RevertButton } from './history';
 import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
 import { StageRefresh } from './stage-refresh';
@@ -700,8 +700,8 @@ export function PreviewPane() {
               </View>
               <If when={showing()}>
                 <View class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)">
-                  {/* compare mode: how the two versions are looked at, over the bar they play on, and going back to before */}
-                  <CompareBar end={<RevertButton />} />
+                  {/* compare mode: the way out, how the two versions are looked at, over the bar they play on, and taking the change back */}
+                  <CompareBar start={<ExitCompare />} end={<RevertButton />} />
                   {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}
                   <View class="flex-row">
                     <PlayBar d={d()} onDown={takeKeys} badge />

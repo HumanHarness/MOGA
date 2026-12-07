@@ -497,8 +497,9 @@ function Both(props: { width: number; height: number; stacked?: boolean; drag: (
  * no preview is on screen), where the person watches them: the look (side by side, a wipe, the old one over the new,
  * one side alone; a wipe or onion skin dragged on its chip for where or how much), outlining the changes, the frames'
  * corner tags, and only when they matter what the frames show, how a change that moved lines up in time and which
- * composition of a step that reached several. `end` goes at the row's end: going back to before the version. */
-export function CompareBar(props: { end?: JSX.Element }) {
+ * composition of a step that reached several. `start` goes first: the way out of compare mode;
+ * `end` at the row's end: taking the version back. */
+export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
   const SCOPE_ICON = { frame: 'scan', solo: 'focus', alone: 'shapes' } as const;
   const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'compare.alone' } as const;
   const scopes = () =>
@@ -530,6 +531,7 @@ export function CompareBar(props: { end?: JSX.Element }) {
   return (
     <If when={comparing() && target()}>
       <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="compare-bar">
+        {props.start}
         <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
         {lookChip('wipe')}
         {lookChip('onion')}

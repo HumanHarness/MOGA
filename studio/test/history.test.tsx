@@ -1,6 +1,6 @@
 // History, from the preview header, a list of versions as a document's version history reads: a version made for a
 // comment says it, a row pressed puts the composition's own tab in compare mode (✕ on the compare bar leaves it), and
-// going back to before one, and naming one, are versions of their own.
+// taking one back from the compare bar, and naming one, are versions of their own.
 // nsh test --target web test/history.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { openVersion } from './place';
@@ -56,13 +56,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:stage-before'), { timeout: 5000 });
   }, 90000);
 
-test('going back to before a version, then naming one (light)', async () => {
+test('taking a version back, then naming one (light)', async () => {
   const app = await start('light');
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
-  // going back to before the logo version: the project restored to just before it, as a version of its own
+  // taking the logo version back from the compare bar: only what it changed, as a version of its own
   await openVersion(app, LOGO);
-  const restores = () => app.texts().filter((t) => t.startsWith(`回到「${LOGO}」之前`)).length;
+  const restores = () => app.texts().filter((t) => t.startsWith(`撤销：${LOGO}`)).length;
   await app.press('id:compare-revert');
   await app.press('id:history-open');
   await app.waitFor('id:history-popup', { timeout: 10000 });

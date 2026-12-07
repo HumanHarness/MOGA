@@ -53,12 +53,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`review-onion-${colorScheme}`));
     await compareSetting(app, 'look-side');
     await compareSetting(app, 'compare-scope-frame');
-    // back to before the logo's edit at once, with no reason asked (once: both themes share one seeded demo)
+    // the logo's edit taken back at once, with no reason asked (once: both themes share one seeded demo)
     if (colorScheme === 'dark') return;
     await app.press('id:compare-revert');
     await app.press('id:history-open');
     await app.waitFor('id:history-popup', { timeout: 10000 });
-    await app.waitUntil(() => app.texts().some((t) => t.startsWith(`回到「${LOGO}」之前`)), { timeout: 10000 });
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith(`撤销：${LOGO}`)), { timeout: 10000 });
     expect(app.shows('id:reject-reason')).toBe(false);
     await app.wait(400);
     await app.screenshot(out(`review-rolled-back-${colorScheme}`));
