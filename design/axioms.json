@@ -215,6 +215,7 @@
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
         "core/near.ts",
+        "core/place-link.ts",
         "core/element-colors.ts",
         "ops/stage-server.ts"
       ],

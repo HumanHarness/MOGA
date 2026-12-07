@@ -8,7 +8,7 @@ import windows from '../os/windows.svg';
 import linux from '../os/linux.svg';
 import { t as tr } from 'nsh/i18n';
 
-const RELEASES = 'https://github.com/HumanHarness/MOGA/releases/latest';
+export const RELEASES = 'https://github.com/HumanHarness/MOGA/releases/latest';
 type Os = 'mac' | 'windows' | 'linux';
 // Apple's mark is one colour and takes the button's; Windows and Linux keep their own colours. Every mark is drawn on
 // a square canvas (os/*.svg viewBox), or the image would be cropped to the square it is shown in

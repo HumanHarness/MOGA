@@ -44,6 +44,8 @@ type Status = {
 };
 
 const status = scoped<Status | null>(null);
+/** The cloud project this window's project is saved to (pj…), once the sync status says (null before, or none). */
+export const cloudProject = () => status()?.project ?? null;
 const busy = signal(false);
 /** How often a window asks again: often enough that the control bar shows a sync the loop in serve began, sooner
  * while one runs. */
