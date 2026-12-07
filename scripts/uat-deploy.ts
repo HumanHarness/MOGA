@@ -278,7 +278,8 @@ async function cmdSmoke(opts: { hubUrl: string; webUrl: string; sha?: string; sk
   if (!bootMatch) throw new Error(`UAT Web index.html at ${webUrl}/ is missing /assets/boot-*.js`);
   const bootUrl = `${webUrl}${bootMatch[1]}`;
   const bootText = await (await fetch(bootUrl, { signal: AbortSignal.timeout(15_000) })).text();
-  const extraChunks = [...bootText.matchAll(/["'](\.\/[^"']+\.js)["']/g)].map((m) => `${webUrl}/assets/${m[1]!.slice(2)}`);
+  // the minifier writes dynamic import() specifiers as `./x.js` template literals, not only as quoted strings
+  const extraChunks = [...bootText.matchAll(/["'`](\.\/[^"'`]+\.js)["'`]/g)].map((m) => `${webUrl}/assets/${m[1]!.slice(2)}`);
   const bundleTexts = [bootText];
   for (const chunkUrl of new Set(extraChunks)) {
     const r = await fetch(chunkUrl, { signal: AbortSignal.timeout(15_000) });
