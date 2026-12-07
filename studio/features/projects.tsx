@@ -3,7 +3,8 @@
 // one .moga file (saved beside the renders on the desktop, downloaded on the web), come in from one as a new project,
 // or be copied into the first folder indexed in Settings. The control bar's 工程 menu and the start screen offer them.
 import { Picker as Files, Storage } from 'nsh';
-import { op, WEB, type ProjectEntry } from '../api';
+import { op, projectId, WEB, type ProjectEntry } from '../api';
+import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
 import { download, reveal } from './export';
 import { launching, switchProject, tell, tellError } from '../store';
@@ -170,7 +171,9 @@ export async function openLinked(): Promise<boolean> {
   const page = (globalThis.top ?? globalThis) as Window;
   const href = page.location.href;
   const cloud = linkedCloud(href);
-  if (cloud) return openLinkedCloud(cloud, page);
+  // a reload of a cloud project's address (features/place.ts keeps it there): the copy on this computer the address
+  // names is open already
+  if (cloud) return (!!projectId() && parsePlace(href).local === projectId()) || openLinkedCloud(cloud);
   const url = linkedPack(href);
   if (new URL(href).searchParams.has('open')) {
     const clean = new URL(href);
@@ -214,15 +217,10 @@ export async function openLinked(): Promise<boolean> {
   }
 }
 
-/** app.trymoga.app/?project=<cloud project> (cloud-link.ts): signed in first if need be, then opened, the snack bar
- * saying so meanwhile. The address leaves the address bar, as ?open= does. True once it is open. */
-async function openLinkedCloud(
-  id: string,
-  page: { location: { href: string }; history: { state: unknown; replaceState(s: unknown, t: string, u: string): void } },
-): Promise<boolean> {
-  const clean = new URL(page.location.href);
-  clean.searchParams.delete('project');
-  page.history.replaceState(page.history.state, '', clean.href);
+/** app.trymoga.app/?project=<cloud project> (cloud-link.ts), or a moga:// link naming one: signed in first if need be,
+ * then opened, the snack bar saying so meanwhile. The address stays, so a reload comes back to it. True once it is
+ * open. */
+export async function openLinkedCloud(id: string): Promise<boolean> {
   const w = here();
   if (!(await loadAccount().catch(() => null))) {
     // the start screen stays, with the sign-in over it; signed in, the project opens from there
