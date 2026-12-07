@@ -254,6 +254,40 @@ test('a live subscription pays for the plan from checkout to its end, each event
   );
 });
 
+test('a full refund ends the plan at once and cancels the renewal at Waffo; a partial one changes nothing', async () => {
+  captured.length = 0;
+  const { env, addUser, send, deliver } = await makeHub(LIVE);
+  const bob = await addUser('user_ref1');
+  const chk = await bob('/v1/billing/checkout', { body: { plan: 'plus', interval: 'monthly' } });
+  const base = { orderId: 'ORD_ref1', externalId: chk.body.checkout_id, billingPeriod: 'monthly', meta: { moga_user_id: 'user_ref1', moga_env: 'live' } };
+  await send('subscription.activated', { ...base, orderStatus: 'active', periodNumber: 1, currentPeriodEnd: '2099-04-10' });
+  assert.equal((await plan(bob)).plan, 'plus');
+  const refund = (eventId: string, refundedAmount: string, timestamp: string) => {
+    const e = envelope('refund.succeeded', { ...base, eventId, timestamp });
+    Object.assign(e.data, { refundStatus: 'succeeded', refundedAmount, originalChargedAmount: '6.00', paymentId: 'PAY_ref1' });
+    return deliver(e);
+  };
+  // a partial refund is left to MOGA: the plan stays and nothing is cancelled
+  assert.equal((await refund('REF_part1', '2.00', '2099-03-12T00:00:00.000Z')).body.outcome, 'unhandled');
+  assert.equal((await plan(bob)).plan, 'plus');
+  assert.ok(!captured.some((c) => c.path.endsWith('/cancel-order')));
+
+  const full = await refund('REF_full1', '6.00', '2099-03-13T00:00:00.000Z');
+  assert.deepEqual([full.status, full.body.outcome, full.body.status], [200, 'refunded', 'canceled']);
+  const p = await plan(bob);
+  assert.deepEqual([p.plan, p.billing.status, p.checkout], ['free', 'canceled', true]);
+  assert.deepEqual([captured.at(-1)!.path, captured.at(-1)!.body.orderId], ['/v1/actions/subscription-order/cancel-order', 'ORD_ref1']);
+  // Waffo's retry changes nothing and cancels nothing twice
+  const n = captured.length;
+  assert.equal((await refund('REF_full1', '6.00', '2099-03-13T00:00:00.000Z')).body.outcome, 'stale');
+  assert.equal(captured.length, n);
+  // Waffo's own canceling and canceled news that follow never bring the plan back
+  assert.equal((await send('subscription.canceling', { ...base, orderStatus: 'canceling', timestamp: '2099-03-14T00:00:00.000Z' })).body.outcome, 'stale');
+  await send('subscription.canceled', { ...base, orderStatus: 'canceled', timestamp: '2099-04-11T00:00:00.000Z' });
+  assert.equal((await plan(bob)).plan, 'free');
+  assert.equal((await env.DB.prepare(`SELECT status FROM billing_live_checkouts WHERE order_id = 'ORD_ref1'`).first<{ status: string }>())?.status, 'canceled');
+});
+
 test('the webhook refuses what it cannot verify or bind', async () => {
   const { addUser, send, deliver } = await makeHub(LIVE);
   const alice = await addUser('user_sec1');

@@ -19,22 +19,23 @@ Where to look:
 
 ## Daily check: unhandled events
 
-The Hub acknowledges refunds, chargebacks and plan changes made in Waffo's dashboard but does not act on them (`outcome = 'unhandled'`). Look once a day while sales are open:
+The Hub acknowledges partial refunds, chargebacks and plan changes made in Waffo's dashboard but does not act on them (`outcome = 'unhandled'`). Look once a day while sales are open:
 
 ```sh
 pnpm exec wrangler d1 execute moga-hub --remote --config hub/wrangler.jsonc --command \
-  "SELECT event_type, user_id, order_id, event_at FROM billing_live_events WHERE outcome = 'unhandled' ORDER BY received_at DESC LIMIT 50"
+  "SELECT event_type, user_id, order_id, event_at FROM billing_live_events WHERE outcome IN ('unhandled', 'refunded_still_renews') ORDER BY received_at DESC LIMIT 50"
 ```
 
-Each row is one of the cases below. Also look for `outcome = 'stale'` or events with no `user_id` from the same order: those mean a delivery could not be matched to a person and the plan may be wrong.
+Each row is one of the cases below. Also look for `refunded_still_renews` (a full refund whose subscription Waffo would not cancel). Also look for `outcome = 'stale'` or events with no `user_id` from the same order: those mean a delivery could not be matched to a person and the plan may be wrong.
 
 ## A refund request (email)
 
 1. Reply within one working day, and always within 72 hours.
 2. Find the payment in Waffo (Payments, by the person's email or the order id) and the person in the Hub (`moga hub-users`, then `moga hub-plan`). Check that the order's `user_id` in `billing_live_checkouts` is that person.
 3. Decide. **MOGA's policy: no refunds, except in special cases.** Every person gets a free trial first, and cancelling ends renewal while keeping the plan until the paid period ends (what Studio's cancel dialog says). A special case is one where MOGA is at fault: a charge made in error (twice, or after a confirmed cancel), or the person could not use what they paid for because MOGA was broken. Anything else gets a polite no and how to cancel; if unsure, ask the owner.
-4. To refund, open the payment in Waffo and refund it (full or partial), then cancel the subscription on Waffo's Subscriptions page. A refund does not cancel the subscription; without the cancel it charges again.
-5. The plan does not end at once. Cancelling sends `subscription.canceling`, and the plan stays until the paid period ends; Waffo sends `subscription.canceled` around the period end ([Waffo webhooks](https://docs.waffo.ai/api-reference/webhooks.md)). A refund sends only `refund.succeeded`, which the Hub records as `unhandled`. So after a full refund the person keeps the plan until the period ends. The Hub has no staff action to end a live subscription early yet; note the case on #668 if that matters.
+4. To refund, open the payment in Waffo and refund the whole payment in one go.
+5. A full refund ends the person's plan at once: the Hub reads Waffo's `refund.succeeded`, ends the plan and cancels the subscription at Waffo, so it charges no more. Check with `moga hub-plan user_…` a few minutes later: the plan is back to Free. In `billing_live_events` the refund's outcome is `refunded`; `refunded_still_renews` means Waffo refused the cancel, so cancel it on Waffo's Subscriptions page by hand.
+   A partial refund changes nothing (`unhandled`): the plan stays and the subscription keeps renewing. Cancel it on Waffo if it should stop. Several partial refunds that add up to the whole payment do not count as a full one.
 6. Reply with the amount and that it takes 5–10 business days to arrive.
 
 Refunds cannot be undone. Waffo sets no time limit on them.
