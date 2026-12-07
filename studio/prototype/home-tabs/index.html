@@ -858,15 +858,12 @@
         overflow: hidden;
       }
       .proj img {
+        /* the screenshot keeps the Studio's 8px gap around its panels: drawn so its panels' tops and bottoms meet the rail's */
         position: absolute;
-        left: -8px;
-        top: 0;
-        height: 100%;
-        width: auto;
-      }
-      .web .proj img {
+        left: 0;
         top: -8px;
-        height: calc(100% + 8px);
+        width: calc(100% + 8px);
+        height: calc(100% + 16px);
       }
 
       /* ---------- floating windows (a tab dragged out) ---------- */
