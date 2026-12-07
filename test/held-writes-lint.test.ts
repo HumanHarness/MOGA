@@ -64,3 +64,16 @@ test("a component's own props called from a held handler are held where it is us
     ['studio/features/b.tsx:5 <Wrap> onPick writes the project while it is held (set_param)'],
   );
 });
+
+test('a held control may go through the held-value module and its adapters, which write once as the hold ends', () => {
+  const writer = "import { op } from '../api';\nexport function setParam(v: number) {\n  return op('set_param', { value: v });\n}\n";
+  assert.deepEqual(
+    check({
+      'studio/features/params.ts': writer,
+      'studio/features/held-param.ts':
+        "import { setParam } from './params';\nexport const holdParam = (v: number) => hold({ write: (n: number) => setParam(n) }, v);\n",
+      'studio/features/a.tsx': ["import { holdParam } from './held-param';", 'export const A = () => <Slider onChange={(n) => holdParam(n)} />;'].join('\n'),
+    }),
+    [],
+  );
+});
