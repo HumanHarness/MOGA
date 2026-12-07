@@ -16,7 +16,7 @@ import { iconOf, inkOf, type Kind, type Row } from './assets-library';
 import { iconOfTrack } from './labels';
 import { CARD_IDLE, CARD_MIN, IconCover, TileCard } from './library-tile';
 import { Cover, Thumb } from './library-cover';
-import { ElCover } from './proto-el-cover';
+import { ElementCover } from './element-cover';
 
 /** An element as the search operation finds it (search kind element). */
 export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string; at?: number };
@@ -82,7 +82,7 @@ export function Results(props: {
   onColumns: (n: number) => void;
   refs: ViewRef[];
   empty?: string;
-  /** PROTOTYPE: in a pick, what is checked. */
+  /** Picking several (@ in a note): whether each is checked, drawn as a check in place of the quote button. */
   checked?: (key: string) => boolean;
 }) {
   const width = signal(0);
@@ -230,7 +230,7 @@ function Found(props: {
               e().row ? (
                 <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
               ) : e().el ? (
-                <ElCover el={e().el!} shown={shown()} icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
+                <ElementCover el={e().el!} shown={shown()} icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
               ) : (
                 <IconCover icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
               )

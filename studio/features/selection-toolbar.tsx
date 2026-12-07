@@ -41,9 +41,7 @@ import {
   writing,
 } from './feedback';
 import { RangeBar } from './preview-feedback';
-import { clearMentions, mentionField, mentioned, MentionList } from './say-mentions';
-import { pickReq } from './palette';
-import { PickInline } from './proto-mention';
+import { clearMentions, mentionField, mentioned } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { colorsOf } from './preview-stage';
@@ -118,8 +116,7 @@ export function SelectionToolbar() {
     !subject() && elementsOf(selection()).length ? levels().filter((l) => l.key !== 'layer' && l.key !== 'layers') : levels(),
   );
   let words: ViewRef | undefined;
-  // @ in the words: the list of what can be named while an @ is typed before the caret (say-mentions.tsx); the send
-  // key takes a row while it shows, else says it in the default mode
+  // @ in the words opens the palette to pick what it names (say-mentions.tsx); the send key says it in the default mode
   const m = mentionField(draft, () => void say(sendMode()));
   effect(() => {
     const w = wantWide();
@@ -238,10 +235,6 @@ export function SelectionToolbar() {
                   testID="toolbar-close"
                 />
               </View>
-              {/* PROTOTYPE: B, @ through the search in place, the toolbar's whole width */}
-              <If when={pickReq()?.variant === 'B'}>
-                <PickInline />
-              </If>
               <View
                 ref={(r: ViewRef) => (words = r)}
                 class={wide() ? 'gap-(--space-2)' : 'flex-row items-end gap-(--space-2)'}
@@ -259,11 +252,6 @@ export function SelectionToolbar() {
                   onLayout={(e) => !wide() && oneLine.set(e.bounds.size.width)}
                   tooltip={<Hint>{tr('toolbar.say_hint')}</Hint>}
                 >
-                  <If when={m.choices().length}>
-                    <View class="pb-(--space-2)">
-                      <MentionList m={m} />
-                    </View>
-                  </If>
                   <TextField
                     multiline
                     sendKey={sendKeyNow(sendKey())}

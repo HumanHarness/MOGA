@@ -1,5 +1,6 @@
-// PROTOTYPE (throwaway): an element's picture for @ through the search: the frame it is drawn in (at the playhead when
-// it is on screen now, else part way through its stretch), with its box outlined when the stage knows where it is.
+// An element's picture in the palette: the frame of its composition it is drawn in (at the playhead when it is on screen
+// now, else 40 % into its stretch), with its box outlined when it is on the frame the preview shows (the stage's drawn
+// answer). Frames are asked for once per composition, time and theme and kept.
 import { signal, token, View } from 'nsh';
 import { op, outUrl } from '../api';
 import { mode, composition as front, timeline } from '../store';
@@ -54,7 +55,7 @@ export function elBox(el: El): { x: number; y: number; w: number; h: number } | 
   return null;
 }
 
-export function ElCover(props: { el: El; shown: boolean; icon: IconName; tone: Tone; big?: boolean }) {
+export function ElementCover(props: { el: El; shown: boolean; icon: IconName; tone: Tone; big?: boolean }) {
   const src = () => (props.shown ? elFrame(props.el) : '');
   const b = () => (props.shown ? elBox(props.el) : null);
   const size = signal({ w: 0, h: 0 });
