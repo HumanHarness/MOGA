@@ -40,7 +40,7 @@ async function bundleCli(outfile: string) {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node22',
+    target: 'node26',
     // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package
     external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp'],
     // packages written for CommonJS call require (and read __dirname) inside the ES module

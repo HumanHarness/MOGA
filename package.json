@@ -87,7 +87,7 @@
     "@cloudflare/puppeteer": "2.0.1",
     "@material/material-color-utilities": "0.4.0",
     "@noble/hashes": "2.4.0",
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.11",
     "@types/path-browserify": "^1.0.3",
     "@types/pixelmatch": "^5.2.6",
     "@types/pngjs": "^6.0.5",
@@ -106,7 +106,7 @@
     "wrangler": "4.170.0"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26.0"
   },
   "packageManager": "pnpm@10.28.0"
 }

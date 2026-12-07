@@ -18,7 +18,7 @@ function nodeNeeded(): [number, number] {
     const m = /(\d+)\.(\d+)/.exec(range);
     if (m) return [+m[1], +m[2]];
   } catch {}
-  return [22, 18];
+  return [26, 0];
 }
 
 /** Every need, checked now. */
