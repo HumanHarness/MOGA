@@ -74,6 +74,27 @@ test('a request whose connection dropped is asked again', async (t) => {
   assert.equal(calls, 2);
 });
 
+test('a turn has no bound on its steps: it goes on until the model answers without a call', async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    const message =
+      calls <= 60
+        ? { role: 'assistant', content: null, tool_calls: [{ id: `c${calls}`, type: 'function', function: { name: 'look', arguments: '{}' } }] }
+        : { role: 'assistant', content: 'done' };
+    return Response.json({ model: 'm', choices: [{ message }] });
+  });
+  const tools = { list: async () => [{ name: 'look', inputSchema: { type: 'object' } }], call: async () => ({ ok: true, text: 'ok' }), close() {} };
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    tools,
+    { system: '', prompt: 'hi', conversation: 'c3', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.equal(r.text, 'done');
+  assert.equal(calls, 61);
+});
+
 test('a 4xx other than 429 fails at once, and retries stop after RETRY.tries', async (t) => {
   const was = RETRY.ms;
   RETRY.ms = 1;

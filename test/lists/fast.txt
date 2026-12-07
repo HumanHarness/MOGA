@@ -165,7 +165,6 @@ test/turn-lock.test.ts
 test/turn-stretches.test.ts
 test/uat-deploy.test.ts
 test/undo.test.ts
-test/unfinished.test.ts
 test/usage.test.ts
 test/used-in.test.ts
 test/value-tune.test.ts

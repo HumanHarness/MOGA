@@ -8,8 +8,6 @@ import { citeMade, compactResult } from './results.ts';
 import { HANDOUTS } from './orchestrate.ts';
 import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { clearLimit, LimitError, noteLimit, readLimit } from './limits.ts';
-import { announced, GO_ON, goOn } from './unfinished.ts';
-import { log } from '../core/log.ts';
 
 export type { Image, Tool, Tools } from './turn.ts';
 /** `provider` names the service in the usage ledger (a ProviderId). */
@@ -24,9 +22,6 @@ type Msg = {
   reasoning_content?: string;
 };
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
-// Requests one turn makes at most. A film made and exported in one message took DeepSeek 31 to 60 (a 30 s motion
-// graphics film ran out at 48 before it was built); the bound is for a loop that is stuck, not a long job.
-export const STEPS = 120;
 /** A tool answer longer than this is made one line once its turn is over. */
 const KEEP = 600;
 function settled(m: Msg, all: Msg[]): Msg {
@@ -129,8 +124,6 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     const transcript = () => ({ messages: messages.map((m, k) => (k >= start ? settled(m, messages) : m)), tools: set.loaded() });
     const calls: ToolCall[] = [];
     let lintRounds = 0;
-    // times the turn was sent on after a reply that announced a step and called nothing (unfinished.ts)
-    let goneOn = 0;
     // what the turn has changed since its last lint
     let touched: Touched = new Map();
     // the lint of the latest state, started as soon as an edit lands, so it runs while the model writes its reply
@@ -150,7 +143,8 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       if (t) messages.push({ role: 'user', content: t });
       return !!t;
     };
-    for (let step = 0; step < STEPS; step++) {
+    // no bound on the steps: a turn goes on until the model answers without a call, or the person stops it
+    for (let step = 0; ; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
       if (step) steered();
       const { res, body: answered } = await post(
@@ -182,8 +176,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       if (!res.ok) throw new Error(`${api.model} answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
       const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);
       if (used) on({ kind: 'usage', usage: used, billing: used.billing ?? 'key' });
-      const choice = rec(body.choices?.[0]);
-      const msg = rec(choice.message);
+      const msg = rec(rec(body.choices?.[0]).message);
       if (msg.reasoning_content) on({ kind: 'thinking', text: msg.reasoning_content });
       // DeepSeek's thinking models want their reasoning back with the tool calls it led to
       messages.push({
@@ -197,15 +190,6 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         on({ kind: 'text', text: msg.content });
       }
       if (!msg.tool_calls?.length) {
-        // a reply cut off, or one that ends on the step it is about to take ("现在渲染成片到 out/final.mp4。") with no
-        // call for it: the turn goes on, so the step is taken instead of only said
-        const cut = choice.finish_reason === 'length';
-        if (goneOn < GO_ON && (cut || announced(msg.content))) {
-          goneOn++;
-          log('info', 'agent.go_on', { chat: i.conversation, data: { cut, said: String(msg.content ?? '').slice(-160) } });
-          messages.push({ role: 'user', content: goOn(cut) });
-          continue;
-        }
         // the turn is done: lint what it changed once, rendered (overflow, overlap, safe area), and send back the
         // errors on what it touched, so a change made over several steps is judged whole
         const found = lintRounds < LINT_ROUNDS && pending ? await lintNow(i.conversation, pending) : '';
@@ -268,8 +252,6 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (r.images?.length) seen.push(...r.images);
       }
       if (seen.length) final = false;
-      // a reply that announces the next step does not end the turn, whatever the step's calls were
-      if (final && announced(replied.length ? replied.join('\n\n') : msg.content)) final = false;
       // only a step that said its reply (in its text, or with a call) ends the turn
       if (replied.length) {
         const say = replied.join('\n\n');
@@ -300,10 +282,6 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         messages.push({ role: 'user', content: found });
       }
     }
-    // said as the reply's end, so what the model last said is not read as the turn's result
-    const stopped = `(stopped after ${STEPS} steps before finishing: send another message to go on)`;
-    on({ kind: 'text', text: stopped });
-    return { text: text ? `${text}\n\n${stopped}` : stopped, tools: calls, model: api.model, transcript: transcript() };
   } finally {
     // a lint left for the next turn still needs the tools it runs on: they close once it is done
     const owed = deferred.get(i.conversation);
