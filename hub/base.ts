@@ -80,6 +80,27 @@ export type Env = {
   WAFFO_TEST_PRODUCT_ONETIME_TEAM?: string;
   /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
   WAFFO_TEST_ALLOW_USERS?: string;
+  /** Waffo Pancake live personal billing (billing-live.ts, docs/decisions/hub.md#billing-live): off until its config is
+   * complete. Which Waffo environment it points at: prod (default), or test on UAT, rehearsing the live flow against
+   * Waffo Test Mode with test keys. */
+  WAFFO_LIVE_ENV?: string;
+  /** Waffo Pancake API base URL (default https://api.waffo.ai; tests point it at a stand-in). */
+  WAFFO_LIVE_API?: string;
+  /** merchant id (MER_…) */
+  WAFFO_LIVE_MERCHANT_ID?: string;
+  /** API Key private key PEM (RSA-SHA256), a Worker secret */
+  WAFFO_LIVE_PRIVATE_KEY?: string;
+  /** store id (STO_…) that owns the six subscription products */
+  WAFFO_LIVE_STORE_ID?: string;
+  /** webhook verification public key PEM (Waffo's, for WAFFO_LIVE_ENV) */
+  WAFFO_LIVE_WEBHOOK_PUBLIC_KEY?: string;
+  /** JSON object mapping plus_monthly … studio_yearly to PROD_… ids */
+  WAFFO_LIVE_PRODUCTS?: string;
+  /** new checkouts open only when "on" (or "1", "true"): the switch that opens sales; webhooks, cancelling and the
+   * portal work whatever it says, so what was sold keeps working once it is off */
+  WAFFO_LIVE_CHECKOUT?: string;
+  /** optional comma-separated Hub user ids that alone may open a checkout (a whitelist before sales open to all) */
+  WAFFO_LIVE_ALLOW_USERS?: string;
   /** Deployment environment marker ('uat' on moga-hub-uat; unset in production). */
   MOGA_ENV?: string;
   /** Commit SHA deployed to this Worker (set by UAT deploy workflow). */

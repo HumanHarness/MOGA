@@ -43,7 +43,7 @@ export const STUDIO_ONLY = new Set(
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +
-    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite save_curve_preset delete_curve_preset hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete hub_test_checkout hub_test_change hub_test_cancel hub_test_portal clean ' +
+    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite save_curve_preset delete_curve_preset hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete hub_checkout hub_cancel_plan hub_billing_portal hub_test_checkout hub_test_change hub_test_cancel hub_test_portal clean ' +
     // their organizations: who is in them, invitations sent by email, and which space a project is in
     'hub_orgs hub_org hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move cloud_share_info cloud_share cloud_unshare cloud_share_reset hub_org_share_policy share_open copy_shared ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
