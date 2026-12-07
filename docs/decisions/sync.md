@@ -185,7 +185,7 @@ What was wrong before: the documents went ahead and the bytes stayed behind, ref
 
 Two machines, each a table (`ops/media-machine.ts`, on `core/machine.ts`): the cloud copy (`local`, `uploading`, `paused`, `over-quota`, `in-cloud`, `deleted`, `purged`) on the entry, and this device's copy (`none`, `downloading`, `paused`, `ready`, `proxy`, `stale`), its own. What a person sees is a function of the pair; `missing` is left for a file whose entry is gone.
 
-**Built so far**: the model. Then, in order: the Hub's reservation, sweep and room checks; the two tables and the refusal on the entry; the web version's media from browser storage; proxies.
+**Built so far**: the model; the reservation (`POST /v1/projects/<id>/reserve` before `uploadFile`, op `reserve` in `hub/space.ts` kept as scope `u:<project>:<sha256>`, `holds` letting its chunks in when the space is full, `settle` when the room links the file, lapsed by the daily cron after `RESERVE_MS`; a reserved chunk gets its D1 row at size 0 so the sweep leaves it and `chunks/missing` still lists it). Then, in order: the two tables and the refusal on the entry; the web version's media from browser storage; proxies.
 
 Checked: the space never keeps more than its quota (reservations included), the room never names bytes the cloud lacks, a refused upload always says why, the file can always be got back (A has it or the cloud has all of it), no export reads a proxy, and once there is room the file reaches the cloud and B. Each guard turned off breaks one of them (`formal/media/check.mjs`).
 

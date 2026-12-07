@@ -423,6 +423,21 @@ export function hashFile(abs: string, rel: string, cache: Record<string, Cached>
   const st = fs.statSync(abs);
   return hashEntry({ rel, abs, size: st.size, mtimeMs: st.mtimeMs }, cache);
 }
+/** Takes room in the space for one file of a live-synced project's room before its first chunk (sync.md#media-quota).
+ * Throws "the cloud space is full: …" (with used, quota and need on the error) when it does not fit; a Hub from before
+ * reservations answers 404 and the upload goes on as it did. */
+export async function reserveFile(project: string, f: ManifestFile): Promise<void> {
+  try {
+    await call(`/v1/projects/${encodeURIComponent(project)}/reserve`, {
+      method: 'POST',
+      headers: { ...authed(), 'content-type': 'application/json' },
+      body: JSON.stringify({ sha256: f.sha256, size: f.size, chunks: f.chunks }),
+    });
+  } catch (e) {
+    if (/^not found$/.test((e as Error).message)) return;
+    throw e;
+  }
+}
 /** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk). */
 export async function uploadFile(abs: string, rel: string, f: ManifestFile, o: Progress = {}): Promise<{ sent: number; bytes: number }> {
   const st = fs.statSync(abs);

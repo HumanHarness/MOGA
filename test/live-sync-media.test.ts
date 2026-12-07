@@ -14,7 +14,7 @@ import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
 import { LiveSync, type MediaMover, type Socket } from '../ops/live-sync.ts';
-import { fetchBytes, uploadFile } from '../ops/cloud.ts';
+import { fetchBytes, reserveFile, uploadFile } from '../ops/cloud.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
@@ -83,7 +83,11 @@ function memoryRoom() {
 }
 
 const media: MediaMover = {
-  upload: (abs, rel, f, progress) => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }).then(() => {}),
+  // as ops/live-sync.ts: room in the space first (sync.md#media-quota), then the chunks
+  upload: (abs, rel, f, progress) =>
+    reserveFile(ROOM, f)
+      .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }))
+      .then(() => {}),
   fetch: (rel, f) => fetchBytes(ROOM, rel, f),
 };
 function project(files: Record<string, string | Buffer>) {
@@ -154,6 +158,52 @@ test('a full space stops the upload, says so, and sends nothing the other copy c
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(has(two, 'media/big.mp4'), false);
   await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  fs.rmSync(path.join(one.dir, 'media/big.mp4'));
+  one.noteWrite(path.join(one.dir, 'media/big.mp4'));
+});
+
+test('a file bigger than the room left is refused before its first chunk, and the space stays within its quota', async () => {
+  const used = await usage(env, 'user_ana');
+  await env.DB.prepare(`UPDATE users SET quota = ? WHERE id = 'user_ana'`)
+    .bind(used + 100_000)
+    .run();
+  const big = crypto.randomBytes(250_000);
+  const hash = 'sha256-' + crypto.createHash('sha256').update(big).digest('hex');
+  write(one, 'media/too-big.mp4', big);
+  await until(() => one.status().full === 'media/too-big.mp4', 'says the space is full');
+  const row = await env.DB.prepare(`SELECT size FROM chunks WHERE hash = ?`).bind(hash).first<{ size: number }>();
+  assert.ok(!row?.size, 'not one chunk of it was sent');
+  assert.equal(await usage(env, 'user_ana'), used, `nothing taken: ${used} then ${await usage(env, 'user_ana')}`);
+  assert.equal(has(two, 'media/too-big.mp4'), false);
+  // room comes: the copy reserves again on its own and the file goes up whole
+  await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  fs.rmSync(path.join(one.dir, 'media/too-big.mp4'));
+  one.noteWrite(path.join(one.dir, 'media/too-big.mp4'));
+});
+
+test("a reservation holds its chunks before they come (the sweep leaves them, chunks/missing still lists them); the room's link lets it go", async () => {
+  const bytes = crypto.randomBytes(20_000);
+  const sha = 'sha256-' + crypto.createHash('sha256').update(bytes).digest('hex');
+  const auth = { authorization: 'Bearer mh_ana', 'content-type': 'application/json' };
+  const r = await fetch(`${url}/v1/projects/${ROOM}/reserve`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ sha256: sha, size: bytes.length, chunks: [sha] }),
+  });
+  assert.equal(r.status, 200, await r.text());
+  assert.deepEqual(
+    { ...(await env.DB.prepare(`SELECT size, spaces FROM chunks WHERE hash = ?`).bind(sha).first()) },
+    { size: 0, spaces: 1 },
+    'held before it came',
+  );
+  const lacks = (await (await fetch(`${url}/v1/chunks/missing`, { method: 'POST', headers: auth, body: JSON.stringify({ hashes: [sha] }) })).json()) as {
+    missing: string[];
+  };
+  assert.deepEqual(lacks.missing, [sha]);
+  write(one, 'media/reserved.mp4', bytes);
+  await until(() => has(two, 'media/reserved.mp4'), 'the other copy gets it');
+  assert.deepEqual({ ...(await env.DB.prepare(`SELECT size, spaces FROM chunks WHERE hash = ?`).bind(sha).first()) }, { size: bytes.length, spaces: 1 });
+  assert.deepEqual(await exportScopes(env, 'user_ana', [`u:${ROOM}:${sha}`]), {}, 'the reservation is let go once the room links the file');
 });
 
 test("an edit does not wait on a large file's upload: the other copy has the edit, shows the file coming from that device, then gets it", async () => {

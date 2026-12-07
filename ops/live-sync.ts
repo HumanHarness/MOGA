@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Ask, Device, Origin } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudSave, fetchBytes, uploadFile, type Progress } from './cloud.ts';
+import { bindingOf, cloudSave, fetchBytes, reserveFile, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf } from './projects.ts';
 import { Project } from './project.ts';
 import * as history from './history.ts';
@@ -148,7 +148,11 @@ function begin(dir: string, room: string): LiveSync {
     connect: () => new WebSocket(roomUrl(room)) as unknown as Socket,
     media: host.media
       ? {
-          upload: (abs, rel, f, progress) => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }).then(() => {}),
+          // room first (sync.md#media-quota): a file that does not fit is refused before a chunk is sent
+          upload: (abs, rel, f, progress) =>
+            reserveFile(room, f)
+              .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }))
+              .then(() => {}),
           fetch: (rel, f, progress) => {
             let done = 0;
             return fetchBytes(room, rel, f, { onBytes: (n) => progress?.((done += n)) });
