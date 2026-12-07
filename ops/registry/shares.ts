@@ -35,11 +35,16 @@ export const SHARE_OPERATIONS: Operation[] = [
       properties: {
         include: PARTS,
         allow_copy: { type: 'boolean', description: 'Whether a signed-in visitor may copy it into their own cloud (default true)' },
+        allow_download: {
+          type: 'boolean',
+          description: 'Whether a visitor may download the whole project, all its media included, as one .moga file (default false)',
+        },
         start: { type: ['string', 'null'], description: 'The composition the link opens on (default: the first)' },
         id: ID,
       },
     },
-    run: (ctx, i) => shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, start: i.start, id: i.id }),
+    run: (ctx, i) =>
+      shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, allow_download: i.allow_download, start: i.start, id: i.id }),
   },
   {
     name: 'cloud_unshare',
