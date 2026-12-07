@@ -703,8 +703,8 @@ export function PreviewPane() {
                 <View class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)">
                   {/* compare mode: the way out, how the two versions are looked at, over the bar they play on, and taking the change back */}
                   <CompareBar start={<ExitCompare />} end={<RevertButton />} />
-                  {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}
-                  <View class="flex-row">
+                  {/* the play bar, a line of its own as wide as the preview, with air under its handle: rows of moments grow it upward */}
+                  <View class="flex-row pb-(--space-2)">
                     <PlayBar d={d()} onDown={takeKeys} badge />
                   </View>
                   {/* an element's tab: the curve of the value picked, right under the track, its time lined up with it (curve-area.tsx) */}
