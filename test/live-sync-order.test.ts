@@ -5,146 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
-import { joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
+import { joinedAs, LOG, RoomCore } from '../hub/room.ts';
 import { applyAll, type Applied, type Files } from '../core/sync-patch.ts';
-const tick = () => new Promise((r) => setTimeout(r, 5));
-async function settle() {
-  for (let i = 0; i < 20; i++) await tick();
-}
-
-/** A room in memory; org: the project is that organization's, and a token `person:<id>` is one of its members. */
-function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
-  let saved = {
-    rev: 0,
-    owner: null as string | null,
-    files: {} as Files,
-    seen: {} as Record<string, Seen>,
-  };
-  let log: Applied[] = [];
-  /** Every change the room applied. */
-  const all: Applied[] = [];
-  const store: RoomStore = {
-    load: async () => structuredClone(saved),
-    save: async (rev, o, files, applied, seen) => {
-      saved = {
-        rev,
-        owner: o,
-        files: { ...saved.files, ...files },
-        seen: { ...saved.seen, ...(seen ? { [seen[0]]: seen[1] } : {}) },
-      };
-      for (const [k, v] of Object.entries(files)) if (v === undefined) delete saved.files[k];
-      if (applied) log = [...log, structuredClone(applied)].slice(-keep);
-      if (applied) all.push(structuredClone(applied));
-    },
-    ...(org ? { ownerOf: async () => org } : {}),
-    since: async (rev) => {
-      const out = log.filter((a) => a.rev > rev);
-      return out[0]?.rev === rev + 1 ? out : null;
-    },
-  };
-  let core = new RoomCore(store);
-  /** What the room said to copies on hello, in order (state or catchup). */
-  const joins: string[] = [];
-  const sockets = new Map<string, { s: Socket; joined: boolean; up: boolean; device?: string }>();
-  let chain = Promise.resolve();
-  let n = 0;
-  return {
-    get core() {
-      return core;
-    },
-    joins,
-    applied: all,
-    /** The Durable Object starts again: a new room from what it kept. */
-    restart() {
-      core = new RoomCore(store);
-    },
-    /** Cuts every socket, as a network drop does. */
-    drop() {
-      for (const x of sockets.values()) {
-        x.up = false;
-        x.s.onclose?.();
-      }
-      sockets.clear();
-    },
-    connect(token: string | undefined): Socket {
-      const id = `c${++n}`;
-      let name = id;
-      const s: Socket = {
-        onopen: null,
-        onmessage: null,
-        onclose: null,
-        onerror: null,
-        close: () => {
-          if (!sockets.has(id)) return;
-          sockets.delete(id);
-          setTimeout(() => s.onclose?.(), 0);
-        },
-        send: (text) => {
-          const m = JSON.parse(text) as ToRoom;
-          chain = chain.then(async () => {
-            if (!sockets.get(id)?.up) return;
-            const person = token?.startsWith('person:') ? token.slice(7) : null;
-            const outsider = token?.startsWith('outsider:') ? token.slice(9) : null;
-            const who =
-              m.t === 'hello' || sockets.get(id)!.joined
-                ? token === 'good'
-                  ? { id: owner, admin: false }
-                  : person && org
-                    ? {
-                        id: person,
-                        admin: false,
-                        orgs: { [org]: 'member' as const },
-                      }
-                    : person || outsider
-                      ? { id: (person ?? outsider)!, admin: false }
-                      : null
-                : null;
-            if (m.t === 'hello') sockets.get(id)!.device = m.device?.id;
-            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d));
-            if (m.t === 'hello') name = joinedAs(out) ?? id;
-            if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
-            if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
-            for (const { to, msg } of out) {
-              const targets = to === 'all' ? [...sockets.values()].filter((x) => x.joined) : [sockets.get(id)!];
-              for (const t of targets) deliver(t.s, msg);
-            }
-          });
-        },
-      };
-      sockets.set(id, { s, joined: false, up: true });
-      setTimeout(() => s.onopen?.(), 0);
-      return s;
-    },
-  };
-}
-const deliver = (s: Socket, msg: FromRoom) => setTimeout(() => s.onmessage?.({ data: JSON.stringify(msg) }), 0);
-
-function project(files: Record<string, unknown>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sync-'));
-  for (const [f, v] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-    fs.writeFileSync(path.join(dir, f), typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
-  }
-  return dir;
-}
-/** Writes a file as an operation would, and tells the copy, as the web version's file system does. */
-function write(sync: LiveSync, f: string, v: unknown) {
-  const p = path.join(sync.dir, f);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
-  sync.noteWrite(p);
-}
-
-// a small seeded random
-function rng(seed: number) {
-  let s = seed >>> 0;
-  return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
-}
+import { F, memoryRoom, project, rng, settle, snapshot, tick, write } from './live-room.ts';
 const start = {
   meta: { title: 'Launch' },
   scenes: [
@@ -159,21 +26,6 @@ const start = {
   ],
 };
 type Comp = typeof start;
-const F = 'compositions/main.json';
-function snapshot(dir: string) {
-  const out: Record<string, unknown> = {};
-  const walk = (d: string) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const p = path.join(d, e.name);
-      const rel = path.relative(dir, p);
-      if (rel.startsWith('.moga') || rel.startsWith('history') || rel.startsWith('.')) continue;
-      if (e.isDirectory()) walk(p);
-      else out[rel] = fs.readFileSync(p, 'utf8');
-    }
-  };
-  walk(dir);
-  return out;
-}
 
 const SEEDS = Number(process.env.SEEDS ?? 12);
 const COPIES = Number(process.env.COPIES ?? 3);
