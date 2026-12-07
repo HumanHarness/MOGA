@@ -28,6 +28,8 @@ const tell = (m: object, transfer: Transferable[] = []) => parent.postMessage(m,
 let next = 0;
 const fetching = new Map<number, { ok: (b: Blob) => void; fail: (e: Error) => void }>();
 const urls = new Map<string, Promise<string>>();
+/** The captures asked for, one after another: one frame painted and pictured at a time, however many are asked ahead. */
+let painting: Promise<void> = Promise.resolve();
 
 if (bridged) {
   // code layers draw pictures, as the tab's stage always asked (runtime/code.ts)
@@ -68,17 +70,9 @@ async function answer(d: Ask) {
     if (d.blob) f?.ok(d.blob);
     else f?.fail(new Error(d.error || 'not found'));
   } else if (d.moga === 'capture') {
-    try {
-      await w.renderFrameIndex(d.n);
-      await w.mogaSettled();
-      // its pixels, not a bitmap: a bitmap moved to the page (another process) cost 24 ms a 1080p frame, read back where
-      // it crossed; the pixels read here and moved cost a few
-      const pic = await w.mogaCapture(d.scale, d.alpha);
-      const { data, width, height } = pic.getContext('2d')!.getImageData(0, 0, pic.width, pic.height);
-      tell({ moga: 'captured', seq: d.seq, width, height, pixels: data.buffer }, [data.buffer]);
-    } catch (err) {
-      tell({ moga: 'captured', seq: d.seq, error: String(err) });
-    }
+    const mine = painting.then(() => capture(d));
+    painting = mine;
+    await mine;
   } else if (d.moga === 'eval') {
     try {
       const fn = (w as unknown as { eval(s: string): (a: unknown) => unknown }).eval(`(${d.source})`);
@@ -86,5 +80,19 @@ async function answer(d: Ask) {
     } catch (err) {
       tell({ moga: 'evaluated', seq: d.seq, error: String(err) });
     }
+  }
+}
+
+async function capture(d: Extract<Ask, { moga: 'capture' }>) {
+  try {
+    await w.renderFrameIndex(d.n);
+    await w.mogaSettled();
+    // its pixels, not a bitmap: a bitmap moved to the page (another process) cost 24 ms a 1080p frame, read back where
+    // it crossed; the pixels read here and moved cost a few
+    const pic = await w.mogaCapture(d.scale, d.alpha);
+    const { data, width, height } = pic.getContext('2d')!.getImageData(0, 0, pic.width, pic.height);
+    tell({ moga: 'captured', seq: d.seq, width, height, pixels: data.buffer }, [data.buffer]);
+  } catch (err) {
+    tell({ moga: 'captured', seq: d.seq, error: String(err) });
   }
 }

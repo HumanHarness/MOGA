@@ -1,6 +1,6 @@
 // A stage the engine worker drives in its page (docs: "Web engine in a worker"): the iframe is the page's
-// (stage-host.ts); every call goes there, and a picture comes back as a bitmap, moved, not copied.
-import type { Stage, StageMeta } from './stage-doc.ts';
+// (stage-host.ts); every call goes there, and a picture comes back as a bitmap or its pixels, moved, not copied.
+import type { Pixels, Stage, StageMeta } from './stage-doc.ts';
 import { page } from './page-link.ts';
 
 type Shown = { id: number; meta: StageMeta; errors: string[] };
@@ -51,6 +51,12 @@ export class RemoteStage implements Stage {
     c.getContext('2d')!.drawImage(r.bitmap, 0, 0);
     r.bitmap.close();
     return c;
+  }
+
+  async pixels(n: number, scale = this.scale, alpha = false): Promise<Pixels> {
+    const { errors, ...p } = await page().call<Pixels & { errors: string[] }>('stage.pixels', [this.id, n, scale, alpha]);
+    this.errors = errors;
+    return p;
   }
 
   async close(): Promise<void> {
