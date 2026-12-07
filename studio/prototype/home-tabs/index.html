@@ -1,0 +1,1964 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Question: what should MOGA's Home look like once it manages projects the way Figma's file
+  browser does (a sidebar of local folders, cloud and organization spaces, and the Marketplace; projects as cover cards
+  in a grid), and how do projects open: in tabs inside the desktop app (dragged out into windows of their own) versus
+  in browser tabs on the web. Build with: node studio/prototype/home-tabs/build.ts
+  URL keys: ?platform=desktop|web  &theme=light|dark  &view=home|recent|folder:f1|cloud|org|market  &tab=<project id>
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MOGA Home · 原型</title>
+    <style>
+      /*@THEME*/
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        font-family: 'Google Sans Flex', Inter, system-ui, -apple-system, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+        background: var(--surface-container-highest);
+        color: var(--foreground);
+        font-size: 14px;
+        line-height: 20px;
+        overflow: hidden;
+        user-select: none;
+        -webkit-font-smoothing: antialiased;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        padding: 0;
+      }
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      .i {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .i.s {
+        width: 16px;
+        height: 16px;
+      }
+      .i.xs {
+        width: 14px;
+        height: 14px;
+      }
+      .muted {
+        color: var(--muted-foreground);
+      }
+      .small {
+        font-size: 12px;
+        line-height: 16px;
+        letter-spacing: 0.3px;
+      }
+
+      /* ---------- the window ---------- */
+      #app {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      #app.web {
+        inset: 0;
+      }
+      .tabbar {
+        height: 40px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 0 8px;
+        position: relative;
+      }
+      .lights {
+        display: flex;
+        gap: 8px;
+        padding: 0 10px 0 6px;
+      }
+      .lights i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        display: block;
+      }
+      .lights i:nth-child(1) {
+        background: #ff5f57;
+      }
+      .lights i:nth-child(2) {
+        background: #febc2e;
+      }
+      .lights i:nth-child(3) {
+        background: #28c840;
+      }
+      .tb-btn {
+        height: 32px;
+        min-width: 32px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border-radius: 10px;
+        color: var(--muted-foreground);
+        padding: 0 8px;
+      }
+      .tb-btn:hover {
+        background: var(--surface-container-high);
+        color: var(--foreground);
+      }
+      .tb-btn.on {
+        background: var(--surface-container-low);
+        color: var(--foreground);
+      }
+      .logo {
+        width: 22px;
+        height: 22px;
+        color: var(--primary);
+        display: inline-flex;
+      }
+      .logo svg {
+        width: 100%;
+        height: 100%;
+      }
+      .sep {
+        width: 1px;
+        height: 18px;
+        background: var(--border);
+        margin: 0 6px;
+        opacity: 0.6;
+      }
+      .tabs {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+        position: relative;
+      }
+      .tab {
+        height: 32px;
+        width: 200px;
+        min-width: 96px;
+        flex: 0 1 200px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 6px 0 8px;
+        border-radius: 10px;
+        color: var(--muted-foreground);
+        position: relative;
+        cursor: default;
+        transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      .tab:hover {
+        background: var(--surface-container-high);
+        color: var(--foreground);
+      }
+      .tab.on {
+        background: var(--surface-container-low);
+        color: var(--foreground);
+      }
+      .tab.dragging {
+        transition: none;
+        z-index: 3;
+        box-shadow: var(--elevation-2);
+        background: var(--surface-container-low);
+      }
+      .tab .thumb {
+        width: 22px;
+        height: 14px;
+        border-radius: 3px;
+        background-size: cover;
+        background-position: center;
+        flex: none;
+        outline: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+      }
+      .tab .name {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tab .x {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+      }
+      .tab:hover .x,
+      .tab.on .x {
+        opacity: 1;
+      }
+      .tab .x:hover {
+        background: var(--surface-container-highest);
+      }
+      .tab .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--primary);
+        flex: none;
+        animation: pulse 1.4s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      .drop-hint {
+        position: absolute;
+        inset: 4px 0;
+        border: 2px dashed var(--primary);
+        border-radius: 10px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.15s;
+      }
+      .tabbar.merge .drop-hint {
+        opacity: 1;
+      }
+
+      .body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        gap: 8px;
+        padding: 0 8px 8px;
+      }
+      .panel {
+        background: var(--surface-container-low);
+        border-radius: 16px;
+        min-height: 0;
+      }
+
+      /* ---------- home: sidebar ---------- */
+      .side {
+        width: 248px;
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        padding: 8px;
+      }
+      .who {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px;
+        border-radius: 12px;
+      }
+      .who:hover {
+        background: var(--surface-container);
+      }
+      .avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: var(--primary-container);
+        color: var(--on-primary-container);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 13px;
+        flex: none;
+      }
+      .avatar.org {
+        border-radius: 8px;
+        background: var(--label-green-container);
+        color: var(--on-label-green-container);
+      }
+      .search {
+        margin: 8px 0;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        border-radius: 10px;
+        background: var(--surface-container);
+        color: var(--muted-foreground);
+      }
+      .search input {
+        flex: 1;
+        border: 0;
+        outline: 0;
+        background: none;
+        min-width: 0;
+      }
+      .search kbd {
+        font-family: inherit;
+        font-size: 11px;
+        padding: 0 5px;
+        border-radius: 5px;
+        background: var(--surface-container-high);
+      }
+      .nav {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        overflow: auto;
+        flex: 1;
+        margin: 0 -4px;
+        padding: 0 4px;
+      }
+      .nav h6 {
+        margin: 14px 8px 4px;
+        font-size: 11px;
+        line-height: 16px;
+        letter-spacing: 0.5px;
+        font-weight: 500;
+        color: var(--muted-foreground);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .nav h6 button {
+        color: var(--muted-foreground);
+        border-radius: 6px;
+        width: 22px;
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .nav h6 button:hover {
+        background: var(--surface-container-high);
+        color: var(--foreground);
+      }
+      .item {
+        height: 34px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 10px;
+        border-radius: 10px;
+        color: var(--foreground);
+        text-align: left;
+        width: 100%;
+      }
+      .item .n {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .item .c {
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .item:hover {
+        background: var(--surface-container);
+      }
+      .item.on {
+        background: var(--secondary-container);
+        color: var(--on-secondary-container);
+        font-weight: 500;
+      }
+      .item.drop {
+        outline: 2px solid var(--primary);
+        background: var(--primary-container);
+        color: var(--on-primary-container);
+      }
+      .item .i {
+        color: var(--muted-foreground);
+      }
+      .item.on .i {
+        color: inherit;
+      }
+      .side-foot {
+        display: flex;
+        gap: 6px;
+        padding-top: 8px;
+      }
+      .btn {
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 14px;
+        border-radius: 999px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .btn.primary {
+        background: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .btn.primary:hover {
+        filter: brightness(1.08);
+      }
+      .btn.tonal {
+        background: var(--secondary-container);
+        color: var(--on-secondary-container);
+      }
+      .btn.tonal:hover {
+        filter: brightness(0.97);
+      }
+      .btn.text {
+        color: var(--primary);
+      }
+      .btn.text:hover {
+        background: var(--surface-container);
+      }
+      .btn.sm {
+        height: 30px;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+      .side-foot .btn {
+        flex: 1;
+      }
+      .storage {
+        padding: 10px 10px 4px;
+      }
+      .bar {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--surface-container-highest);
+        overflow: hidden;
+        margin-top: 6px;
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        background: var(--primary);
+        border-radius: 3px;
+      }
+
+      /* ---------- home: main ---------- */
+      .main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .main-head {
+        height: 56px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 16px 0 24px;
+      }
+      .main-head h1 {
+        font-size: 18px;
+        line-height: 24px;
+        font-weight: 600;
+        margin: 0;
+      }
+      .crumb {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--muted-foreground);
+      }
+      .grow {
+        flex: 1;
+      }
+      .seg {
+        display: inline-flex;
+        background: var(--surface-container);
+        border-radius: 10px;
+        padding: 2px;
+      }
+      .seg button {
+        height: 28px;
+        min-width: 32px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 0 8px;
+        color: var(--muted-foreground);
+        font-size: 13px;
+      }
+      .seg button.on {
+        background: var(--surface-container-lowest);
+        color: var(--foreground);
+        box-shadow: var(--elevation-1);
+      }
+      .scroll {
+        flex: 1;
+        overflow: auto;
+        padding: 4px 24px 32px;
+      }
+      .section {
+        margin-top: 24px;
+      }
+      .section:first-child {
+        margin-top: 4px;
+      }
+      .section > header {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .section > header h2 {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0;
+      }
+      .section > header .grow + button {
+        font-size: 13px;
+        color: var(--primary);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+        gap: 20px 16px;
+      }
+      .card {
+        border-radius: 14px;
+        padding: 6px 6px 8px;
+        position: relative;
+        text-align: left;
+      }
+      .card:hover {
+        background: var(--surface-container);
+      }
+      .card.sel {
+        background: var(--secondary-container);
+      }
+      .card.ghost {
+        opacity: 0.4;
+      }
+      .cover {
+        aspect-ratio: 16/9;
+        border-radius: 10px;
+        background: var(--surface-container-highest) center/cover;
+        position: relative;
+        overflow: hidden;
+        outline: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+        outline-offset: -1px;
+      }
+      .cover .badges {
+        position: absolute;
+        left: 8px;
+        top: 8px;
+        display: flex;
+        gap: 4px;
+      }
+      .badge {
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 500;
+        background: color-mix(in srgb, var(--surface-container-lowest) 88%, transparent);
+        color: var(--foreground);
+        backdrop-filter: blur(8px);
+      }
+      .badge.ai {
+        background: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .badge.ai i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        animation: pulse 1.4s infinite;
+      }
+      .badge.done {
+        background: var(--label-green-container);
+        color: var(--on-label-green-container);
+      }
+      .cover .more {
+        position: absolute;
+        right: 8px;
+        top: 8px;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: color-mix(in srgb, var(--surface-container-lowest) 90%, transparent);
+      }
+      .card:hover .cover .more {
+        display: inline-flex;
+      }
+      .cover .dur {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        font-size: 11px;
+        padding: 0 6px;
+        border-radius: 6px;
+        background: rgb(0 0 0 / 0.55);
+        color: #fff;
+      }
+      .card .t {
+        margin: 8px 4px 0;
+        font-weight: 500;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .card .t span {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .card .m {
+        margin: 2px 4px 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--muted-foreground);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .card .m .i {
+        width: 13px;
+        height: 13px;
+      }
+      .rows {
+        display: flex;
+        flex-direction: column;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 72px 1fr 160px 120px 110px 32px;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 8px;
+        border-radius: 10px;
+      }
+      .row:hover {
+        background: var(--surface-container);
+      }
+      .row .cover {
+        border-radius: 6px;
+      }
+      .row.head {
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .row.head:hover {
+        background: none;
+      }
+
+      /* status tiles */
+      .hello {
+        font-size: 22px;
+        line-height: 28px;
+        font-weight: 600;
+        margin: 8px 0 4px;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(280px, 1.6fr);
+        gap: 12px;
+        margin-top: 16px;
+      }
+      .stat {
+        background: var(--surface-container);
+        border-radius: 14px;
+        padding: 14px 16px;
+      }
+      .stat b {
+        display: block;
+        font-size: 22px;
+        line-height: 28px;
+        font-weight: 600;
+        margin-top: 4px;
+      }
+      .stat .d {
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .stat .d.up {
+        color: var(--on-label-green-container);
+      }
+      .squares {
+        display: grid;
+        grid-auto-flow: column;
+        grid-template-rows: repeat(7, 9px);
+        gap: 3px;
+        margin-top: 8px;
+      }
+      .squares i {
+        width: 9px;
+        height: 9px;
+        border-radius: 2px;
+        background: var(--surface-container-highest);
+      }
+      .squares i.l1 {
+        background: color-mix(in srgb, var(--primary) 25%, transparent);
+      }
+      .squares i.l2 {
+        background: color-mix(in srgb, var(--primary) 50%, transparent);
+      }
+      .squares i.l3 {
+        background: color-mix(in srgb, var(--primary) 75%, transparent);
+      }
+      .squares i.l4 {
+        background: var(--primary);
+      }
+      .quick {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        margin-top: 12px;
+      }
+      .qa {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: var(--surface-container);
+        text-align: left;
+      }
+      .qa:hover {
+        background: var(--surface-container-high);
+      }
+      .qa .ic {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: var(--primary-container);
+        color: var(--on-primary-container);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+      }
+      .qa b {
+        display: block;
+        font-weight: 500;
+      }
+      .chips {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .chip {
+        height: 30px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        font-size: 13px;
+        color: var(--foreground);
+      }
+      .chip.on {
+        background: var(--secondary-container);
+        color: var(--on-secondary-container);
+        border-color: transparent;
+      }
+      .author {
+        display: inline-flex;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--primary-container);
+        color: var(--on-primary-container);
+        font-size: 10px;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        flex: none;
+      }
+      .empty {
+        padding: 60px 0;
+        text-align: center;
+        color: var(--muted-foreground);
+      }
+
+      /* ---------- project view ---------- */
+      .rail {
+        width: 72px;
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 12px 0;
+        gap: 4px;
+      }
+      .rail .r {
+        width: 64px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        font-size: 11px;
+        color: var(--foreground);
+        padding: 2px 0;
+      }
+      .rail .r span {
+        width: 56px;
+        height: 32px;
+        border-radius: 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .rail .r.on span {
+        background: var(--secondary-container);
+      }
+      .rail .r:hover span {
+        background: var(--surface-container);
+      }
+      .rail .home {
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+        background: var(--primary-container);
+        color: var(--on-primary-container);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 12px;
+      }
+      .rail .home svg {
+        width: 30px;
+        height: 30px;
+      }
+      .proj {
+        flex: 1;
+        min-width: 0;
+        position: relative;
+        overflow: hidden;
+      }
+      .proj img {
+        position: absolute;
+        left: -8px;
+        top: 0;
+        height: 100%;
+        width: auto;
+      }
+      .web .proj img {
+        top: -8px;
+        height: calc(100% + 8px);
+      }
+
+      /* ---------- floating windows (a tab dragged out) ---------- */
+      .win {
+        position: absolute;
+        z-index: 20;
+        width: 778px;
+        height: 504px;
+        border-radius: 12px;
+        background: var(--surface-container-highest);
+        box-shadow:
+          0 24px 60px rgb(0 0 0 / 0.35),
+          0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .win .tabbar {
+        cursor: grab;
+      }
+      .win .scaled {
+        flex: none;
+        width: 1440px;
+        height: 860px;
+        transform: scale(0.54);
+        transform-origin: 0 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .win .scaled .body {
+        padding-top: 0;
+      }
+      .win.lifting {
+        opacity: 0.92;
+        transform: scale(0.98);
+        transition: none;
+      }
+
+      /* ---------- web: a browser around the app ---------- */
+      .browser {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        background: #dee1e6;
+      }
+      .dark .browser {
+        background: #202124;
+      }
+      .b-tabs {
+        height: 40px;
+        display: flex;
+        align-items: flex-end;
+        gap: 0;
+        padding: 0 8px;
+      }
+      .b-tab {
+        height: 34px;
+        width: 230px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px 0 12px;
+        border-radius: 10px 10px 0 0;
+        font-size: 12px;
+        color: #3c4043;
+        cursor: default;
+      }
+      .dark .b-tab {
+        color: #bdc1c6;
+      }
+      .b-tab.on {
+        background: #fff;
+        color: #202124;
+      }
+      .dark .b-tab.on {
+        background: #35363a;
+        color: #e8eaed;
+      }
+      .b-tab .n {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .b-tab .fav {
+        width: 16px;
+        height: 16px;
+        color: var(--primary);
+      }
+      .b-bar {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px;
+        background: #fff;
+        color: #5f6368;
+      }
+      .dark .b-bar {
+        background: #35363a;
+        color: #bdc1c6;
+      }
+      .b-url {
+        flex: 1;
+        height: 30px;
+        border-radius: 15px;
+        background: #f1f3f4;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 14px;
+        font-size: 13px;
+        color: #202124;
+      }
+      .dark .b-url {
+        background: #202124;
+        color: #e8eaed;
+      }
+      .b-url .host {
+        color: #5f6368;
+      }
+      .dark .b-url .host {
+        color: #9aa0a6;
+      }
+      .b-page {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        background: var(--surface-container-highest);
+      }
+      .b-page > #app {
+        position: absolute;
+        inset: 0;
+      }
+      .web .body {
+        padding-top: 8px;
+      }
+      .web-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 8px 4px;
+      }
+
+      /* ---------- menus, dialogs, toasts ---------- */
+      .menu {
+        position: fixed;
+        z-index: 50;
+        min-width: 220px;
+        padding: 6px;
+        border-radius: 12px;
+        background: var(--surface-container-lowest);
+        box-shadow: var(--elevation-3);
+      }
+      .dark .menu {
+        background: var(--surface-container-high);
+      }
+      .menu button,
+      .menu .mi {
+        width: 100%;
+        height: 34px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 10px;
+        border-radius: 8px;
+        text-align: left;
+        position: relative;
+      }
+      .menu button:hover,
+      .menu .mi:hover {
+        background: var(--surface-container);
+      }
+      .menu .k {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .menu hr {
+        border: 0;
+        border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+        margin: 6px 4px;
+      }
+      .menu .danger {
+        color: #c4302b;
+      }
+      .dark .menu .danger {
+        color: var(--bad);
+      }
+      .menu .label {
+        font-size: 11px;
+        color: var(--muted-foreground);
+        padding: 6px 10px 2px;
+      }
+      .scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        background: rgb(0 0 0 / 0.32);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .dialog {
+        width: 440px;
+        border-radius: 28px;
+        background: var(--surface-container-low);
+        padding: 24px;
+        box-shadow: var(--elevation-3);
+      }
+      .dialog h3 {
+        margin: 0 0 16px;
+        font-size: 22px;
+        line-height: 28px;
+        font-weight: 500;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 14px;
+      }
+      .field label {
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .field input,
+      .field .pick {
+        height: 44px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--surface-container-lowest);
+        padding: 0 14px;
+        outline: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dark .field input,
+      .dark .field .pick {
+        background: var(--surface-container);
+      }
+      .field input:focus {
+        border-color: var(--primary);
+        box-shadow: 0 0 0 1px var(--primary);
+      }
+      .places {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .places button {
+        height: 40px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        text-align: left;
+        font-size: 13px;
+      }
+      .places button.on {
+        border-color: transparent;
+        background: var(--secondary-container);
+        color: var(--on-secondary-container);
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 18px;
+      }
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 76px;
+        transform: translateX(-50%);
+        z-index: 70;
+        background: var(--inverse-surface);
+        color: var(--surface-container-low);
+        padding: 10px 10px 10px 16px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        box-shadow: var(--elevation-3);
+      }
+      .toast button {
+        color: var(--primary-container);
+        font-weight: 500;
+        padding: 4px 8px;
+      }
+      .dragimg {
+        position: fixed;
+        z-index: 80;
+        pointer-events: none;
+        width: 160px;
+        border-radius: 10px;
+        box-shadow: var(--elevation-3);
+        opacity: 0.9;
+        transform: rotate(-2deg);
+      }
+
+      /* the prototype's own bar: not part of the design */
+      #proto {
+        position: fixed;
+        z-index: 100;
+        left: 50%;
+        bottom: 14px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 999px;
+        background: #111;
+        color: #fff;
+        box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+        font-size: 12px;
+      }
+      #proto button {
+        height: 28px;
+        padding: 0 12px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #bbb;
+      }
+      #proto button.on {
+        background: #fff;
+        color: #111;
+      }
+      #proto .lbl {
+        padding: 0 8px 0 12px;
+        color: #888;
+      }
+      #proto .div {
+        width: 1px;
+        height: 16px;
+        background: #444;
+        margin: 0 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="proto"></div>
+    <script>
+      /*@ICONS*/
+      const $ = (s, el = document) => el.querySelector(s);
+      const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      const q = new URLSearchParams(location.search);
+      const thumb = (n) => (S.theme === 'dark' && IMG[n + '-dark']) || IMG[n];
+
+      // ------------------------------------------------------------ the data (in memory only)
+      const folders = [
+        { id: 'f1', name: '客户项目', path: '~/Movies/MOGA/客户项目' },
+        { id: 'f2', name: '个人作品', path: '~/Movies/MOGA/个人作品' },
+        { id: 'f3', name: 'MOGA 示例', path: '~/code/moga/examples' },
+      ];
+      const spaces = [
+        { id: 'cloud', name: '我的云端', kind: 'cloud', used: 2.1, quota: 5 },
+        { id: 'org', name: 'Tobs 团队', kind: 'org', members: ['V', '林', 'Y'], used: 6.4, quota: 15 },
+      ];
+      const P = (id, name, img, where, comps, assets, ago, h, extra = {}) => ({
+        id,
+        name,
+        img,
+        where,
+        comps,
+        assets,
+        ago,
+        h,
+        dur: extra.dur || '0:12',
+        ...extra,
+      });
+      const projects = [
+        P('p1', 'Product UI', 'product-ui', 'f3', 5, 3, '刚刚', 0, { shot: 'proj-product-ui', dur: '0:18', ai: true }),
+        P('p2', 'Kinetic type', 'kinetic-type', 'f3', 6, 0, '12 分钟前', 1, { shot: 'proj-kinetic-type', dur: '0:24' }),
+        P('p3', '品牌发布会全片', 'launch', 'f1', 9, 14, '2 小时前', 2, { cloud: true, dur: '1:32' }),
+        P('p4', 'Tobs teaser', 'tobs', 'org', 4, 2, '昨天', 20, { dur: '0:30', by: '林小满', done: true }),
+        P('p5', '季度数据动画', 'data-motion', 'f1', 3, 1, '昨天', 26, { dur: '0:20' }),
+        P('p6', '景深开场', 'depth', 'f2', 2, 0, '3 天前', 70, { cloud: true, dur: '0:09' }),
+        P('p7', '转场合集', 'transitions', 'f2', 7, 0, '上周', 200, { dur: '0:45' }),
+        P('p8', 'Motion 卡片', 'motion', 'cloud', 6, 0, '上周', 220, { dur: '0:36' }),
+        P('p9', '新年贺卡', 'kinetic-type', 'cloud', 1, 2, '12月1日', 400, { dur: '0:08' }),
+        P('p10', 'App 演示', 'product-ui', 'org', 3, 6, '11月28日', 500, { dur: '0:40', by: 'Yang' }),
+      ];
+      const market = [
+        { name: 'MOGA 样例工程', kind: '工程', img: 'tobs', by: 'MOGA', official: true, dl: '12.4k', fav: 860 },
+        { name: '@moga/kinetic-type', kind: '素材包', img: 'kinetic-type', by: 'MOGA', official: true, dl: '8.1k', fav: 540 },
+        { name: '@moga/product-ui', kind: '素材包', img: 'product-ui', by: 'MOGA', official: true, dl: '6.9k', fav: 470 },
+        { name: '@moga/transitions', kind: '组件', img: 'transitions', by: 'MOGA', official: true, dl: '5.2k', fav: 390 },
+        { name: '品牌发布会全片（含素材）', kind: '工程', img: 'launch', by: '林小满', dl: '2.3k', fav: 210 },
+        { name: '数据可视化开场', kind: '工程', img: 'data-motion', by: 'chart.lab', dl: '1.8k', fav: 152 },
+        { name: '@moga/motion', kind: '组件', img: 'motion', by: 'MOGA', official: true, dl: '4.4k', fav: 300 },
+        { name: '景深标题', kind: '组件', img: 'depth', by: 'Yuki', dl: '980', fav: 88 },
+      ];
+      const KINDS = ['全部', '工程', '素材包', '组件', '技能', '调色风格', '设计令牌', '规则', '图片', '视频', '音乐', '音效'];
+
+      // ------------------------------------------------------------ the state
+      const S = {
+        platform: q.get('platform') || 'desktop',
+        theme: q.get('theme') || 'light',
+        view: q.get('view') || 'home',
+        layout: 'grid',
+        sort: '最近打开',
+        search: '',
+        kind: '全部',
+        tabs: (q.get('tabs') || 'p1,p2').split(',').filter(Boolean),
+        active: q.get('tab') || 'home',
+        wins: [], // tabs dragged out: { id, x, y, tabs:[...], active }
+        webTabs: ['home'], // web: browser tabs, 'home' or a project id
+        webActive: 'home',
+        sel: null,
+      };
+      if (S.platform === 'web' && q.get('tab')) {
+        S.webTabs = ['home', q.get('tab')];
+        S.webActive = q.get('tab');
+      }
+      const proj = (id) => projects.find((p) => p.id === id);
+      const placeName = (w) => folders.find((f) => f.id === w)?.name || spaces.find((s) => s.id === w)?.name || w;
+      const placeIcon = (w) => (w === 'cloud' ? 'cloud' : w === 'org' ? 'users' : 'folder');
+
+      // ------------------------------------------------------------ pieces
+      const card = (p) => `
+  <div class="card ${S.sel === p.id ? 'sel' : ''}" data-card="${p.id}" draggable="false">
+    <div class="cover" style="background-image:url(${thumb(p.img)})">
+      <div class="badges">${p.ai ? '<span class="badge ai"><i></i>AI 正在做</span>' : ''}${p.done ? '<span class="badge done">' + ic('check', 'xs') + 'AI 做完了</span>' : ''}</div>
+      <button class="more" data-more="${p.id}" title="更多">${ic('ellipsis', 's')}</button>
+      <span class="dur">${p.dur}</span>
+    </div>
+    <div class="t"><span>${esc(p.name)}</span>${p.cloud ? `<span title="已同步到云端" class="muted" style="flex:none">${ic('cloud', 'xs')}</span>` : ''}</div>
+    <div class="m">${ic(placeIcon(p.where))}${esc(placeName(p.where))} · ${p.by ? esc(p.by) + ' 改于 ' : ''}${p.ago}</div>
+  </div>`;
+      const row = (p) => `
+  <div class="row" data-card="${p.id}">
+    <div class="cover" style="background-image:url(${thumb(p.img)})"></div>
+    <div><div style="font-weight:500">${esc(p.name)}</div><div class="small muted">${p.comps} 合成 · ${p.assets} 素材 · ${p.dur}</div></div>
+    <div class="small muted" style="display:flex;gap:6px;align-items:center">${ic(placeIcon(p.where), 'xs')}${esc(placeName(p.where))}</div>
+    <div class="small muted">${p.ago}</div>
+    <div class="small muted">${p.cloud || p.where === 'cloud' || p.where === 'org' ? '云端' : '仅本机'}</div>
+    <button class="tb-btn" data-more="${p.id}">${ic('ellipsis', 's')}</button>
+  </div>`;
+      const list = (ps) =>
+        !ps.length
+          ? `<div class="empty">${ic('folder-open')}<div>这里还没有工程</div></div>`
+          : S.layout === 'grid'
+            ? `<div class="grid">${ps.map(card).join('')}</div>`
+            : `<div class="rows"><div class="row head"><span></span><span>名称</span><span>位置</span><span>打开于</span><span>同步</span><span></span></div>${ps.map(row).join('')}</div>`;
+      const sorted = (ps) => [...ps].sort(S.sort === '名称' ? (a, b) => a.name.localeCompare(b.name, 'zh') : (a, b) => a.h - b.h);
+      const mcard = (m) => `
+  <div class="card" data-market="${esc(m.name)}">
+    <div class="cover" style="background-image:url(${thumb(m.img)})"><div class="badges"><span class="badge">${m.kind}</span>${m.official ? '<span class="badge">' + ic('check', 'xs') + '官方</span>' : ''}</div></div>
+    <div class="t"><span>${esc(m.name)}</span></div>
+    <div class="m"><span class="author">${m.by[0]}</span>${esc(m.by)} · ${ic('download')}${m.dl} · ${ic('heart')}${m.fav}</div>
+  </div>`;
+
+      function sidebar() {
+        const n = (w) => projects.filter((p) => p.where === w).length;
+        const it = (view, icon, label, count, extra = '') =>
+          `<button class="item ${S.view === view ? 'on' : ''}" data-view="${view}" ${extra}>${icon}<span class="n">${label}</span>${count != null ? `<span class="c">${count}</span>` : ''}</button>`;
+        return `
+  <aside class="panel side">
+    ${S.platform === 'web' ? `<div class="web-head"><span class="logo">${MARK}</span><b style="flex:1">MOGA</b><button class="tb-btn" title="设置">${ic('settings', 's')}</button></div>` : ''}
+    <button class="who" data-act="who"><span class="avatar">V</span><span style="flex:1;text-align:left"><b style="font-weight:500">Vain</b><div class="small muted">个人 · 专业版</div></span>${ic('chevron-down', 's')}</button>
+    <label class="search">${ic('search', 's')}<input id="q" placeholder="搜索工程、素材" value="${esc(S.search)}" /><kbd>⌘K</kbd></label>
+    <nav class="nav">
+      ${it('home', ic('house'), '首页')}
+      ${it('recent', ic('clock'), '最近')}
+      ${it('market', ic('store'), '素材市场')}
+      <h6>本机文件夹<button data-act="add-folder" title="添加文件夹">${ic('plus', 'xs')}</button></h6>
+      ${folders.map((f) => it('folder:' + f.id, ic(S.view === 'folder:' + f.id ? 'folder-open' : 'folder'), esc(f.name), n(f.id), `data-drop="${f.id}"`)).join('')}
+      <h6>云端</h6>
+      ${it('cloud', ic('cloud'), '我的云端', n('cloud'), 'data-drop="cloud"')}
+      <h6>组织<button data-act="new-org" title="新建组织">${ic('plus', 'xs')}</button></h6>
+      ${it('org', '<span class="avatar org" style="width:20px;height:20px;font-size:11px;border-radius:6px">T</span>', 'Tobs 团队', n('org'), 'data-drop="org"')}
+    </nav>
+    <div class="storage small muted">云端空间 2.1 GB / 5 GB<div class="bar"><i style="width:42%"></i></div></div>
+    <div class="side-foot"><button class="btn primary" data-act="new">${ic('plus', 's')}新建工程</button><button class="btn tonal" data-act="open" title="打开工程文件夹或 .moga 工程包">${ic('folder-input', 's')}打开</button></div>
+  </aside>`;
+      }
+
+      function homeView() {
+        const sq = Array.from({ length: 26 * 7 }, (_, i) => {
+          const r = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+          const v = Math.abs(r);
+          return `<i class="${i > 150 ? (v > 0.3 ? 'l' + (1 + Math.floor(v * 3.99)) : '') : v > 0.55 ? 'l' + (1 + Math.floor(v * 2.5)) : ''}"></i>`;
+        }).join('');
+        const recent = sorted(projects).slice(0, 8);
+        return `
+  <div class="scroll">
+    <div class="section">
+      <div class="hello">下午好，Vain</div>
+      <div class="muted">这周你剪了 6 小时，比上周多 40%。Product UI 里 AI 还在做。</div>
+      <div class="stats">
+        <div class="stat"><span class="small muted">本周剪辑</span><b>6 小时 12 分</b><span class="d up">比上周 +40%</span></div>
+        <div class="stat"><span class="small muted">和 AI 一起</span><b>2 小时 05 分</b><span class="d">31 次对话</span></div>
+        <div class="stat"><span class="small muted">Tokens</span><b>1.24M</b><span class="d">本周</span></div>
+        <div class="stat"><span class="small muted">连续</span><b>9 天</b><span class="d">最长 21 天</span></div>
+        <div class="stat"><span class="small muted">近半年</span><div class="squares">${sq}</div></div>
+      </div>
+      <div class="quick">
+        <button class="qa" data-act="new"><span class="ic">${ic('plus')}</span><span><b>新建工程</b><span class="small muted">选好放在哪个文件夹或空间</span></span></button>
+        <button class="qa" data-act="open"><span class="ic">${ic('folder-input')}</span><span><b>打开工程</b><span class="small muted">工程文件夹，或 .moga 工程包</span></span></button>
+        <button class="qa" data-view="market"><span class="ic">${ic('store')}</span><span><b>从素材市场开始</b><span class="small muted">打开别人的工程，看看怎么做的</span></span></button>
+      </div>
+    </div>
+    <div class="section"><header><h2>最近打开</h2><span class="grow"></span><button data-view="recent">全部</button></header>${list(recent)}</div>
+    <div class="section"><header><h2>素材市场 · 本周热门</h2><span class="grow"></span><button data-view="market">去素材市场</button></header><div class="grid">${market.slice(0, 4).map(mcard).join('')}</div></div>
+  </div>`;
+      }
+
+      function mainView() {
+        const v = S.view;
+        let title = '',
+          crumb = '',
+          body = '',
+          tools = true;
+        if (S.search) {
+          const hits = projects.filter((p) => p.name.toLowerCase().includes(S.search.toLowerCase()));
+          title = `“${esc(S.search)}” 的结果`;
+          body = `<div class="scroll">${list(sorted(hits))}</div>`;
+        } else if (v === 'home') {
+          title = '首页';
+          tools = false;
+          body = homeView();
+        } else if (v === 'recent') {
+          title = '最近';
+          body = `<div class="scroll">${list(sorted(projects))}</div>`;
+        } else if (v.startsWith('folder:')) {
+          const f = folders.find((x) => 'folder:' + x.id === v);
+          title = esc(f.name);
+          crumb = `<span class="small muted" style="margin-left:4px">${esc(f.path)}</span>`;
+          body = `<div class="scroll">${list(sorted(projects.filter((p) => p.where === f.id)))}</div>`;
+        } else if (v === 'cloud') {
+          title = '我的云端';
+          crumb = '<span class="small muted" style="margin-left:4px">2.1 GB / 5 GB · 在每台设备上都能打开</span>';
+          body = `<div class="scroll">${list(sorted(projects.filter((p) => p.where === 'cloud' || p.cloud)))}</div>`;
+        } else if (v === 'org') {
+          title = 'Tobs 团队';
+          crumb = `<span style="display:flex;margin-left:6px">${['V', '林', 'Y'].map((m, i) => `<span class="avatar" style="width:24px;height:24px;font-size:11px;margin-left:${i ? -6 : 0}px;outline:2px solid var(--surface-container-low)">${m}</span>`).join('')}</span><span class="small muted">3 人 · 6.4 GB / 15 GB</span><button class="btn text sm">${ic('users', 's')}邀请</button>`;
+          body = `<div class="scroll">${list(sorted(projects.filter((p) => p.where === 'org')))}</div>`;
+        } else if (v === 'market') {
+          title = '素材市场';
+          tools = false;
+          const items = market.filter((m) => S.kind === '全部' || m.kind === S.kind);
+          crumb = `<span class="grow"></span><div class="seg">${['热门', '上升最快', '最新', '下载最多'].map((s, i) => `<button class="${i ? '' : 'on'}">${s}</button>`).join('')}</div><button class="btn tonal sm">${ic('upload', 's')}发布</button>`;
+          body = `<div class="scroll"><div class="chips" style="margin-bottom:16px">${KINDS.map((k) => `<button class="chip ${S.kind === k ? 'on' : ''}" data-kind="${k}">${k}</button>`).join('')}</div><div class="grid">${items.map(mcard).join('')}</div></div>`;
+        }
+        const tl = tools
+          ? `<span class="grow"></span>
+      <button class="btn text sm" data-act="sort">${ic('arrow-down-wide-narrow', 's')}${S.sort}</button>
+      <div class="seg"><button class="${S.layout === 'grid' ? 'on' : ''}" data-layout="grid" title="网格">${ic('layout-grid', 's')}</button><button class="${S.layout === 'list' ? 'on' : ''}" data-layout="list" title="列表">${ic('list', 's')}</button></div>
+      <button class="btn primary sm" data-act="new">${ic('plus', 's')}新建</button>`
+          : '';
+        return `<section class="panel main"><div class="main-head"><h1>${title}</h1>${crumb}${tl}</div>${body}</section>`;
+      }
+
+      const homeBody = () => `<div class="body">${sidebar()}${mainView()}</div>`;
+      const projectBody = (id, inWeb) => {
+        const p = proj(id);
+        const shot = p.shot || 'proj-product-ui';
+        return `<div class="body">
+    <aside class="panel rail">
+      ${inWeb ? `<button class="home" data-act="web-home" title="回到首页">${MARK}</button>` : ''}
+      ${[
+        ['message-square', '对话', 1],
+        ['shapes', '素材'],
+        ['store', '素材市场'],
+        ['download', '导出'],
+        ['video', '预览', 1],
+      ]
+        .map(([i, l, on]) => `<button class="r ${on ? 'on' : ''}"><span>${ic(i)}</span>${l}</button>`)
+        .join('')}
+      ${inWeb ? `<span style="flex:1"></span><button class="r"><span>${ic('search')}</span>搜索</button><button class="r"><span>${ic('settings')}</span>设置</button>` : ''}
+    </aside>
+    <div class="proj"><img src="${IMG[shot + '-' + S.theme]}" alt="" /></div>
+  </div>`;
+      };
+
+      // desktop: the tab bar. Home is the logo at the far left, with search and settings beside it (they leave the rail).
+      const tabEl = (id, active, wi) => {
+        const p = proj(id);
+        return `<div class="tab ${active ? 'on' : ''}" data-tab="${id}" ${wi != null ? `data-win="${wi}"` : ''}>
+    <span class="thumb" style="background-image:url(${thumb(p.img)})"></span><span class="name">${esc(p.name)}</span>${p.ai ? '<span class="dot" title="AI 正在做"></span>' : ''}
+    <button class="x" data-close="${id}" ${wi != null ? `data-win="${wi}"` : ''}>${ic('x', 'xs')}</button></div>`;
+      };
+      const tabbar = () => `
+  <div class="tabbar" id="mainbar">
+    <span class="lights"><i></i><i></i><i></i></span>
+    <button class="tb-btn ${S.active === 'home' ? 'on' : ''}" data-tab="home" title="首页">${`<span class="logo">${MARK}</span>`}</button>
+    <button class="tb-btn" title="搜索 ⌘K" data-act="focus-search">${ic('search', 's')}</button>
+    <button class="tb-btn" title="设置">${ic('settings', 's')}</button>
+    <span class="sep"></span>
+    <div class="tabs" id="tabs">${S.tabs.map((id) => tabEl(id, S.active === id)).join('')}
+      <button class="tb-btn" data-act="new-tab" title="新标签页 ⌘T">${ic('plus', 's')}</button></div>
+    <span class="drop-hint"></span>
+  </div>`;
+      const winEl = (w, i) => `
+  <div class="win" style="left:${w.x}px;top:${w.y}px" data-winbox="${i}">
+    <div class="tabbar" data-winbar="${i}"><span class="lights" data-act="close-win" data-win="${i}"><i></i><i></i><i></i></span>
+      <button class="tb-btn" data-wintab="home" data-win="${i}"><span class="logo">${MARK}</span></button><span class="sep"></span>
+      <div class="tabs">${w.tabs.map((id) => tabEl(id, w.active === id, i)).join('')}</div></div>
+    <div class="scaled">${projectBody(w.active)}</div>
+  </div>`;
+
+      function render() {
+        document.documentElement.className = S.theme === 'dark' ? 'dark' : '';
+        const root = $('#root');
+        if (S.platform === 'desktop') {
+          root.innerHTML = `<div id="app">${tabbar()}${S.active === 'home' ? homeBody() : projectBody(S.active)}</div>${S.wins.map(winEl).join('')}`;
+        } else {
+          const t = S.webActive;
+          const p = t === 'home' ? null : proj(t);
+          root.innerHTML = `<div class="browser">
+      <div class="b-tabs">${S.webTabs
+        .map((id) => {
+          const pp = id === 'home' ? null : proj(id);
+          return `<div class="b-tab ${id === t ? 'on' : ''}" data-btab="${id}"><span class="fav">${MARK}</span><span class="n">${pp ? esc(pp.name) + ' – MOGA' : 'MOGA · 首页'}</span>${id !== 'home' ? `<button data-bclose="${id}">${ic('x', 'xs')}</button>` : ''}</div>`;
+        })
+        .join('')}<button class="tb-btn" style="margin:0 0 4px 4px">${ic('plus', 's')}</button></div>
+      <div class="b-bar">${ic('arrow-left', 's')}${ic('arrow-right', 's')}${ic('rotate-cw', 's')}<div class="b-url">${ic('lock', 'xs')}<span><span class="host">app.trymoga.app</span>${p ? '/?local=' + p.id + '&amp;c=main' : '/?view=' + S.view}</span></div></div>
+      <div class="b-page"><div id="app" class="web">${p ? projectBody(t, true) : homeBody()}</div></div></div>`;
+        }
+        proto();
+        const qi = $('#q');
+        if (qi && document.activeElement?.id !== 'q' && S._focus) {
+          qi.focus();
+          qi.setSelectionRange(qi.value.length, qi.value.length);
+          S._focus = false;
+        }
+      }
+
+      function proto() {
+        $('#proto').innerHTML = `<span class="lbl">原型</span>
+    <button class="${S.platform === 'desktop' ? 'on' : ''}" data-p="desktop">${ic('monitor', 'xs')}桌面版</button>
+    <button class="${S.platform === 'web' ? 'on' : ''}" data-p="web">${ic('globe', 'xs')}网页版</button>
+    <span class="div"></span>
+    <button class="${S.theme === 'light' ? 'on' : ''}" data-th="light">${ic('sun', 'xs')}浅色</button>
+    <button class="${S.theme === 'dark' ? 'on' : ''}" data-th="dark">${ic('moon', 'xs')}深色</button>`;
+      }
+
+      // ------------------------------------------------------------ opening projects
+      function openProject(id, how = 'tab') {
+        if (S.platform === 'web') {
+          // on the web a project is a browser tab of its own: the address is the place (?local=…), so ⌘-click, reload and
+          // sharing the link all work the browser's way
+          if (how === 'here') {
+            const i = S.webTabs.indexOf(S.webActive);
+            if (S.webActive === 'home') S.webTabs.push(id);
+            else S.webTabs[i] = id;
+          } else if (!S.webTabs.includes(id)) S.webTabs.push(id);
+          S.webActive = id;
+          render();
+          return;
+        }
+        const w = S.wins.findIndex((x) => x.tabs.includes(id));
+        if (w >= 0) {
+          S.wins[w].active = id;
+          toast(`${proj(id).name} 已在另一个窗口打开`);
+          bringToFront(w);
+          render();
+          return;
+        }
+        if (how === 'window') {
+          S.wins.push({ x: 260 + S.wins.length * 30, y: 120 + S.wins.length * 30, tabs: [id], active: id });
+          render();
+          return;
+        }
+        if (!S.tabs.includes(id)) S.tabs.push(id);
+        S.active = id;
+        render();
+      }
+      function closeTab(id, wi) {
+        if (wi != null) {
+          const w = S.wins[wi];
+          w.tabs = w.tabs.filter((t) => t !== id);
+          if (!w.tabs.length) S.wins.splice(wi, 1);
+          else w.active = w.tabs[0];
+          render();
+          return;
+        }
+        const i = S.tabs.indexOf(id);
+        S.tabs.splice(i, 1);
+        if (S.active === id) S.active = S.tabs[i] || S.tabs[i - 1] || 'home';
+        render();
+      }
+      const bringToFront = (i) => {
+        const [w] = S.wins.splice(i, 1);
+        S.wins.push(w);
+      };
+
+      // ------------------------------------------------------------ menus
+      let menuEl = null;
+      function closeMenu() {
+        menuEl?.remove();
+        menuEl = null;
+      }
+      function menu(x, y, html, onPick) {
+        closeMenu();
+        menuEl = document.createElement('div');
+        menuEl.className = 'menu';
+        menuEl.innerHTML = html;
+        document.body.append(menuEl);
+        const r = menuEl.getBoundingClientRect();
+        menuEl.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
+        menuEl.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
+        menuEl.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-m]');
+          if (b) {
+            e.stopPropagation();
+            closeMenu();
+            onPick(b.dataset.m);
+          }
+        });
+      }
+      function projectMenu(id, x, y) {
+        const p = proj(id);
+        const places = [...folders.map((f) => [f.id, 'folder', f.name]), ['cloud', 'cloud', '我的云端'], ['org', 'users', 'Tobs 团队']].filter(
+          ([k]) => k !== p.where,
+        );
+        const desk = S.platform === 'desktop';
+        menu(
+          x,
+          y,
+          `
+    <button data-m="open">${ic('app-window', 's')}打开</button>
+    ${desk ? `<button data-m="window">${ic('external-link', 's')}在新窗口打开<span class="k">⇧ 点按</span></button>` : `<button data-m="tab">${ic('external-link', 's')}在新标签页打开<span class="k">⌘ 点按</span></button>`}
+    <hr><div class="label">移动到</div>
+    ${places.map(([k, i, n]) => `<button data-m="move:${k}">${ic(i, 's')}${esc(n)}</button>`).join('')}
+    <hr>
+    <button data-m="rename">${ic('pencil', 's')}重命名</button>
+    <button data-m="dup">${ic('copy', 's')}创建副本</button>
+    <button data-m="link">${ic('link', 's')}复制链接</button>
+    ${desk ? `<button data-m="reveal">${ic('folder-open', 's')}在访达中显示</button>` : ''}
+    <button data-m="publish">${ic('upload', 's')}发布到素材市场…</button>
+    <hr><button data-m="del" class="danger">${ic('trash', 's')}删除…</button>`,
+          (m) => {
+            if (m === 'open') openProject(id);
+            else if (m === 'window') openProject(id, 'window');
+            else if (m === 'tab') openProject(id, 'tab');
+            else if (m.startsWith('move:')) move(id, m.slice(5));
+            else if (m === 'dup') {
+              projects.push({ ...p, id: 'p' + Date.now(), name: p.name + ' 副本', ago: '刚刚', h: -1, ai: false });
+              render();
+              toast('已创建副本');
+            } else toast('原型里没有做这一步');
+          },
+        );
+      }
+      function move(id, to) {
+        const p = proj(id);
+        const from = p.where;
+        if (from === to) return;
+        p.where = to;
+        render();
+        const cloudish = (w) => w === 'cloud' || w === 'org';
+        const how = cloudish(to) && !cloudish(from) ? '，正在上传到云端' : !cloudish(to) && cloudish(from) ? '，已下载到本机' : '';
+        toast(`已把“${p.name}”移到 ${placeName(to)}${how}`, () => {
+          p.where = from;
+          render();
+        });
+      }
+      let toastT;
+      function toast(text, undo) {
+        document.querySelector('.toast')?.remove();
+        clearTimeout(toastT);
+        const t = document.createElement('div');
+        t.className = 'toast';
+        t.innerHTML = `<span>${esc(text)}</span>${undo ? '<button>撤销</button>' : ''}`;
+        if (undo)
+          t.querySelector('button').onclick = () => {
+            undo();
+            t.remove();
+          };
+        document.body.append(t);
+        toastT = setTimeout(() => t.remove(), 3600);
+      }
+      function newDialog() {
+        let place = S.view.startsWith('folder:') ? S.view.slice(7) : S.view === 'cloud' || S.view === 'org' ? S.view : 'f2';
+        const s = document.createElement('div');
+        s.className = 'scrim';
+        const draw = () =>
+          (s.innerHTML = `<div class="dialog">
+    <h3>新建工程</h3>
+    <div class="field"><label>名字</label><input id="nn" value="未命名工程" /></div>
+    <div class="field"><label>放在</label><div class="places">
+      ${[...folders.map((f) => [f.id, 'folder', f.name]), ['cloud', 'cloud', '我的云端'], ['org', 'users', 'Tobs 团队']].map(([k, i, n]) => `<button class="${place === k ? 'on' : ''}" data-place="${k}">${ic(i, 's')}${esc(n)}</button>`).join('')}
+    </div><span class="small muted" style="margin-top:4px">${place === 'cloud' || place === 'org' ? '存在本机，同时实时同步到云端，在别的设备也能打开。' : esc(folders.find((f) => f.id === place).path) + '/未命名工程'}</span></div>
+    <div class="actions"><button class="btn text" data-x>取消</button><button class="btn primary" data-ok>创建并打开</button></div></div>`);
+        draw();
+        document.body.append(s);
+        s.addEventListener('click', (e) => {
+          const pl = e.target.closest('[data-place]');
+          if (pl) {
+            const v = $('#nn', s).value;
+            place = pl.dataset.place;
+            draw();
+            $('#nn', s).value = v;
+            return;
+          }
+          if (e.target === s || e.target.closest('[data-x]')) s.remove();
+          if (e.target.closest('[data-ok]')) {
+            const id = 'p' + Date.now();
+            projects.push(P(id, $('#nn', s).value, 'motion', place, 1, 0, '刚刚', -1, { shot: 'proj-kinetic-type' }));
+            s.remove();
+            openProject(id);
+          }
+        });
+      }
+
+      // ------------------------------------------------------------ events
+      document.addEventListener('click', (e) => {
+        const t = e.target;
+        if (menuEl && !menuEl.contains(t)) closeMenu();
+        const g = (s) => t.closest(s);
+        let el;
+        if ((el = g('[data-p]'))) {
+          S.platform = el.dataset.p;
+          return render();
+        }
+        if ((el = g('[data-th]'))) {
+          S.theme = el.dataset.th;
+          return render();
+        }
+        if ((el = g('[data-close]'))) {
+          e.stopPropagation();
+          return closeTab(el.dataset.close, el.dataset.win != null ? +el.dataset.win : null);
+        }
+        if ((el = g('[data-bclose]'))) {
+          const id = el.dataset.bclose;
+          S.webTabs = S.webTabs.filter((x) => x !== id);
+          if (S.webActive === id) S.webActive = 'home';
+          return render();
+        }
+        if ((el = g('[data-btab]'))) {
+          S.webActive = el.dataset.btab;
+          return render();
+        }
+        if ((el = g('[data-wintab]'))) {
+          S.platform = 'desktop';
+          S.active = 'home';
+          bringToFront(+el.dataset.win);
+          return render();
+        }
+        if ((el = g('[data-act="close-win"]'))) {
+          S.wins.splice(+el.dataset.win, 1);
+          return render();
+        }
+        if ((el = g('[data-more]'))) {
+          e.stopPropagation();
+          const r = el.getBoundingClientRect();
+          return projectMenu(el.dataset.more, r.left, r.bottom + 4);
+        }
+        if ((el = g('[data-view]'))) {
+          S.view = el.dataset.view;
+          S.search = '';
+          return render();
+        }
+        if ((el = g('[data-kind]'))) {
+          S.kind = el.dataset.kind;
+          return render();
+        }
+        if ((el = g('[data-layout]'))) {
+          S.layout = el.dataset.layout;
+          return render();
+        }
+        if ((el = g('[data-market]'))) return toast('打开素材市场详情（已有的 market-detail 页面）');
+        if ((el = g('[data-act]'))) {
+          const a = el.dataset.act;
+          if (a === 'new') return newDialog();
+          if (a === 'new-tab') {
+            S.active = 'home';
+            return render();
+          }
+          if (a === 'web-home') {
+            S.webActive = 'home';
+            return render();
+          }
+          if (a === 'focus-search') {
+            S.active = 'home';
+            S._focus = true;
+            return render();
+          }
+          if (a === 'sort') {
+            const r = el.getBoundingClientRect();
+            return menu(
+              r.left,
+              r.bottom + 4,
+              ['最近打开', '名称', '创建时间']
+                .map((s) => `<button data-m="${s}">${S.sort === s ? ic('check', 's') : '<span style="width:16px"></span>'}${s}</button>`)
+                .join(''),
+              (m) => {
+                S.sort = m;
+                render();
+              },
+            );
+          }
+          if (a === 'who') {
+            const r = el.getBoundingClientRect();
+            return menu(
+              r.left,
+              r.bottom + 4,
+              `<div class="label">切换空间</div><button data-m="me"><span class="avatar" style="width:22px;height:22px;font-size:11px">V</span>Vain（个人）${ic('check', 's')}</button><button data-m="org"><span class="avatar org" style="width:22px;height:22px;font-size:11px">T</span>Tobs 团队</button><hr><button data-m="x">${ic('settings', 's')}账号设置</button>`,
+              (m) => {
+                if (m === 'org') {
+                  S.view = 'org';
+                  render();
+                }
+              },
+            );
+          }
+          return toast('原型里没有做这一步');
+        }
+        if ((el = g('[data-tab]')) && !el.dataset.win && !dragMoved) {
+          S.active = el.dataset.tab;
+          return render();
+        }
+        if ((el = g('[data-tab]')) && el.dataset.win && !dragMoved) {
+          S.wins[+el.dataset.win].active = el.dataset.tab;
+          return render();
+        }
+        if ((el = g('[data-card]')) && !dragMoved) {
+          S.sel = el.dataset.card;
+          render();
+        }
+      });
+      document.addEventListener('dblclick', (e) => {
+        const c = e.target.closest('[data-card]');
+        if (c) openProject(c.dataset.card, e.shiftKey ? 'window' : 'tab');
+      });
+      document.addEventListener('contextmenu', (e) => {
+        const c = e.target.closest('[data-card]');
+        const t = e.target.closest('.tab');
+        if (c) {
+          e.preventDefault();
+          S.sel = c.dataset.card;
+          render();
+          projectMenu(c.dataset.card, e.clientX, e.clientY);
+        } else if (t) {
+          e.preventDefault();
+          const id = t.dataset.tab;
+          menu(
+            e.clientX,
+            e.clientY,
+            `<button data-m="win">${ic('external-link', 's')}移到新窗口</button><button data-m="close">${ic('x', 's')}关闭标签页<span class="k">⌘W</span></button><button data-m="others">关闭其他标签页</button>`,
+            (m) => {
+              if (m === 'close') closeTab(id, t.dataset.win != null ? +t.dataset.win : null);
+              if (m === 'others') {
+                S.tabs = [id];
+                S.active = id;
+                render();
+              }
+              if (m === 'win' && t.dataset.win == null) {
+                closeTab(id);
+                openProject(id, 'window');
+              }
+            },
+          );
+        }
+      });
+      document.addEventListener('input', (e) => {
+        if (e.target.id === 'q') {
+          S.search = e.target.value;
+          S._focus = true;
+          render();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        if ((e.metaKey || e.ctrlKey) && e.key === 'w' && S.platform === 'desktop' && S.active !== 'home') {
+          e.preventDefault();
+          closeTab(S.active);
+        }
+        if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+          e.preventDefault();
+          S.active = 'home';
+          S._focus = true;
+          render();
+        }
+      });
+
+      // ------------------------------------------------------------ dragging: tabs (reorder, tear out into a window, back in)
+      // and cards (onto a folder or space in the sidebar to move the project there)
+      let drag = null,
+        dragMoved = false;
+      document.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.target.closest('.x, [data-more], input')) return;
+        dragMoved = false;
+        const tab = e.target.closest('.tab');
+        const card = e.target.closest('[data-card]');
+        const wb = e.target.closest('[data-winbar]');
+        if (tab) drag = { kind: 'tab', id: tab.dataset.tab, win: tab.dataset.win != null ? +tab.dataset.win : null, x0: e.clientX, y0: e.clientY, el: tab };
+        else if (card) drag = { kind: 'card', id: card.dataset.card, x0: e.clientX, y0: e.clientY, el: card };
+        else if (wb) {
+          const i = +wb.dataset.winbar;
+          drag = { kind: 'win', win: i, x0: e.clientX, y0: e.clientY, ox: S.wins[i].x, oy: S.wins[i].y };
+        }
+      });
+      document.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const dx = e.clientX - drag.x0,
+          dy = e.clientY - drag.y0;
+        if (!dragMoved && Math.hypot(dx, dy) < 5) return;
+        dragMoved = true;
+        if (drag.kind === 'win') {
+          const w = S.wins[drag.win];
+          w.x = drag.ox + dx;
+          w.y = Math.max(0, drag.oy + dy);
+          const el = document.querySelector(`[data-winbox="${drag.win}"]`);
+          el.style.left = w.x + 'px';
+          el.style.top = w.y + 'px';
+          $('#mainbar')?.classList.toggle('merge', e.clientY < 40 && w.tabs.length === 1);
+          return;
+        }
+        if (drag.kind === 'tab' && drag.win == null) {
+          if (Math.abs(dy) > 44) {
+            // torn out: the tab becomes a window under the pointer, which keeps following it until let go
+            const id = drag.id;
+            S.tabs = S.tabs.filter((t) => t !== id);
+            if (S.active === id) S.active = S.tabs[S.tabs.length - 1] || 'home';
+            S.wins.push({ x: e.clientX - 120, y: e.clientY - 16, tabs: [id], active: id });
+            const i = S.wins.length - 1;
+            render();
+            drag = { kind: 'win', win: i, x0: e.clientX, y0: e.clientY, ox: S.wins[i].x, oy: S.wins[i].y };
+            document.querySelector(`[data-winbox="${i}"]`).classList.add('lifting');
+            return;
+          }
+          drag.el.classList.add('dragging');
+          drag.el.style.transform = `translateX(${dx}px)`;
+          return;
+        }
+        if (drag.kind === 'card') {
+          if (!drag.img) {
+            drag.img = document.createElement('img');
+            drag.img.className = 'dragimg';
+            drag.img.src = thumb(proj(drag.id).img);
+            document.body.append(drag.img);
+            drag.el.classList.add('ghost');
+          }
+          drag.img.style.left = e.clientX + 8 + 'px';
+          drag.img.style.top = e.clientY + 8 + 'px';
+          document.querySelectorAll('[data-drop]').forEach((d) => d.classList.remove('drop'));
+          const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop]');
+          if (over && over.dataset.drop !== proj(drag.id).where) over.classList.add('drop');
+        }
+      });
+      document.addEventListener('pointerup', (e) => {
+        if (!drag) return;
+        const d = drag;
+        drag = null;
+        if (!dragMoved) return;
+        setTimeout(() => (dragMoved = false), 0);
+        if (d.kind === 'tab') {
+          // dropped within the bar: a new place among the tabs
+          const tabs = [...document.querySelectorAll('#tabs .tab')];
+          const others = tabs.filter((t) => t.dataset.tab !== d.id);
+          let at = others.findIndex((t) => {
+            const r = t.getBoundingClientRect();
+            return e.clientX < r.left + r.width / 2;
+          });
+          if (at < 0) at = others.length;
+          const ids = others.map((t) => t.dataset.tab);
+          ids.splice(at, 0, d.id);
+          S.tabs = ids;
+          render();
+        } else if (d.kind === 'win') {
+          const w = S.wins[d.win];
+          if (e.clientY < 40 && S.platform === 'desktop') {
+            // a window's only tab dropped back on the main bar joins it
+            S.wins.splice(d.win, 1);
+            for (const id of w.tabs) if (!S.tabs.includes(id)) S.tabs.push(id);
+            S.active = w.active;
+            toast('已放回主窗口');
+          }
+          render();
+        } else if (d.kind === 'card') {
+          d.img?.remove();
+          d.el.classList.remove('ghost');
+          const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop]');
+          document.querySelectorAll('[data-drop]').forEach((x) => x.classList.remove('drop'));
+          if (over) move(d.id, over.dataset.drop);
+        }
+      });
+
+      render();
+    </script>
+  </body>
+</html>
