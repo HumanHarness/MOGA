@@ -269,3 +269,114 @@ test("a clip's stills swept for the disk budget are made again when asked for", 
   assert.equal(await footageFrameAsync(ctx.project.dir, 'media/swept-a.mp4', 30, 10), a);
   assert.ok(fs.statSync(a).size > 0, 'made again');
 });
+
+test('a clip taller than 720p plays from a 720p proxy with its own frames; stills and renders read the clip', async () => {
+  const { footageIndexAsync, footageFrameAsync } = await import('../ops/references.ts');
+  const { makeProxy, readyProxy } = await import('../ops/proxy.ts');
+  const src = 'media/tall.mp4';
+  const f = path.join(ctx.project.dir, src);
+  // B-frames and a key frame every 250 frames, as a camera's clip
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=1920x1080:rate=30:duration=4',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-bf',
+    '2',
+    '-pix_fmt',
+    'yuv420p',
+    f,
+  ]);
+  video(path.join(ctx.project.dir, 'media/small.mp4'), 1);
+  const server = await listen(createStageHandler(ctx.project), 0);
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const index = (s: string, proxy = true) => fetch(`${at}/footage?src=${encodeURIComponent(s)}&fps=30&index${proxy ? '&proxy' : ''}`).then((r) => r.json());
+  try {
+    const own = await footageIndexAsync(ctx.project.dir, src, 30);
+    // no proxy yet: the clip's own, and one is started for the next time
+    assert.deepEqual(await index(src), JSON.parse(JSON.stringify(own)));
+    const file = await makeProxy(ctx.project.dir, src);
+    assert.ok(file && readyProxy(ctx.project.dir, src) === file);
+    const probe = JSON.parse(
+      execFileSync('ffprobe', [
+        '-v',
+        'error',
+        '-select_streams',
+        'v:0',
+        '-show_entries',
+        'stream=height,has_b_frames:packet=pts_time,flags',
+        '-of',
+        'json',
+        file,
+      ]).toString(),
+    );
+    assert.equal(probe.streams[0].height, 720);
+    assert.equal(probe.streams[0].has_b_frames, 0);
+    const keys = probe.packets.filter((p: any) => p.flags.startsWith('K')).map((p: any) => Number(p.pts_time));
+    assert.ok(
+      keys.every((t: number, i: number) => i === 0 || t - keys[i - 1] <= 0.5 + 1e-6),
+      `key frames at ${keys.join(', ')}`,
+    );
+    // the proxy's samples, the clip's stills-to-frames map: the stage shows the frame a render shows
+    const ix = await index(src);
+    assert.equal(ix.proxy, true);
+    assert.equal(ix.height, 720);
+    assert.equal(ix.samples.length, own!.samples.length);
+    assert.deepEqual(ix.frames, own!.frames);
+    const bytes = await fetch(`${at}/footage?src=${encodeURIComponent(src)}&fps=30&bytes&proxy`, { headers: { range: 'bytes=0-99' } });
+    assert.equal(bytes.status, 206);
+    assert.equal(bytes.headers.get('content-range'), `bytes 0-99/${fs.statSync(file!).size}`);
+    // without &proxy (a render, the compare), the clip itself
+    assert.deepEqual(await index(src, false), JSON.parse(JSON.stringify(own)));
+    const still = await footageFrameAsync(ctx.project.dir, src, 30, 10);
+    assert.ok(!still.includes('.proxy'), still);
+    const w = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width', '-of', 'csv=p=0', still]).toString().trim();
+    assert.equal(w, '1920');
+    // a clip within 720p plays itself and gets no proxy
+    assert.equal((await index('media/small.mp4')).proxy, undefined);
+    assert.equal(readyProxy(ctx.project.dir, 'media/small.mp4'), null);
+    assert.equal((await fetch(`${at}/footage?src=media%2Fsmall.mp4&fps=30&bytes&proxy`)).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('a clip the stage cannot decode (ProRes) plays from its proxy instead of stills', async () => {
+  const { makeProxy } = await import('../ops/proxy.ts');
+  const { clipIndexAsync, clipProbe, referenceFile } = await import('../ops/references.ts');
+  const src = 'media/master.mov';
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc=size=320x180:rate=25:duration=2',
+    '-c:v',
+    'prores_ks',
+    path.join(ctx.project.dir, src),
+  ]);
+  const server = await listen(createStageHandler(ctx.project), 0);
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const index = () => fetch(`${at}/footage?src=${encodeURIComponent(src)}&fps=25&index&proxy`).then((r) => r.json());
+  try {
+    // stills only: the page has no ProRes decoder
+    assert.equal(await index(), null);
+    assert.ok(await makeProxy(ctx.project.dir, src));
+    const own = await clipIndexAsync(referenceFile(ctx.project.dir, src), clipProbe(ctx.project.dir, src), 25);
+    const ix = await index();
+    assert.equal(ix.proxy, true);
+    assert.match(ix.codec, /^avc1\./);
+    assert.deepEqual(ix.frames, own.frames);
+  } finally {
+    server.close();
+  }
+});

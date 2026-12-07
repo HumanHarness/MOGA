@@ -160,11 +160,16 @@ export function footageFrame(dir: string, src: string, fps: number, n: number): 
   usedClip(out);
   return path.join(out, frames[Math.max(0, Math.min(frames.length - 1, Math.floor(n)))]);
 }
-function stillsDir(dir: string, src: string, fps: number) {
+/** Where a clip's cached files go in out/footage, without a rate: named by the file's name, size and time, so a clip
+ * that changes is a new one. Its stills at a rate are `<this>@<fps>`, its packets `<this>.probe.json`, its proxy
+ * `<this>.proxy` (ops/proxy.ts). */
+export function clipFolder(dir: string, src: string): string {
   const f = referenceFile(dir, src);
   const st = fs.statSync(f);
-  const key = `${path.basename(f).replace(/[^A-Za-z0-9_.-]/g, '_')}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
-  return { f, out: path.join(dir, 'out', 'footage', key) };
+  return path.join(dir, 'out', 'footage', `${path.basename(f).replace(/[^A-Za-z0-9_.-]/g, '_')}-${st.size}-${Math.round(st.mtimeMs)}`);
+}
+function stillsDir(dir: string, src: string, fps: number) {
+  return { f: referenceFile(dir, src), out: `${clipFolder(dir, src)}@${fps}` };
 }
 // stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
 const stillsArgs = (f: string, out: string, fps: number) => [
@@ -423,6 +428,20 @@ export async function footageIndexAsync(dir: string, src: string, fps: number): 
   indexes.set(key, out);
   return out;
 }
+/** A video file's index from its packets (null: a codec the stage cannot decode), the sample behind each still at fps
+ * whatever its codec, how many samples it has and its picture's height (0: no picture). `cache` keeps its packets. */
+export async function clipIndexAsync(
+  f: string,
+  cache: string,
+  fps: number,
+): Promise<{ index: FootageIndex | null; frames: number[]; samples: number; height: number }> {
+  const { s, packets } = await probedAsync(f, cache);
+  if (!s || !packets.length) return { index: null, frames: [], samples: 0, height: 0 };
+  const index = decodable(s) ? indexOf(s, packets, fps) : null;
+  return { index, frames: index?.frames ?? framesOf(s, packets, fps), samples: packets.length, height: Number(s.height) || 0 };
+}
+/** The probe cache of a clip at `src` (its packets, kept beside its stills). */
+export const clipProbe = (dir: string, src: string) => `${clipFolder(dir, src)}.probe.json`;
 const probeArgs = (f: string, args: string[]) => ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f];
 const STREAM = ['-show_entries', 'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata', '-show_data'];
 const PACKETS = ['-show_entries', 'packet=pts,pos,size,flags,duration'];
@@ -465,23 +484,26 @@ function indexOf(s: Stream, packets: Packet[], fps: number): FootageIndex {
     k: p.flags.startsWith('K'),
     t: ((p.pts - start) * num) / den,
   }));
-  // stills, as the fps filter picks them: frame times rounded to the output rate (half away from zero)
-  const shown = samples.map((x) => x.t).sort((a, b) => a - b);
-  const r = shown.map((t) => round(t * fps));
-  const frames: number[] = [];
-  const { count } = planFrom(s, packets, fps);
-  for (let k = r[0], i = 0; frames.length < count; k++) {
-    while (i + 1 < r.length && r[i + 1] <= k) i++;
-    frames.push(i);
-  }
   return {
     codec: codecOf(s.codec_name!, extra),
     description: extra.toString('base64'),
     width: s.width,
     height: s.height,
     samples,
-    frames,
+    frames: framesOf(s, packets, fps),
   };
+}
+/** The sample (in presentation order) behind each still, as the fps filter picks them: frame times rounded to the
+ * output rate (half away from zero). */
+function framesOf(s: Stream, packets: Packet[], fps: number): number[] {
+  const r = timesOf(s, packets).shown.map((t) => round(t * fps));
+  const frames: number[] = [];
+  const { count } = planFrom(s, packets, fps);
+  for (let k = r[0], i = 0; frames.length < count; k++) {
+    while (i + 1 < r.length && r[i + 1] <= k) i++;
+    frames.push(i);
+  }
+  return frames;
 }
 
 export type FoundMedia = { path: string; name: string; kind: MediaKind; bytes: number; modified: string; duration?: number; width?: number; height?: number };
