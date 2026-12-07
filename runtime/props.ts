@@ -1,0 +1,27 @@
+// An element's props as the stage draws them: its own at a time, with any value tuned in the Studio and not yet written
+// in their place (the host's tune, protocol.ts Stage.tune; renders never tune), and a code element's params.
+import { layerProps, resolve } from '../core/core.ts';
+import type { Compiled, CompiledLayer } from '../core/types.ts';
+
+/** Values tuned and not yet written: element id → prop → value, drawn over the document's own at every time until
+ * the host takes them back. */
+let tuned: Record<string, Record<string, unknown>> = {};
+export function tune(over: Record<string, Record<string, unknown>> | null) {
+  tuned = over ?? {};
+}
+
+/** An element's props at lt (seconds from its start) in composition c, any value tuned on it in their place, tokens
+ * resolved as layerProps resolves them. */
+export function propsOf(l: CompiledLayer, lt: number, c: Compiled, theme: string): Record<string, any> {
+  const p = layerProps(l, lt, c, theme);
+  const o = tuned[l.id];
+  if (o) for (const k in o) p[k] = resolve(o[k], c.tokens, theme);
+  return p;
+}
+
+/** A code element's "param:<name>" props at this time, by name: what its page reads (MOGA_CODE.params). */
+export function params(p: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k in p) if (k.startsWith('param:')) out[k.slice(6)] = p[k];
+  return out;
+}

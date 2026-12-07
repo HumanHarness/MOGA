@@ -108,3 +108,100 @@ test('two copies adding the first item to an empty list both keep theirs; cleari
   applyAll(later, cleared);
   assert.deepEqual(later['c.json'], { layers: [{ id: 'b' }] });
 });
+
+// An element's keyframes (sync.md#keyframes): `anim` is segments with a prop and no id, addressed per prop (`@<prop>`).
+const seg = (prop: string, to: number, at = 0) => ({
+  prop,
+  from: 0,
+  to,
+  at,
+  dur: 1,
+});
+const keyed = (anim?: ReturnType<typeof seg>[]) => ({
+  scenes: [
+    {
+      id: 's1',
+      layers: [{ id: 'a', props: { x: 0 }, ...(anim ? { anim } : {}) }],
+    },
+  ],
+});
+const P = ['scenes', '#s1', 'layers', '#a', 'anim'];
+
+test("keyframes: an edit of one value's keyframes is said for that value only", () => {
+  const a = keyed([seg('x', 1), seg('opacity', 1)]);
+  const b = keyed([seg('opacity', 1), seg('x', 2), seg('x', 3, 1)]); // set_param: x taken out, its new ones appended
+  const changes = diff('c.json', a, b);
+  assert.deepEqual(changes, [
+    {
+      file: 'c.json',
+      path: [...P, '@x'],
+      value: [seg('x', 2), seg('x', 3, 1)],
+    },
+    { file: 'c.json', path: P, order: ['@opacity', '@x'] },
+  ]);
+  const files: Files = { 'c.json': structuredClone(a) };
+  applyAll(files, changes);
+  assert.deepEqual(files['c.json'], b);
+  // said as before, one value, to a room from before
+  assert.deepEqual(diff('c.json', a, b, [], { keys: false }), [{ file: 'c.json', path: P, value: b.scenes[0]!.layers[0]!.anim }]);
+});
+
+test('keyframes: two copies keying different values of one element both keep theirs, whatever the order', () => {
+  const a = keyed([seg('x', 1)]);
+  const one = keyed([seg('x', 5)]);
+  const two = keyed([seg('x', 1), seg('y', 7)]);
+  for (const [p, q] of [
+    [one, two],
+    [two, one],
+  ]) {
+    const files: Files = { 'c.json': structuredClone(a) };
+    applyAll(files, diff('c.json', a, p));
+    applyAll(files, diff('c.json', a, q));
+    const anim = (files['c.json'] as ReturnType<typeof keyed>).scenes[0]!.layers[0]!.anim!;
+    assert.deepEqual(anim.find((g) => g.prop === 'x')?.to, 5);
+    assert.deepEqual(anim.find((g) => g.prop === 'y')?.to, 7);
+  }
+});
+
+test("keyframes: an element's first keyframes made on two copies at once, and its last taken away while another copy keys", () => {
+  const none = keyed();
+  const files: Files = { 'c.json': structuredClone(none) };
+  applyAll(files, diff('c.json', none, keyed([seg('x', 1)])));
+  applyAll(files, diff('c.json', none, keyed([seg('y', 2)])));
+  assert.deepEqual((files['c.json'] as ReturnType<typeof keyed>).scenes[0]!.layers[0]!.anim, [seg('x', 1), seg('y', 2)]);
+  // the last keyframe of x taken away (anim goes) while y was keyed: y stays
+  const had = keyed([seg('x', 1)]);
+  const gone = diff('c.json', had, keyed());
+  assert.deepEqual(gone, [
+    { file: 'c.json', path: [...P, '@x'], del: true },
+    { file: 'c.json', path: P, del: true, empty: true },
+  ]);
+  const both: Files = { 'c.json': keyed([seg('x', 1), seg('y', 2)]) };
+  applyAll(both, gone);
+  assert.deepEqual((both['c.json'] as ReturnType<typeof keyed>).scenes[0]!.layers[0]!.anim, [seg('y', 2)]);
+  // alone, the array goes
+  const alone: Files = { 'c.json': structuredClone(had) };
+  applyAll(alone, gone);
+  assert.deepEqual(alone['c.json'], keyed());
+});
+
+test("keyframes: a value's keyframes set on a deleted element are dropped, never bringing it back", () => {
+  const files: Files = { 'c.json': { scenes: [{ id: 's1', layers: [] }] } };
+  assert.equal(apply(files, { file: 'c.json', path: [...P, '@x'], value: [seg('x', 1)] }), false);
+  assert.deepEqual(files['c.json'], { scenes: [{ id: 's1', layers: [] }] });
+});
+
+test("keyframes: a value's segments not kept together are said as one value, so every copy ends the same", () => {
+  const a = keyed([seg('x', 1)]);
+  const b = keyed([seg('x', 1), seg('y', 2), seg('x', 3, 1)]);
+  const changes = diff('c.json', a, b);
+  assert.deepEqual(changes, [{ file: 'c.json', path: P, value: b.scenes[0]!.layers[0]!.anim }]);
+});
+
+test('keyframes: an object key starting with @ is a key, not a prop', () => {
+  const a = { meta: { '@type': 'a' } };
+  const b = { meta: { '@type': 'b' } };
+  const files: Files = { 'c.json': structuredClone(a) };
+  applyAll(files, diff('c.json', a, b));
+  assert.deepEqual(files['c.json'], b);
+});

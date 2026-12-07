@@ -58,18 +58,16 @@ export function Outline(props: { points: [number, number][]; fill: number; testI
   );
 }
 
-/** The two tools, by the play bar: kept across launches. */
-export function PickTool() {
+/** The two tools, in the preview's header (or its tools menu, in words): kept across launches. */
+export function PickTool(props: { words?: boolean }) {
   return (
     <Segmented
       value={pickTool()}
       items={[
-        { value: 'box', label: tr('preview.tool_box'), icon: 'square-dashed' },
-        { value: 'lasso', label: tr('preview.tool_lasso'), icon: 'lasso' },
+        { value: 'box', label: tr('preview.tool_box'), icon: props.words ? undefined : 'square-dashed' },
+        { value: 'lasso', label: tr('preview.tool_lasso'), icon: props.words ? undefined : 'lasso' },
       ]}
       onChange={setPickTool}
-      // as tall as the play button and the clock beside it
-      size="md"
       testID="pick-tool"
     />
   );

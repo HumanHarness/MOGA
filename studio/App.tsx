@@ -22,9 +22,7 @@ import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { CloudStatus } from './features/cloud-sync';
-import { HistoryPane } from './features/history';
-import { HistoryCounts } from './features/inbox';
-import { queue } from './features/review';
+import './features/inbox';
 import { PreviewPane } from './features/preview';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
@@ -58,7 +56,6 @@ import { bakeAsShown } from './features/bake-preview';
 import { error, info, launching, loadChats, loadProject, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
-import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { unzoom, Zoomed } from './ui/zoom';
@@ -69,6 +66,7 @@ import { MissingDialog } from './features/missing';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { AskFirst } from './ui/ask';
 import { FeedbackShareDialog } from './features/feedback-share';
+import { CopySharedDialog, PublicShareDialog, ViewBanner } from './features/public-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
 import { PublishDialog } from './features/publish';
@@ -85,7 +83,10 @@ import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
-import { openLinked } from './features/projects';
+import { goTo, openLinked, openShared } from './features/projects';
+import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './features/place';
+import { opensProject } from '../core/place-link.ts';
+import { reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
@@ -132,18 +133,6 @@ onScope(() => {
         <LibraryViewSwitch />
       </View>
     ),
-  });
-  registerPanel({
-    id: 'history',
-    get title() {
-      return tr('panel.history');
-    },
-    icon: 'rotate-ccw-clock',
-    place: 'side',
-    order: 25,
-    render: () => <HistoryPane />,
-    actions: () => <HistoryCounts />,
-    badge: () => queue().length,
   });
   registerPanel({
     id: EXPORTS,
@@ -394,7 +383,8 @@ async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
   void loadCamera();
-  const id = await Storage.getItem('moga.project').catch(() => null);
+  // a web page's address names its project (features/place.ts), so each browser tab reloads into its own
+  const id = incoming.local ?? (await Storage.getItem('moga.project').catch(() => null));
   // the released app starts its own MOGA when nothing answers (features/engine.ts): the first time it unpacks, so the
   // splash gives way to the lock's "Starting MOGA" while it does, and the project loads once MOGA answers
   const engine = ensureEngine();
@@ -441,6 +431,13 @@ async function start(first: Win) {
     });
   // a link from the site's samples (?open=) goes straight into that project, past the start screen
   if (await first.run(openLinked)) first.run(() => launching.set(false));
+  // then the tab, change and time the address names, and from now on the address follows the window
+  if (opensProject(incoming) && first.run(() => untracked(launching)) === false) {
+    await first.run(() => showPlace(incoming)).catch(() => {});
+    if (!reloaded) first.run(() => offerDesktop(incoming));
+  }
+  addressReady();
+  first.run(followLinks);
   // what is new since the version last seen, over the start screen
   showWhatsNew();
   // then, once on this computer, whether anonymous usage analytics may be sent
@@ -498,16 +495,20 @@ function App() {
           else={
             <>
               <Rail />
-              <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
-                {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
-                {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
-                {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
-                <KeptPreview />
-                {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
+              <View class="flex-1 gap-(--panel-gap)">
+                {/* a project opened from a public link: whose it is, what it shows, and a copy of one's own (public-share.tsx) */}
+                <ViewBanner onRefresh={(t) => void openShared(t)} />
+                <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
+                  {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
+                  {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
+                  {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
+                  <KeptPreview />
+                  {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
                     screen it is the start screen's own: features/home-settings.tsx) */}
-                <If when={settingsOpen() && !launching()}>
-                  <SettingsScreen />
-                </If>
+                  <If when={settingsOpen() && !launching()}>
+                    <SettingsScreen />
+                  </If>
+                </View>
               </View>
             </>
           }
@@ -540,6 +541,8 @@ function App() {
         <MissingDialog />
         <AnalyticsDialog />
         <FeedbackShareDialog />
+        <PublicShareDialog />
+        <CopySharedDialog onCopied={(p) => void goTo(p.id)} />
         <LayoutDialog />
         <AccountDialogs />
         <PublishDialog />

@@ -15,11 +15,19 @@
 //            are counted in design/concentric.json and may only go down)
 //   effect/* no React effect hooks outside the player adapters, and no new NSH effect() (scripts/effects.ts; the ones
 //            from before the rule are counted in design/effects.json and may only go down)
+//   held/*   a value is written when the hand lets go, never while it moves: a held control's onChange (a slider, a
+//            number field, a colour picker, a text field) or a move handler may not reach an operation that mutates the
+//            project; it holds the value through the held-value module (studio/features/held-*.ts), which draws it
+//            and writes it once as it ends, and only that module tunes the stage (held/stage; scripts/held-writes.ts)
+//   state/*  a value that moves through states (a union told apart by `s`) keeps a table of where each may go and
+//            moves through machine() (core/machine.ts) alone (scripts/state-tables.ts)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkCorners, tightenCorners, type KnownCorners } from './concentric.ts';
 import { checkEffects, tightenEffects, type KnownEffects } from './effects.ts';
+import { checkHeldWrites } from './held-writes.ts';
+import { checkStateTables } from './state-tables.ts';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens', 'hub', 'web'];
@@ -415,6 +423,8 @@ async function main() {
     ...files.filter((f) => f.rel.startsWith('studio/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStudioStyle(f.rel, f.text)),
     ...checkCorners(files, corners),
     ...checkEffects(sourceFiles(EFFECT_DIRS), effects),
+    ...checkHeldWrites(files, new Set(OPERATIONS.filter((o) => o.mutates).map((o) => o.name))),
+    ...checkStateTables(files),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
     issues.push({ rule: 'axiom/stale-doc', message: 'docs/design.md does not match design/axioms.json', fix: 'Run `pnpm design`.' });

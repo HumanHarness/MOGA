@@ -26,6 +26,17 @@ const call = (name: string, args: unknown, id = name) => ({
   tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
 });
 
+// Waits until what a test waits for has happened. Each turn of an assignment starts MOGA's MCP server as a process of its
+// own, so a chain of them takes seconds on an idle machine and several times that on a busy one: the bound is for a
+// chain that is stuck, not slow (a 30 s one failed under load, #628), and the failure says where it stopped.
+async function until(done: () => boolean, where: () => unknown, ms = 180_000) {
+  const end = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() > end) assert.fail(`still waiting after ${ms / 1000} s: ${JSON.stringify(where())}`);
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+}
+
 before(async () => {
   srv = http.createServer(async (req, res) => {
     let body = '';
@@ -163,7 +174,7 @@ test('an orchestrator hands out, its assignments run at once and report back, an
     const got = m.filter((x: any) => x.from === 'report').flatMap((x: any) => x.reports);
     return got.length === 2 && m.at(-1).role === 'agent' && m.at(-1).status !== 'running';
   };
-  for (let k = 0; k < 300 && !settled(); k++) await new Promise((ok) => setTimeout(ok, 100));
+  await until(settled, () => chats.get(o.id).messages.map((m: any) => m.from ?? m.role));
   const msgs = chats.get(o.id).messages;
   const reports = msgs.filter((x: any) => x.from === 'report');
   assert.deepEqual(reports.flatMap((x: any) => x.reports.map((r: any) => [r.title, r.status])).sort(), [
@@ -229,7 +240,7 @@ test('work that does not finish the request wakes the orchestrator to hand out w
   const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
   await run('chat_send', { chat: o.id, text: '先做片子再导出' });
   const done = () => chats.get(o.id).messages.at(-1)?.text?.startsWith('**导出**: ');
-  for (let k = 0; k < 300 && !done(); k++) await new Promise((ok) => setTimeout(ok, 100));
+  await until(done, () => chats.get(o.id).messages.map((m: any) => (m.from === 'report' ? `report ${m.reports[0]?.title}` : m.role)));
   const msgs = chats.get(o.id).messages;
   assert.deepEqual(
     msgs.map((m: any) => (m.from === 'report' ? `report ${m.reports[0].title}` : m.role)),
@@ -263,7 +274,7 @@ test('a progress report does not wake the orchestrator; it comes with the turn-e
   const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
   await run('chat_send', { chat: o.id, text: '边做边报' });
   const done = () => chats.get(o.id).messages.at(-1)?.text === '进度收到了。';
-  for (let k = 0; k < 300 && !done(); k++) await new Promise((ok) => setTimeout(ok, 100));
+  await until(done, () => chats.get(o.id).messages.map((m: any) => (m.from === 'report' ? `report ${m.reports[0]?.title}` : m.role)));
   const msgs = chats.get(o.id).messages;
   assert.deepEqual(
     msgs.map((m: any) => (m.from === 'report' ? 'report' : m.role)),

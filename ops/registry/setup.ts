@@ -18,26 +18,33 @@ function nodeNeeded(): [number, number] {
     const m = /(\d+)\.(\d+)/.exec(range);
     if (m) return [+m[1], +m[2]];
   } catch {}
-  return [22, 18];
+  return [26, 0];
+}
+
+/** Whether this Node.js is one MOGA runs on (a browser tab, the web version, runs MOGA without one). An older one
+ * runs most of MOGA but not all of it right: on Linux, Node 22's recursive fs.watch stops hearing a file once a rename
+ * replaced it (undo, redo, an atomic write), so a Studio on `moga serve` stops redrawing what changes in it. */
+export function nodeCheck(): Check {
+  const [maj, min] = nodeNeeded();
+  const node = process.versions?.node;
+  const [a, b] = (node ?? '').split('.').map(Number);
+  const ok = !node || a > maj || (a === maj && b >= min);
+  return {
+    id: 'node',
+    ok,
+    detail: node ? `Node.js ${node}` : 'this browser tab runs MOGA itself',
+    need: `Node.js ${maj}.${min} or newer runs MOGA`,
+    ...(ok ? {} : { fix: 'Install the current Node.js LTS from https://nodejs.org (or with nvm, fnm, brew or winget) and start MOGA again' }),
+  };
 }
 
 /** Every need, checked now. */
 export async function checks(): Promise<Check[]> {
-  const [maj, min] = nodeNeeded();
-  // a browser tab (the web version) runs MOGA without Node.js
-  const node = process.versions?.node;
-  const [a, b] = (node ?? '').split('.').map(Number);
-  const nodeOk = !node || a > maj || (a === maj && b >= min);
+  const node = nodeCheck();
   const chrome = await chromiumStatus();
   const ff = ffmpegStatus();
   return [
-    {
-      id: 'node',
-      ok: nodeOk,
-      detail: node ? `Node.js ${node}` : 'this browser tab runs MOGA itself',
-      need: `Node.js ${maj}.${min} or newer runs MOGA`,
-      ...(nodeOk ? {} : { fix: 'Install the current Node.js LTS from https://nodejs.org (or with nvm, fnm, brew or winget) and start MOGA again' }),
-    },
+    node,
     {
       id: 'chromium',
       ok: chrome.ok,

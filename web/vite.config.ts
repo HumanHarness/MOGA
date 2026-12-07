@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { build, defineConfig, type Connect, type Plugin } from 'vite';
 import { relay } from './worker.ts';
+import { resolveWebHubUrl } from './src/hub-config.ts';
 import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
@@ -61,14 +62,15 @@ function prebuiltComponents(): Plugin {
   };
 }
 
-// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own
-// versions
+// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, and ops/webp.ts
+// reads its WebAssembly from disk; the tab has its own versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
+    [path.join(repo, 'ops/webp.ts')]: path.join(web, 'src/webp.ts'),
   };
   return {
     name: 'moga-tab-modules',
@@ -346,6 +348,21 @@ function relayDev(): Plugin {
   };
 }
 
+/** Fails a UAT Vite build immediately if VITE_MOGA_HUB_URL is missing or points to production Hub. */
+function uatHubGuard(): Plugin {
+  return {
+    name: 'moga-uat-hub-guard',
+    buildStart() {
+      if (process.env.VITE_MOGA_ENV || process.env.VITE_MOGA_HUB_URL) {
+        resolveWebHubUrl({
+          configuredHubUrl: process.env.VITE_MOGA_HUB_URL,
+          appEnv: process.env.VITE_MOGA_ENV,
+        });
+      }
+    },
+  };
+}
+
 export default defineConfig({
   root: web,
   tsconfig: TSCONFIG,
@@ -365,6 +382,7 @@ export default defineConfig({
     ],
   },
   plugins: [
+    uatHubGuard(),
     stagePage(),
     prebuiltComponents(),
     relayDev(),

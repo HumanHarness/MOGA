@@ -27,7 +27,10 @@ export function ColorValue(props: {
   /** What it is called: a token's name, else the colour as written. */
   title: string;
   presets: { title: string; items: ColorPreset[] }[];
+  /** The colour set, once: a preset pressed, the picker let go (a drag on its area or sliders ended, a field left). */
   onChange: (value: string) => void;
+  /** The colour while the picker is dragged: shown at once (on the stage too), never written. */
+  onMove?: (value: string) => void;
   label: string;
   /** Under the picker: the colour kept as a new token of the project's, and the project's tokens opened. */
   onSave?: () => void;
@@ -82,7 +85,13 @@ export function ColorValue(props: {
         ))}
         {/* a colour of one's own: dragged on the area and the sliders, typed in any format */}
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr('review.color_custom')}</Text>
-        <ColorPicker value={props.color} format={format()} onChange={(e) => props.onChange(e.formatted)} class="gap-(--space-3)">
+        <ColorPicker
+          value={props.color}
+          format={format()}
+          onChange={(e) => props.onMove?.(e.formatted)}
+          onChangeEnd={(e) => props.onChange(e.formatted)}
+          class="gap-(--space-3)"
+        >
           <ColorArea
             class="h-36 w-full"
             panelClass="rounded-(--radius-sm)"

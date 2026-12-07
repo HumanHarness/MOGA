@@ -1,4 +1,4 @@
-// Each change an agent makes names the feedback it answers: the reply's card and the review panel say which feedback
+// Each change an agent makes names the feedback it answers: the review panel says which feedback
 // each element is for. Keeping it records the change on that feedback; the person then marks the feedback resolved,
 // and the comments say which change fixed it. The feedback and history panels are list cards with hover actions.
 // nsh test --target web test/feedback-link.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts). It
@@ -26,7 +26,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:sessions');
     await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
     await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
-    await app.waitFor('id:unit-chips-c:teaser/endcard/logo', { timeout: 15000 });
     await app.wait(1500);
     await app.screenshot(out(`feedback-link-card-${colorScheme}`));
     // the review panel beside the preview: Claude Code's change to the title names the comment it answers

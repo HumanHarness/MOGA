@@ -4,7 +4,8 @@ import { computed, Scroll, Text, View } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
-import { type Note } from '../api';
+import { type Note, type Who } from '../api';
+import { account } from './account';
 import { composition, phrases, quote, replyNote, settleNote, reviewNote, send, timeline, versions } from '../store';
 import { openSide } from '../panels';
 import { showVersion } from './history';
@@ -12,6 +13,13 @@ import { Chip } from '../ui/chip';
 import { noteFocused } from './feedback';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
+
+/** Who wrote a reply, as the thread names them: the agent's program, or the person (我 when it is the one signed in
+ * here, else their name), and the device it was written on. */
+export function whoSays(side: 'person' | 'agent', by?: Who): string {
+  const name = side === 'agent' ? (by?.client ?? 'Agent') : by?.user && by.user.id !== account()?.id ? by.user.name : tr('history.me');
+  return [name, by?.device?.name].filter(Boolean).join(' · ');
+}
 
 /** A note still waiting for an answer. */
 export const waiting = (n: Note) => n.status === 'open';
@@ -47,9 +55,17 @@ export function NoteDetail() {
               <View class="gap-(--space-1)">
                 <View class="flex-row items-center gap-(--space-2)">
                   <Icon name={r.author === 'agent' ? 'bot' : 'user'} size={16} tone="muted-foreground" />
-                  <Text class={`flex-1 ${small}`}>{r.author === 'agent' ? 'Agent' : tr('history.me')}</Text>
+                  <Text class={`flex-1 ${small}`} testID="note-thread-who">
+                    {whoSays(r.author, r.by)}
+                  </Text>
                 </View>
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{r.text}</Text>
+                {/* what it did to the note, when it did more than speak: fixed, opened again, accepted */}
+                <If when={r.status && !r.text}>
+                  <Text class={small}>{tr(`timeline.thread_${r.status!}`)}</Text>
+                </If>
+                <If when={r.text}>
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{r.text}</Text>
+                </If>
                 {r.commit ? (
                   <Chip
                     label={tr('timeline.see_change', { what: versions().find((c) => c.id === r.commit)?.message ?? tr('timeline.this_change') })}

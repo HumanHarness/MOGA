@@ -1,0 +1,182 @@
+// A test-only entry: the app, plus F6, which writes a small composition with a code element that declares the values a
+// person tunes (an angle with a range, a colour, a size, a switch, a choice) and keyframes its angle at three moments
+// (0, 1.5, 3 s), its size at two (0, 2.5 s) and its opacity at two (0, 1.5 s),
+// then opens that element in its own tab, where the tab column lists its values (params.test.tsx). F7 deletes it again.
+// F8 writes into storage what a test checks without looking at pixels (key-edit.test.tsx): `test.history`, how many
+// entries the history holds, and `test.stage-size`, the size the stage is told to draw the element with at 2.5 s: the
+// value last tuned on it (the `tune` the Studio sent the stage last, on its own or with a load; runtime/props.ts draws
+// it, test/value-tune.test.ts), else the document's keyframe there; then `test.probe`, counted up once both are written.
+// F10 writes the same element with a baked angle of 600 keyframes, one every 4 frames (params-sync.test.tsx), and F11
+// deletes that. F9 writes a dense one: a minute of an angle keyframed every second frame and a size keyframed on
+// the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
+import { keymap, Storage } from 'nsh';
+import { op } from '../api';
+import { st } from '../features/preview-stage';
+import { loadProject, openTab } from '../store';
+import '../App';
+
+const PAGE = `<canvas id="c"></canvas>
+<script>
+  const { width, height } = window.MOGA_CODE;
+  const c = document.getElementById('c');
+  c.width = width;
+  c.height = height;
+  const g = c.getContext('2d');
+  window.seek = (t, p) => {
+    g.clearRect(0, 0, width, height);
+    g.save();
+    g.translate(width / 2, height / 2);
+    g.rotate((p.angle * Math.PI) / 180);
+    g.globalAlpha = p.fade ?? 1;
+    if (p.glow) {
+      g.shadowColor = p.tint;
+      g.shadowBlur = 60;
+    }
+    g.fillStyle = p.tint;
+    const s = p.size;
+    g.beginPath();
+    if (p.shape === 'circle') g.arc(0, 0, s / 2, 0, Math.PI * 2);
+    else g.roundRect(-s / 2, -s / 2, s, s, p.shape === 'soft' ? s / 5 : 0);
+    g.fill();
+    g.restore();
+  };
+</script>`;
+
+const DEMO = {
+  version: 2,
+  meta: { title: '参数演示', width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' },
+  elements: [
+    {
+      id: 'spinner',
+      type: 'code',
+      start: 0,
+      end: 4,
+      props: {
+        html: PAGE,
+        x: 960,
+        y: 540,
+        w: 1920,
+        h: 1080,
+        params: {
+          angle: { type: 'number', label: '旋转角度', min: 0, max: 360, step: 1, unit: '°', default: 0 },
+          size: { type: 'number', label: '大小', min: 80, max: 800, step: 10, unit: 'px', default: 420 },
+          tint: { type: 'color', label: '颜色', default: '{md.sys.color.primary}' },
+          fade: { type: 'number', label: '不透明度', min: 0, max: 1, step: 0.01, default: 1 },
+          glow: { type: 'boolean', label: '发光', default: true },
+          shape: { type: 'choice', label: '形状', options: ['soft', 'square', 'circle'], default: 'soft' },
+        },
+        'param:size': 420,
+        'param:tint': '{md.sys.color.primary}',
+        'param:fade': 1,
+        'param:glow': true,
+        'param:shape': 'soft',
+      },
+      anim: [
+        { prop: 'param:angle', from: 0, to: 90, at: 0, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
+        { prop: 'param:angle', from: 90, to: 225, at: 1.5, dur: 1.5, ease: { bezier: [0.2, 0, 0, 1] } },
+        { prop: 'param:size', from: 420, to: 600, at: 0, dur: 2.5, ease: { bezier: [0.2, 0, 0, 1] } },
+        { prop: 'param:fade', from: 0.4, to: 1, at: 0, dur: 1.5, ease: 'linear' },
+      ],
+    },
+  ],
+};
+
+let probes = 0;
+type Tune = Record<string, Record<string, unknown>> | null;
+/** The values last tuned on the stage, as the Studio sent them; `watched`: the stage's page its sends are read from. */
+let told: Tune = null;
+let watched: unknown = null;
+/** Reads what the Studio sends the stage from now on (each new page once). */
+function watchStage() {
+  const web = st().web;
+  if (!web || web === watched) return;
+  watched = web;
+  const send = web.postMessage.bind(web);
+  web.postMessage = (data: string) => {
+    const m = JSON.parse(data) as { type: string; tune?: Tune };
+    if ((m.type === 'tune' || m.type === 'load') && m.tune !== undefined) told = m.tune;
+    send(data);
+  };
+}
+/** The size the stage is told to draw at 2.5 s: tuned, or the document's keyframe there. */
+async function stageSize(): Promise<unknown> {
+  const tuned = told?.spinner?.['param:size'];
+  if (tuned !== undefined) return tuned;
+  const p = await op<{ params: { name: string; stops?: { t: number; v: unknown }[] }[] }>('element_params', {
+    composition: 'params-demo',
+    element: 'spinner',
+  });
+  return p.params.find((x) => x.name === 'size')?.stops?.find((s) => Math.abs(s.t - 2.5) < 1e-3)?.v;
+}
+
+/** The same element with its angle baked: a keyframe every 4 frames, 600 of them over 80 s. */
+const BAKED = {
+  ...DEMO,
+  meta: { ...DEMO.meta, duration: 80 },
+  elements: [
+    {
+      ...DEMO.elements[0]!,
+      end: 80,
+      anim: Array.from({ length: 599 }, (_, i) => ({
+        prop: 'param:angle',
+        from: (i * 7) % 360,
+        to: ((i + 1) * 7) % 360,
+        at: +((i * 4) / 30).toFixed(4),
+        dur: +(4 / 30).toFixed(4),
+        ease: 'linear',
+      })),
+    },
+  ],
+};
+
+/** A minute at 30 fps: the angle keyframed on every even frame, the size on every odd one. */
+const dense = (name: string, every: number, from: number, v: (k: number) => number) =>
+  Array.from({ length: Math.floor((1800 - from) / every) - 1 }, (_, k) => ({
+    prop: `param:${name}`,
+    from: v(k),
+    to: v(k + 1),
+    at: (from + k * every) / 30,
+    dur: every / 30,
+    ease: { bezier: [0.33, 0, 0.67, 1] },
+  }));
+const DENSE = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '密集的关键帧', duration: 60 },
+  elements: [
+    {
+      ...DEMO.elements[0]!,
+      end: 60,
+      anim: [...dense('angle', 2, 0, (k) => 180 + 150 * Math.sin(k / 40)), ...dense('size', 2, 1, (k) => 420 + 200 * Math.cos(k / 70))],
+    },
+  ],
+};
+
+keymap.bind(
+  {
+    f10: () =>
+      void op('put_composition', { name: 'params-baked', composition: BAKED })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-baked##spinner' })),
+    f11: () => void op('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
+    f9: () =>
+      void op('put_composition', { name: 'params-dense', composition: DENSE })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-dense##spinner' })),
+    f6: () =>
+      void op('put_composition', { name: 'params-demo', composition: DEMO })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' }))
+        .then(watchStage),
+    // the project is shared with the other tests: the composition goes when the test is done
+    f7: () =>
+      void Promise.all(['params-demo', 'params-dense'].map((name) => op('delete_composition', { name }).catch(() => undefined))).then(() => loadProject()),
+    f8: () => {
+      watchStage();
+      void Promise.all([
+        op<unknown[]>('history', { limit: 500 }).then((h) => Storage.setItem('test.history', String(h.length))),
+        stageSize().then((v) => Storage.setItem('test.stage-size', JSON.stringify(v ?? null))),
+      ]).then(() => Storage.setItem('test.probe', String(++probes)));
+    },
+  },
+  { when: 'always' },
+);

@@ -107,21 +107,43 @@ export async function capture(req: Request, browser: BrowserWorker): Promise<Res
  * the beacon.
  */
 export const UNMEASURED = /^\/(stage|engine)(\.html)?$/;
-export async function page(req: Request, assets: Env['ASSETS']): Promise<Response> {
+export async function page(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 'MOGA_ENV' | 'MOGA_DEPLOY_SHA'>): Promise<Response> {
   const res = await assets.fetch(req);
-  if (!UNMEASURED.test(new URL(req.url).pathname) || !(res.headers.get('content-type') ?? '').startsWith('text/html')) return res;
+  const unmeasured = UNMEASURED.test(new URL(req.url).pathname) && (res.headers.get('content-type') ?? '').startsWith('text/html');
+  const uat = env?.MOGA_ENV === 'uat';
+  if (!unmeasured && !uat) return res;
   const out = new Response(res.body, res);
-  out.headers.set('cache-control', `${res.headers.get('cache-control') || 'public, max-age=0, must-revalidate'}, no-transform`);
+  if (unmeasured) out.headers.set('cache-control', `${res.headers.get('cache-control') || 'public, max-age=0, must-revalidate'}, no-transform`);
+  if (uat) {
+    out.headers.set('x-robots-tag', 'noindex, nofollow');
+    if (env.MOGA_DEPLOY_SHA) out.headers.set('x-moga-deploy-sha', env.MOGA_DEPLOY_SHA);
+  }
   return out;
 }
 
-type Env = { ASSETS: { fetch(req: Request): Promise<Response> }; BROWSER: BrowserWorker };
+/** A public link (/s/<token>, docs/decisions/hub.md#public-shares): the Studio's own page, which opens what the link
+ * shows view-only (studio/features/projects.tsx openLinked). Kept out of search engines, as the Hub's answer is. */
+export const SHARED = /^\/s\/sh_[a-z2-7]{22}\/?$/;
+export async function shared(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 'MOGA_ENV' | 'MOGA_DEPLOY_SHA'>): Promise<Response> {
+  const res = await page(new Request(new URL('/', req.url), req), assets, env);
+  const out = new Response(res.body, res);
+  if (!out.headers.has('x-robots-tag')) out.headers.set('x-robots-tag', 'noindex');
+  return out;
+}
+
+type Env = {
+  ASSETS: { fetch(req: Request): Promise<Response> };
+  BROWSER: BrowserWorker;
+  MOGA_ENV?: string;
+  MOGA_DEPLOY_SHA?: string;
+};
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const u = new URL(req.url);
     if (u.hostname.startsWith('www.')) return Response.redirect(`${u.protocol}//${u.hostname.slice(4)}${u.pathname}${u.search}`, 301);
     if (u.pathname.startsWith('/relay/')) return relay(req);
     if (u.pathname === '/capture') return capture(req, env.BROWSER);
-    return page(req, env.ASSETS);
+    if (SHARED.test(u.pathname)) return shared(req, env.ASSETS, env);
+    return page(req, env.ASSETS, env);
   },
 };

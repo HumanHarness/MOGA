@@ -94,6 +94,9 @@ export function followProject() {
       while (!stop.signal.aborted) {
         try {
           const r = await fetch(url, { signal: stop.signal });
+          // what was deleted while the stream was not listening (live sync catching up as a cloud project opens on
+          // the web, another device's or a cloud agent's change while it reconnected) closes its tabs and pins now
+          w.run(() => void (kept().pruned = dropMissing()));
           const reader = r.body!.getReader();
           const text = new TextDecoder();
           let buf = '';

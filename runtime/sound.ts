@@ -21,12 +21,12 @@ export type HandOff = { voices: Voice[]; at: number } | { stop: true };
 
 let handTo: ((m: HandOff) => void) | null = null;
 
-/** The listening volume, 0–1, and the gain each context's sounds go out through. */
+/** The listening volume, 0–1.5 (above 1 louder than the film, for a quiet mix), and the gain each context's sounds go out through. */
 let level = 1;
 const outs = new Set<GainNode>();
 /** Sets how loud the stage is heard (0 mutes it), at once, sounds already playing included. */
 export function setVolume(v: number) {
-  level = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+  level = Math.max(0, Math.min(1.5, Number.isFinite(v) ? v : 1));
   for (const g of outs) g.gain.setTargetAtTime(level, g.context.currentTime, 0.015);
 }
 

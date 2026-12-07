@@ -1,15 +1,16 @@
-// Live sync, the projects this MOGA keeps in sync (docs/decisions/sync.md): which project is in which room
-// (rooms.json in the MOGA home), on for one project or for every one, the one copy per folder in the host (the app, the
+// Live sync, the projects this MOGA keeps in sync (docs/decisions/sync.md): every cloud project is live-synced, as a
+// Figma file is, with no switch: its room is its cloud project (or the room rooms.json in the MOGA home names, for one
+// that joined another copy's room); the one copy per folder in the host (the app, the
 // web version) with what it agreed with its room kept across restarts, and the asks to chats whose home is another
 // device. One copy, what it says to its room and how it merges, is ops/live-copy.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Ask, Device, Origin } from '../core/sync-patch.ts';
+import { isDevicesFull, type Ask, type Device, type Origin } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudSave, fetchBytes, uploadFile, type Progress } from './cloud.ts';
+import { bindingOf, cloudSave, fetchBytes, fetchFile, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf } from './projects.ts';
-import { Project } from './project.ts';
+import { Project, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites } from './write-atomic.ts';
 import { LiveSync, type Agreed, type Socket, type SyncStatus } from './live-copy.ts';
@@ -19,7 +20,8 @@ export { LiveSync, type Agreed, type LiveSyncOptions, type MediaMover, type Sock
 const syncDir = () => path.join(home(), 'sync');
 const roomsFile = () => path.join(syncDir(), 'rooms.json');
 const agreedFile = (room: string) => path.join(syncDir(), `${room}.json`);
-/** Each project's room by its id; false: the person turned it off, so live sync for every project leaves it off. */
+/** Each project's room by its id, when it joined a room other than its own cloud project's (false: from before every
+ * cloud project was live, when one could be turned off; read as no entry). */
 type Rooms = Record<string, string | false>;
 function rooms(): Rooms {
   try {
@@ -131,27 +133,60 @@ export const host: { on: boolean; media: boolean | 'lazy' } = { on: false, media
  * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
 export const heard = new Set<(dir: string, file: string) => void>();
 
-const running = new Map<string, { sync: LiveSync; unwatch: () => void }>();
+const running = new Map<string, { sync: LiveSync; unwatch: () => void; at: number }>();
+
+/** How often a copy says it is still here (hub/room.ts answers without waking): a copy silent for 90 s gives its
+ * device's place back, so a tab that crashed does not hold it. */
+const PING_MS = 30_000;
+/** How soon a copy turned away for the plan's device limit asks again (a device may have closed the project since). */
+const AGAIN_MS = 60_000;
+function pinging(ws: WebSocket): Socket {
+  const timer = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), PING_MS);
+  (timer as { unref?: () => void }).unref?.();
+  ws.addEventListener('close', () => clearInterval(timer));
+  return ws as unknown as Socket;
+}
+
+/** Why nothing in a project may change now: its room turned this device away, the plan's devices all editing it.
+ * Edits made here meanwhile would be another version of the project; it joins again by itself. null when it may. */
+export function refusedHere(dir: string): string | null {
+  const error = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.status().error;
+  return isDevicesFull(error) ? error! : null;
+}
 
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;
+
+/** The public link a project was opened from (cloud-share.ts shareOpen): it follows that link's room as a viewer. */
+function viewOf(dir: string): ShareView | null {
+  try {
+    return (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { view?: ShareView }).view ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function begin(dir: string, room: string): LiveSync {
   end(dir);
   let saving: ReturnType<typeof setTimeout> | null = null;
   let last: Agreed | null = null;
   const project = new Project(dir);
-  const kept = readAgreed(room);
+  // a viewer keeps nothing agreed (its owner's copy on this computer may share the room): it takes the room whole on
+  // joining, and sends nothing (live-copy.ts share)
+  const view = viewOf(dir);
+  const kept = view ? null : readAgreed(room);
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
   const sync = new LiveSync(dir, room, {
     token,
-    connect: () => new WebSocket(roomUrl(room)) as unknown as Socket,
+    ...(view ? { share: view.token } : {}),
+    connect: () => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room))),
     media: host.media
       ? {
           upload: (abs, rel, f, progress) => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }).then(() => {}),
           fetch: (rel, f, progress) => {
             let done = 0;
-            return fetchBytes(room, rel, f, { onBytes: (n) => progress?.((done += n)) });
+            const onBytes = (n: number) => progress?.((done += n));
+            return view ? fetchFile(`share=${view.token}`, rel, f, { onBytes }) : fetchBytes(room, rel, f, { onBytes });
           },
           lazy: host.media === 'lazy',
         }
@@ -177,6 +212,7 @@ function begin(dir: string, room: string): LiveSync {
     },
     agreed: kept,
     onAgreed: (a) => {
+      if (view) return;
       last = a;
       saving ??= setTimeout(() => {
         saving = null;
@@ -191,7 +227,7 @@ function begin(dir: string, room: string): LiveSync {
     onState: (s) => mediaMoved(dir, s),
   });
   const unwatch = writes.watch(dir, (abs) => sync.noteWrite(abs));
-  running.set(dir, { sync, unwatch });
+  running.set(dir, { sync, unwatch, at: Date.now() });
   return sync.start();
 }
 /** Files on their way, here, or up to the Hub from here or another device, said to the Studio at most once a second
@@ -238,10 +274,11 @@ const nameOf = (dir: string) => {
   }
 };
 
-/** Live sync for a project (docs/decisions/sync.md#opt-in): on or off. On, a project is its cloud project's room:
- * one not yet in the cloud is saved there first (with progress), and that save is where the room starts; `room` joins
- * another copy's room instead, which makes this project that one. In a process that is not the host (a CLI command),
- * only the setting changes, and the app picks it up. */
+/** Live sync for a project (docs/decisions/sync.md#opt-in). A cloud project is always live-synced; turning it on puts
+ * a project not yet in the cloud there (with progress), and that save is where its room starts; `room` joins another
+ * copy's room instead, which makes this project that one. It cannot be turned off: a project kept off the cloud is one
+ * never saved there, or a copy of it (cloud_delete removes the cloud project). In a process that is not the host (a CLI
+ * command), only the setting changes, and the app picks it up. */
 export async function setLiveSync(
   dir: string,
   on: boolean,
@@ -251,18 +288,18 @@ export async function setLiveSync(
   const id = idOf(dir);
   const r = rooms();
   if (!on) {
-    end(dir);
-    if (r[id]) fs.rmSync(agreedFile(r[id]), { force: true });
-    r[id] = false;
-    saveRooms(r);
-    return { state: 'off' };
+    if (!roomOf(dir)) return { state: 'off' };
+    throw new Error(
+      'a cloud project is always live-synced, as a Figma file is: to keep working without the cloud, work in a copy that was never saved there, or delete the cloud project (cloud_delete)',
+    );
   }
   if (!token()) throw new Error('sign in to MOGA Hub first (hub_sign_in): a synced project is kept under your account');
   if (room !== undefined && !ROOM.test(room)) throw new Error('room is 8 to 64 letters, digits, - or _');
   const name = room ?? bindingOf(dir)?.project ?? (await cloudSave(dir, nameOf(dir), o)).project;
-  if (r[id] !== name) {
+  if (roomOf(dir) !== name) {
     // joining another room: what this copy agreed with its old room says nothing about the new one
-    if (r[id]) fs.rmSync(agreedFile(r[id]), { force: true });
+    const was = roomOf(dir);
+    if (was) fs.rmSync(agreedFile(was), { force: true });
     r[id] = name;
     saveRooms(r);
   }
@@ -271,50 +308,41 @@ export async function setLiveSync(
   return (live?.sync.room === name ? live.sync : begin(dir, name)).status();
 }
 
+/** The room a project syncs with: the one it joined, else its own cloud project's, else the one the public link it was
+ * opened from shows; null for a project never in the cloud. */
+export function roomOf(dir: string): string | null {
+  const r = rooms()[idOf(dir)];
+  return (r || bindingOf(dir)?.project || viewOf(dir)?.project) ?? null;
+}
+
 /** How a project's live sync is doing; off when it is not synced. */
 export function liveSyncStatus(dir: string): SyncStatus | { state: 'off' } {
-  const room = rooms()[idOf(dir)];
+  const room = roomOf(dir);
   return running.get(dir)?.sync.status() ?? (room ? { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 } : { state: 'off' });
 }
 
-/** Whether a project has live sync on (auto sync leaves it alone). */
-export const isLive = (dir: string) => !!rooms()[idOf(dir)];
-
-const allFile = () => path.join(home(), 'cloud', 'sync.json');
-/** Whether the person turned live sync on for every project (an account setting, kept with auto sync's). */
-export function liveAll(): boolean {
-  try {
-    return (JSON.parse(fs.readFileSync(allFile(), 'utf8')) as { live?: boolean }).live === true;
-  } catch {
-    return false;
-  }
-}
+/** Whether a project is live-synced: every cloud project is (auto sync leaves it alone). */
+export const isLive = (dir: string) => !!roomOf(dir);
 
 /** Starts live sync for a project that has it on, as it opens, in the host. */
 export function resumeLiveSync(dir: string) {
   if (!host.on) return;
-  const room = rooms()[idOf(dir)];
-  if (room && running.get(dir)?.sync.room !== room && token()) begin(dir, room);
+  const room = roomOf(dir);
+  const r = running.get(dir);
+  // turned away for the plan's device limit: asked again now and then, a device may have closed it since
+  const again = !!r && isDevicesFull(r.sync.status().error) && Date.now() - r.at > AGAIN_MS;
+  // a viewer needs no account: its link is its key
+  if (room && (r?.sync.room !== room || again) && (token() || viewOf(dir))) begin(dir, room);
 }
 
-/** Keeps the host's projects in sync as the settings change (live_sync from the CLI, signing in): every few seconds,
- * each open project with live sync on runs, and one turned off stops. */
+/** Keeps the host's projects in sync as they come and go (a project saved to the cloud from the CLI, signing in): every
+ * few seconds, each open cloud project runs, and one that left the cloud stops. */
 export function keepLive(dirs: () => string[]): () => void {
   host.on = true;
-  const starting = new Set<string>();
   const tick = () => {
-    const r = rooms();
-    const all = liveAll() && !!token();
     for (const d of dirs()) {
-      const room = r[idOf(d)];
-      if (room) resumeLiveSync(d);
-      else if (room === undefined && all && !starting.has(d)) {
-        // live sync for every project: one the person never turned off starts with no click (saved to the cloud first)
-        starting.add(d);
-        void setLiveSync(d, true)
-          .catch(() => {})
-          .finally(() => starting.delete(d));
-      } else end(d);
+      if (roomOf(d)) resumeLiveSync(d);
+      else end(d);
     }
   };
   const timer = setInterval(tick, 3000);

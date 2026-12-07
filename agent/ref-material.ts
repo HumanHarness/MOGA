@@ -66,6 +66,10 @@ export function documentRef(dir: string, id: string, tag: string): string {
   return `${head}${outline}${shown}\n  <read>${esc(d.read)}</read>\n</${tag}>`;
 }
 
+/** How the agent points at things in a reply: in the form the person's own @-mentions reach it, which the Studio draws
+ * as chips that open what they name (studio/features/reply-mentions.tsx). Part of the standing instructions. */
+export const CITING = `Citing. In a reply, point at what you changed or mean with a mention, in the form the person's own mentions reach you; the app shows each as a chip with its name that opens it, so do not write the name again beside it. Every edit answers with the version it made (commit): cite it after the sentence that says what that change did, <mention kind="commit" id="<commit>"/>, a run of edits that make one change as id="<first>..<last>", and in a reply said with the edit itself (reply) the version that edit makes as id="this"; the person presses it to review that change before and after. Also: <mention kind="element" composition="<composition>" id="<element id>"/>, <mention kind="composition" id="<name>"/>, <mention kind="asset" id="<name>"/>, <mention kind="media" id="<path>"/> (a clip, picture or sound), <mention kind="reference" id="<path>"/> (a reference video), <mention kind="chat" id="<chat id>"/> (another conversation). Use only ids a tool answer or the message gave you, a few per reply, never inside code.`;
+
 /** How to treat a kind of thing once the person points at one. */
 export const GUIDE = {
   reference: `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); look with reference_frame, and recreate exactly the marked stretch and region.`,

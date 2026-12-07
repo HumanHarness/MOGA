@@ -7,7 +7,8 @@
 //                                   (TypeScript, JSX, imports of its own files or the project's node_modules) is bundled
 //                                   into one module by esbuild, JSX making DOM elements unless the file asks for React.
 //   components/<tag>/schema.json    { title, description, properties }: the props, as JSON Schema
-//                                   (x-m3e-animatable: may be keyframed as "attr:<prop>"; x-m3e-text: words to translate)
+//                                   (title: the name a person sees in the Studio's params; x-m3e-animatable: may be
+//                                   keyframed as "attr:<prop>"; x-m3e-text: words to translate; core/params.ts reads them)
 // A layer uses one by its tag: "type": "component", props.tag = <tag>. list_components lists them,
 // lint checks props against its schema, and the stage loads the module from the stage doc (doc.components), so a
 // render, a pinned export and the browser trial all draw the same code.
@@ -49,6 +50,8 @@ export function checkSchema(tag: string, raw: unknown): ComponentSchema {
     if (!/^[a-z][A-Za-z0-9-]*$/.test(name)) throw new Error(`${tag}: prop "${name}" must start with a lowercase letter (letters, digits, -)`);
     if (!p || typeof p !== 'object') throw new Error(`${tag}: prop "${name}" must be a schema object`);
     if (!TYPES.has(p.type)) throw new Error(`${tag}: prop "${name}" has type ${JSON.stringify(p.type)}; use number, string, boolean or array`);
+    if (p['x-moga-group'] !== undefined && typeof p['x-moga-group'] !== 'string')
+      throw new Error(`${tag}: prop "${name}" x-moga-group must be a string: the part of the picture it changes`);
     if (p['x-m3e-animatable'] && p.type !== 'number') throw new Error(`${tag}: prop "${name}" is animatable, so it must be a number`);
     if (p.enum && (!Array.isArray(p.enum) || !p.enum.every((v) => typeof v === 'string')))
       throw new Error(`${tag}: prop "${name}" enum must be a list of strings`);
@@ -349,9 +352,18 @@ export default class ${cls} extends HTMLElement {
     title: tag,
     description: description || `The project's own <${tag}>.`,
     properties: {
-      label: { type: 'string', description: 'Text it shows', default: 'Hello', 'x-m3e-text': true },
-      color: { type: 'string', description: 'Text colour (a colour token)', default: '{md.sys.color.primary}', 'x-m3e-token': 'color' },
-      progress: { type: 'number', description: 'How far it has entered, 0 to 1', default: 1, minimum: 0, maximum: 1, 'x-m3e-animatable': true },
+      label: { type: 'string', title: 'Label', description: 'Text it shows', default: 'Hello', 'x-m3e-text': true },
+      color: { type: 'string', title: 'Colour', description: 'Text colour (a colour token)', default: '{md.sys.color.primary}', 'x-m3e-token': 'color' },
+      progress: {
+        type: 'number',
+        title: 'Progress',
+        description: 'How far it has entered, 0 to 1',
+        default: 1,
+        minimum: 0,
+        maximum: 1,
+        multipleOf: 0.01,
+        'x-m3e-animatable': true,
+      },
     },
   };
   return { code, schema };

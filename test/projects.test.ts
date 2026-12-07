@@ -168,10 +168,13 @@ test("the start screen's menu: rename, duplicate, take off the list, delete to t
   assert.ok(!fs.existsSync(c.dir));
   assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === c.id));
   assert.deepEqual(heard, [c.id]);
-  // to the Trash (here the freedesktop.org one, under the data home): the folder is there, with where it came from
+  // to the Trash (here the freedesktop.org one, under the data home): the folder is there, with where it came from. On
+  // every OS the test runs as Linux, so a Mac's or Windows's own Trash never gets the test's folders
   const prev = process.env.XDG_DATA_HOME;
   process.env.XDG_DATA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-data-'));
   const prevPath = process.env.PATH;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
   // no gio: the Trash is written by hand, as on a Linux without GLib's tools
   process.env.PATH = '';
   try {
@@ -187,6 +190,7 @@ test("the start screen's menu: rename, duplicate, take off the list, delete to t
     );
     assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === a.id));
   } finally {
+    Object.defineProperty(process, 'platform', platform);
     process.env.PATH = prevPath;
     if (prev === undefined) delete process.env.XDG_DATA_HOME;
     else process.env.XDG_DATA_HOME = prev;

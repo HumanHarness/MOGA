@@ -3,10 +3,14 @@
 // one .moga file (saved beside the renders on the desktop, downloaded on the web), come in from one as a new project,
 // or be copied into the first folder indexed in Settings. The control bar's 工程 menu and the start screen offer them.
 import { Picker as Files, Storage } from 'nsh';
-import { op, WEB, type ProjectEntry } from '../api';
+import { op, projectId, WEB, type ProjectEntry } from '../api';
+import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
 import { download, reveal } from './export';
-import { switchProject, tell, tellError } from '../store';
+import { launching, loadProject, switchProject, tell, tellError } from '../store';
+import { linkedCloud, openCloud } from './cloud-link';
+import { linkedShare, openShare } from './public-share';
+import { loadAccount, requireSignIn } from './account';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -73,8 +77,9 @@ export async function openPackFile(): Promise<boolean> {
   }
 }
 
-/** Where a link may open a project from (openLinked): trymoga.app and its subdomains, where the site's samples are, or
- * this page's own origin. A project carries code layers, so a link from anywhere else is not followed. */
+/** Where a link may open a project from (openLinked): trymoga.app and its subdomains, this page's configured Hub
+ * origin (for UAT/staging builds), or this page's own origin. A project carries code layers, so a link from anywhere
+ * else is not followed. */
 export function linkedPack(href: string): string | null {
   const open = new URL(href).searchParams.get('open');
   if (!open) return null;
@@ -84,7 +89,16 @@ export function linkedPack(href: string): string | null {
   } catch {
     return null;
   }
-  const ours = u.origin === new URL(href).origin || (u.protocol === 'https:' && /(^|\.)trymoga\.app$/.test(u.hostname));
+  const host = globalThis as { top?: { mogaHubUrl?: string }; mogaHubUrl?: string };
+  let hubUrl = host.mogaHubUrl;
+  try {
+    hubUrl = host.top?.mogaHubUrl ?? hubUrl;
+  } catch {
+    // An embedded Studio cannot read a cross-origin parent.
+  }
+  const hubOrigin = URL.canParse(hubUrl ?? '') ? new URL(hubUrl!).origin : '';
+  const ours =
+    u.origin === new URL(href).origin || (!!hubOrigin && u.origin === hubOrigin) || (u.protocol === 'https:' && /(^|\.)trymoga\.app$/.test(u.hostname));
   return ours ? u.href : null;
 }
 
@@ -157,6 +171,14 @@ export async function openLinked(): Promise<boolean> {
   // NSH runs the Studio in a frame of the page: the address is the page's
   const page = (globalThis.top ?? globalThis) as Window;
   const href = page.location.href;
+  const cloud = linkedCloud(href);
+  // a reload of a cloud project's address (features/place.ts keeps it there): the copy on this computer the address
+  // names is open already
+  if (cloud) return (!!projectId() && parsePlace(href).local === projectId()) || openLinkedCloud(cloud);
+  // a public link (/s/<token>): what it shows now, view-only, no account needed; the address stays, so a reload or the
+  // link sent on shows the latest again (public-share.tsx)
+  const shared = linkedShare(href);
+  if (shared) return openShared(shared);
   const url = linkedPack(href);
   if (new URL(href).searchParams.has('open')) {
     const clean = new URL(href);
@@ -197,5 +219,52 @@ export async function openLinked(): Promise<boolean> {
     return false;
   } finally {
     show(null);
+  }
+}
+
+/** app.trymoga.app/?project=<cloud project> (cloud-link.ts), or a moga:// link naming one: signed in first if need be,
+ * then opened, the snack bar saying so meanwhile. The address stays, so a reload comes back to it. True once it is
+ * open. */
+export async function openLinkedCloud(id: string): Promise<boolean> {
+  const w = here();
+  if (!(await loadAccount().catch(() => null))) {
+    // the start screen stays, with the sign-in over it; signed in, the project opens from there
+    requireSignIn(() => void w.run(() => openCloudNow(id).then((ok) => ok && w.run(() => launching.set(false)))));
+    return false;
+  }
+  return openCloudNow(id);
+}
+
+/** Opens public link `token` view-only (share_open), the snack bar saying so meanwhile: again into the same folder, so
+ * it shows the latest. True once it is open. */
+export async function openShared(token: string): Promise<boolean> {
+  const w = here();
+  w.run(() => opening.set({ name: tr('public.opening'), phase: 'opening', done: 0, total: 0 }));
+  try {
+    const p = await openShare(token);
+    await w.run(() => goTo(p.id));
+    // the same project, its files new: read again
+    await w.run(loadProject);
+    return true;
+  } catch (e) {
+    w.run(() => tellError(tr('public.open_failed', { error: (e as Error).message }), e));
+    return false;
+  } finally {
+    w.run(() => opening.set(null));
+  }
+}
+
+async function openCloudNow(id: string): Promise<boolean> {
+  const w = here();
+  w.run(() => opening.set({ name: tr('cloud.link_opening'), phase: 'opening', done: 0, total: 0 }));
+  try {
+    const p = await openCloud(id);
+    await w.run(() => goTo(p.id));
+    return true;
+  } catch (e) {
+    w.run(() => tellError(tr('cloud.link_failed', { error: (e as Error).message }), e));
+    return false;
+  } finally {
+    w.run(() => opening.set(null));
   }
 }

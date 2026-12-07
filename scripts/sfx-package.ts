@@ -3,8 +3,9 @@
 // Marketplace, made by our own synthesiser (scripts/sfx/, CC0). This builds the sounds (scripts/sfx/build.ts, which also
 // writes the listening page out/sfx/index.html), puts them in an empty project with what each is (use sfx, credit
 // MOGA, CC0), its words in English and Chinese as its description, and files them by category, then packs every
-// package into out/packages; with --publish it sends each to the Hub as MOGA (MOGA_HUB_TOKEN, MOGA's admin token;
-// MOGA_HUB_URL for another Hub, `pnpm hub:local` while testing), each sound with a sound to hear on its card.
+// package into out/packages; with --publish it sends each to the Hub as MOGA (a person who runs the Hub signed in with
+// hub_sign_in, or MOGA_HUB_TOKEN for a local Hub; MOGA_HUB_URL for another Hub, `pnpm hub:local` while testing), each
+// sound with a sound to hear on its card.
 //   node scripts/sfx-package.ts [--version 1.0.0] [--only <category>] [--skip-build] [--publish]
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -15,6 +16,7 @@ import { REPO } from '../ops/project.ts';
 import { newProject } from '../ops/projects.ts';
 import { registry } from '../ops/registry.ts';
 import { CATEGORIES, type Category } from './sfx/recipe.ts';
+import { actAsMoga } from '../ops/hub.ts';
 
 type Sound = { name: string; category: Category; title: { en: string; zh: string }; description: { en: string; zh: string }; tags: string[] };
 
@@ -50,7 +52,7 @@ async function main() {
   const only = arg('--only') as Category | undefined;
   if (only && !(only in CATEGORIES)) throw new Error(`--only is one of ${Object.keys(CATEGORIES).join(', ')}`);
   const publish = process.argv.includes('--publish');
-  if (publish && !process.env.MOGA_HUB_TOKEN) throw new Error("publishing as @moga/ needs MOGA's admin token in MOGA_HUB_TOKEN");
+  if (publish) actAsMoga();
 
   const out = path.join(REPO, 'out', 'sfx');
   if (!process.argv.includes('--skip-build')) {

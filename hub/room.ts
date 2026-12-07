@@ -3,7 +3,15 @@
 // changed (core/sync-patch.ts); the room applies each change in the order it arrives, raises the revision, and sends
 // what it applied to every copy, the sender included (its answer). Two changes to one property: the later wins.
 //
-//   copy → room   { t: 'hello', token, rev? }        join, signed in as the project's owner; rev: what it has
+// A viewer is anyone holding a project's public link (hub/shares.ts): it says hello { share: <token> } with no token of a
+// person, takes no device of the plan's, hears the project's files and each change to them, without the parts its owner
+// did not tick and with moga.json cleaned (publicFiles, publicChanges), and nothing else: no asks, turns or progress. It
+// sends nothing but resync. Every minute it is checked again, so a stopped link, a lapsed plan or a stricter policy
+// closes it.
+//
+//   copy → room   { t: 'hello', token, rev?, copy?, seq?, keys? }   join, signed in as the project's owner; rev: what
+//                                                     it has; copy: its id while it runs; seq: the last number it
+//                                                     gave; keys: it reads a prop's keyframes changed alone (`@<prop>`)
 //                 { t: 'change', seq, changes }       what this copy changed, numbered by it
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
 //                 { t: 'progress', file, done, total, name? }   a file's bytes on their way to the Hub from device name (passed on, not kept)
@@ -11,8 +19,10 @@
 //                 { t: 'turn', chat, messages }       a turn as it grows (the person's message, the reply so far), from the device running it (passed on)
 //                 { t: 'done', id }                   the home device ran an ask
 //                 { t: 'stop', chat }                 stop the turn running in a chat (passed on to every copy)
-//   room → copy   { t: 'state', you, rev, files }      the whole project (on hello and resync)
-//                 { t: 'catchup', you, rev, applied }  what changed since the rev a copy said it has (on hello)
+//   room → copy   { t: 'state', you, rev, files, last?, keys }   the whole project (on hello and resync)
+//                 { t: 'catchup', you, rev, applied, last?, keys }   what changed since the rev a copy said it has (on
+//                                                     hello); last: the last of this copy's numbers the room applied;
+//                                                     keys: the room takes a prop's keyframes changed alone
 //                 { t: 'applied', rev, by, seq, changes, dropped? }   one change applied (by: the copy it came from;
 //                                                     dropped: how many of its changes found what they change gone)
 //                 { t: 'progress', by, file, done, total }   another copy's upload
@@ -22,23 +32,55 @@
 //                 { t: 'done', id }                   an ask was run
 //                 { t: 'error', error }
 //
+// A copy that says hello with its id (copy) is named by it, not by its socket, and the room keeps the last number of
+// its changes it applied, with the files (sync.md#reconnect): back on a new socket, the copy hears from that number
+// whether the change it had on its way was applied, and the room ignores any number up to the one the hello said, so a
+// change still on its way on the socket the copy gave up is never applied after it.
+//
+// An element's keyframes (`anim`) are said per prop (`@<prop>`, sync.md#keyframes) by a copy whose hello says `keys`. A
+// copy from before cannot apply that: it hears such a change as the whole array as the room has it after the change
+// (`legacy` beside the message), and a catch-up holding one as the whole project.
+//
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
-import { applyAll, chunksOf, isBytes, type Applied, type Ask, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
+import {
+  applyAll,
+  byProp,
+  chunksOf,
+  isBytes,
+  type Applied,
+  type Ask,
+  type Change,
+  type Files,
+  type FromRoom,
+  type Origin,
+  type ToRoom,
+} from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
-import { deviceRoom, devicesOf } from './plans.ts';
+import { alive, deviceRoom, devicesOf, pastLimit } from './plans.ts';
+import { devicesFull } from '../core/sync-patch.ts';
+import { publicChanges, publicFiles, viewerMay } from './shares.ts';
+import type { SharePart } from '../ops/package-format.ts';
+
+/** What the room says, and to whom ('all', or a copy's name); legacy: the same said to a copy from before, which cannot
+ * read a prop's keyframes changed alone (a hello without `keys`). */
+export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
+
+/** Per copy id: the last number of its changes the room applied or will never apply (a hello said the copy had given
+ * it), who the copy signed in as (only they use the id), and when (ms) it was last heard of. */
+export type Seen = { seq: number; who: string; at: number };
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
 export interface RoomStore {
-  load(): Promise<{ rev: number; owner: string | null; files: Files; asks?: Ask[] }>;
+  load(): Promise<{ rev: number; owner: string | null; files: Files; asks?: Ask[]; seen?: Record<string, Seen> }>;
   /** Keeps an ask until its home device ran it (null: done). */
   ask?(id: string, ask: Ask | null): Promise<void>;
   /** Keeps the new revision and the files that changed (undefined: removed), and the change that made it, to send
-   * to a copy catching up (the oldest beyond LOG let go). */
-  save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied): Promise<void>;
+   * to a copy catching up (the oldest beyond LOG let go); seen: a copy's last number, kept in the same write. */
+  save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied, seen?: [string, Seen]): Promise<void>;
   /** The changes kept after this revision, in order; null when they no longer reach back to it. */
   since(rev: number): Promise<Applied[] | null>;
   /** The chunks the project's bytes now point at that they did not (added), and those no file points at any more
@@ -56,6 +98,10 @@ const MAX_CATCHUP = 4 * 1024 * 1024;
 
 /** A message at most this long (a whole project can be sent at once when a copy starts the room). */
 export const MAX_MESSAGE = 8 * 1024 * 1024;
+/** A copy's id, as a copy says it on hello. */
+const COPY = /^[A-Za-z0-9_-]{8,64}$/;
+/** A copy's id not heard of for this long is let go (ms): a copy back after that is a new one to the room. */
+export const SEEN_FOR = 30 * 24 * 3600 * 1000;
 /** A path the room keeps: relative, inside the project, no `..`. */
 const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\0]{1,300}$/;
 
@@ -65,6 +111,8 @@ export class RoomCore {
   private owner: string | null = null;
   private files: Files = {};
   private asks = new Map<string, Ask>();
+  /** Per copy id that said hello with it: the last number of its changes applied or fenced. */
+  private seen = new Map<string, Seen>();
   private store: RoomStore;
   /** The message being answered: the next waits for it (see receive). */
   private turn: Promise<unknown> = Promise.resolve();
@@ -78,12 +126,21 @@ export class RoomCore {
       this.owner = s.owner;
       this.files = s.files;
       for (const a of s.asks ?? []) this.asks.set(a.id, a);
+      for (const [k, v] of Object.entries(s.seen ?? {})) this.seen.set(k, v);
     }));
   }
 
+  /** The project as the room has it now (a public link's viewer reads it, filtered: shares.ts). */
+  async view(): Promise<{ rev: number; files: Files }> {
+    await this.load();
+    return { rev: this.rev, files: this.files };
+  }
+
   /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in
-   * as when it said hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). */
-  receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<{ to: string; msg: FromRoom }[]> {
+   * as when it said hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). `copy` is the
+   * copy's name: its socket's on hello, and from then on the `you` the hello's answer said (its id when it gave one;
+   * the Durable Object keeps it with the socket too). */
+  receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<Out[]> {
     // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its
     // own storage (D1, another object): a change that waited there for its media's chunks to be counted would get its
     // revision after one that came later but changed the files first, and every copy would apply the two in the other
@@ -93,7 +150,7 @@ export class RoomCore {
     return run;
   }
 
-  private async answer(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean): Promise<{ to: string; msg: FromRoom }[]> {
+  private async answer(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean): Promise<Out[]> {
     await this.load();
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     if (m.t === 'hello') {
@@ -104,15 +161,27 @@ export class RoomCore {
         this.owner = owner ?? who.id;
         await this.store.save(this.rev, this.owner, {});
       }
+      // a copy with an id is named by it, unless someone else signed in with it
+      const id = typeof m.copy === 'string' && COPY.test(m.copy) && (this.seen.get(m.copy)?.who ?? who.id) === who.id ? m.copy : null;
+      const name = id ?? copy;
+      const joined = await this.join(name, m.rev, id ? (this.seen.get(id)?.seq ?? 0) : undefined, m.keys === true);
+      if (id) {
+        // what it answers says the last number applied; then every number the copy gave so far is fenced: a change
+        // still on its way on a socket it gave up is never applied now, and the copy measures it again from the answer
+        const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
+        const seen: Seen = { seq: Math.max(this.seen.get(id)?.seq ?? 0, seq), who: who.id, at: Date.now() };
+        this.seen.set(id, seen);
+        await this.store.save(this.rev, this.owner, {}, undefined, [id, seen]);
+      }
       // the asks waiting, said to the copy that joins: run by it when it is their home device
       const mine = typeof m.device?.id === 'string' ? m.device.id : '';
       return [
-        { to: copy, msg: await this.join(copy, m.rev) },
+        { to: copy, msg: joined },
         ...[...this.asks.values()].map((ask) => ({ to: copy, msg: { t: 'ask', ask, online: online(ask.home.id) || ask.home.id === mine } as FromRoom })),
       ];
     }
     if (!who || !may(who, this.owner)) return back({ t: 'error', error: 'say hello first' });
-    if (m.t === 'resync') return back(this.state(copy));
+    if (m.t === 'resync') return back(this.state(copy, this.seen.get(copy)?.seq));
     if (m.t === 'ask') {
       const a = m.ask;
       if (!a || typeof a.id !== 'string' || typeof a.chat !== 'string' || typeof a.home?.id !== 'string' || !a.input || typeof a.input !== 'object')
@@ -148,14 +217,17 @@ export class RoomCore {
     }
     if (m.t === 'change') {
       if (!Array.isArray(m.changes) || !m.changes.every(valid)) return back({ t: 'error', error: 'a change is not one this room takes' });
+      // a copy with an id: a number applied already, or given up at its hello, is not applied (again)
+      const had = this.seen.get(copy);
+      if (had && !(Number.isSafeInteger(m.seq) && m.seq > had.seq)) return [];
       const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
-      const had = media ? chunksOf(this.files) : null;
+      const chunks = media ? chunksOf(this.files) : null;
       const applied = applyAll(this.files, m.changes);
-      if (had) {
+      if (chunks) {
         const has = chunksOf(this.files);
         await this.store.bytes?.(
-          [...has].filter((c) => !had.has(c)),
-          [...had].filter((c) => !has.has(c)),
+          [...has].filter((c) => !chunks.has(c)),
+          [...chunks].filter((c) => !has.has(c)),
         );
       }
       this.rev++;
@@ -164,8 +236,10 @@ export class RoomCore {
       const from = origin(m.from);
       const dropped = m.changes.length - applied.length;
       const msg: Applied = { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied, ...(from ? { from } : {}), ...(dropped ? { dropped } : {}) };
-      await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg);
-      return [{ to: 'all', msg }];
+      const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
+      if (seen) this.seen.set(copy, seen);
+      await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen]);
+      return [{ to: 'all', msg, ...(applied.some(byProp) ? { legacy: { ...msg, changes: legacyChanges(applied, this.files) } } : {}) }];
     }
     return back({ t: 'error', error: 'unknown message' });
   }
@@ -173,17 +247,56 @@ export class RoomCore {
   /** What a copy that says hello gets: the changes since the revision it has when the room still keeps them all (a
    * copy back after a while, the desktop app opening), the whole project otherwise (a new copy, or one too far
    * behind). The room's files are always its newest snapshot, so a new copy never replays history. */
-  private async join(copy: string, rev: number | undefined): Promise<FromRoom> {
+  private async join(copy: string, rev: number | undefined, last: number | undefined, keys: boolean): Promise<FromRoom> {
     if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
       const applied = rev === this.rev ? [] : await this.store.since(rev);
-      if (applied && JSON.stringify(applied).length <= MAX_CATCHUP) return { t: 'catchup', you: copy, rev: this.rev, applied };
+      // a copy from before cannot apply a prop's keyframes changed alone: it gets the whole project instead
+      if (applied && JSON.stringify(applied).length <= MAX_CATCHUP && (keys || !applied.some((a) => a.changes.some(byProp))))
+        return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }), keys: true };
     }
-    return this.state(copy);
+    return this.state(copy, last);
   }
 
-  private state(copy: string): FromRoom {
-    return { t: 'state', you: copy, rev: this.rev, files: this.files };
+  /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
+  private state(copy: string, last: number | undefined): FromRoom {
+    return { t: 'state', you: copy, rev: this.rev, files: this.files, ...(last === undefined ? {} : { last }), keys: true };
   }
+}
+
+/** Changes a copy from before can apply: each that names a prop-keyed array's items (`@<prop>`) becomes the whole array
+ * as the room's files have it now (just after them), or its removal; the same array said once. */
+export function legacyChanges(changes: Change[], files: Files): Change[] {
+  const out: Change[] = [];
+  const said = new Set<string>();
+  for (const c of changes) {
+    if (!byProp(c)) {
+      out.push(c);
+      continue;
+    }
+    const at = c.path.findIndex((s) => s.startsWith('@'));
+    const path = at < 0 ? c.path : c.path.slice(0, at);
+    const key = JSON.stringify([c.file, path]);
+    if (said.has(key)) continue;
+    said.add(key);
+    const value = valueAt(files[c.file], path);
+    out.push(value === undefined ? { file: c.file, path, del: true } : { file: c.file, path, value: structuredClone(value) });
+  }
+  return out;
+}
+/** The value at path in a file (`#<id>` an item of an id-keyed array). */
+function valueAt(v: unknown, path: string[]): unknown {
+  for (const s of path) {
+    if (Array.isArray(v) && s.startsWith('#')) v = v.find((x) => x && typeof x === 'object' && (x as { id?: unknown }).id === s.slice(1));
+    else if (v && typeof v === 'object' && !Array.isArray(v)) v = (v as Record<string, unknown>)[s];
+    else return undefined;
+  }
+  return v;
+}
+
+/** The name a hello's answer gave the copy (its id, or its socket's), for what it says next; none when turned away. */
+export function joinedAs(out: Out[]): string | undefined {
+  for (const { msg } of out) if (msg.t === 'state' || msg.t === 'catchup') return msg.you;
+  return undefined;
 }
 
 /** A change's origin as a copy sent it, when it has the shape of one (at most 50 commits). */
@@ -205,6 +318,11 @@ function valid(c: unknown): c is Change {
   return 'value' in x || x.del === true || (Array.isArray(x.order) && x.order.every((s) => typeof s === 'string'));
 }
 
+/** A public link's viewer on a socket: its token, the parts its link shows, when it was last checked (ms). */
+type Viewer = { token: string; include: SharePart[]; checked: number };
+/** How often a viewer's link is checked again while it follows the room (ms). */
+const VIEWER_CHECK_MS = 60_000;
+
 /** A revision as a storage key that sorts in order. */
 const logKey = (rev: number) => String(rev).padStart(12, '0');
 
@@ -218,6 +336,9 @@ type Socket = {
 type DOState = {
   acceptWebSocket(ws: Socket): void;
   getWebSockets(): Socket[];
+  /** Cloudflare's answer to a ping without waking the room, and when it last gave it (Workers runtime only). */
+  setWebSocketAutoResponse?(pair: unknown): void;
+  getWebSocketAutoResponseTimestamp?(ws: Socket): Date | null;
   storage: {
     get<T>(key: string): Promise<T | undefined>;
     list<T>(o: { prefix: string; start?: string }): Promise<Map<string, T>>;
@@ -226,6 +347,21 @@ type DOState = {
   };
 };
 declare const WebSocketPair: { new (): [Socket, Socket] };
+/** A socket's own record: who and which device it is, its copy, whether it reads keyframes per prop, a viewer's link;
+ * when it joined and was last heard from (a ping answered by Cloudflare counts too), and when its plan was last read. */
+type Attachment = {
+  id: string;
+  who: Who | null;
+  device: string | null;
+  copy?: string | null;
+  keys?: boolean;
+  view?: Viewer;
+  joined?: number;
+  seen?: number;
+  checked?: number;
+};
+/** How often a joined copy's plan is read again: a downgrade turns away the devices past the new limit. */
+const PLAN_CHECK_MS = 60_000;
 
 /** The room as Cloudflare runs it: WebSockets the runtime may hibernate between messages, the project in the Durable
  * Object's own storage (`rev`, `owner`, and `f:<path>` per file). */
@@ -237,6 +373,10 @@ export class Room {
   constructor(state: DOState, env: Env) {
     this.state = state;
     this.env = env;
+    // each copy pings every 30 s (ops/live-sync.ts): answered here without waking the room, and its time kept, so a copy
+    // that went silent (a crashed tab) gives its device's place back (alive, plans.ts)
+    const Pair = (globalThis as { WebSocketRequestResponsePair?: new (req: string, res: string) => unknown }).WebSocketRequestResponsePair;
+    if (Pair) state.setWebSocketAutoResponse?.(new Pair('{"t":"ping"}', '{"t":"pong"}'));
     const s = state.storage;
     this.core = new RoomCore({
       async bytes(added, gone) {
@@ -253,13 +393,20 @@ export class Room {
         const files: Files = {};
         for (const [k, v] of await s.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
         const asks = [...(await s.list<Ask>({ prefix: 'a:' })).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
-        return { rev: (await s.get<number>('rev')) ?? 0, owner: (await s.get<string>('owner')) ?? null, files, asks };
+        // a copy id not heard of for SEEN_FOR is let go: a tab or an app run each have one, and they come and go
+        const seen: Record<string, Seen> = {};
+        const old: string[] = [];
+        for (const [k, v] of await s.list<Seen>({ prefix: 's:' }))
+          if (Date.now() - v.at > SEEN_FOR) old.push(k);
+          else seen[k.slice(2)] = v;
+        if (old.length) await s.delete(old);
+        return { rev: (await s.get<number>('rev')) ?? 0, owner: (await s.get<string>('owner')) ?? null, files, asks, seen };
       },
       async ask(id, ask) {
         if (ask) await s.put({ [`a:${id}`]: ask });
         else await s.delete([`a:${id}`]);
       },
-      async save(rev, owner, files, applied) {
+      async save(rev, owner, files, applied, seen) {
         const gone = Object.keys(files)
           .filter((f) => files[f] === undefined)
           .map((f) => `f:${f}`);
@@ -267,7 +414,10 @@ export class Room {
         if (applied && rev > LOG) gone.push(`l:${logKey(rev - LOG)}`);
         await s.put({
           rev,
+          // when the project last changed here, so a public link shows the room or the newest save, whichever is newer
+          ...(applied || Object.keys(files).length ? { at: new Date().toISOString() } : {}),
           ...(applied ? { [`l:${logKey(rev)}`]: applied } : {}),
+          ...(seen ? { [`s:${seen[0]}`]: seen[1] } : {}),
           ...(owner ? { owner } : {}),
           ...Object.fromEntries(
             Object.entries(files)
@@ -285,13 +435,20 @@ export class Room {
   }
 
   async fetch(req: Request): Promise<Response> {
+    // the Hub's own read of the project for a public link (shares.ts); the Worker passes only WebSockets on to a room
+    if (new URL(req.url).pathname === '/view' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      const v = await this.core.view();
+      return new Response(JSON.stringify({ ...v, at: (await this.state.storage.get<string>('at')) ?? null }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
     const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(new URL(req.url).pathname)?.[1];
     if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
     const [client, server] = new WebSocketPair();
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null });
+    server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null, keys: false });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
@@ -306,7 +463,12 @@ export class Room {
   }
 
   private async handle(ws: Socket, data: string | ArrayBuffer) {
-    const a = ws.deserializeAttachment() as { id: string; who: Who | null; device: string | null };
+    // copy: the copy's name the hello's answer said (its id, or this socket's), once it joined
+    // keys: the copy reads a prop's keyframes changed alone (its hello said so)
+    // view: a public link's viewer, with the parts it shows and when it was last checked (shares.ts)
+    const a = ws.deserializeAttachment() as Attachment;
+    a.seen = Date.now();
+    ws.serializeAttachment(a);
     let m: ToRoom;
     try {
       const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
@@ -315,47 +477,127 @@ export class Room {
     } catch {
       return ws.send(JSON.stringify({ t: 'error', error: 'not a message this room reads' } satisfies FromRoom));
     }
+    // a ping Cloudflare did not answer itself (a Hub on Node): its time is kept above
+    if ((m as { t: string }).t === 'ping') return ws.send('{"t":"pong"}');
+    if ((m.t === 'hello' && typeof m.share === 'string') || (a.view && m.t === 'resync')) {
+      // a viewer: no person, no device, no edits; the project as its link shows it
+      const project = await this.state.storage.get<string>('name');
+      const token = m.t === 'hello' ? (m.share as string) : a.view!.token;
+      const include = project && this.env.DB ? await viewerMay(this.env, token, project) : null;
+      if (!include) {
+        ws.serializeAttachment({ ...a, who: null, view: undefined });
+        return ws.send(JSON.stringify({ t: 'error', error: 'this link no longer opens the project' } satisfies FromRoom));
+      }
+      a.who = null;
+      a.view = { token, include, checked: Date.now() };
+      ws.serializeAttachment(a);
+      const v = await this.core.view();
+      return ws.send(JSON.stringify({ t: 'state', you: a.id, rev: v.rev, files: publicFiles(v.files, include), keys: true } satisfies FromRoom));
+    }
+    if (a.view) return ws.send(JSON.stringify({ t: 'error', error: 'a public link only views this project' } satisfies FromRoom));
     if (m.t === 'hello') {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
       a.device = typeof m.device?.id === 'string' ? m.device.id : null;
-      // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away
-      const project = a.who && this.env.DB ? await this.state.storage.get<string>('name') : undefined;
-      const owner = project ? (await this.env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner : null;
-      const limit = owner ? await devicesOf(this.env, owner) : null;
-      const others = this.state
-        .getWebSockets()
-        .filter((x) => x !== ws)
-        .map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
+      a.keys = m.keys === true;
+      // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
+      // silent is closed and counts no more
+      const limit = a.who ? await this.limit() : null;
+      const others = this.editing().filter((o) => o.ws !== ws);
       if (
         !deviceRoom(
-          others.filter((o) => o.who).map((o) => o.device),
+          others.map((o) => o.device),
           a.device,
           limit,
         )
-      ) {
-        a.who = null;
-        ws.serializeAttachment(a);
-        const error = `this project is being edited on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows; close it on one, or upgrade (Plus edits on 3)`;
-        return ws.send(JSON.stringify({ t: 'error', error, code: 'devices' } as FromRoom));
-      }
+      )
+        return this.refuse(ws, a, limit!);
+      a.joined = Date.now();
+      a.checked = Date.now();
       ws.serializeAttachment(a);
+    } else if (a.who && Date.now() - (a.checked ?? 0) > PLAN_CHECK_MS) {
+      // the plan read again now and then: a downgrade turns away the devices that joined last, past the new limit
+      const limit = await this.limit();
+      a.checked = Date.now();
+      ws.serializeAttachment(a);
+      if (
+        pastLimit(
+          this.editing().map((o) => ({ device: o.device, joined: o.joined ?? 0 })),
+          limit,
+        ).has(a.device)
+      )
+        return this.refuse(ws, a, limit!);
     }
     const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
-    const out = await this.core.receive(a.id, a.who, m, (device) => here().some((x) => x.who && x.device === device));
+    const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, (device) => here().some((x) => x.who && x.device === device));
     // a copy the room turned away hears nothing more of the project
     if (m.t === 'hello' && out.some((o) => o.msg.t === 'error')) {
       a.who = null;
       ws.serializeAttachment(a);
+    } else if (m.t === 'hello') {
+      a.copy = joinedAs(out) ?? null;
+      ws.serializeAttachment(a);
     }
-    for (const { to, msg } of out) {
+    for (const { to, msg, legacy } of out) {
       const text = JSON.stringify(msg);
-      if (to !== 'all') ws.send(text);
+      const old = legacy ? JSON.stringify(legacy) : text;
+      if (to !== 'all') ws.send(a.keys ? text : old);
       else
         for (const s of this.state.getWebSockets()) {
-          // only copies that joined hear the project's changes
-          if ((s.deserializeAttachment() as { who: Who | null }).who) s.send(text);
+          // only copies that joined hear the project's changes; a copy from before, what it can apply
+          const x = s.deserializeAttachment() as { who: Who | null; keys?: boolean; view?: Viewer };
+          if (x.who) s.send(x.keys ? text : old);
+          else if (x.view && msg.t === 'applied') await this.toViewer(s, x as { view: Viewer }, msg);
         }
     }
+  }
+
+  /** On how many devices at once the owner's plan lets this project be edited; null: no limit. */
+  private async limit(): Promise<number | null> {
+    const project = this.env.DB ? await this.state.storage.get<string>('name') : undefined;
+    const owner = project ? (await this.env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner : null;
+    return owner ? await devicesOf(this.env, owner) : null;
+  }
+
+  /** The copies editing now, each with its socket; one heard from too long ago (a crashed tab) is closed here. */
+  private editing(): (Attachment & { ws: Socket })[] {
+    const out: (Attachment & { ws: Socket })[] = [];
+    for (const ws of this.state.getWebSockets()) {
+      const x = ws.deserializeAttachment() as Attachment;
+      if (!x.who) continue;
+      const pinged = this.state.getWebSocketAutoResponseTimestamp?.(ws)?.getTime() ?? 0;
+      if (alive(Math.max(x.seen ?? x.joined ?? Date.now(), pinged))) out.push({ ...x, ws });
+      else {
+        ws.serializeAttachment({ ...x, who: null });
+        ws.close(4408, 'silent too long');
+      }
+    }
+    return out;
+  }
+
+  /** Turns a copy away, one device past the plan's limit: it hears nothing more and keeps its project read-only. */
+  private refuse(ws: Socket, a: Attachment, limit: number) {
+    a.who = null;
+    ws.serializeAttachment(a);
+    ws.send(JSON.stringify({ t: 'error', error: devicesFull(limit), code: 'devices' } satisfies FromRoom));
+  }
+
+  /** A change, as a public link's viewer may hear it (every change, so its revisions have no gap; those to parts it does
+   * not show come empty). Checked again once a minute: a stopped link, a lapsed plan or a stricter policy closes it. */
+  private async toViewer(s: Socket, x: { view: Viewer }, msg: Applied) {
+    if (Date.now() - x.view.checked > VIEWER_CHECK_MS) {
+      const project = await this.state.storage.get<string>('name');
+      const include = project ? await viewerMay(this.env, x.view.token, project) : null;
+      if (!include) {
+        s.send(JSON.stringify({ t: 'error', error: 'this link no longer opens the project' } satisfies FromRoom));
+        s.serializeAttachment({ ...x, view: undefined });
+        return s.close(4403, 'link closed');
+      }
+      x.view = { ...x.view, include, checked: Date.now() };
+      s.serializeAttachment(x);
+    }
+    const { files } = await this.core.view();
+    const { from: _from, by: _by, seq: _seq, ...rest } = msg;
+    s.send(JSON.stringify({ ...rest, by: 'owner', seq: 0, changes: publicChanges(msg.changes, files, x.view.include) } satisfies FromRoom));
   }
 
   webSocketClose(ws: Socket) {

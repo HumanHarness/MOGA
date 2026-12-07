@@ -1,4 +1,5 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
+import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
@@ -59,11 +60,11 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = scoped<Info | null>(null);
 export type Tab = {
-  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media' | 'doc' | 'market';
+  kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market';
   /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
   name: string;
-  /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
-  compare?: { from: string; to: string; title: string; composition?: string; asset?: string; chat?: boolean };
+  /** Its compare mode: the change it shows before and after (features/review.tsx openCompare), until the compare bar's ✕. */
+  compare?: import('./api').CompareView;
   market?: { kind: string; name: string; title: string }; // the market preview tab's Hub item (features/market-preview.tsx)
 };
 export const tabs = scoped<Tab[]>([]);
@@ -77,9 +78,9 @@ export const reference = scoped(''),
   mediaFile = scoped(''),
   docItem = scoped('');
 export const timeline = scoped<Timeline | null>(null);
-/** How far a compare tab's two versions run on the one playhead: the longer of the two (0 outside a compare tab). */
+/** How far compare mode's two versions run on the one playhead: the longer of the two (0 outside compare mode). */
 export const compareLength = scoped(0);
-/** How long the playhead may run: the composition, or in a compare tab whichever of its two versions is longer. */
+/** How long the playhead may run: the composition, or in compare mode whichever of its two versions is longer. */
 export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
 export const examples = scoped<Example[]>([]);
 /** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip). */
@@ -325,9 +326,9 @@ function show(i: number) {
     playing.set(false);
     timeline.set(null);
     lint.set(null);
-    // a compare tab shows its change on a composition or an asset, a layer's tab (features/layer-focus.ts) its element
-    composition.set(t.kind === 'composition' ? t.name : (t.kind === 'doc' && /^layer:([^#]+)#/.exec(t.name)?.[1]) || (t.compare?.composition ?? ''));
-    asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
+    // a layer's tab (features/layer-focus.ts) plays its element in its composition
+    composition.set(t.kind === 'composition' ? t.name : (t.kind === 'doc' && /^layer:([^#]+)#/.exec(t.name)?.[1]) || '');
+    asset.set(t.kind === 'asset' ? t.name : '');
     reference.set(t.kind === 'reference' ? t.name : '');
     mediaFile.set(t.kind === 'media' ? t.name : '');
     docItem.set(t.kind === 'doc' ? t.name : '');
@@ -345,8 +346,8 @@ export function openTab(t: Tab) {
   tabs.set([...tabs(), t]);
   show(tabs().length - 1);
 }
-export function switchTab(i: number) {
-  if (i === active()) return;
+export function switchTab(i: number, again = false /* the tab in front shown again: what it shows was renamed */) {
+  if (i === active() && !again) return;
   keep();
   show(i);
 }
@@ -562,11 +563,6 @@ export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
   if (!t) return null;
   if (t.kind === 'market') return null;
-  // a compare tab is about the composition (or asset) it shows
-  if (t.kind === 'compare') {
-    const c = t.compare;
-    return c?.composition ? { kind: 'composition', id: c.composition, focus: true } : c?.asset ? { kind: 'asset', id: c.asset, focus: true } : null;
-  }
   // a doc tab is about the rule or code file it shows (a skill is asked for with /name, not pointed at)
   if (t.kind === 'doc') {
     const [kind, ...rest] = t.name.split(':');
@@ -578,18 +574,14 @@ export const focusRef = (): Ref | null => {
 /** Every model a conversation can answer with, by who serves it (list_agent_models): asked once the chat opens, and
  * again as the menu opens when what it knows is a minute old (Claude Code and Codex take seconds to answer). */
 export const agentModels = signal<ModelGroup[] | null>(null);
-let modelsAt = 0;
-let modelsAsking: Promise<void> | null = null;
-export function loadAgentModels(force = false) {
-  if (modelsAsking || (!force && agentModels() && Date.now() - modelsAt < 60000)) return modelsAsking ?? Promise.resolve();
-  modelsAsking = op<{ groups: ModelGroup[] }>('list_agent_models')
-    .then((r) => {
-      agentModels.set(r.groups);
-      modelsAt = Date.now();
-    })
-    .catch(() => agentModels.set(agentModels() ?? []))
-    .finally(() => (modelsAsking = null));
-  return modelsAsking;
+/** Through the Studio's cache (query.ts): asked once however many ask at the same time, and again only once a minute
+ * old; `force` asks now (a provider just connected). */
+export function loadAgentModels(force = false): Promise<void> {
+  if (force) void queries.invalidateQueries({ queryKey: ['list_agent_models'], refetchType: 'none' });
+  return cachedAsk(['list_agent_models'], () => op<{ groups: ModelGroup[] }>('list_agent_models')).then(
+    (r) => agentModels.set(r.groups),
+    () => agentModels.set(agentModels() ?? []),
+  );
 }
 
 export async function loadChats() {

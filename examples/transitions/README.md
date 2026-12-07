@@ -17,7 +17,7 @@ Each is an overlay placed across a cut: it covers the frame on the way in, the s
 
 ```
 node scripts/official-package.ts transitions [project…]     # pack out/packages/moga-transitions-<v>.mogapkg, import it into each project
-node scripts/official-package.ts transitions --publish      # and publish it to MOGA Hub (MOGA_HUB_TOKEN)
+node scripts/official-package.ts transitions --publish      # and publish it to MOGA Hub as MOGA (staff signed in)
 node cli/moga.ts render showcase --project examples/transitions
 node cli/moga.ts ci --project examples/transitions
 ```

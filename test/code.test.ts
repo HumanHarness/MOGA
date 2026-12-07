@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { MG } from '../ops/project.ts';
 import { tmpProject } from './helpers.ts';
 
 const ctx = createContext(tmpProject('code'));
@@ -99,18 +100,23 @@ test('a code layer renders alone and transparent: cut to its box, its ground lef
     const n = p.width * p.height;
     return { clear: clear / n, solid: solid / n };
   };
-  const webm = await run('render', { composition: 'code', element: 'knot', alone: true, transparent: true, quality: 'draft' });
+  // the knot alone, without its time: its own stretch, 0 to 4 s (not the composition's 12 s)
+  assert.deepEqual((({ from, to }) => [from, to])(MG.frameRange(ctx.project.compiled({ composition: 'code' }), { element: 'knot' })), [0, 4]);
+  // a few frames of it, not all 120: each is a 1080p three.js frame drawn without a GPU, so its 4 s took 40-90 s on a
+  // busy machine for one frame looked at (#628)
+  const part = { composition: 'code', element: 'knot', alone: true, transparent: true, quality: 'draft', from: 1.9, to: 2.1 };
+  const webm = await run('render', part);
   assert.equal(webm.out, 'out/code-knot.webm');
-  assert.deepEqual([webm.from, webm.to], [0, 4]);
-  const w = frameAt(webm.out, ['-c:v', 'libvpx-vp9'], 2);
+  assert.deepEqual([webm.from, webm.to], [1.9, 2.1]);
+  const w = frameAt(webm.out, ['-c:v', 'libvpx-vp9'], 0.1);
   // the knot's box (1600 × 800), not the composition's 1920 × 1080; the title beside it is not in the picture
   assert.deepEqual([w.width, w.height], [1600, 800]);
   const a = alpha(w);
   assert.ok(a.clear > 0.5 && a.solid > 0.05, `the knot over nothing: ${JSON.stringify(a)}`);
 
-  const mov = await run('render', { composition: 'code', element: 'knot', alone: true, transparent: true, encode: { codec: 'prores' }, quality: 'draft' });
+  const mov = await run('render', { ...part, encode: { codec: 'prores' } });
   assert.equal(mov.out, 'out/code-knot.mov');
-  const m = frameAt(mov.out, [], 2);
+  const m = frameAt(mov.out, [], 0.1);
   assert.deepEqual([m.width, m.height], [1600, 800]);
   assert.ok(alpha(m).clear > 0.5);
 

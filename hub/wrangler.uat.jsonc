@@ -1,0 +1,54 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "moga-hub-uat",
+  // the same Cloudflare account as moga-hub and moga-web
+  "account_id": "332e72d480d7cb3e60ee671d3ca0cad0",
+  "compatibility_date": "2026-10-01",
+  // node:crypto for package hashes and Waffo Pancake Test Mode signatures
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "edge.ts",
+  // UAT Hub is served solely on its fixed custom domain (uat-hub.trymoga.app); workers.dev and preview URLs are disabled
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "uat-hub.trymoga.app", "custom_domain": true }],
+  // Preserve UAT-only dashboard vars set on this Worker (e.g. WAFFO_TEST_MODE, WAFFO_TEST_*, HUB_ADMIN_ORG) across deploys;
+  // Worker secrets (WORKOS_API_KEY, WORKOS_WEBHOOK_SECRET, HUB_ADMIN_TOKEN, WAFFO_TEST_PRIVATE_KEY,
+  // WAFFO_TEST_WEBHOOK_PUBLIC_KEY) are managed separately on Cloudflare and always preserved.
+  "keep_vars": true,
+  // Explicit staging D1 binding (no implicit provisioning). The all-zero UUID is only a local --dry-run placeholder;
+  // scripts/uat-deploy.ts injects GitHub uat environment var MOGA_UAT_D1_DATABASE_ID for remote migrations and deploys.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "moga-hub-uat",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub-uat" }],
+  // Per-Worker Durable Objects, completely isolated from production moga-hub
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "SPACES", "class_name": "Space" },
+      { "name": "TALLIES", "class_name": "Tally" },
+    ],
+  },
+  "migrations": [
+    { "tag": "rooms", "new_sqlite_classes": ["Room"] },
+    { "tag": "spaces", "new_sqlite_classes": ["Space"] },
+    { "tag": "tallies", "new_sqlite_classes": ["Tally"] },
+  ],
+  // once a day: UAT rooms' 30-day-old deletions let go, UAT spaces reconciled (space.ts reconcile)
+  "triggers": { "crons": ["17 3 * * *"] },
+  // Separate rate-limit namespaces from production moga-hub (1002/1003)
+  "ratelimits": [
+    { "name": "RATE", "namespace_id": "2002", "simple": { "limit": 120, "period": 60 } },
+    { "name": "READS", "namespace_id": "2003", "simple": { "limit": 6000, "period": 60 } },
+  ],
+  // WORKOS_CLIENT_ID is mapped at deploy time from GitHub uat var WORKOS_STAGING_CLIENT_ID (WorkOS Staging public client id),
+  // and optional WORKOS_STAGING_ADMIN_ORG maps to HUB_ADMIN_ORG. Production WorkOS IDs are intentionally absent.
+  "vars": {
+    "MOGA_ENV": "uat",
+  },
+}

@@ -17,7 +17,7 @@ const ASK_TOOL = 'ask_person';
 const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe', 'inbox'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -43,9 +43,9 @@ export const STUDIO_ONLY = new Set(
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +
-    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean ' +
+    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite save_curve_preset delete_curve_preset hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete hub_test_checkout clean ' +
     // their organizations: who is in them, invitations sent by email, and which space a project is in
-    'hub_orgs hub_org hub_org_create hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move ' +
+    'hub_orgs hub_org hub_org_create hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move cloud_share_info cloud_share cloud_unshare cloud_share_reset hub_org_share_policy share_open copy_shared ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // folders they keep projects in, a .moga file they open, a bug report they send
     'read_picture hub_cover indexed_folders index_folder open_pack export_logs rename_project duplicate_project forget_project delete_project'
@@ -72,6 +72,8 @@ export const REPLACED: Record<string, string> = {
   set_props: 'edit_elements',
   set_motion: 'edit_elements',
   set_keyframe: 'edit_elements',
+  set_param: 'edit_elements',
+  element_params: 'lookup',
   move_element: 'edit_elements',
   stagger_layers: 'edit_elements',
   still: 'look',
@@ -124,11 +126,11 @@ export const AREAS: [string, string[]][] = [
       'use_template',
     ],
   ],
-  ['Design tokens', ['put_token', 'delete_token', 'import_tokens']],
+  ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
-  ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
+  ['Notes and examples', ['note', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
-  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert']],
+  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert', 'link']],
   [
     'Files, references, library',
     [

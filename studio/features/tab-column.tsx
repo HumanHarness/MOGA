@@ -1,5 +1,5 @@
 // The tab column at the preview's left or right side, as a browser's vertical tabs: the pinned tabs in a grid at the
-// top, then the open tabs (tabs.tsx), then the elements of the composition in front (tab-elements.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
+// top, then the open tabs (tabs.tsx), then the elements of the composition in front (tab-elements.tsx), or in an element's own tab the values it tunes (params.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
 // it wider or narrower within TAB_MIN..TAB_MAX, narrow it folds its tabs to their icons, and a double click on the
 // handle puts it back to TAB_WIDTH. The side button under its tabs moves it to the preview's other side.
 import { batch, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
@@ -14,6 +14,8 @@ import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
 import { ElementList } from './tab-elements';
+import { ParamList } from './param-rows';
+import { WithEdits } from './compare-edits';
 import { drawnOf, peek, tabElements } from './peek';
 import { iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, TAB_WIDTH, tabsPlace, tabWidth } from './tab-layout';
 import { moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
@@ -94,17 +96,24 @@ export function TabSide(props: { children: JSX.Element }) {
   );
 }
 
+/** Its pin block level with the stage's frame, --space-5 under the header; --space-5 from the panel's edge (on the
+ * right, with the body's own --space-3). On the right its --space-3 and the stage's --space-5 keep it --space-7 from
+ * the frame; on the left the stage's own --space-7 does (preview.tsx). */
 function TabColumn(props: { side: 'left' | 'right' }) {
   return (
     <View
-      class={`flex-1 gap-(--space-3) ${props.side === 'left' ? 'pl-(--space-3)' : 'pl-(--space-2)'}`}
+      class={`flex-1 gap-(--space-3) pt-(--space-5) ${props.side === 'left' ? 'pl-(--space-5)' : 'px-(--space-3)'}`}
       testID="tab-column"
       onLayout={bind((e) => liveWidth.set(e.bounds.size.width))}
     >
       <PinGrid />
       {/* a composition nested in the one in front: outlined where it is drawn while its tab is hovered or held */}
       <OpenTabs peek={(t) => peek(() => drawnOf(tabElements(t)))} />
-      <ElementList />
+      {/* compare mode on an agent's turn: its edits one by one, over the elements they touched, a handle between */}
+      <WithEdits>
+        <ElementList />
+      </WithEdits>
+      <ParamList />
     </View>
   );
 }

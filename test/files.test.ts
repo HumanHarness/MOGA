@@ -157,13 +157,17 @@ test('a command that may write waits for the project lock; one that only reads d
   const dir = project();
   const tools = fileTools(input(dir), { shell: true });
   const order: string[] = [];
+  // the change holds the lock until the read is done (however long a shell takes to start), at most 10 s: a read that
+  // waited for the lock would come after it
+  let readDone = () => {};
+  const readSeen = new Promise<void>((ok) => (readDone = ok));
   const held = exclusiveDir(dir, async () => {
-    await new Promise((ok) => setTimeout(ok, 300));
+    await Promise.race([readSeen, new Promise((ok) => setTimeout(ok, 10_000))]);
     order.push('change');
   });
   await new Promise((ok) => setTimeout(ok, 20));
   const [read, write] = await Promise.all([
-    tools.call('bash', { command: 'ls' }).then((r) => (order.push('read'), r)),
+    tools.call('bash', { command: 'ls' }).then((r) => (order.push('read'), readDone(), r)),
     tools.call('bash', { command: 'echo hi > note.txt' }).then((r) => (order.push('write'), r)),
   ]);
   await held;

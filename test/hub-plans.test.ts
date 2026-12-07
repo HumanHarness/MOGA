@@ -46,3 +46,73 @@ test('a room lets in devices up to the plan’s, counting a device once however 
   assert.equal(deviceRoom(['a', 'b', 'c'], 'd', 3), false);
   assert.equal(deviceRoom(['a', 'b', 'c'], 'd', null), true, "MOGA's own: no limit");
 });
+
+test('a copy silent past 90 s gives its place back; after a downgrade the devices that joined last go', async () => {
+  const { alive, pastLimit, SILENT_MS } = await import('../hub/plans.ts');
+  const now = Date.now();
+  assert.equal(alive(now - 30_000, now), true);
+  assert.equal(alive(now - SILENT_MS - 1, now), false);
+  const editing = [
+    { device: 'mac', joined: 1 },
+    { device: 'phone', joined: 3 },
+    { device: 'mac', joined: 4 },
+    { device: 'pc', joined: 2 },
+  ];
+  assert.deepEqual([...pastLimit(editing, 3)], []);
+  assert.deepEqual([...pastLimit(editing, 1)].sort(), ['pc', 'phone'], 'Plus to Free: the first device to join stays');
+  assert.deepEqual([...pastLimit(editing, null)], []);
+});
+
+test('the room closes a crashed copy when another device asks to join, and turns away a device past a lowered limit', async () => {
+  const { Room } = await import('../hub/room.ts');
+  const { isDevicesFull } = await import('../core/sync-patch.ts');
+  type Sock = {
+    att: Record<string, unknown>;
+    sent: string[];
+    closed?: number;
+    send(t: string): void;
+    close(c?: number): void;
+    serializeAttachment(v: unknown): void;
+    deserializeAttachment(): unknown;
+  };
+  const sock = (att: Record<string, unknown>): Sock => ({
+    att,
+    sent: [],
+    send(t) {
+      this.sent.push(t);
+    },
+    close(c) {
+      this.closed = c;
+    },
+    serializeAttachment(v) {
+      this.att = structuredClone(v) as Record<string, unknown>;
+    },
+    deserializeAttachment() {
+      return structuredClone(this.att);
+    },
+  });
+  const who = { id: 'u1', admin: false };
+  const now = Date.now();
+  const crashed = sock({ id: 'a', who, device: 'mac', joined: now - 600_000, seen: now - 300_000 });
+  const pc = sock({ id: 'b', who, device: 'pc', joined: now - 500_000, seen: now - 1000, checked: now - 120_000 });
+  const phone = sock({ id: 'c', who, device: 'phone', joined: now - 100_000, seen: now - 1000, checked: now - 120_000 });
+  const storage = { get: async () => undefined, list: async () => new Map(), put: async () => {}, delete: async () => 0 };
+  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => [crashed, pc, phone], storage } as never, {} as never);
+  const r = room as unknown as { editing(): { device: string }[]; limit(): Promise<number | null>; webSocketMessage(ws: unknown, d: string): Promise<unknown> };
+  assert.deepEqual(
+    r.editing().map((x) => x.device),
+    ['pc', 'phone'],
+  );
+  assert.equal(crashed.closed, 4408);
+  assert.equal(crashed.att.who, null);
+
+  // the plan came down to one device: the next message from the device that joined last turns it away
+  r.limit = async () => 1;
+  await r.webSocketMessage(phone, JSON.stringify({ t: 'resync' }));
+  const said = JSON.parse(phone.sent.at(-1)!) as { t: string; error: string; code: string };
+  assert.deepEqual([said.t, said.code], ['error', 'devices']);
+  assert.ok(isDevicesFull(said.error));
+  assert.equal(phone.att.who, null);
+  await r.webSocketMessage(pc, JSON.stringify({ t: 'resync' }));
+  assert.equal(pc.att.who !== null, true, 'the first to join stays');
+});

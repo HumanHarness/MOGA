@@ -1,7 +1,8 @@
 // What a deleted library item takes with it from the preview: every tab that shows it (a composition's own tab and
 // the tabs of its elements, an asset's, a reference video's) closes, and its pin goes, since a pin of something gone
 // opens nothing. A delete from the library says what went; one made by an agent (CLI, MCP or this window's
-// conversation) is found by asking the project what is left after its files change (live.ts).
+// conversation) or another device is found by asking the project what is left after its files change (live.ts). A
+// renamed one is not gone: its tabs and pin follow its new name, found in the history's last commits.
 /** A tab or a pin: what kind of thing it opens, and which (store.ts Tab). */
 type Item = { kind: string; name: string };
 
@@ -26,6 +27,40 @@ export function missing(open: Item[], has: { compositions: { name: string }[]; a
     if (t.kind === 'asset' && !assets.has(t.name)) out.set(`asset:${t.name}`, { kind: 'asset', name: t.name });
   }
   return [...out.values()];
+}
+
+/** A commit as `history` lists it, newest first: the files it changed, each by its content's hash before and after. */
+export type Commit = { changes?: { path: string; before: string | null; after: string | null }[] };
+const fileOf = (g: Gone) => (g.kind === 'composition' ? `compositions/${g.name}.json` : g.kind === 'asset' ? `assets/${g.name}.json` : '');
+const nameOf = (file: string, kind: Gone['kind']) => (kind === 'composition' ? /^compositions\/(.+)\.json$/ : /^assets\/(.+)\.json$/).exec(file)?.[1];
+
+/** Where `g` went if it was renamed, not deleted: the last commit that removed its file wrote the same content at
+ * another name in the same change (`rename` moves the file unchanged, on this device or another), followed through
+ * later renames, and that name is still there. undefined when it was deleted. */
+export function renamedTo(g: Gone, commits: Commit[], has: { compositions: { name: string }[]; assets: string[] }): string | undefined {
+  let file = fileOf(g);
+  let upto = commits.length;
+  for (;;) {
+    const i = commits.slice(0, upto).findIndex((c) => c.changes?.some((x) => x.path === file && x.after === null));
+    if (i < 0) break;
+    const was = commits[i]!.changes!.find((x) => x.path === file && x.after === null)!.before;
+    const to = commits[i]!.changes!.find((x) => x.before === null && x.after === was && nameOf(x.path, g.kind) !== undefined);
+    if (!was || !to) return undefined;
+    file = to.path;
+    upto = i;
+  }
+  const name = nameOf(file, g.kind);
+  if (name === undefined || name === g.name) return undefined;
+  const there = g.kind === 'composition' ? has.compositions.some((c) => c.name === name) : has.assets.includes(name);
+  return there ? name : undefined;
+}
+
+/** Tab (or pin) `t` pointed at what a rename (`from` → `to`) now calls it; itself when it shows something else. */
+export function renamedTab<T extends Item>(t: T, kind: Gone['kind'], from: string, to: string): T {
+  if (t.kind === kind && t.name === from) return { ...t, name: to };
+  if (kind === 'composition' && t.kind === 'doc' && t.name.startsWith(`layer:${from}#`))
+    return { ...t, name: `layer:${to}#${t.name.slice(`layer:${from}#`.length)}` };
+  return t;
 }
 
 /** Which tab comes to the front when tabs close: the one in front if it stays, else the next one that stays after

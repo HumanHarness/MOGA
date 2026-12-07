@@ -17,6 +17,7 @@ import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
+import { ask as cachedAsk } from '../query';
 import { mode, tell, tellError } from '../store';
 import { OrgsSection } from './orgs';
 import { PlanSection, type HubPlan } from './plan';
@@ -376,7 +377,7 @@ async function saveCover(reset: boolean) {
 }
 
 export const loadMine = () =>
-  op<{ packages: MyPackage[] }>('hub_mine').then(
+  cachedAsk(['hub_mine', 'account'], () => op<{ packages: MyPackage[] }>('hub_mine')).then(
     (r) => (myError.set(''), myPackages.set(r.packages)),
     (e) => (myPackages.set([]), myError.set((e as Error).message)),
   );
@@ -582,7 +583,7 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
           </View>
         )}
       </Row>
-      <PlanSection Row={Row} plan={() => account()?.plan} />
+      <PlanSection Row={Row} plan={() => account()?.plan} onRefresh={() => void loadAccount()} />
       {account() ? <OrgsSection me={account()?.id} Row={Row} /> : null}
       {account() ? (
         <Row title={tr('account.manage_title')} body={tr('account.manage_body')}>

@@ -29,7 +29,8 @@ function program(): string | null {
   }
   if (!fs.existsSync(SOURCE)) return found;
   const hash = crypto.createHash('sha1').update(fs.readFileSync(SOURCE)).digest('hex').slice(0, 12);
-  const bin = path.join(os.tmpdir(), `moga-capture-${hash}`);
+  // MOGA_CAPTURE_BUILD: where to keep it when os.tmpdir() is a folder of one process (the tests, test/home.ts).
+  const bin = path.join(process.env.MOGA_CAPTURE_BUILD ?? os.tmpdir(), `moga-capture-${hash}`);
   if (fs.existsSync(bin)) return (found = bin);
   const r = spawnSync('swiftc', ['-O', '-swift-version', '5', SOURCE, '-o', `${bin}.part`], { stdio: 'ignore' });
   if (r.status !== 0) return found;

@@ -258,7 +258,8 @@ test('a change names the feedback it answers; keeping it records the change, and
   assert.equal(n.review, 'accepted');
   assert.equal(n.resolution, '标志放大到 220');
   assert.equal(n.attempts[0].fixed, true, 'the kept change is archived as the fix');
-  assert.equal(n.thread.at(-1).commit, n.attempts[0].commits.at(-1), 'the thread points at the change that fixed it');
+  assert.equal(n.thread.at(-1).status, 'accepted', 'the thread ends with the person accepting it');
+  assert.equal(n.thread.findLast((r: { commit?: string }) => r.commit).commit, n.attempts[0].commits.at(-1), 'the thread points at the change that fixed it');
   // the record: which change fixed it, the element before and after
   assert.equal(n.attempts.length, 1);
   assert.equal(n.attempts[0].outcome, 'accepted');

@@ -29,7 +29,7 @@ const flag = (k: string) => {
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
 /** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
-const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three'];
+const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', '@jsquash/'];
 
 /** The CLI bundled with its packages but KEEP, for Node to load as one file. */
 async function bundleCli(outfile: string) {
@@ -40,8 +40,9 @@ async function bundleCli(outfile: string) {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node22',
-    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild'],
+    target: 'node26',
+    // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package
+    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp'],
     // packages written for CommonJS call require (and read __dirname) inside the ES module
     banner: {
       js: "import { createRequire as __mogaRequire } from 'node:module'; import { fileURLToPath as __mogaPath } from 'node:url'; import { dirname as __mogaDir } from 'node:path'; const require = __mogaRequire(import.meta.url); const __filename = __mogaPath(import.meta.url); const __dirname = __mogaDir(__filename);",

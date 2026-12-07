@@ -25,14 +25,19 @@ Why the room applies changes and does not run operations: an operation reads the
 - **Through the room, live:** `moga.json`, compositions, assets, locales, components' source, taste, library filing, the version history, and chats (`chats/<id>.json`).
 - **Through the cloud save's chunks, with progress:** media (video, pictures, sound). See [media](#media).
 - **Never:** renders and everything under `out/`, the MOGA home, API keys.
+- **Never either: what one person is looking at.** The playhead, playing or paused, a scrub, the selection, zoom, the open tabs, compare, the curve area, the listening volume and a value still held under the hand ([held values](studio.md#held-values)) are each copy's own: in the Studio's memory or its device storage, never in a project file, so never a change to the room. A value is sent once, when the hand lets go. If copies ever show each other where they are (a presence: who is watching, at which moment), it goes through the room as a passing message, as upload progress and a growing turn do, never stored and never a revision.
 
 <a id="opt-in"></a>
 
-## Turned on per project, or for every project
+## Every cloud project is live, with no switch
 
-Live sync is off by default. Turning it on for a project (`live_sync`, Settings › 账号's "实时同步这个工程") saves it to the cloud first when it is not there yet, with progress, and its cloud project is its room: the room is named by the cloud project's id, so opening the project on another computer (`cloud_open`) and turning live sync on there joins the same room. A setting of the person's account (`set_cloud_sync` `live`, "所有工程都实时同步"), also off by default, turns it on for every project the app opens, with no click. A project turned off stays off (`rooms.json` keeps it as off). Projects with it on leave auto sync.
+Every cloud project is live-synced, as a Figma file is: a project saved to the cloud, or opened from it (`cloud_open`), syncs through its room from then on, and its cloud project is its room, so opening it on another computer joins the same room. There is no switch to turn it off and no account setting for every project. A project never saved to the cloud stays on this computer only and is never synced; that is how a person keeps a client's project off the cloud. `live_sync { on: true }` puts a project in the cloud (saved first, with progress) and `room` joins another copy's room; `on: false` is refused for a cloud project.
 
-Why both: a person who keeps everything in the cloud should not click for each new project, and one who keeps a client's project off the cloud should not have to give up sync for the rest.
+How many devices edit a project at once is its owner's plan's ([plans](hub.md#plans)): Free edits on one device at a time, the paid plans on several. A device is a MOGA home (`ops/device.ts`): the desktop app and the agents working through its own `moga mcp` are one device, a browser is another, and an agent signed in to the account on another machine is another.
+
+Why always on: the room is the one place that can hold a project to one editing device, keep two copies from ever diverging, and show a [public link](hub.md#public-shares) the project as it is now; a switch would leave projects that have none of that, and a conflict to settle where a room would have none. Why it costs little: a room exists only once a copy connects, and it hibernates between messages (Cloudflare bills its time only while it runs), so an idle cloud project costs its storage alone.
+
+_Changed 2026-12-07, replacing "live sync is off by default, turned on per project or for every project": a switch per project and an account setting (`set_cloud_sync live`) are gone, and a project turned off before is live again once it is open in the app._
 
 <a id="join"></a>
 
@@ -55,6 +60,37 @@ _Changed 2026-12-06, replacing "the room writes a snapshot to R2 every 200 chang
 A copy that loses the room keeps editing; its changes queue in order. On reconnect, however long it was away, it catches up and then sends its queue. Each queued change is applied against the room's document as it is now: a property someone else set since is overwritten by this later change, and a change to an element that no longer exists is dropped. The person sees "N 处修改没能应用" when any were dropped; they stay in this copy's history and can be brought back.
 
 Why: replaying operations per property needs no merge of files, so there is never the auto-sync conflict that opens two copies side by side.
+
+<a id="reconnect"></a>
+
+## Reconnect: the room says whether it applied the change on its way
+
+A copy sends one change at a time and waits for the room's answer. When the socket drops in between, the room may or may not have applied that change, and the copy used to forget it on the hello's answer: it measured what changed here from the room's files alone. So an undo of the change made in that window was overwritten by it, a change the room had applied was sent again over a later change from another copy, and a message still on its way on the dropped socket could land after the copy had moved on.
+
+Now:
+
+- **A copy has an id for as long as it runs and numbers its changes.** Its hello says both (`copy`, `seq`: the last number it gave). The room names the copy by its id, not by its socket, unless someone else signed in with that id.
+- **The room keeps, per copy id, the last number it applied** (`s:<id>` in the room's storage, written in the same write as the change), so it outlasts the room's restarts. An id not heard of for 30 days is let go.
+- **The hello's answer (`state` or `catchup`) says that number (`last`).** Then the room fences every number up to the hello's `seq`. A change with a number at or below the fence is ignored: a resend, or a message still on its way on a socket the copy gave up.
+- **The copy's link is one state machine** (`ops/live-copy.ts` `Link`: connecting, catching, idle, uploading, sending, offline, error, with the moves allowed from each in `LINK`). A change on its way when the socket drops is _unsure_ until the answer comes. If it was applied, it is in what the room sent, and what changed here is measured from the room's files with it (an undo of it counts as a change). If not, it never will be, and what is still on disk is measured again and sent.
+- **Mixed versions.** A copy from before sends no id: the room names it by its socket and keeps no number, as before. A room from before ignores the id and answers without `last`: the new copy measures from the room's files alone, as before. Neither side breaks; the protection holds only when both are new.
+- **Not covered: a copy that quits with a change on its way.** The id and number live only in memory, so a restarted app is a new copy that measures from its kept shadow, as before.
+
+Checked for every order in a small model (`formal/sync/Room.tla`): `Reconnect.cfg`, the code before, breaks `Once` (and `Kept`, checked alone). `Room.cfg`, the code, keeps `Agree`, `Kept`, `Once` and `Knows`. The real code is tested in `test/live-sync-order.test.ts`: a drop before the room applied the change, a drop after it applied it but before the answer arrived (with an undo, a later change from another copy, and a room restart), and a resend.
+
+<a id="keyframes"></a>
+
+## Keyframes: each value's keyframes are a property of their own
+
+An element's keyframes are its `anim`, an array of segments (`{ prop, from, to, at, ease }`) with no id of their own. Editing one value's keyframes (a keyframe set, moved, eased, split or removed, in the Studio's keyframe row and popover or with `set_param` from an agent) rewrites that value's segments and leaves the others as they are on that copy's disk. Changes used to say such an array as one value, so two devices keying different values of one element at once (or one keying while the other took a value's last keyframe away) kept only the later: it put the other value's keyframes back as its copy had last seen them, on every copy, with nothing to tell anyone. An undo of a keyframe edit did the same to another device's later keyframes, since undo takes a commit back with the same changes (`history.apply`).
+
+Now:
+
+- **An array whose items all have a `prop` and no `id` is addressed per prop** (`core/sync-patch.ts`): `@<prop>` names that prop's segments, in their order; a change sets or removes them together, and the props' order is a change of its own (`order` with `@<prop>` names), as with id-keyed items. An element's first keyframes make its `anim`; taking its last away removes the segments and then the array only when nothing is left in it (`del` with `empty`), so another device's keyframes added meanwhile stay. Segments of one prop not kept together are said as one value as before, so every copy still ends the same.
+- **Two edits of the same value's keyframes** are still decided by the room: the later wins, as with any property ([room](#room)).
+- **Mixed versions.** A copy says `keys` in its hello and the room says `keys` in its answer. A copy talks per prop only to a room that said so; to a room from before it says the whole array, as before. A copy from before (no `keys`) hears a change said per prop as the whole array as the room has it right after (`legacy` beside the message, `hub/room.ts` legacyChanges), and a catch-up holding one comes to it as the whole project. Deploy order does not matter.
+
+Checked for every order in a small model (`pnpm verify:keys`, `formal/keys/Keyframes.tla`: three copies editing and undoing two values' keyframes; `Before.cfg`, the code before, loses one; `Mixed.cfg`, a copy from before among new ones, agrees) and on the real code (`test/keyframe-sync.test.ts`, with seeded random edits on new copies and copies from before; `test/sync-patch.test.ts`).
 
 <a id="undo"></a>
 
@@ -119,7 +155,7 @@ A adds a 10 GB video and keeps working; B is another copy.
 | 11  | B is a browser                                                    | Downloads it only when it plays or exports it, then keeps it.                                                                                                  |
 | 12  | A and B add the same file (same hash)                             | Two entries, one set of bytes: the second upload finds the chunks already there and sends nothing.                                                             |
 | 13  | A and B add different files at the same path                      | The copy whose entry reached the room second renames its own file (`clip-2.mp4`) and syncs the rename. Ids differ, so no reference is confused.                |
-| 14  | The space is full mid-upload                                      | The upload stops; every copy shows the entry as `空间不足`; A keeps its file.                                                                                  |
+| 14  | The space is full                                                 | Refused before the first chunk ([below](#media-quota)); every copy shows `只在 A 上 · 空间不足`, others look at its proxy; A keeps its file.                   |
 | 15  | A download is corrupt                                             | The hash does not match: it is not moved into place and is fetched again.                                                                                      |
 | 16  | An element names a file whose entry is gone                       | Shown as missing (`media_state` `missing`), as today; the history can bring the entry back within 30 days.                                                     |
 
@@ -135,6 +171,27 @@ A media file's state is two machines that move independently, each a fixed set o
 What a person sees comes from the two: 就绪, A 上传中 n%, 等 A 上线, 下载中 n%, 空间不足, 已删除 (可恢复), 出错可重试.
 
 Checked with TLA+ (`docs/models/media-sync/`): B never shows a version other than the one the project names, and until 30 days after a delete the cloud or A still has the bytes. Throwing bytes away as soon as nothing names them, or showing a finished download without checking its version, breaks both.
+
+<a id="media-quota"></a>
+
+### Media: a full space, large files and the browser
+
+Decided 2026-12-07. A file that does not fit in the space is a state every copy names, not a gap: its entry says the bytes are only on A and why, and other copies look at a proxy meanwhile. Checked with TLA+ (`formal/media/`, `pnpm verify:media`; the design in [a doc with the comparison and the UI table](https://claude.ai/artifact/VpoteVficV9WWNDoJS3uRA)).
+
+What was wrong before: the documents went ahead and the bytes stayed behind, refused with 413 and retried every 30 seconds for ever, while other copies showed the file as missing with no reason. A chunk counted only once the room linked it and the room linked without a limit, so one upload of any size went past the quota. The daily sweep could take the first chunks of an upload still sending its last ones, and the room then linked only the chunks it found. The web version held every media file in memory (memfs, a data URL for the preview, a second copy for mediabunny).
+
+- **Reserve, then send.** Before its first chunk a copy reserves the version's size (less the chunks the Hub has) in the space; reservations count in the quota with linked bytes. One that does not fit is refused at once with `{ used, quota, need }`, no chunk sent. A chunk is taken only under its uploader's reservation. A reservation lapses after a day without a chunk; the copy reserves again when back and sends only what the Hub lacks.
+- **A refusal is written on the entry.** `upload: { device, state: "over-quota", need }` goes into the file's index entry and syncs like any property, so every copy shows `只在 A 上 · 空间不足`. The copy reserves again when the quota changes and every 30 seconds; once it fits the entry says uploading again. A person may also keep a file off the cloud (`state: "kept"`): the same state, another reason, no retries.
+- **No link to bytes the cloud lacks.** A reservation holds its chunks in the space before they arrive, so the daily sweep (which deletes only chunks no space holds) leaves an upload in progress alone however long it takes.
+- **Proxies.** The desktop makes a 720p H.264 proxy (about 2.5 Mbps) of a video over 100 MB and uploads it apart from the original, in its own allowance (a tenth of the plan's space; 100 MB on Free), so the proxy goes up even when the original cannot. A device without the original previews from the proxy; renders, exports and an agent's final look read only the original, and say where it is when it is not here. Proxies are not project files and are not in the history.
+- **A copy is dropped only when the cloud has it whole.** The browser's cache (least recently used, within half of `navigator.storage.estimate()`, after asking `persist()`) and a desktop's "free up space" drop a copy only while every chunk of the version the room names is in the cloud and linked. A file only here is never dropped; on the web it is listed as `只在这个浏览器里` until it is up.
+- **The web version reads media from browser storage, not memory.** Bytes stay in OPFS; the service worker answers `/media/` with byte ranges from the stored `File`; mediabunny reads a `BlobSource`; the preview names files by URL, never as data: URLs.
+
+Two machines, each a table (`ops/media-machine.ts`, on `core/machine.ts`): the cloud copy (`local`, `uploading`, `paused`, `over-quota`, `in-cloud`, `deleted`, `purged`) on the entry, and this device's copy (`none`, `downloading`, `paused`, `ready`, `proxy`, `stale`), its own. What a person sees is a function of the pair; `missing` is left for a file whose entry is gone.
+
+**Built so far**: the model. Then, in order: the Hub's reservation, sweep and room checks; the two tables and the refusal on the entry; the web version's media from browser storage; proxies.
+
+Checked: the space never keeps more than its quota (reservations included), the room never names bytes the cloud lacks, a refused upload always says why, the file can always be got back (A has it or the cloud has all of it), no export reads a proxy, and once there is room the file reaches the cloud and B. Each guard turned off breaks one of them (`formal/media/check.mjs`).
 
 <a id="chats"></a>
 
@@ -183,6 +240,16 @@ The merge itself is one module (`core/sync-patch.ts`); the room and every copy r
 - **Undo and redo work out every file first**, then move each into place whole, so a failure part way never leaves a file half written.
 - **Several people and several agents**: people of the organization edit one room, someone outside it is turned away, and agents writing one copy under its lock while another device writes all land (test/live-sync-order.test.ts).
 - Claims (an assignment owning elements) are read from the chats, so they hold across copies once chats sync (#556).
+
+<a id="inbox"></a>
+
+## Feedback while someone works: who wrote it, and who has read it
+
+A person reviews while an agent edits, on another device or in another tab, and several people and agents may write on one project. Each piece of feedback and each reply says who wrote it (`by`: the side, the account signed in where it was written, the device, and for an agent the program or the MOGA chat), and each reader keeps what they have read in `library/reads.json`, `{ <reader>: { <feedback id>: <time read> } }`, which syncs per property like the rest of the library, so two readers never undo each other's marks and a person's computer and phone agree. A reader is a person's account (this device when not signed in), or an agent's chat, else its program, so a Claude Code session started again still knows what it read. What is new to a reader is every message written by someone else after they last read that feedback; writing on it reads it. Replies carry their own `id`, so the thread is an array live sync merges by id and two copies answering at once both land (replies written before get one from their place and time, the same on every copy). Reading is not a change to the film: no commit.
+
+Delivery is pull, as in WeftCut's tacks (its ADR 0185): `inbox` answers what is new, with whose move it is (`awaiting`), then marks it read (`peek` leaves it; `all` is the past inbox with whole threads; `q` searches through the search index). One thing is pushed: an agent's edit over MCP answers `inbox: n` when n pieces of feedback still being worked on have news for it, so an agent that is editing while the person writes hears of it on its next edit and not only when asked. MCP gives a server no way to start an agent's turn; this is the cheapest signal that reaches a working one, and it costs nothing when there is no news.
+
+Why per reader, not one seen mark: with several people and agents, "an agent read it" does not tell a person whether their colleague has. Why not a blocking wait: it holds the agent's call open and returns as polling. An agent may close feedback an agent opened (a question, a finding); on a person's it says it is fixed and the person decides (`review_note`).
 
 <a id="later"></a>
 

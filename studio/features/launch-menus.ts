@@ -15,6 +15,8 @@ import { here, scoped } from '../scope';
 import { openProject, windowOf } from '../windows';
 import { closeWindowsOn, isOpen } from './close-project';
 import { marketLink } from './market-link';
+import { cloudLink } from './cloud-link';
+import { sharePublicly } from './public-share';
 import type { HubCard } from './online';
 
 /** What the menu last did or why it could not, said under the projects: the start screen covers the window's toasts. */
@@ -89,7 +91,7 @@ export async function deleteProject(p: ProjectEntry, reload: () => unknown, w = 
 
 /** A project in 最近: open it (in a window of its own on the desktop), rename, duplicate, show its folder, copy its
  * folder or id, take it off the list, delete it. One whose folder is gone only goes off the list. */
-export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown; reload: () => unknown }): MenuEntries {
+export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown; reload: () => unknown; cloud?: string }): MenuEntries {
   const id = p.id;
   // the window this menu is in: the one asking, whichever has the focus when its item is chosen
   const at = here();
@@ -136,6 +138,8 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
   return [
     { label: tr('launcher.menu.open'), icon: 'folder-open', onSelect: () => void o.enter(id), testID: `project-menu-open-${id}` },
     !WEB && { label: tr('launcher.menu.new_window'), icon: 'app-window', onSelect: () => void openProject(id), testID: `project-menu-window-${id}` },
+    !!o.cloud && { label: tr('cloud.copy_link'), icon: 'link', onSelect: () => copy(cloudLink(o.cloud!)), testID: `project-menu-link-${id}` },
+    !!o.cloud && { label: tr('public.menu'), icon: 'globe', onSelect: () => sharePublicly(o.cloud!), testID: `project-menu-public-${id}` },
     { type: 'separator' },
     { label: tr('menu.rename'), icon: 'pencil-line', onSelect: () => void rename(), testID: `project-menu-rename-${id}` },
     { label: tr('launcher.menu.duplicate'), icon: 'copy-plus', onSelect: () => void duplicate(), testID: `project-menu-duplicate-${id}` },
@@ -190,6 +194,10 @@ export function cloudMenu(
     );
   return [
     { label: tr('cloud.open'), icon: 'folder-open', onSelect: () => void open(), testID: `cloud-menu-open-${p.id}` },
+    // its address: opens it on another computer, or for a member of its organization (cloud-link.ts)
+    { label: tr('cloud.copy_link'), icon: 'link', onSelect: () => copy(cloudLink(p.id)), testID: `cloud-menu-link-${p.id}` },
+    // a read-only link anyone opens without an account (public-share.tsx)
+    { label: tr('public.menu'), icon: 'globe', onSelect: () => sharePublicly(p.id), testID: `cloud-menu-public-${p.id}` },
     !!p.dir && { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir!), testID: `cloud-menu-path-${p.id}` },
     !!to.length && {
       label: tr('cloud.move_to'),

@@ -1,7 +1,7 @@
-// The element list in a compare tab, on the web target: a version that changed one element, added one and removed one
+// The element list in a tab in compare mode, on the web target: a version that changed one element, added one and removed one
 // colours their rows (changed amber, added green, removed red: the same fills as the outlines on the frames), lists the
 // removed one after the rest, shows only those at first with the unchanged ones a press away (left as they are), and
-// leaving the compare tab clears all of it. Pictures land in out/studio-nsh/diff-rows-*.png.
+// leaving compare mode clears all of it. Pictures land in out/studio-nsh/diff-rows-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/diff-rows.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -97,8 +97,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:element-diff-only');
       await app.waitFor('id:element-row-diff-title', { timeout: 3000 });
 
-      // out of the compare tab: no colours, no removed row, no counts
-      await app.press('id:tab-handle-composition-diff-demo');
+      // out of compare mode (the compare bar's ✕): no colours, no removed row, no counts
+      await app.press('id:diff-close');
       await app.waitFor('id:element-row-diff-card', { timeout: 5000 });
       await app.wait(500);
       for (const id of ['diff-card', 'diff-new', 'diff-title']) expect(clear(fill(app, `element-item-${id}`))).toBe(true);

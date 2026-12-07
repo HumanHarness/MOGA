@@ -98,6 +98,10 @@ _Avoid_: skin, theme alone (light or dark), taste (a project's rules)
 The few lines beside the player that make a component follow another tool's clock: React's props, Remotion's current frame, HyperFrames' seek.
 _Avoid_: adapter (HyperFrames' own word for its runtime plugins), integration, plugin (MOGA's are project plugins)
 
+**Project link** (工程链接):
+An address that opens a project at a place in it: the tab in front and the change looked at. The web version keeps it in its address bar, the desktop app opens it as `moga://open?…`, and an agent gets one with `link` to hand the person.
+_Avoid_: deep link, permalink, URL state
+
 **Cloud save**:
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)
@@ -113,6 +117,10 @@ _Avoid_: submission, moderation ticket
 **Trusted publisher**:
 A person MOGA marked trusted: what they publish is public at once, with no publication request, and MOGA can still take it down with a reason.
 _Avoid_: verified (a word for who someone is, not for what MOGA lets them do), whitelisted
+
+**Staff** (MOGA 管理员):
+A person who runs MOGA Hub: the role org-moga-admin in MOGA's own WorkOS organization. Signed in as themselves, they review uploads, trust people and set plans, and for any one action may act as MOGA (publish under @moga/, take a package down), which the Hub's audit trail records under their name.
+_Avoid_: admin token (MOGA's break-glass key, not a person), superuser, moderator
 
 **Auto sync**:
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
@@ -138,6 +146,10 @@ _Avoid_: host, runner, executor
 MOGA's own short film with its footage, pictures and music, to try things on and where the onboarding tour runs: the official project package @moga/sample (or @moga/sample-en), opened from the Marketplace as a copy of one's own; MOGA does not ship it.
 _Avoid_: demo project, template, starter
 
+**Public link**:
+A read-only link to a cloud project (app.trymoga.app/s/<token>) that anyone opens in the browser without an account, showing the project as it is now: its work always, and its chats, version history, documents and feedback only when its owner ticked them. Paid plans only; an organization's policy decides whether its members may make one.
+_Avoid_: public project (the older way), share link (say which: a project link opens only for members), embed
+
 **Public project**:
 A cloud save its owner made public before projects were packages. The ones under an open license moved into the Marketplace as project packages; the others can still be opened by their id, and no new one is made.
 _Avoid_: for anything new (a project is shared as a project package), shared project, fork (an opened copy is the opener's own)
@@ -150,8 +162,20 @@ _Avoid_: preset (for this), symbol, prefab
 A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
+**Proxy** (代理):
+A small copy of a large video (720p H.264) made where the video was added and kept in the cloud beside it, so another device can look, trim and keyframe before the original arrives, or when it never will. Never rendered or exported from.
+_Avoid_: preview file, low-res, thumbnail (a still)
+
+**Only on A** (只在 A 上):
+A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
+_Avoid_: half-synced, partial sync, missing (for this)
+
+**Reservation**:
+Room in a space taken for one upload before its first chunk is sent: the whole file's size, counted in the quota until the room links the file or the reservation lapses (a day without a chunk). An upload that does not fit is refused before it starts.
+_Avoid_: hold, lock, quota check (for this)
+
 **Missing file**:
-A media file an element shows that is no longer where it was (deleted or moved by hand, lost from the browser's storage, a linked video moved away) and is not still coming. It keeps its id, so the elements that show it are unchanged; they show nothing until it is relinked or downloaded again.
+A media file an element shows that is no longer where it was (deleted or moved by hand, lost from the browser's storage, a linked video moved away), is not still coming and is not only on another device. It keeps its id, so the elements that show it are unchanged; they show nothing until it is relinked or downloaded again.
 _Avoid_: offline media, broken file, lost asset
 
 **Relink**:
@@ -216,13 +240,21 @@ _Avoid_: timing function, interpolation
 An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: time across, the value up, two handles. On a keyframe it spans the time from the keyframe before.
 _Avoid_: bezier handles, easing graph
 
+**Curve area**:
+The plot under the play bar's track in an element's tab: the picked value's keyframes over its time, lined up with the track, in 数值曲线 (the value) or 速度曲线 (each move as progress 0 to 1). The speed curve into the picked keyframes shows its handles; 曲线预设 sets any ease, and keeps one as an ease token of the project (存到工程) or as one of the person's own presets for every project (我的预设, synced with their account).
+_Avoid_: graph editor, curve editor
+
 **Volume curve**:
 An audio element's volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
 _Avoid_: envelope, automation
 
 **Param**:
-A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that.
+A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that. A component's props are params too (`attr:<name>`, declared in its `schema.json`, `title` the name a person reads, `x-moga-group` the visible part of the picture it changes, such as 标题 or 注释; a component with more than 6 groups every one, and the params without a group form one group). Either kind is one of five: number, color, boolean, text, choice. In an element's own tab the Studio lists them under the tabs, and the moments any of them has a keyframe at are its keyframes A, B, C, each a press away there and on the play bar; a value set at one sets that keyframe (`set_param`). The agent and a person edit the same keyframes, and each sees the other's changes.
 _Avoid_: uniform, variable
+
+**Held value**:
+A value a person is still moving (a slider or number dragged, a colour dragged, a keyframe slid along the play bar, a field typed in): shown at once in its row and on the stage, never written; it is written once, as one change, when the hand lets go ([decision](docs/decisions/studio.md#held-values)).
+_Avoid_: live edit, autosave
 
 **Token**:
 A named design value (a colour, a corner, a spring, a type size) that elements use instead of a raw value.
@@ -265,6 +297,14 @@ _Avoid_: lint (for the whole), validate, test
 **Library**:
 Where a project keeps its feedback, examples, templates, references and rules.
 _Avoid_: database, store
+
+**Inbox** (收件箱):
+The feedback with something one reader has not read yet: what others said, replied, reopened or accepted since that reader last looked. Each reader keeps their own (a person by their account, an agent by its chat or program), and reading marks it read for that reader alone (`inbox`, `mark_read`, `ops/inbox.ts`).
+_Avoid_: notifications, outbox, unread messages (for the whole)
+
+**Whose move** (`awaiting`):
+The side, person or agent, that did not write the last reply on a piece of feedback; none once it is closed. A fix an agent says it made is the person's move.
+_Avoid_: assignee, owner, turn (a chat's)
 
 ### Working on a project
 

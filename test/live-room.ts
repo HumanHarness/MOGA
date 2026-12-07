@@ -1,0 +1,165 @@
+// Live sync's room in memory for tests: a RoomCore (hub/room.ts) behind sockets that deliver in order, as a WebSocket
+// does, and a few helpers to make a project folder, write it as an operation does and compare copies.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { LiveSync, type Socket } from '../ops/live-sync.ts';
+import { joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
+import type { Applied, Files } from '../core/sync-patch.ts';
+export const tick = () => new Promise((r) => setTimeout(r, 5));
+export async function settle() {
+  for (let i = 0; i < 20; i++) await tick();
+}
+
+/** A room in memory; org: the project is that organization's, and a token `person:<id>` is one of its members. */
+export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
+  let saved = {
+    rev: 0,
+    owner: null as string | null,
+    files: {} as Files,
+    seen: {} as Record<string, Seen>,
+  };
+  let log: Applied[] = [];
+  /** Every change the room applied. */
+  const all: Applied[] = [];
+  const store: RoomStore = {
+    load: async () => structuredClone(saved),
+    save: async (rev, o, files, applied, seen) => {
+      saved = {
+        rev,
+        owner: o,
+        files: { ...saved.files, ...files },
+        seen: { ...saved.seen, ...(seen ? { [seen[0]]: seen[1] } : {}) },
+      };
+      for (const [k, v] of Object.entries(files)) if (v === undefined) delete saved.files[k];
+      if (applied) log = [...log, structuredClone(applied)].slice(-keep);
+      if (applied) all.push(structuredClone(applied));
+    },
+    ...(org ? { ownerOf: async () => org } : {}),
+    since: async (rev) => {
+      const out = log.filter((a) => a.rev > rev);
+      return out[0]?.rev === rev + 1 ? out : null;
+    },
+  };
+  let core = new RoomCore(store);
+  /** What the room said to copies on hello, in order (state or catchup). */
+  const joins: string[] = [];
+  const sockets = new Map<string, { s: Socket; joined: boolean; up: boolean; device?: string; keys?: boolean }>();
+  let chain = Promise.resolve();
+  let n = 0;
+  return {
+    get core() {
+      return core;
+    },
+    joins,
+    applied: all,
+    /** The Durable Object starts again: a new room from what it kept. */
+    restart() {
+      core = new RoomCore(store);
+    },
+    /** Cuts every socket, as a network drop does. */
+    drop() {
+      for (const x of sockets.values()) {
+        x.up = false;
+        x.s.onclose?.();
+      }
+      sockets.clear();
+    },
+    /** old: the copy on this socket is from before keyframes were said per prop (its hello leaves out keys). */
+    connect(token: string | undefined, old = false): Socket {
+      const id = `c${++n}`;
+      let name = id;
+      const s: Socket = {
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        close: () => {
+          if (!sockets.has(id)) return;
+          sockets.delete(id);
+          setTimeout(() => s.onclose?.(), 0);
+        },
+        send: (text) => {
+          const m = JSON.parse(text) as ToRoom;
+          if (old && m.t === 'hello') delete m.keys;
+          chain = chain.then(async () => {
+            if (!sockets.get(id)?.up) return;
+            const person = token?.startsWith('person:') ? token.slice(7) : null;
+            const outsider = token?.startsWith('outsider:') ? token.slice(9) : null;
+            const who =
+              m.t === 'hello' || sockets.get(id)!.joined
+                ? token === 'good'
+                  ? { id: owner, admin: false }
+                  : person && org
+                    ? {
+                        id: person,
+                        admin: false,
+                        orgs: { [org]: 'member' as const },
+                      }
+                    : person || outsider
+                      ? { id: (person ?? outsider)!, admin: false }
+                      : null
+                : null;
+            if (m.t === 'hello') sockets.get(id)!.device = m.device?.id;
+            // a copy from before (old: its hello leaves out keys) hears what it can apply, as Room sends it
+            if (m.t === 'hello') sockets.get(id)!.keys = m.keys === true && !old;
+            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d));
+            if (m.t === 'hello') name = joinedAs(out) ?? id;
+            if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
+            if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
+            for (const { to, msg, legacy } of out) {
+              const targets = to === 'all' ? [...sockets.values()].filter((x) => x.joined) : [sockets.get(id)!];
+              for (const t of targets) {
+                let say = t.keys || !legacy ? msg : legacy;
+                // a room from before, to a copy from before: it never said keys
+                if (!t.keys && (say.t === 'state' || say.t === 'catchup')) say = { ...say, keys: undefined };
+                deliver(t.s, say);
+              }
+            }
+          });
+        },
+      };
+      sockets.set(id, { s, joined: false, up: true });
+      setTimeout(() => s.onopen?.(), 0);
+      return s;
+    },
+  };
+}
+export const deliver = (s: Socket, msg: FromRoom) => setTimeout(() => s.onmessage?.({ data: JSON.stringify(msg) }), 0);
+
+export function project(files: Record<string, unknown>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sync-'));
+  for (const [f, v] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
+  }
+  return dir;
+}
+/** Writes a file as an operation would, and tells the copy, as the web version's file system does. */
+export function write(sync: LiveSync, f: string, v: unknown) {
+  const p = path.join(sync.dir, f);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
+  sync.noteWrite(p);
+}
+
+// a small seeded random
+export function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+}
+export const F = 'compositions/main.json';
+export function snapshot(dir: string) {
+  const out: Record<string, unknown> = {};
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      const rel = path.relative(dir, p);
+      if (rel.startsWith('.moga') || rel.startsWith('history') || rel.startsWith('.')) continue;
+      if (e.isDirectory()) walk(p);
+      else out[rel] = fs.readFileSync(p, 'utf8');
+    }
+  };
+  walk(dir);
+  return out;
+}

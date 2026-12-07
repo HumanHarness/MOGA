@@ -3,6 +3,7 @@
 // kept: each with the value the person rejected and the one they accepted. An agent's change that sets a kept value
 // back to the rejected one is refused (guard), so iterating only moves forward unless the person asks to go back.
 import type { Doc, Note, NoteReply } from '../core/types.ts';
+import { whoWords } from './inbox.ts';
 import * as history from './history.ts';
 import { fieldDiff } from './history.ts';
 import type { Project } from './project.ts';
@@ -78,9 +79,15 @@ export function trail(p: Project, composition: string) {
   };
   return {
     composition,
-    notes: notes.map((n) => ({
+    notes: notes.map(({ by, ...n }) => ({
       ...n,
-      thread: (n.thread || []).map((r) => (r.commit ? { ...r, change: change(r.commit) } : r)),
+      ...(by ? { by: whoWords(by) } : {}),
+      // who wrote each reply in a few words; its id is for live sync, not for the agent
+      thread: (n.thread || []).map(({ id: _id, by: w, ...r }) => ({
+        ...r,
+        ...(w ? { by: whoWords(w) } : {}),
+        ...(r.commit ? { change: change(r.commit) } : {}),
+      })),
     })),
     kept: regressions(doc, notes).length ? 'BROKEN: a kept value is back to a rejected one' : 'all kept values hold',
   };

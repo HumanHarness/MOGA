@@ -4,7 +4,7 @@
 // public item list, downloads each such file (GET …/file), measures it with ffmpeg and sends what it made as MOGA.
 //
 //   node scripts/hub-media-backfill.ts            lists what it would fill in (nothing changes on the Hub)
-//   node scripts/hub-media-backfill.ts --apply    measures and sends (MOGA_HUB_TOKEN: the Hub's admin token)
+//   node scripts/hub-media-backfill.ts --apply    measures and sends as MOGA (a person who runs the Hub signed in)
 //
 // MOGA_HUB_URL picks another Hub (`pnpm hub:local`). Run it again any time: an item measured and previewed is left as it is.
 import fs from 'node:fs';
@@ -41,7 +41,8 @@ export function missing(i: BackfillItem): string[] {
 
 if (import.meta.main) {
   const apply = process.argv.includes('--apply');
-  const hub = await import('../ops/hub.ts');
+  const hub = { ...(await import('../ops/hub.ts')), ...(await import('../ops/hub-covers.ts')) };
+  if (apply) hub.actAsMoga();
   const base = hub.hubUrl();
   const all: BackfillItem[] = [];
   for (let offset = 0; offset < 10000; offset += 100) {

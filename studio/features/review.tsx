@@ -1,21 +1,19 @@
 // Reviewing what an agent did, element by element, as a code review keeps or takes back each hunk. Under each reply
-// that changed the project, a card lists the elements it touched (a layer, a scene, an asset…) with what it did to
-// each; a person keeps one (接受), takes it back alone (回滚: everything else the reply did stays), or takes it back
-// and says why (退回并说明): the reason becomes a bad note on the element and goes to the agent, which tries again.
-// Pressing an element opens it before and after in the preview (features/compare.tsx). Nothing here edits: the agent
-// edits, a person judges.
+// that changed the project, one line opens its change in compare mode (features/compare.tsx), which lists the
+// reply's edits one by one (compare-edits.tsx) and the elements they touched; a person keeps one (接受), takes it back
+// alone (回滚: everything else the reply did stays), or takes it back and says why (退回并说明): the reason becomes a bad
+// note on the element and goes to the agent, which tries again. Nothing here edits: the agent edits, a person judges.
 import { iconOfComposition } from '../ui/labels';
 import { compositionIcon } from './labels';
-import { computed, effect, signal, Storage, Text, View } from 'nsh';
+import { computed, effect, Storage, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button, IconButton, SplitButton } from '../ui/button';
+import { IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { Icon, type IconName, type Tone } from '../ui/icon';
-import { ListCard, ListRow } from '../ui/list';
-import { BasisRow } from './basis';
-import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
+import { Icon, type IconName } from '../ui/icon';
+import { op, type Batch, type Changes, type FeedbackLink, type Message, type Turn, type Unit } from '../api';
 import {
-  closeTab,
+  active,
+  activeTab,
   composition as current,
   launching,
   loadVersions,
@@ -30,8 +28,8 @@ import {
   versions,
 } from '../store';
 import { noteFocused, seek } from './feedback';
-import { moveTab } from './tabs';
 import { isOpen, openSide, PREVIEW } from '../panels';
+import { phone } from './phone-mode';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
@@ -96,7 +94,7 @@ export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neu
 /** An element still waiting for a look: no one kept it or took it back. */
 export const pending = (u: Unit) => !u.decision && u.now === 'after';
 
-// ---- the compare tab: a change before and after, on the composition (or asset) an element is in
+// ---- compare mode: a change before and after, on the composition (or asset) an element is in
 export type CompareTarget = {
   from: string;
   to: string;
@@ -106,10 +104,16 @@ export type CompareTarget = {
   asset?: string;
   /** Opened from a reply's frames in the chat: they are drawn there, and 反馈与历史 does not come up. */
   chat?: boolean;
+  /** The tab in front's own composition or element as it is now against version `from` (history-popover's diff): it
+   * stays on the tab in front, a layer's tab too. With `element`, that element is looked at once the change has loaded. */
+  against?: boolean;
+  element?: string;
+  /** The turn it is a step of: its edits are listed in the tab column, one opened at a time (compare-edits.tsx). */
+  turn?: Turn;
 };
-/** The element the compare tab looks at (solo it, or see it in the whole frame). */
+/** The element compare mode looks at (solo it, or see it in the whole frame). */
 export const focused = scoped<string | null>(null);
-/** The compare tab looks at the whole step while no element is pressed in its list: every element it changed at once,
+/** Compare mode looks at the whole step while no element is pressed in its list: every element it changed at once,
  * the before side the whole old version (unchanged parts too, at its own length) and the after side the whole new one.
  * An element pressed, it looks at that one; pressed again, back to the whole. */
 export const whole = scopedComputed(() => !focused());
@@ -184,22 +188,22 @@ export function openCompare(c: CompareTarget) {
   const composition = c.composition ?? u?.composition ?? (current() || undefined);
   const asset = c.asset ?? u?.asset;
   const on = composition ?? asset ?? '';
-  const name = `${c.from}..${c.to}:${on}`;
-  // one compare tab at most, as an editor's preview tab: another change opens in its place (where it is, in front)
-  const was = tabs().findIndex((x) => x.kind === 'compare' && x.name !== name);
-  // opened again from elsewhere (a reply's frames in the chat, or 反馈与历史): drawn where it was opened from
-  tabs.set(tabs().map((x) => (x.kind === 'compare' && x.name === name && x.compare ? { ...x, compare: { ...x.compare, chat: c.chat } } : x)));
-  openTab({ kind: 'compare', name, compare: { from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat } });
-  if (was >= 0) {
-    closeTab(was);
-    moveTab(
-      tabs().findIndex((x) => x.kind === 'compare' && x.name === name),
-      was,
-    );
+  const view = { from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat, turn: c.turn, against: c.against };
+  // compare is a mode of the tab that shows what changed: the tab in front when it shows it (or for `against`, whatever
+  // it is: a layer's tab too), else that composition's or asset's own tab, opened or brought to the front
+  const t = activeTab();
+  const fits = c.against || (t && (composition ? t.kind === 'composition' && t.name === composition : t.kind === 'asset' && t.name === asset));
+  if (!fits) {
+    if (!on) return;
+    openTab(composition ? { kind: 'composition', name: composition } : { kind: 'asset', name: asset! });
   }
-  // how the two are looked at, and the verdicts, are in the 反馈与历史 panel: it comes up beside the preview, after
-  // this (openCompare can run in an effect, and the panel's first render must not be read untracked or in that effect)
-  if (!c.chat) queueMicrotask(bind(() => openSide('history')));
+  // one compare at a time: any other tab in compare mode goes back to itself
+  const i = active();
+  tabs.set(tabs().map((x, k) => (k === i ? { ...x, compare: view } : x.compare ? { ...x, compare: undefined } : x)));
+  // the compare is drawn in the preview: it comes up if it is not on screen (a phone's history section draws it
+  // itself), after this (openCompare can run in an effect, and the panel's first render must not be read untracked or
+  // in that effect)
+  if (!c.chat) queueMicrotask(bind(() => openSide(phone() ? 'history' : PREVIEW)));
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
   focused.set(u?.id ?? null);
   if (u?.at !== undefined) land(u);
@@ -211,7 +215,9 @@ export function openCompare(c: CompareTarget) {
   void load.then((all) =>
     w.run(() => {
       if (!whole() || focused()) return;
-      const landed = (all?.units ?? []).filter((x) => !composition || x.composition === composition);
+      const landed = (all?.units ?? []).filter(
+        (x) => (!composition || x.composition === composition) && (!c.element || x.layer === c.element || x.scene === c.element),
+      );
       // a step that changed one element is that element: looked at (and tuned) straight away
       if (landed.length === 1 && landed[0]!.at !== undefined) {
         focused.set(landed[0]!.id);
@@ -224,7 +230,7 @@ export function openCompare(c: CompareTarget) {
 }
 
 // ---- what agents changed that no one has looked at yet, batch by batch (a reply here, or an agent outside over MCP or
-// the CLI), newest first: the stack over the preview, and the queue the compare tab walks through
+// the CLI), newest first: the stack over the preview, and the queue compare mode walks through
 export const batches = scoped<Batch[]>([]);
 /** The first answer about what waits has come (until then, an empty list says nothing). */
 export const pendingLoaded = scoped(false);
@@ -321,11 +327,15 @@ export function ForFeedback(props: { u: Unit; from: string; to: string }) {
     </>
   );
 }
-export async function rollback(from: string, to: string, units: Unit[]) {
+/** Takes elements of a change back (each field it touched to its value before it, as a version of its own). A field a
+ * later edit changed again is left as it is, unless `force`; the notice says how many were. */
+export async function rollback(from: string, to: string, units: Unit[], o: { force?: boolean } = {}) {
   const w = here();
-  await op('review_change', { from, to, units: units.map((u) => u.id), decision: 'rollback' });
+  const r = await op<{ conflicts?: unknown[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'rollback', force: !!o.force });
   await w.run(() => after(from, to));
-  w.run(() => tell(tr('review.toast_rolled_back', { names: units.map(unitName).join(tr('common.list_sep')) })));
+  const names = units.map(unitName).join(tr('common.list_sep'));
+  const kept = r.conflicts?.length ?? 0;
+  w.run(() => tell(kept ? tr('review.toast_rolled_back_kept', { names, n: kept }) : tr('review.toast_rolled_back', { names })));
 }
 
 // ---- every change of the agent's is kept by itself (it still shows, and can still be taken back): agents outside too,
@@ -377,47 +387,6 @@ export function Verdict(props: { from: string; to: string; u: Unit }) {
   );
 }
 
-/** An element's badge: what happened to it, in the colour of that (added good, removed bad, changed neutral). */
-function badgeOf(u: Unit): { box: string; ink: Tone } {
-  if (u.status === 'added') return { box: 'bg-good', ink: 'good-foreground' };
-  if (u.status === 'removed') return { box: 'bg-bad', ink: 'bad-foreground' };
-  return { box: 'bg-secondary-container', ink: 'on-secondary-container' };
-}
-/** Under an element: where it stands (kept, taken back), then the feedback its change was made for. */
-function UnitChips(props: { u: Unit; from: string; to: string }) {
-  const state = () => unitState(props.u);
-  return (
-    <If when={state() || props.u.feedback?.length}>
-      <View class="flex-row flex-wrap items-center gap-(--space-2)" testID={`unit-chips-${props.u.id}`}>
-        {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        <ForFeedback u={props.u} from={props.from} to={props.to} />
-      </View>
-    </If>
-  );
-}
-
-/** One element of a reply's change, a row of the list card: press it to see it before and after. */
-function Row(props: { from: string; to: string; u: Unit; title: string; index: number; count: number }) {
-  const u = props.u;
-  return (
-    <ListRow
-      index={props.index}
-      count={props.count}
-      icon={unitIcon(u)}
-      badge={badgeOf(u)}
-      headline={unitName(u)}
-      supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
-      chips={<UnitChips u={u} from={props.from} to={props.to} />}
-      trailing={<Verdict from={props.from} to={props.to} u={u} />}
-      onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u })}
-      dim={!pending(u)}
-      label={tr('review.compare_unit', { name: unitName(u) })}
-      testID={`unit-${u.id}`}
-      pressID={`compare-${u.id}`}
-    />
-  );
-}
-
 /** The last change a reply made: its id, or null when it changed nothing. */
 export const lastOf = (m: Message) => versions().find((c) => c.author.by?.message === m.id)?.id ?? null;
 /** The elements a reply's change touched, once its change list (TurnChanges) has loaded them; none before. */
@@ -426,12 +395,13 @@ export function unitsOf(m: Message): Unit[] {
   return m.checkpoint && to ? (changes()[keyOf(m.checkpoint, to)]?.units ?? []) : [];
 }
 
-/** Under a reply that changed the project: each element it touched, to keep or take back on its own. `compare` opens
- * the whole change somewhere else than the compare tab (the reply's own frames in the chat). */
+/** Under a reply that changed the project: one line, how many elements it changed, that opens the turn in the compare
+ * tab, where its edits are listed one by one in the tab column (compare-edits.tsx) and each element is kept or taken
+ * back. Its changes are kept as soon as they are known (agents' edits are kept by themselves). `compare` opens the
+ * whole change somewhere else than the preview (the reply's own frames in the chat). */
 export function TurnChanges(props: { m: Message; compare?: () => void }) {
   const m = props.m;
   const to = computed(() => lastOf(m));
-  const open = signal(true);
   effect(() => {
     const t = to();
     if (m.checkpoint && t && !changes()[keyOf(m.checkpoint, t)]) void loadChanges(m.checkpoint, t);
@@ -449,52 +419,35 @@ export function TurnChanges(props: { m: Message; compare?: () => void }) {
   });
   const title = `${
     m.text
+      .replace(/<[^>]*>/g, '')
       .replace(/[（(][^）)]*[）)]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 16) || tr('review.agent_changes')
   }${m.text.length > 16 ? '…' : ''}`;
+  const open = () => {
+    const turn: Turn = { from: m.checkpoint!, to: to()!, title };
+    if (props.compare) props.compare();
+    else openCompare({ ...turn, turn });
+  };
   return (
     <If when={units().length}>
-      <View class="w-full gap-(--space-2)" testID={`turn-changes-${m.id}`}>
-        <View class="flex-row items-center gap-(--space-2)">
-          <Press
-            onPress={() => open.set(!open())}
-            accessibilityLabel={open() ? tr('review.collapse') : tr('review.expand')}
-            class="min-w-0 flex-1 flex-row items-center gap-(--space-2) py-(--space-1)"
-          >
-            <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-              {tr('review.n_changed', { n: units().length })}
-            </Text>
-            <Text class="min-w-0 flex-1 truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-              {waiting().length ? tr('review.n_waiting', { n: waiting().length }) : tr('review.all_seen')}
-            </Text>
-          </Press>
-          <Button
-            label={tr('review.compare')}
-            icon="git-compare"
-            variant="text"
-            size="sm"
-            onPress={() => (props.compare ? props.compare() : openCompare({ from: m.checkpoint!, to: to()!, title, unit: units()[0] }))}
-            testID={`compare-turn-${m.id}`}
-          />
+      <Press
+        onPress={open}
+        accessibilityLabel={tr('review.compare')}
+        class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-1) pr-(--space-3) hover:bg-surface-container"
+        testID={`turn-changes-${m.id}`}
+      >
+        <View class="w-(--space-5) items-center justify-center">
+          <Icon name="git-compare" size={16} tone="primary" />
         </View>
-        <If when={open()}>
-          <ListCard testID={`turn-units-${m.id}`}>
-            {units().map((u, k) => (
-              <Row from={m.checkpoint!} to={to()!} u={u} title={title} index={k} count={units().length} />
-            ))}
-          </ListCard>
-        </If>
-        <BasisRow
-          basis={c()?.basis ?? []}
-          units={units()}
-          nameOf={unitName}
-          compare={(from, upto, t) => openCompare({ from, to: upto, title: t })}
-          testID={`turn-basis-${m.id}`}
-        />
-      </View>
+        <Text
+          class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary"
+          testID={`compare-turn-${m.id}`}
+        >
+          {tr('review.n_changed', { n: units().length })}
+        </Text>
+      </Press>
     </If>
   );
 }

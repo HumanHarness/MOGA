@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
 import type { Env } from '../hub/worker.ts';
-import { RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
+import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
 import { LiveSync, type MediaMover, type Socket } from '../ops/live-sync.ts';
@@ -59,6 +59,7 @@ function memoryRoom() {
   let n = 0;
   return (): Socket => {
     const id = `c${++n}`;
+    let name = id;
     const s: Socket = {
       onopen: null,
       onmessage: null,
@@ -68,7 +69,8 @@ function memoryRoom() {
       send: (text) => {
         const m = JSON.parse(text) as ToRoom;
         chain = chain.then(async () => {
-          const out = await core.receive(id, { id: 'user_ana', admin: false }, m);
+          const out = await core.receive(m.t === 'hello' ? id : name, { id: 'user_ana', admin: false }, m);
+          if (m.t === 'hello') name = joinedAs(out) ?? id;
           if (m.t === 'hello') joined.add(s);
           for (const { to, msg } of out)
             for (const x of to === 'all' ? [...joined] : [s]) setTimeout(() => x.onmessage?.({ data: JSON.stringify(msg satisfies FromRoom) }), 0);

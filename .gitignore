@@ -10,6 +10,7 @@ examples/sample-en/golden/
 web/dist/
 web/stage.html
 .wrangler/
+**/.wrangler.*.generated.json
 web/.studio/
 # @moga/footage renders its clips when it packs (scripts/official-package.ts renders); too large for Git
 examples/footage/media/

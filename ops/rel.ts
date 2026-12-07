@@ -3,7 +3,7 @@
 import path from 'node:path';
 
 /** `to` relative to `from`, with `/` between its parts (Windows' `\` turned round). */
-export const relPath = (from: string, to: string, p: path.PlatformPath = path) => p.relative(from, to).split(p.sep).join('/');
+export const relPath = (from: string, to: string, p: typeof path = path) => p.relative(from, to).split(p.sep).join('/');
 
 /** A stored relative path (one written on Windows may have `\`) with `/` between its parts. */
 export const toSlashes = (f: string) => f.replace(/\\/g, '/');

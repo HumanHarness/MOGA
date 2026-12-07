@@ -22,7 +22,7 @@ async function run() {
   await start((s) => progress?.step(s));
   setSource('web');
   ended();
-  // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch)
+  // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch);
   startAnalytics();
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {

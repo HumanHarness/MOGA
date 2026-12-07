@@ -1,16 +1,16 @@
-// What a compare tab's step did to each element of the composition it shows: changed, added or removed, read off the
+// What compare mode's step did to each element of the composition it shows: changed, added or removed, read off the
 // History diff the tab already loaded (review.tsx changes), never a diff of its own. The element list colours its rows
-// by it and the compare tab's outlines draw in the same colour: changed amber, added green, removed red.
+// by it and compare mode's outlines draw in the same colour: changed amber, added green, removed red.
 import type { Unit } from '../api';
 import { activeTab } from '../store';
 import { scoped, scopedComputed } from '../scope';
 import type { Label } from '../ui/labels';
 import { changes } from './review';
 
-/** The tab in front is a compare tab. */
-export const comparing = () => activeTab()?.kind === 'compare';
+/** The tab in front is in compare mode: a change on its composition, or its own element or composition against a version. */
+export const comparing = () => !!activeTab()?.compare;
 // these read straight off the tab, not kept in computeds of their own: one made from activeTab could keep the tab it
-// saw while a compare tab was opening, and show no change (nor its stages) once it was in front
+// saw while compare mode was opening, and show no change (nor its stages) once it was in front
 export const target = () => activeTab()?.compare ?? null;
 export const units = () => {
   const t = target();
@@ -28,7 +28,7 @@ export const DIFF_LOOK: Record<DiffStatus, Label> = { changed: 'amber', added: '
 
 /** The element a unit is about, by the id the element list and the stage know it by: a layer, or a nested composition. */
 const elementOf = (u: Unit) => (u.kind === 'layer' ? u.layer : u.kind === 'scene' ? u.scene : undefined);
-/** The step's unit for each element of the composition shown, by id; empty outside a compare tab. */
+/** The step's unit for each element of the composition shown, by id; empty outside compare mode. */
 export const diffUnits = scopedComputed(() => {
   const out = new Map<string, Unit>();
   if (!comparing()) return out;
@@ -50,5 +50,5 @@ export const diffStatus = scopedComputed(() => new Map([...diffUnits()].map(([id
 /** The step's removed elements, in the order the diff lists them: the after side lacks them, so the list adds them. */
 export const removedElements = scopedComputed(() => [...diffStatus()].flatMap(([id, s]) => (s === 'removed' ? [id] : [])));
 
-/** The element list's row the pointer rests on in a compare tab: its outline on the frame stands out. */
+/** The element list's row the pointer rests on in compare mode: its outline on the frame stands out. */
 export const diffHovered = scoped<string | null>(null);

@@ -92,15 +92,27 @@ function newId(t: Table, f: string): string {
   for (let k = 2; ; k++) if (!t[`${stem}-${k}`]) return `${stem}-${k}`;
 }
 
+// each table's ids by path, made once per table read: the library asks for the id of every file it lists
+const byPath = new WeakMap<Table, Map<string, string>>();
+function idAt(t: Table, r: string): string | undefined {
+  let m = byPath.get(t);
+  if (!m) {
+    m = new Map();
+    for (const [id, e] of Object.entries(t)) if (!m.has(e.path)) m.set(e.path, id);
+    byPath.set(t, m);
+  }
+  return m.get(r);
+}
+
 /** The id of the file at p (media/x.webp, /media/x.webp or an absolute path), given one if it has none; undefined
  * when there is no such file. */
 export function idOf(dir: string, p: string): string | undefined {
   const r = rel(dir, p);
-  const t = { ...mediaTable(dir) };
-  const had = Object.entries(t).find(([, e]) => e.path === r);
-  if (had) return had[0];
+  const had = idAt(mediaTable(dir), r);
+  if (had) return had;
   const f = abs(dir, r);
   if (!fs.statSync(f, { throwIfNoEntry: false })?.isFile()) return undefined;
+  const t = { ...mediaTable(dir) };
   const id = newId(t, r);
   t[id] = { path: r, ...fingerprint(f) };
   save(dir, t);

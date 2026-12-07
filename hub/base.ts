@@ -27,10 +27,15 @@ export type Env = {
   /** reads of content-addressed bytes (a chunk, a package blob), limited apart: opening one project fetches a chunk
    * per file, more than RATE allows a minute */
   READS?: Limiter;
-  /** MOGA's own key: publishes as "moga" and may act on any package */
+  /** MOGA's own key, the break-glass entry: publishes as "moga" and may act on any package. Day to day a person who runs
+   * the Hub signs in and acts as MOGA per request (x-moga-as: moga, who.ts); this one is kept for when that cannot. */
   HUB_ADMIN_TOKEN?: string;
   /** WorkOS's API key: organizations, their members and invitations (orgs.ts); without it there are none */
   WORKOS_API_KEY?: string;
+  /** the WorkOS organization whose org-moga-admin role runs the Hub (workos.ts) */
+  HUB_ADMIN_ORG?: string;
+  /** the signing secret of the Hub's WorkOS webhook (POST /v1/workos/events) */
+  WORKOS_WEBHOOK_SECRET?: string;
   /** the WorkOS client (AuthKit) people sign in with */
   WORKOS_CLIENT_ID?: string;
   /** WorkOS's API (tests point it at a stand-in) */
@@ -45,13 +50,40 @@ export type Env = {
   SPACES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
   /** each package's tally of downloads and module loads, written to D1 once a minute (tally.ts) */
   TALLIES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  /** Waffo Pancake Test Mode billing (billing.ts): enabled only when WAFFO_TEST_MODE is "1" or "true". */
+  WAFFO_TEST_MODE?: string;
+  /** Waffo Pancake API base URL (default https://api.waffo.ai; tests point it at a stand-in). */
+  WAFFO_TEST_API?: string;
+  /** Waffo Test Mode merchant id (MER_…). */
+  WAFFO_TEST_MERCHANT_ID?: string;
+  /** Waffo Test Mode API Key private key PEM (RSA-SHA256). */
+  WAFFO_TEST_PRIVATE_KEY?: string;
+  /** Waffo Test Mode store id (STO_…) that owns the six test subscription products. */
+  WAFFO_TEST_STORE_ID?: string;
+  /** Waffo Test Mode webhook verification public key PEM (RSA-SHA256). */
+  WAFFO_TEST_WEBHOOK_PUBLIC_KEY?: string;
+  /** JSON object mapping plus_monthly, plus_yearly, pro_monthly, pro_yearly, studio_monthly, studio_yearly to PROD_… ids. */
+  WAFFO_TEST_PRODUCTS?: string;
+  WAFFO_TEST_PRODUCT_PLUS_MONTHLY?: string;
+  WAFFO_TEST_PRODUCT_PLUS_YEARLY?: string;
+  WAFFO_TEST_PRODUCT_PRO_MONTHLY?: string;
+  WAFFO_TEST_PRODUCT_PRO_YEARLY?: string;
+  WAFFO_TEST_PRODUCT_STUDIO_MONTHLY?: string;
+  WAFFO_TEST_PRODUCT_STUDIO_YEARLY?: string;
+  /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
+  WAFFO_TEST_ALLOW_USERS?: string;
+  /** Deployment environment marker ('uat' on moga-hub-uat; unset in production). */
+  MOGA_ENV?: string;
+  /** Commit SHA deployed to this Worker (set by UAT deploy workflow). */
+  MOGA_DEPLOY_SHA?: string;
 };
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 
 export const cors = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, content-type, x-moga-project, range, if-range, x-moga-placeholders, x-moga-placeholder',
-  'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'access-control-allow-headers':
+    'authorization, content-type, x-moga-as, x-moga-project, x-moga-space, x-moga-visibility, x-moga-request, range, if-range, x-moga-placeholders, x-moga-placeholder',
+  'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag, retry-after',
 };
 export const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
@@ -64,9 +96,12 @@ export const hexBytes = async (b: Uint8Array) =>
 export const hex = (s: string) => hexBytes(new TextEncoder().encode(s));
 
 export type Role = 'owner' | 'admin' | 'member';
-/** Who is asking: their id, whether they are MOGA itself, and the organizations they belong to with their role in each
- * (who.ts says who). */
-export type Who = { id: string; admin: boolean; orgs?: Record<string, Role> };
+/** Who is asking: their id, whether they are MOGA itself, the organizations they belong to with their role in each,
+ * and whether they are a person who runs the Hub (staff: org-moga-admin in WorkOS) (who.ts says who). A staff member
+ * acting as MOGA is MOGA (id 'moga', admin) with `by` their own id, which the audit trail keeps (audit.ts). */
+export type Who = { id: string; admin: boolean; orgs?: Record<string, Role>; staff?: boolean; by?: string };
+/** Whether `who` may run the Hub: MOGA itself, or a person with the org-moga-admin role in MOGA's WorkOS organization (workos.ts). */
+export const governs = (who: Who | null | undefined) => !!who && (who.admin || !!who.staff);
 
 export const MAX_COVER = 2 * 1024 * 1024;
 /** The picture's type from its first bytes: PNG, JPEG or WebP, or '' for anything else. */

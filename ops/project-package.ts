@@ -22,6 +22,7 @@ import {
   NAME,
   PREVIEWS,
   projectPathKept,
+  portableConfigOf,
   readAny,
   VERSION,
   zipPackage,
@@ -68,12 +69,7 @@ function whyLeftOut(rel: string, used: Set<string>): string | null {
 
 /** moga.json as a package carries it: without the paths of this computer (linked codebases, references outside it). */
 function portableConfig(dir: string): Uint8Array {
-  const c = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
-  delete c.codebases;
-  if (Array.isArray(c.references)) {
-    c.references = (c.references as string[]).filter((r) => !path.isAbsolute(r));
-    if (!(c.references as string[]).length) delete c.references;
-  }
+  const c = portableConfigOf(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>);
   return new TextEncoder().encode(JSON.stringify(c, null, 2) + '\n');
 }
 

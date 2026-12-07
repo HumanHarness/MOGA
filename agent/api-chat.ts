@@ -4,7 +4,7 @@
 import type { Image, ToolCall, Tools, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
 import { LOAD, REPLY, RUN, toolset } from './toolset.ts';
-import { compactResult } from './results.ts';
+import { citeMade, compactResult } from './results.ts';
 import { HANDOUTS } from './orchestrate.ts';
 import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { clearLimit, LimitError, noteLimit, readLimit } from './limits.ts';
@@ -217,13 +217,13 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         }
         // the reply said with the call: not part of the operation's input
         const said = rec(input)[REPLY];
-        if (typeof said === 'string' && said.trim()) replied.push(said.trim());
         if (rec(input)[REPLY] !== undefined) delete rec(input)[REPLY];
         let name = String(tc.function.name);
         if (name === LOAD) {
           final = false;
           const names = Array.isArray(rec(input).names) ? (rec(input).names as unknown[]).map(String) : [];
           messages.push({ role: 'tool', tool_call_id: tc.id, content: set.load(names) || '(no names)' });
+          if (typeof said === 'string' && said.trim()) replied.push(said.trim());
           continue;
         }
         // an operation that is not one of the functions: run names it (a model that calls it directly gets it run too)
@@ -243,6 +243,8 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (r.ok && touch(touched, name, input)) edited = true;
         on({ kind: 'tool', call });
         messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });
+        // said before the call made its version: the version it cites as "this" is the one it answered with
+        if (typeof said === 'string' && said.trim()) replied.push(citeMade(said.trim(), r.ok ? r.text : ''));
         if (r.images?.length) seen.push(...r.images);
       }
       if (seen.length) final = false;
