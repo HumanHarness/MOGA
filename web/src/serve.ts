@@ -15,6 +15,8 @@ import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
+import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../../ops/presence.ts';
+import { presenceHost } from '../../ops/presence-agent.ts';
 import { heard, liveBring } from '../../ops/live-sync.ts';
 import type { registry as Registry } from '../../ops/registry.ts';
 
@@ -144,6 +146,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       }
       return;
     }
+    if (isPresenceFile(f)) return readFiles(o.projectDir);
     if (f.startsWith('out') || !(f.endsWith('.json') || f.startsWith('components/'))) return;
     pending.add(f);
     clearTimeout(timer);
@@ -154,6 +157,10 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
   });
 
   // and how this project's downloads are going (hub_import), as the desktop server sends them
+  presenceHost();
+  presenceEvents.on('presence', (dir: string, presence: Participant[]) => {
+    if (dir === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ presence })}\n\n`));
+  });
   downloadEvents.on('download', (download: Download) => {
     if (download.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ download })}\n\n`));
   });
@@ -242,6 +249,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
     if (u.pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write('retry: 1000\n\n');
+      res.write(`data: ${JSON.stringify({ presence: participants(o.projectDir) })}\n\n`);
       live.add(res);
       return;
     }

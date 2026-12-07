@@ -18,6 +18,8 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
+import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
+import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard } from '../ops/live-sync.ts';
 
@@ -91,6 +93,8 @@ function sendStudio(res: ServerResponse, dir: string) {
 }
 
 export function createHandler(project: Project, { registry, ctx }: { registry?: typeof Registry; ctx?: Context } = {}): RequestListener {
+  // this process serves the Studio: it holds who is on the project; agents in other processes write to it
+  presenceHost();
   const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
     const u = new URL(req.url || '/', 'http://x');
@@ -124,6 +128,8 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
             }
             return;
           }
+          // an agent in another process said where it is (ops/presence.ts)
+          if (f && isPresenceFile(f)) return readFiles(project.dir);
           // a project component's code is drawn too (components/<tag>/component.js)
           if (!f || f.startsWith('out') || !(f.endsWith('.json') || /^components[\\/]/.test(f))) return;
           pending.add(f);
@@ -145,6 +151,12 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
         downloadEvents.on('download', onDownload);
+        // and who is on the project (ops/presence.ts): the whole list, whenever it changes, and once now
+        const onPresence = (dir: string, presence: Participant[]) => {
+          if (dir === mine) res.write(`data: ${JSON.stringify({ presence })}\n\n`);
+        };
+        presenceEvents.on('presence', onPresence);
+        res.write(`data: ${JSON.stringify({ presence: participants(mine) })}\n\n`);
         // and live sync's: a chat whose reply another device is making, a media file on its way (no write seen here)
         const onHeard = (dir: string, file: string) => {
           if (dir === mine) res.write(`data: ${JSON.stringify({ file })}\n\n`);
@@ -156,6 +168,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
+          presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
           res.end();
         };
