@@ -341,15 +341,13 @@ function overs(v: unknown): Over[] | undefined {
       Array.isArray(o.path) &&
       o.path.every((s: unknown) => typeof s === 'string'),
   );
-  return ok
-    .slice(0, 500)
-    .map((o) => ({
-      file: o.file,
-      path: o.path,
-      ...(o.device && typeof o.device.id === 'string' && typeof o.device.name === 'string'
-        ? { device: { id: o.device.id, name: o.device.name.slice(0, 80) } }
-        : {}),
-    }));
+  return ok.slice(0, 500).map((o) => ({
+    file: o.file,
+    path: o.path,
+    ...(o.device && typeof o.device.id === 'string' && typeof o.device.name === 'string'
+      ? { device: { id: o.device.id, name: o.device.name.slice(0, 80) } }
+      : {}),
+  }));
 }
 
 /** A public link's viewer on a socket: its token, the parts its link shows, when it was last checked (ms). */
