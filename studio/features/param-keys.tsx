@@ -22,9 +22,9 @@ import { inContent } from '../ui/zoom';
 import { seek } from './feedback';
 import { addGhost, closeValue, focusMoved, focusedKey, ghost, pressKey } from './key-edit';
 import { KeyPopover } from './key-popover';
-import { tune, untune } from './preview-stage';
+import { cancelStop, dropStop, holdStop, type KeyDrag } from './held-keys';
 import { DRAG_PX, keyDrag, type RowKey } from './param-looks';
-import { filtered, frameOf, lookOf, marks, moveStop, params, row, setParamsView, shown as valueOf, snapping, snapTo } from './params';
+import { filtered, frameOf, lookOf, marks, params, row, setParamsView, shown as valueOf, snapping, snapTo } from './params';
 
 /** How near (px) a dragged moment has to come to a keyframe to be caught by it. */
 export const SNAP_PX = 8;
@@ -46,9 +46,18 @@ export function KeyRow(props: { from: number; to: number }) {
   };
   let x0 = 0;
   let moved = false;
+  /** The keyframe held, for the holder: the element's values as its drag started. */
+  let held: KeyDrag | null = null;
+  const keyOf = (d: { name: string; t: number }, p: KeyDrag['p']) => (held ??= { p, name: d.name, t: d.t });
+  /** Where the keyframe is drawn on the row while it is held. */
+  const show = (to: number | null) => {
+    const d = drag();
+    if (d && to !== null) drag.set({ ...d, to });
+  };
   const grab = (k: RowKey) => (e: GestureResponderEvent) => {
     x0 = inContent(e).pageX;
     moved = false;
+    held = null;
     playing.set(false);
     drag.set({ name: k.name, t: k.t, to: k.t });
   };
@@ -59,19 +68,16 @@ export function KeyRow(props: { from: number; to: number }) {
     const dx = inContent(e).pageX - x0;
     // under DRAG_PX it is still a press
     if (!moved && Math.abs(dx) < DRAG_PX) return;
-    if (!moved) closeValue(); // held/write: once, the value left open before this drag is written as the drag starts
+    // the value left open before this drag is written as the drag starts
+    if (!moved) closeValue();
     moved = true;
     const per = span() / Math.max(1, width());
     const raw = d.t + dx * per;
     const caught = snapping() && Math.abs(raw - playhead()) <= SNAP_PX * per ? playhead() : snapTo(raw, SNAP_PX * per, d.t);
     const x = p.params.find((v) => v.name === d.name);
     const ts = x?.stops?.map((s) => p.start + s.t) ?? [];
-    const to = keyDrag(ts, d.t, caught, p.fps, p.start, p.end);
-    drag.set({ ...d, to });
-    playhead.set(to);
-    // the stage shows the keyframe where it is held: its value at the playhead, before anything is written
-    const held = x?.stops?.find((s) => frameOf(p.start + s.t, p.fps) === frameOf(d.t, p.fps));
-    if (x && held) tune(p.element, x.prop, held.v);
+    // the playhead follows the keyframe, and the stage shows its value there, before anything is written
+    holdStop(keyOf(d, p), keyDrag(ts, d.t, caught, p.fps, p.start, p.end), show);
   };
   const release = () => {
     const d = drag();
@@ -81,10 +87,10 @@ export function KeyRow(props: { from: number; to: number }) {
     // a press: with the value picked, picks the keyframe out (or opens its value); else takes the playhead there
     if (!moved) return filtered() ? pressKey(d.name, d.t) : seek(d.t);
     if (frameOf(d.to, p.fps) === frameOf(d.t, p.fps)) {
-      untune();
+      cancelStop(keyOf(d, p), show);
       return seek(d.t);
     }
-    untune(moveStop(d.name, d.t - p.start, d.to - p.start));
+    void dropStop(keyOf(d, p), show);
     seek(d.to);
     if (filtered()) focusMoved(d.name, d.to);
   };
@@ -92,7 +98,8 @@ export function KeyRow(props: { from: number; to: number }) {
     const d = drag();
     drag.set(null);
     if (!d || !moved) return;
-    untune();
+    const p = params();
+    if (p) cancelStop(keyOf(d, p), show);
     seek(d.t);
   };
   const ghostLabel = () => {

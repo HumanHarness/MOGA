@@ -31,7 +31,7 @@ test("a held control's onChange may not write, directly, through the file's func
   );
 });
 
-test('writing as it ends is fine, and so is a read, a parameter that shadows a writer, or a write marked once', () => {
+test('writing as it ends is fine, and so is a read or a parameter that shadows a writer', () => {
   assert.deepEqual(
     check({
       'studio/features/a.tsx': [
@@ -40,8 +40,6 @@ test('writing as it ends is fine, and so is a read, a parameter that shadows a w
         'export const A = () => <Slider onChange={draft} onEnd={set} />;',
         "export const B = () => <Slider onChange={() => op('element_params', {})} />;",
         'const row = (set: (n: number) => void) => <NumberField onChange={(n) => set(n)} />;',
-        'export const C = () => <View onResponderMove={() => { set(1); // held/write: once, what was open before',
-        '}} />;',
       ].join('\n'),
     }),
     [],
@@ -75,5 +73,22 @@ test('a held control may go through the held-value module and its adapters, whic
       'studio/features/a.tsx': ["import { holdParam } from './held-param';", 'export const A = () => <Slider onChange={(n) => holdParam(n)} />;'].join('\n'),
     }),
     [],
+  );
+});
+
+test('only the held-value module draws a held value on the stage (held/stage)', () => {
+  const stage = 'export function tune(e: string, p: string, v: unknown) {}\nexport function untune(w?: Promise<boolean>) {}\n';
+  assert.deepEqual(
+    check({
+      'studio/features/preview-stage.ts': stage,
+      'studio/features/held-param.ts':
+        "import { tune, untune } from './preview-stage';\nexport const a = { draw: (v: unknown) => tune('e', 'p', v), settle: (w: Promise<boolean>) => untune(w) };\n",
+      'studio/features/key-edit.ts':
+        "import { tune, untune } from './preview-stage';\nexport function tuneValue(v: unknown) {\n  tune('e', 'p', v);\n  untune();\n}\n",
+    }),
+    [
+      'studio/features/key-edit.ts:3 tune() draws a held value on the stage outside the held-value module',
+      'studio/features/key-edit.ts:4 untune() draws a held value on the stage outside the held-value module',
+    ],
   );
 });

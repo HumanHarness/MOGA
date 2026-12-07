@@ -127,22 +127,16 @@ function isParam(file: FileInfo, n: Node, name: string): boolean {
  * test/held-value.test.ts), so the lint does not follow it. */
 export const ENTRY = /^studio\/features\/held-[^/]+\.ts$/;
 
-/** A call marked as the one write that ends what was held before (`// held/write: once, …` on its line): allowed. */
-const ALLOW = /\/\/\s*held\/write: once\b/;
-const lineOf = (file: FileInfo, at: number) => {
-  const a = file.text.lastIndexOf('\n', at) + 1;
-  const b = file.text.indexOf('\n', at);
-  return file.text.slice(a, b < 0 ? undefined : b);
-};
+/** The stage's draw of a held value (studio/features/preview-stage.ts): only the held-value adapters call it. */
+const STAGE = { file: 'studio/features/preview-stage.ts', names: new Set(['tune', 'untune']) };
 
 /** Names called in a node (`f(…)`, and `f` handed on as an argument or a JSX value), and the operations it runs;
- * parameters and calls marked `held/write: once` left out. */
+ * parameters left out. */
 function reach(node: Node, file: FileInfo): { calls: Set<string>; ops: Set<string>; props: Set<string> } {
   const calls = new Set<string>();
   const ops = new Set<string>();
   const props = new Set<string>();
   walk(node, (n, parent) => {
-    if (n.type === 'CallExpression' && ALLOW.test(lineOf(file, n.start))) return;
     if (n.type === 'MemberExpression' && nameOf(n.object) === 'props' && nameOf(n.property)) props.add(nameOf(n.property)!);
     const o = opName(n);
     if (o) ops.add(o);
@@ -241,6 +235,23 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
     });
   }
   const out: HeldFinding[] = [];
+  // held/stage: the stage draws a held value through its adapter alone, so what it draws and when it lets go stay with
+  // the held-value table
+  for (const file of infos.values()) {
+    if (ENTRY.test(file.rel) || file.rel === STAGE.file) continue;
+    walk(file.root, (n) => {
+      if (n.type !== 'CallExpression') return;
+      const im = file.imports.get(nameOf(n.callee) ?? '');
+      if (!im || im.file !== STAGE.file || !STAGE.names.has(im.name)) return;
+      out.push({
+        rule: 'held/stage',
+        file: file.rel,
+        line: file.text.slice(0, n.start).split('\n').length,
+        message: `${im.name}() draws a held value on the stage outside the held-value module`,
+        fix: 'Hold the value through an adapter (studio/features/held-*.ts, held-value.ts): its draw tunes the stage and its settle untunes it once the write has loaded.',
+      });
+    });
+  }
   handlers((file, tag, prop, e, a) => {
     if (!isHeld(tag, prop)) return;
     const w = nameOf(e)
@@ -254,7 +265,7 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
         file: file.rel,
         line: file.text.slice(0, a.start).split('\n').length,
         message: `<${tag}> ${prop} writes the project while it is held (${w})`,
-        fix: "Keep the value in memory while it moves (a draft; on the stage `tune` from studio/features/preview-stage.ts) and write it once when it ends: the control's onEnd / onChangeEnd / onBlur / onSubmit.",
+        fix: "Hold the value through the held-value module while it moves (an adapter in studio/features/held-*.ts: hold on each move, commit when it ends, in the control's onEnd / onChangeEnd / onBlur / onSubmit).",
       });
   });
   return out;

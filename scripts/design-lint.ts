@@ -17,8 +17,8 @@
 //            from before the rule are counted in design/effects.json and may only go down)
 //   held/*   a value is written when the hand lets go, never while it moves: a held control's onChange (a slider, a
 //            number field, a colour picker, a text field) or a move handler may not reach an operation that mutates the
-//            project; it shows the value in memory (a draft, `tune` on the stage) and writes it once as it ends
-//            (scripts/held-writes.ts)
+//            project; it holds the value through the held-value module (studio/features/held-*.ts), which draws it
+//            and writes it once as it ends, and only that module tunes the stage (held/stage; scripts/held-writes.ts)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

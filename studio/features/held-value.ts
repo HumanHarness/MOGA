@@ -129,10 +129,17 @@ export function holder(log: (msg: string) => void = console.error) {
     e.a.undraw();
   }
 
+  /** The value goes away while held (its keyframe taken away): nothing written, and the caller draws what follows. */
+  function forget(key: string) {
+    const e = entries.get(key);
+    if (e?.st === 'holding') go(e, 'idle');
+  }
+
   return {
     hold,
     commit,
     cancel,
+    forget,
     /** A value's state. */
     state: (key: string): HeldState => entries.get(key)?.st ?? 'idle',
     /** What a row shows: the value held (or being written), else the document's. */
