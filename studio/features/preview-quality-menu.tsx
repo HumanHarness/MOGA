@@ -1,11 +1,11 @@
 // The preview header's quick choices (studio/features/preview-quality.ts), one button and a panel under it: motion blur
-// and, where the preview bakes (not the web version, which has no encoder), resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
+// and, where the preview bakes (BAKES), resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
 // two presses. The button is filled while any of them is not the default, so a lighter preview never passes for the
 // export.
 import { signal, Text, View, type JSX } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { WEB } from '../api';
+import { BAKES } from '../api';
 import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Segmented } from '../ui/tabs';
@@ -23,7 +23,7 @@ function Section(props: { title: string; body: string; children: JSX.Element }) 
 
 export function PreviewQuality() {
   const open = signal(false);
-  const changed = () => previewMotion() !== 'full' || (!WEB && previewResolution() !== 'full');
+  const changed = () => previewMotion() !== 'full' || (BAKES && previewResolution() !== 'full');
   return (
     <Popover
       open={open()}
@@ -52,7 +52,7 @@ export function PreviewQuality() {
             testID="preview-motion"
           />
         </Section>
-        {WEB ? null : (
+        {!BAKES ? null : (
           <Section title={tr('settings.resolution')} body={tr(`preview.resolution_item.${previewResolution()}`)}>
             <Segmented
               value={previewResolution()}

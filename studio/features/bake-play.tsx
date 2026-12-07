@@ -4,14 +4,14 @@
 // baked shows at the start of the row's right group, in room it already has (BakeCount).
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { WEB } from '../api';
+import { BAKES } from '../api';
 import { IconButton } from '../ui/button';
 import { CircularProgress } from '../ui/progress';
 import { composition } from '../store';
 import { bakeCount, bakedShare, bakeThenPlay, waiting } from './bake-buffer';
 
 export function BakePlayButton() {
-  if (WEB) return null;
+  if (!BAKES) return null;
   return (
     <View class="h-10 w-10" testID="bake-play-box">
       <IconButton
@@ -36,7 +36,7 @@ export function BakePlayButton() {
  * elsewhere the ring alone shows how far it is. */
 export function BakeCount(props: { room: boolean }) {
   return (
-    <If when={!WEB && props.room && bakeCount()}>
+    <If when={BAKES && props.room && bakeCount()}>
       <View class="absolute left-0 top-0 bottom-0 justify-center pl-(--space-1)" style={{ pointerEvents: 'none' }}>
         <Text
           class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground"
