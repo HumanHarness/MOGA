@@ -5,7 +5,7 @@ import { missingMedia } from './media-missing.ts';
 import { idsIn } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
+import { forComposition, lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
 import { runFlight } from '../core/flight-lint.ts';
 import { checkRules, regressions } from '../core/taste-rules.ts';
 import { translate } from '../core/i18n.ts';
@@ -224,6 +224,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         }
       }
   }
+  // a storyboard or contact sheet says it is no film (meta.allow.film): the film's rules are left out
+  issues = forComposition(issues, c.meta);
   if (i.asset) issues = issues.map((x) => ({ ...x, asset: i.asset }));
   return {
     target: target(i),

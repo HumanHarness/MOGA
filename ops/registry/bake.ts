@@ -156,9 +156,10 @@ function progressOf(ctx: Context, composition: string, second: number, frames: n
 /** How much out/baked/ may hold unless told (the Studio's Settings): about an hour of 1080p60 film at the encoder's
  * rate. Past it the segments least recently baked or asked for go first (an edit leaves the seconds it changed behind). */
 const BUDGET = 2 * 2 ** 30;
-/** The web version keeps a project's files in the tab's memory (web/src/store.ts), out/baked/ too: a few minutes of
- * 1080p film, whatever the Settings ask, until baked seconds are read from browser storage instead. */
-const TAB_BUDGET = 128 * 2 ** 20;
+/** The web version keeps its baked seconds in browser storage, read a range at a time as the preview plays them (web/src/
+ * store.ts keepCold), not in the tab's memory; its storage is the device's own, shared with every project's media
+ * (web/src/budget.ts), so the cache stays within 1 GiB, whatever the Settings ask. */
+const TAB_BUDGET = 2 ** 30;
 
 /** Removes the segments least recently baked or asked for until out/baked/ is within its budget, never one of `keep`. */
 export function prune(dir: string, keep: Set<string>, budget = BUDGET) {

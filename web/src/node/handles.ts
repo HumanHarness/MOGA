@@ -9,6 +9,31 @@ import { Readable } from 'stream';
 
 /** The part of a FileSystemSyncAccessHandle the reads use. */
 export type ByteSource = { getSize(): number; read(into: Uint8Array, at: { at: number }): number; close(): void };
+/** Bytes read a range at a time from storage, asynchronously (a baked second: web/src/store.ts keepCold); no handle
+ * is held open. */
+export type ColdSource = (lo: number, hi: number) => Promise<Uint8Array>;
+const cold = new Map<string, ColdSource>();
+
+/** A file only read asynchronously, by range (readRange), its bytes left in storage: its size and time stay as they
+ * were; a synchronous read of it throws (nothing reads baked seconds that way). */
+export function backCold(vol: Volume, path: string, size: number, read: ColdSource) {
+  const unread = () => {
+    throw Object.assign(new Error(`${path} is read from storage asynchronously (readRange)`), { code: 'ENOTSUP' });
+  };
+  backWith(vol, path, { getSize: () => size, read: unread, close: () => void cold.delete(path) });
+  cold.set(path, read);
+}
+
+/** Bytes lo..hi (inclusive) of a file, wherever they are: storage for a cold file, its handle, or memory. */
+export async function readRange(fs: { readFileSync(p: string): unknown }, path: string, lo: number, hi: number): Promise<Uint8Array> {
+  const c = cold.get(path);
+  if (c) {
+    used(path);
+    return c(lo, hi);
+  }
+  const all = fs.readFileSync(path) as Uint8Array;
+  return all.subarray(lo, hi + 1);
+}
 
 const handles = new Map<string, { src: ByteSource; mtimeMs: number }>();
 /** Descriptors handed out for handle-backed files: well above memfs's own (which count up from a few). */
