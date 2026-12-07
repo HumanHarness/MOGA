@@ -9,13 +9,13 @@
     },
     {
       "name": "@ai-sdk/anthropic",
-      "version": "2.0.117",
+      "version": "4.0.113",
       "license": "Apache-2.0",
       "url": "https://github.com/vercel/ai/tree/HEAD/packages/anthropic"
     },
     {
       "name": "@ai-sdk/openai",
-      "version": "2.0.145",
+      "version": "4.0.127",
       "license": "Apache-2.0",
       "url": "https://github.com/vercel/ai/tree/HEAD/packages/openai"
     },
@@ -27,13 +27,13 @@
     },
     {
       "name": "altcha-lib",
-      "version": "2.8.0",
+      "version": "2.10.0",
       "license": "MIT",
       "url": "https://github.com/altcha-org/altcha-lib"
     },
     {
       "name": "@anthropic-ai/claude-agent-sdk",
-      "version": "0.3.332",
+      "version": "0.3.337",
       "license": "SEE LICENSE IN README.md",
       "url": "https://github.com/anthropics/claude-agent-sdk-typescript"
     },
