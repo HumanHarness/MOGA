@@ -86,15 +86,16 @@ export function bakeAsShown() {
       later({
         // one asked for before the latest edit goes first: it is dropped at once
         priority: () => (now() && !w.closed ? w.run(() => priority(name, s, playhead(), w.key)) : 1e9),
-        // while playing, only the seconds ahead of the playhead bake, one capture view at a time (a bake started paused
-        // with every view stops), so they play as video when it gets there and playing keeps the cores it needs; not
-        // while bake, then play plays what it baked
+        // while playing (where turned on: preview-quality.ts), only the seconds ahead of the playhead start baking,
+        // one capture view at a time (a bake started paused with every view stops; one started playing finishes even
+        // once the playhead passes it, so the next time through plays it baked), so playing keeps the cores it needs;
+        // not while bake, then play plays what it baked
         alongside: () =>
           bakeWhilePlaying() &&
           now() &&
           !w.closed &&
-          (!running || views === ALONGSIDE_VIEWS) &&
-          w.run(() => playing() && !playingBaked() && s > Math.floor(playhead())),
+          (running ? views === ALONGSIDE_VIEWS : w.run(() => s > Math.floor(playhead()))) &&
+          w.run(() => playing() && !playingBaked()),
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (signal) => {
           if (!now() || w.closed) return;
