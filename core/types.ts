@@ -272,6 +272,8 @@ export type Note = {
   track?: string;
   verdict?: 'good' | 'bad';
   tags?: string[];
+  /** What else it points at (@ in the Studio), each kind:id: element:<composition>/<id>, note:<id>, … */
+  mentions?: string[];
   /** The vaguer note or example this one makes precise. */
   refines?: string;
   /** The change (commit) it is about: feedback written on a step of the history, which went to the agent. */

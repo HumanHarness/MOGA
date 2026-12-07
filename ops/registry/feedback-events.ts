@@ -32,7 +32,7 @@ export function feedbackEvents(name: string, input: unknown, r: unknown, ctx: Co
   try {
     const out = feedbackEventsOf(name, input, r, ctx);
     for (const [e, p] of out.events) track(e, p);
-    for (const [f, text, phrases] of out.words) feedbackText(f, text, phrases);
+    for (const [f, text] of out.words) feedbackText(f, text);
     // a person's new feedback also goes with the conversation before it and its frame, when they chose to share them
     const s = sharing();
     const given = out.words.find(([f]) => f.source === 'feedback')?.[0].feedback_id;
@@ -72,15 +72,11 @@ function eventsOf(
       elements: f.elements,
       has_text: !!f.text,
       text_chars: f.text.length,
-      scores: n(i.scores),
-      phrases: n(i.phrases),
-      tags: n(i.tags),
       author,
       surface: ctx.surface,
       feedback_id: f.id,
     });
-    if (author === 'person' && f.id)
-      feedbackText({ feedback_id: f.id, source: 'feedback', verdict: f.verdict, scope: f.scope, framed: f.framed }, f.text, i.phrases ?? []);
+    if (author === 'person' && f.id) feedbackText({ feedback_id: f.id, source: 'feedback', verdict: f.verdict, scope: f.scope, framed: f.framed }, f.text);
   };
 
   if (name === 'add_note' || (name === 'note' && !i.id))

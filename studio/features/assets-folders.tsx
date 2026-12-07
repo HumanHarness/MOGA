@@ -5,6 +5,7 @@ import { computed, untracked, platform, Text, View, type PanEvent, type ViewRef 
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { op } from '../api';
+import { askName } from '../ui/ask';
 import { info, tell, tellError } from '../store';
 import { beforeProject } from '../before-project';
 import { t as tr } from 'nsh/i18n';
@@ -55,6 +56,43 @@ export async function renameFolder() {
     await op('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
   } catch (e) {
     w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+  }
+  await w.run(() => browse());
+}
+
+/** Renames a folder from its right-click menu: asks for the new name, as an item's 重命名 does. */
+export async function askRenameFolder(f: { path: string; name: string }) {
+  const to = (await askName({ title: tr('menu.library.rename_ask', { name: f.name }), name: f.name, action: tr('menu.rename') }))?.trim().replaceAll('/', ' ');
+  if (!to || to === f.name) return;
+  const parent = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
+  const w = here();
+  try {
+    await op('rename_folder', { folder: f.path, to: parent ? `${parent}/${to}` : to });
+  } catch (e) {
+    w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+  }
+  await w.run(() => browse());
+}
+/** Moves a folder, with everything filed under it, into another (or to the top: ''). */
+export async function moveFolder(from: string, to: string) {
+  const name = from.slice(from.lastIndexOf('/') + 1);
+  const w = here();
+  try {
+    await op('rename_folder', { folder: from, to: to ? `${to}/${name}` : name });
+    w.run(() => tell(tr('library.moved', { n: 1, to: to || tr('library.top') }), { label: tr('common.go_see'), run: () => enter(to) }));
+  } catch (e) {
+    w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+  }
+  await w.run(() => browse());
+}
+/** Removes a folder and the folders in it; what was filed there moves up to its parent, nothing is deleted. */
+export async function removeFolder(f: { path: string; name: string }) {
+  const w = here();
+  try {
+    await op('remove_folder', { folder: f.path });
+    w.run(() => tell(tr('library.folder_removed', { name: f.name })));
+  } catch (e) {
+    w.run(() => tellError((e as Error).message, e));
   }
   await w.run(() => browse());
 }

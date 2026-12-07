@@ -37,11 +37,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     // the toolbar is where it is said
     expect(app.shows('id:toolbar-range')).toBe(true);
-    // nothing waits for a hover: the path, the elements nearby and the tags are there from the pick on, the pointer
-    // never having been over the toolbar
+    // nothing waits for a hover: the path and the elements nearby are there from the pick on, the pointer never
+    // having been over the toolbar
     expect(app.shows('id:toolbar-picked')).toBe(true);
-    expect(app.shows('id:create-open')).toBe(true);
-    await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
+    await app.waitFor('id:toolbar-cards', { timeout: 5000 });
     await app.wait(400);
     await app.screenshot(out(`toolbar-${colorScheme}`));
 
@@ -64,10 +63,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.accessibility('id:toolbar-focus')?.selected).toBe(false);
     await app.clear('id:toolbar-draft');
 
-    // send: Enter does the chosen one (批注 + 引用 + 发送 by default: not pressed here, it would start an agent), Alt+Enter
-    // the other (批注 + 引用: the note waits in the composer as a quote); the menu half chooses, naming both keys
+    // send: the send key does the default (批注: the note is kept, nothing goes to the chat); the menu half makes another
+    // the default, which it marks 默认
     await app.type('id:toolbar-draft', '标题太挤');
-    await app.keyboard.press('alt+enter');
+    await app.keyboard.press('enter');
     await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 5000 });
     await app.press('id:toolbar-send-mode');
     await app.wait(300);
@@ -86,24 +85,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:toolbar-draft');
     await app.waitUntil(() => actions().y < field().y + field().height, { timeout: 3000 });
 
-    // a new tag or dimension: the words, then 建标签 or 建维度, as tall as the field
-    await app.press('id:create-open');
-    await app.type('id:create-input', '节奏感');
-    expect(app.layout('id:create-submit')!.height).toBe(app.layout('id:create-input')!.height);
-    await app.wait(300);
-    await app.screenshot(out(`toolbar-create-${colorScheme}`));
-    await app.press('id:create-cancel');
-
-    // its own surface moves it (here the 附近 label, no control), never out of the window, and it is kept there
-    await app.waitFor('id:toolbar-nearby-label', { timeout: 5000 });
+    // its own surface moves it (here a › of its path, no control), never out of the window, and it is kept there
+    await app.waitFor('id:toolbar-path-gap-1', { timeout: 5000 });
     const before = app.layout('id:selection-toolbar')!;
-    await app.drag('id:toolbar-nearby-label', { x: -2000, y: -2000 });
+    await app.drag('id:toolbar-path-gap-1', { x: -2000, y: -2000 });
     const moved = app.layout('id:selection-toolbar')!;
     expect(moved.x).toBe(0);
     expect(moved.y).toBe(0);
     expect(before.y > 0).toBe(true);
     await app.waitUntil(() => !!app.storage()['moga.toolbar-at'], { timeout: 3000 });
-    await app.drag('id:toolbar-nearby-label', { x: 300, y: 200 });
+    await app.drag('id:toolbar-path-gap-1', { x: 300, y: 200 });
     const again = app.layout('id:selection-toolbar')!;
     expect(again.x).toBe(300);
     expect(again.y).toBe(200);

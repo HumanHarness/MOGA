@@ -1,5 +1,5 @@
 // What a library item looks like as a picture, wherever it is shown (the library's cards and rows, the palette's):
-// a picture's own file, a frame of a composition, an asset or a video, a token set's colours, a token's value, or else
+// a picture's own file, a frame of a composition, an asset or a video, a project component drawn on its own, a token set's colours, a token's value, or else
 // its kind's icon. Frames are asked for once per item and kept for every view that shows it.
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
@@ -28,14 +28,18 @@ export function frameOf(r: Row): string {
   const k = theme ? `${keyOf(r)}:${theme}` : keyOf(r);
   const got = frames()[k];
   if (got !== undefined || r.project || asked().has(k)) return got ?? '';
-  if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference') return '';
+  if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference' && r.kind !== 'component') return '';
   asked().add(k);
   // rendered frames live under out/, which the server hands out as /files/
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
   const ask = () =>
     (r.kind === 'reference'
       ? op<{ file: string }>('reference_frame', { reference: r.name, t })
-      : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t], cover: true }).then((x) => x[0])
+      : r.kind === 'component'
+        ? // a component on its own, as its x-moga-preview shows it, cut to what it draws: the middle of three
+          // frames, where an entrance has landed and an exit has not begun
+          op<{ frames: { file: string }[] }>('preview_component', { tag: r.name, theme, frames: 3, trim: true }).then((x) => x.frames[1] ?? x.frames[0])
+        : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t], cover: true }).then((x) => x[0])
     )
       .then((f) => keep(f?.file))
       .catch(() => keep());
@@ -74,7 +78,7 @@ export function CoverContent(props: { r: Row }) {
         </Text>
       ) : frameOf(r) || r.placeholder ? (
         // a video's frame still being made: its blurred placeholder stands in meanwhile
-        <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" />
+        <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" testID={`cover-${r.kind}-${r.name}`} />
       ) : (
         <Icon name={iconOf(r)} size={24} tone={inkOf(r)} />
       )}

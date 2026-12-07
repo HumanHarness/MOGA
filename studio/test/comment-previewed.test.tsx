@@ -28,7 +28,7 @@ async function comment(app: App, text: string, shot: string) {
   await app.wait(400);
   await app.screenshot(out(shot));
   await app.type('id:toolbar-draft', text);
-  await app.keyboard.press('alt+enter');
+  await app.keyboard.press('enter');
   // kept: the toolbar says so (its card on the play bar's row is opened, and found, once the toolbar is gone: `said`)
   await app.wait(1000);
   return app.texts();
