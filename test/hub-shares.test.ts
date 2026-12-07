@@ -25,7 +25,8 @@ const env: Env = {
   ROOMS: {
     idFromName: (name: string) => name,
     get: (id: unknown) => ({
-      fetch: async () => new Response(JSON.stringify(rooms.get(String(id)) ?? { rev: 0, at: null, files: {} }), { headers: { 'content-type': 'application/json' } }),
+      fetch: async () =>
+        new Response(JSON.stringify(rooms.get(String(id)) ?? { rev: 0, at: null, files: {} }), { headers: { 'content-type': 'application/json' } }),
     }),
   },
 };

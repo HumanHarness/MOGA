@@ -415,7 +415,9 @@ export class Room {
     // the Hub's own read of the project for a public link (shares.ts); the Worker passes only WebSockets on to a room
     if (new URL(req.url).pathname === '/view' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       const v = await this.core.view();
-      return new Response(JSON.stringify({ ...v, at: (await this.state.storage.get<string>('at')) ?? null }), { headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ ...v, at: (await this.state.storage.get<string>('at')) ?? null }), {
+        headers: { 'content-type': 'application/json' },
+      });
     }
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it

@@ -9,7 +9,7 @@ const PARTS = {
   type: 'array',
   items: { type: 'string', enum: [...shares.SHARE_PARTS] },
   description:
-    'What the link shows besides the work (compositions, assets, media, components, locales, taste, library filing), which it always shows: chats, history (the version history), documents (documents brought in), feedback (the library\'s feedback and judgements). Left out unless named. Renders (out/), golden frames, hidden files and the paths of this computer in moga.json are never shown.',
+    "What the link shows besides the work (compositions, assets, media, components, locales, taste, library filing), which it always shows: chats, history (the version history), documents (documents brought in), feedback (the library's feedback and judgements). Left out unless named. Renders (out/), golden frames, hidden files and the paths of this computer in moga.json are never shown.",
 };
 
 export const SHARE_OPERATIONS: Operation[] = [
@@ -28,7 +28,7 @@ export const SHARE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Share this cloud project publicly, or change what its link shows: a read-only link (url) anyone opens in a browser without an account, showing the project as it is now (its live-synced room, else its newest cloud save), as a view link in Figma does. Its work always; chats, version history, documents and feedback only when named in include. Plus, Pro and Studio only (the trial too); an organization\'s project only when its policy allows (hub_org_share_policy). The token stays the same as options change; cloud_share_reset makes a new one. Save the project to the cloud first (cloud_save).',
+      "Share this cloud project publicly, or change what its link shows: a read-only link (url) anyone opens in a browser without an account, showing the project as it is now (its live-synced room, else its newest cloud save), as a view link in Figma does. Its work always; chats, version history, documents and feedback only when named in include. Plus, Pro and Studio only (the trial too); an organization's project only when its policy allows (hub_org_share_policy). The token stays the same as options change; cloud_share_reset makes a new one. Save the project to the cloud first (cloud_save).",
     input: {
       type: 'object',
       properties: {
@@ -45,7 +45,8 @@ export const SHARE_OPERATIONS: Operation[] = [
     writes: true,
     openWorld: true,
     fr: 'FR1',
-    description: "Stop sharing this cloud project: its public link stops opening at once. Anyone who may work on the project may stop it, whatever the organization's policy.",
+    description:
+      "Stop sharing this cloud project: its public link stops opening at once. Anyone who may work on the project may stop it, whatever the organization's policy.",
     input: { type: 'object', properties: { id: ID } },
     run: (ctx, i) => shares.unshare(ctx.project.dir, i.id),
   },
@@ -54,7 +55,7 @@ export const SHARE_OPERATIONS: Operation[] = [
     writes: true,
     openWorld: true,
     fr: 'FR1',
-    description: 'Give this cloud project\'s public link a new token: the old link stops opening, the new one shows the same.',
+    description: "Give this cloud project's public link a new token: the old link stops opening, the new one shows the same.",
     input: { type: 'object', properties: { id: ID } },
     run: (ctx, i) => shares.resetShare(ctx.project.dir, i.id),
   },
@@ -68,7 +69,10 @@ export const SHARE_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['id'],
-      properties: { id: { type: 'string', description: 'The organization (org_…), from hub_orgs' }, set: { type: 'string', enum: ['off', 'admins', 'members'] } },
+      properties: {
+        id: { type: 'string', description: 'The organization (org_…), from hub_orgs' },
+        set: { type: 'string', enum: ['off', 'admins', 'members'] },
+      },
     },
     positional: ['id', 'set'],
     run: (_ctx, i) => shares.sharePolicy(i.id, i.set),

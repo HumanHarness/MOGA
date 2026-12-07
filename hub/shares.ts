@@ -147,7 +147,9 @@ export async function shown(env: Env, p: Row, include: SharePart[], fresh = fals
   } else if (p.latest) {
     const m = await env.BLOBS.get(`snapshots/${String(p.latest)}.json`);
     if (m) {
-      const manifest = JSON.parse(new TextDecoder().decode(await m.arrayBuffer())) as { files: Record<string, { size: number; sha256: string; chunks: string[] }> };
+      const manifest = JSON.parse(new TextDecoder().decode(await m.arrayBuffer())) as {
+        files: Record<string, { size: number; sha256: string; chunks: string[] }>;
+      };
       const files: Files = {};
       for (const [path, f] of Object.entries(manifest.files)) {
         if (!kept(path, include)) continue;
@@ -227,7 +229,8 @@ async function project(env: Env, who: Who | null, id: string): Promise<Row | Res
 async function mayShare(env: Env, who: Who, p: Row): Promise<Response | null> {
   const s = await shareable(env, String(p.owner));
   if (!s.ok) return json({ error: s.error, reason: s.reason }, s.reason === 'plan' ? 402 : 403, 'no-store');
-  if (s.by === 'admins' && !may(who, String(p.owner), 'admin')) return json({ error: "only this organization's admins share its projects publicly", reason: 'policy' }, 403, 'no-store');
+  if (s.by === 'admins' && !may(who, String(p.owner), 'admin'))
+    return json({ error: "only this organization's admins share its projects publicly", reason: 'policy' }, 403, 'no-store');
   return null;
 }
 
@@ -345,10 +348,23 @@ async function copy(env: Env, req: Request, u: URL, who: Who, token: string): Pr
     hashes.map((h) => ({ hash: h, size: sizes.get(h) ?? 0 })),
     quota,
   );
-  if (!took.ok) return json({ error: `a copy needs ${mb(took.used + took.adds)} of cloud space and you have ${mb(quota ?? 0)}`, used: took.used, quota }, 413, 'no-store');
+  if (!took.ok)
+    return json({ error: `a copy needs ${mb(took.used + took.adds)} of cloud space and you have ${mb(quota ?? 0)}`, used: took.used, quota }, 413, 'no-store');
   const t = now();
   await env.DB.prepare(`INSERT INTO projects (id, owner, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`).bind(pid, space, l.project.name, t, t).run();
-  return json({ project: pid, name: l.project.name, include: partsOf(l.share.include), from: { token, project: l.project.id }, files: v.files, used: await spaceUsed(env, space), quota }, 201, 'no-store');
+  return json(
+    {
+      project: pid,
+      name: l.project.name,
+      include: partsOf(l.share.include),
+      from: { token, project: l.project.id },
+      files: v.files,
+      used: await spaceUsed(env, space),
+      quota,
+    },
+    201,
+    'no-store',
+  );
 }
 
 async function policy(env: Env, req: Request, who: Who | null, org: string): Promise<Response> {
