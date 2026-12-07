@@ -186,9 +186,17 @@ export const CLOUD_OPERATIONS: Operation[] = [
       'Delete one of your cloud projects for good: its snapshots and media, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are and sync no more (a copy open here stops live sync). Needs hub_sign_in.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
+<<<<<<< HEAD
     // every folder here that syncs it is leaving while the Hub deletes it, then local (ops/project-link.ts)
     run: (ctx, i) =>
       live.leaveCloud(i.id, [ctx.project.dir, ...listProjects().flatMap((e) => (e.missing ? [] : [e.dir]))], () => cloud.deleteCloudProject(i.id)),
+=======
+    run: async (_ctx, i) => {
+      const r = await cloud.deleteCloudProject(i.id);
+      live.forgetRoom(i.id);
+      return r;
+    },
+>>>>>>> d18bb3eaaef33c8edb012f68d4c4b820037c9655
   },
   ...ORG_OPERATIONS,
   ...SHARE_OPERATIONS,
