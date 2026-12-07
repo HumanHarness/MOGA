@@ -399,7 +399,8 @@
         "hub/orgs.ts",
         "hub/plans.ts",
         "ops/hub-billing.ts",
-        "ops/hub-orgs.ts"
+        "ops/hub-orgs.ts",
+        "hub/room-seat.ts"
       ]
     },
     {

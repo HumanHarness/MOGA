@@ -68,7 +68,8 @@ import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
 import { DELETED, lifeOf } from './project-life.ts';
-import { alive, deviceRoom, devicesOf, pastLimit } from './plans.ts';
+import { alive, devicesOf } from './plans.ts';
+import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
 import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import type { SharePart } from '../ops/package-format.ts';
@@ -428,10 +429,6 @@ type Attachment = {
   /** past the plan's limit: it only views the project and changes nothing, notes included (readOnly) */
   read?: boolean;
 };
-/** The network an address is on, as a seat counts it: an IPv4 address whole, an IPv6 address's /64. */
-export const netOf = (ip: string | null) => (!ip ? undefined : ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip);
-/** The device a socket is as the plan counts it (Attachment.seat). */
-const seatOf = (x: { seat?: string | null; device: string | null }) => x.seat ?? x.device;
 /** How often a joined copy's plan is read again: a downgrade turns away the devices past the new limit. */
 const PLAN_CHECK_MS = 60_000;
 
@@ -615,70 +612,53 @@ export class Room {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
       // a hello that names no device is a device of its own: together, such copies would edit as one (formal/access)
       a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
-      // the plan counts sign-ins, fingerprints and networks, not the ids copies say: a changed client saying another
-      // device's id is still a device of its own, and so is one sign-in copied to another machine (formal/access)
+      // the device as the plan counts it (room-seat.ts), and the copies it takes over
       a.fp = typeof m.fp === 'string' ? m.fp.slice(0, 64) : '';
-      a.seat = a.who?.session ? `${a.who.session}|${a.fp}|${a.net ?? ''}` : a.device;
-      // the same sign-in and fingerprint from another network: the device moved (Wi-Fi to cellular), or the sign-in was
-      // copied with its fingerprint; either way the copy there only views from now on, never both editing at once
-      if (a.who?.session)
-        for (const o of this.editing())
-          if (o.ws !== ws && !o.read && o.who?.session === a.who.session && o.fp === a.fp && o.net !== a.net) {
-            const { ws: other, ...x } = o;
-            this.demote(other, x, (await this.limit()) ?? 0);
-          }
+      a.seat = seatFor(a);
+      for (const { ws: other, ...x } of takenOver(
+        this.editing().filter((o) => o.ws !== ws),
+        a,
+      ))
+        this.demote(other, x, (await this.limit()) ?? 0);
       a.keys = m.keys === true;
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
       const limit = a.who ? await this.limit() : null;
-      // readers take no device's place
-      const others = this.editing().filter((o) => o.ws !== ws && !o.read);
       // one more device than the plan allows joins as a reader: it sees every change but changes
       // nothing, notes included, so the person reviewing in a browser while their agent edits elsewhere is never shut out
-      a.read = !deviceRoom(others.map(seatOf), seatOf(a), limit);
+      a.read = !fits(
+        this.editing().filter((o) => o.ws !== ws),
+        a,
+        limit,
+      );
       a.joined = Date.now();
       a.checked = Date.now();
       ws.serializeAttachment(a);
     } else if (a.who && Date.now() - (a.checked ?? 0) > PLAN_CHECK_MS) {
-      // the plan read again now and then: a downgrade turns away the devices that joined last, past the new limit
+      // the plan read again now and then: a downgrade turns away the devices that joined last, past the new limit, and
+      // a reader edits again once the plan has room for it (an organization paid again after it was suspended)
       const limit = await this.limit();
       a.checked = Date.now();
       ws.serializeAttachment(a);
-      if (
-        !a.read &&
-        pastLimit(
-          this.editing()
-            .filter((o) => !o.read)
-            .map((o) => ({ device: seatOf(o), joined: o.joined ?? 0 })),
-          limit,
-        ).has(seatOf(a))
-      )
-        this.demote(ws, a, limit!);
-      // and a reader edits again once the plan has room for it (an organization paid again after it was suspended)
-      else if (
-        a.read &&
-        deviceRoom(
-          this.editing()
-            .filter((o) => !o.read && o.ws !== ws)
-            .map(seatOf),
-          seatOf(a),
-          limit,
-        )
-      ) {
+      const next = recheck(
+        this.editing().filter((o) => o.ws !== ws),
+        a,
+        limit,
+      );
+      if (next === 'read') this.demote(ws, a, limit!);
+      else if (next === 'edit') {
         a.read = false;
         ws.serializeAttachment(a);
         ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
       }
     }
-    // a reader writes nothing, notes included (its change is answered, empty, so its copy does not wait on it); asks to
-    // a chat run edits on another device, so a reader sends none; and of the rest only what changes nothing goes through
-    // (hello, resync, presence): never stop (another device's turn), turn, done or progress (formal/access, Allow)
-    if (a.read && m.t === 'change' && Array.isArray(m.changes)) m = { ...m, changes: [] };
-    if (a.read && m.t !== 'hello' && m.t !== 'resync' && m.t !== 'presence' && m.t !== 'change' && m.t !== 'ask') return;
-    // a reader changes nothing: never shown editing to the others (presence)
-    if (a.read && m.t === 'presence' && Array.isArray(m.list))
-      m = { ...m, list: m.list.map((p) => (p?.state === 'editing' ? { ...p, state: 'looking' as const } : p)) };
-    if (a.read && m.t === 'ask') return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0), code: 'read' } satisfies FromRoom));
+    // a reader writes nothing, notes included, and says only what changes nothing (room-seat.ts forReader)
+    if (a.read) {
+      const said = forReader(m);
+      if (said === null) return;
+      if (said === 'refuse') return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0), code: 'read' } satisfies FromRoom));
+      m = said;
+    }
     const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
     const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, (device) => here().some((x) => x.who && x.device === device));
     // a copy the room turned away hears nothing more of the project
@@ -744,8 +724,14 @@ export class Room {
     if (!readers.length) return;
     const limit = await this.limit();
     for (const r of readers) {
-      const others = this.editing().filter((o) => !o.read && o.ws !== r.ws);
-      if (!deviceRoom(others.map(seatOf), seatOf(r), limit)) continue;
+      if (
+        !fits(
+          this.editing().filter((o) => o.ws !== r.ws),
+          r,
+          limit,
+        )
+      )
+        continue;
       const { ws, ...a } = r;
       ws.serializeAttachment({ ...a, read: false, checked: Date.now() });
       ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
