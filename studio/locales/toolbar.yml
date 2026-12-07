@@ -11,6 +11,16 @@ toolbar.move:
   de: 'Ziehen, um die Leiste zu verschieben'
   fr: 'Faites glisser pour déplacer la barre'
   pt: 'Arraste para mover a barra'
+toolbar.resize:
+  en: 'Drag to resize the toolbar; double-click to reset'
+  zh: '拖动调整工具栏大小，双击恢复默认'
+  zh-Hant: '拖動調整工具列大小，雙擊恢復預設'
+  ja: 'ドラッグでツールバーのサイズを変更、ダブルクリックで元に戻す'
+  ko: '드래그해 도구 모음 크기 조절, 두 번 클릭해 기본값으로'
+  es: 'Arrastra para cambiar el tamaño; doble clic para restablecer'
+  de: 'Ziehen, um die Größe zu ändern; Doppelklick setzt sie zurück'
+  fr: 'Faites glisser pour redimensionner ; double-clic pour rétablir'
+  pt: 'Arraste para redimensionar; clique duas vezes para redefinir'
 toolbar.say_placeholder:
   en: 'What should change? Press Enter to write'
   zh: '哪里要改？按 Enter 开始写'

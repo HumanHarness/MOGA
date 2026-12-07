@@ -1,7 +1,7 @@
 // Pictures of who else is on the project (features/presence.tsx), light and dark: the stack in the preview's header and
 // its list. nsh test --target web test/presence.test.tsx, against `moga serve` on the seeded demo (8790), with agents'
 // presence files under out/presence/ and another window said with presence_set, kept fresh while it runs.
-import { open, test } from 'nsh/test';
+import { expect, open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`presence ${colorScheme}`, async () => {
@@ -106,5 +106,27 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:play');
     await app.wait(500);
     await app.screenshot(`../out/pr/presence-follow-paused-${colorScheme}.png`);
+  });
+}
+// what just changed: an outside agent's version lands (run by /tmp/shot-changed.sh as Claude Code through moga mcp, a
+// few seconds after the window opens): its elements outlined in its colour with who and what, gone after a moment
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`changed ${colorScheme}`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      // a picture waits for animations to end: with less motion the mark does not fade, and goes as it is let go
+      reducedMotion: true,
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.waitFor('id:changed-tab', { timeout: 40000 });
+    await app.waitFor('text:Claude Code · 标题和副标题加粗', { timeout: 3000 });
+    await app.screenshot(`../out/pr/presence-changed-${colorScheme}.png`);
+    await app.wait(4500);
+    expect(app.shows('id:changed-tab')).toBe(false);
   });
 }
