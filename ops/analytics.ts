@@ -146,7 +146,11 @@ function read(): Consent {
 }
 
 /** Off in tests, CI and when the person or the build turned it off, whatever the answer. */
-const blocked = () => !key() || !!env().CI || env().MOGA_ANALYTICS === '0' || !!env().NODE_TEST_CONTEXT;
+let disabledForRuntime = false;
+export function disableAnalytics() {
+  disabledForRuntime = true;
+}
+const blocked = () => disabledForRuntime || !key() || !!env().CI || env().MOGA_ANALYTICS === '0' || !!env().NODE_TEST_CONTEXT;
 
 /** Whether analytics can run here, and the person's answer (null: not asked yet). */
 export function analyticsStatus() {
@@ -392,6 +396,7 @@ export function eventOf(e: Entry): [EventName, Record<string, unknown>] | null {
 
 /** Turns this process's log into analytics events, for as long as it runs. */
 export function startAnalytics() {
+  if (blocked()) return () => {};
   const stop = addSink((e) => {
     const ev = eventOf(e);
     if (ev) track(ev[0], ev[1]);

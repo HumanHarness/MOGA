@@ -12,7 +12,12 @@ import { home } from './projects.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
+let hubOverride: string | undefined;
+/** Sets the Hub URL explicitly for this runtime (used by web/src/moga.ts, since browser builds fold process.env). */
+export function setHubUrl(url: string | undefined) {
+  hubOverride = url?.trim() ? url.trim().replace(/\/+$/, '') : undefined;
+}
+export const hubUrl = () => (hubOverride ?? env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
 
 export type Session = { hub: string; token: string; user: HubUser };
 export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan; staff?: boolean };

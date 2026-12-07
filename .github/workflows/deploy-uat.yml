@@ -1,0 +1,268 @@
+# Deploys MOGA Hub UAT (moga-hub-uat) and Studio Web UAT (moga-web-uat) to Cloudflare Workers.
+#
+# Triggers:
+#   - Automatic: after a green trusted `moga-ci` push run on `main` (pinned to the exact tested commit SHA).
+#   - Manual: workflow_dispatch from `main` (supports ref on main, skip_web, dry_run, allow_rollback).
+#
+# Isolation & safety:
+#   - Never runs on pull requests or forks; no production secrets or production routes are referenced.
+#   - Serialized via concurrency group `deploy-uat` (cancel-in-progress: false).
+#   - Inside the serialized deploy job, compares target SHA against the live UAT Hub SHA so a delayed stale
+#     CI run never rolls back a newer UAT deployment.
+#   - Uses GitHub `uat` environment-scoped CLOUDFLARE_API_TOKEN, MOGA_UAT_D1_DATABASE_ID, WORKOS_STAGING_CLIENT_ID,
+#     and optional WORKOS_STAGING_ADMIN_ORG (mapped to HUB_ADMIN_ORG).
+#   - WorkOS Staging API key / webhook secret and any Waffo Pancake Test Mode secrets live only as Worker Secrets on moga-hub-uat.
+name: Deploy UAT
+
+on:
+  workflow_run:
+    workflows: ['moga-ci']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit SHA or ref on main to deploy (default: current main HEAD)'
+        required: false
+        default: ''
+      skip_web:
+        description: 'Deploy Hub only (skip Studio Web build and deploy)'
+        type: boolean
+        required: false
+        default: false
+      dry_run:
+        description: 'Run build, config guards, and Wrangler --dry-run only (no remote migration or deploy)'
+        type: boolean
+        required: false
+        default: false
+      allow_rollback:
+        description: 'Allow deploying an older main commit than what is currently live on UAT'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  MOGA_UAT_HUB_URL: https://uat-hub.trymoga.app
+  MOGA_UAT_WEB_URL: https://uat-app.trymoga.app
+
+jobs:
+  plan:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      target_sha: ${{ steps.resolve.outputs.target_sha }}
+      trigger: ${{ steps.resolve.outputs.trigger }}
+      skip_web: ${{ steps.resolve.outputs.skip_web }}
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
+      allow_rollback: ${{ steps.resolve.outputs.allow_rollback }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin and verify target commit on main
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_SKIP_WEB: ${{ inputs.skip_web }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            TARGET_SHA=$(git rev-parse --verify "${WORKFLOW_RUN_SHA}^{commit}")
+            SKIP_WEB=false
+            DRY_RUN=false
+            ALLOW_ROLLBACK=false
+          else
+            RAW_REF="${INPUT_REF:-$GITHUB_SHA}"
+            TARGET_SHA=$(git rev-parse --verify --end-of-options "${RAW_REF}^{commit}")
+            SKIP_WEB="${INPUT_SKIP_WEB:-false}"
+            DRY_RUN="${INPUT_DRY_RUN:-false}"
+            ALLOW_ROLLBACK="${INPUT_ALLOW_ROLLBACK:-false}"
+          fi
+          git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
+            echo "::error::Commit $TARGET_SHA is not an ancestor of origin/main; refusing to deploy to UAT."
+            exit 1
+          }
+          echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+          echo "trigger=$EVENT_NAME" >> "$GITHUB_OUTPUT"
+          echo "skip_web=$SKIP_WEB" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+          echo "allow_rollback=$ALLOW_ROLLBACK" >> "$GITHUB_OUTPUT"
+
+  build-web:
+    needs: plan
+    if: needs.plan.outputs.skip_web != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.target_sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install verified NSH release
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
+          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz -o "$archive"
+          printf '%s  %s\n' 3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - name: Build UAT Studio Web
+        run: node scripts/uat-deploy.ts build-web --hub-url "$MOGA_UAT_HUB_URL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: uat-studio-web
+          path: web/dist/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  deploy:
+    needs: [plan, build-web]
+    if: >-
+      always() && needs.plan.result == 'success' &&
+      (needs.build-web.result == 'success' ||
+       (needs.plan.outputs.skip_web == 'true' && needs.build-web.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: deploy-uat
+      cancel-in-progress: false
+    environment:
+      name: uat
+      url: https://uat-app.trymoga.app
+    env:
+      TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
+      TRIGGER: ${{ needs.plan.outputs.trigger }}
+      SKIP_WEB: ${{ needs.plan.outputs.skip_web }}
+      DRY_RUN: ${{ needs.plan.outputs.dry_run }}
+      ALLOW_ROLLBACK: ${{ needs.plan.outputs.allow_rollback }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out pinned target SHA
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
+            echo "::error::Commit $TARGET_SHA is not on origin/main"
+            exit 1
+          }
+          git checkout --detach "$TARGET_SHA"
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Guard against delayed stale runs rolling back UAT
+        id: stale
+        if: env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          ARGS=(check-stale --target-sha "$TARGET_SHA" --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --trigger "$TRIGGER")
+          if [ "$SKIP_WEB" = "true" ]; then ARGS+=(--skip-web); fi
+          if [ "$ALLOW_ROLLBACK" = "true" ]; then ARGS+=(--allow-rollback); fi
+          node scripts/uat-deploy.ts "${ARGS[@]}"
+
+      - name: Require Cloudflare credentials for a real deploy
+        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: ': "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the GitHub uat environment}"'
+
+      - name: Validate UAT Hub config and dry-run bundle
+        if: env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true'
+        env:
+          MOGA_UAT_D1_DATABASE_ID: ${{ vars.MOGA_UAT_D1_DATABASE_ID }}
+          WORKOS_STAGING_CLIENT_ID: ${{ vars.WORKOS_STAGING_CLIENT_ID }}
+          WORKOS_STAGING_ADMIN_ORG: ${{ vars.WORKOS_STAGING_ADMIN_ORG }}
+        run: |
+          set -euo pipefail
+          node scripts/uat-deploy.ts migrate-hub --dry-run --require-config
+          node scripts/uat-deploy.ts deploy-hub --dry-run --sha "$TARGET_SHA"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: (env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true') && env.SKIP_WEB != 'true'
+        with:
+          name: uat-studio-web
+          path: web/dist/
+
+      - name: Validate and dry-run UAT Studio Web bundle
+        if: (env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true') && env.SKIP_WEB != 'true'
+        run: node scripts/uat-deploy.ts deploy-web --dry-run --hub-url "$MOGA_UAT_HUB_URL" --sha "$TARGET_SHA"
+
+      - name: Apply D1 migrations to UAT Hub (moga-hub-uat only)
+        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MOGA_UAT_D1_DATABASE_ID: ${{ vars.MOGA_UAT_D1_DATABASE_ID }}
+          WORKOS_STAGING_CLIENT_ID: ${{ vars.WORKOS_STAGING_CLIENT_ID }}
+          WORKOS_STAGING_ADMIN_ORG: ${{ vars.WORKOS_STAGING_ADMIN_ORG }}
+        run: node scripts/uat-deploy.ts migrate-hub
+
+      - name: Deploy UAT Hub Worker (moga-hub-uat)
+        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MOGA_UAT_D1_DATABASE_ID: ${{ vars.MOGA_UAT_D1_DATABASE_ID }}
+          WORKOS_STAGING_CLIENT_ID: ${{ vars.WORKOS_STAGING_CLIENT_ID }}
+          WORKOS_STAGING_ADMIN_ORG: ${{ vars.WORKOS_STAGING_ADMIN_ORG }}
+        run: node scripts/uat-deploy.ts deploy-hub --sha "$TARGET_SHA"
+
+      - name: Deploy UAT Studio Web Worker (moga-web-uat)
+        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true' && env.SKIP_WEB != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/uat-deploy.ts deploy-web --hub-url "$MOGA_UAT_HUB_URL" --sha "$TARGET_SHA"
+
+      - name: Run post-deploy UAT smoke checks
+        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          ARGS=(smoke --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --sha "$TARGET_SHA")
+          if [ "$SKIP_WEB" = "true" ]; then ARGS+=(--skip-web); fi
+          node scripts/uat-deploy.ts "${ARGS[@]}"
+
+      - name: Write deployment summary
+        if: always()
+        env:
+          DECISION: ${{ steps.stale.outputs.decision }}
+          LIVE_SHA: ${{ steps.stale.outputs.live_sha }}
+        run: |
+          {
+            echo "## MOGA UAT Deploy"
+            echo ""
+            echo "- **Trigger:** \`$TRIGGER\`"
+            echo "- **Target SHA:** \`$TARGET_SHA\`"
+            echo "- **Previous live UAT SHA:** \`${LIVE_SHA:-none}\`"
+            echo "- **Decision:** \`${DECISION:-unknown}\`"
+            echo "- **Dry run:** \`$DRY_RUN\`"
+            echo "- **Skip web:** \`$SKIP_WEB\`"
+            echo "- **UAT Hub:** $MOGA_UAT_HUB_URL"
+            echo "- **UAT Studio Web:** $MOGA_UAT_WEB_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
