@@ -341,3 +341,33 @@ test('share_open opens what a link shows, view-only; copy_shared copies it into 
   assert.equal(fs.existsSync(path.join(copy.dir, 'chats')), false);
   delete process.env.MOGA_HUB_TOKEN;
 });
+
+test('a link lets its viewers download the whole project, media included, only when its owner allows it', async () => {
+  const id = await project(ana);
+  await save(ana, id, { 'moga.json': '{"name":"Launch film"}', 'compositions/main.json': '{"elements":[]}', 'media/clip.mp4': 'clip-v1' });
+  const made = await share(ana, id);
+  assert.equal(made.body.allow_download, false);
+  assert.equal((await anyone(`/v1/shares/${made.body.token}`)).body.allow_download, false);
+  const link = `https://app.trymoga.app/s/${made.body.token}`;
+  const at = tmpProject();
+  const run = (name: string, input: Record<string, unknown> = {}, dir = at): Promise<any> => registry.run(name, input, createContext(dir));
+
+  delete process.env.MOGA_HUB_TOKEN;
+  const closed = await run('share_open', { link });
+  await assert.rejects(run('pack_project', {}, closed.dir), /does not let it be downloaded/);
+  await assert.rejects(run('export_project', { to: fs.mkdtempSync(path.join(os.tmpdir(), 'to-')) }, closed.dir), /does not let it be downloaded/);
+  process.env.MOGA_HUB_TOKEN = tokenOf('user_bo');
+  await assert.rejects(run('cloud_save', {}, closed.dir), /copy_shared/);
+  delete process.env.MOGA_HUB_TOKEN;
+
+  assert.equal((await share(ana, id, { allow_download: true })).body.allow_download, true);
+  assert.equal((await share(ana, id, { include: ['chats'] })).body.allow_download, true, 'changing another option keeps it');
+  const open = await run('share_open', { link });
+  assert.equal(open.view.allow_download, true);
+  const packed = await run('pack_project', {}, open.dir);
+  const { unzipSync } = await import('fflate');
+  const files = unzipSync(new Uint8Array(fs.readFileSync(packed.file)));
+  assert.equal(new TextDecoder().decode(files['media/clip.mp4']), 'clip-v1');
+  const cfg = JSON.parse(new TextDecoder().decode(files['moga.json']));
+  assert.deepEqual([cfg.view, cfg.from.project, cfg.from.share], [undefined, id, made.body.token], 'the download is one’s own, saying where it came from');
+});

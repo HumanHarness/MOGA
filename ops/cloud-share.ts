@@ -27,6 +27,7 @@ export type ShareInfo = {
   url?: string;
   include?: SharePart[];
   allow_copy?: boolean;
+  allow_download?: boolean;
   start?: string | null;
   state?: 'live' | 'paused' | 'taken_down';
   taken_down?: string;
@@ -53,7 +54,10 @@ function cloudProject(dir: string, id?: string) {
 }
 
 export const shareInfo = async (dir: string, id?: string) => withUrl(await send<ShareInfo>(cloudProject(dir, id), 'GET'));
-export const share = async (dir: string, o: { include?: SharePart[]; allow_copy?: boolean; start?: string | null; id?: string } = {}) => {
+export const share = async (
+  dir: string,
+  o: { include?: SharePart[]; allow_copy?: boolean; allow_download?: boolean; start?: string | null; id?: string } = {},
+) => {
   const { id, ...body } = o;
   return withUrl(await send<ShareInfo>(cloudProject(dir, id), 'POST', body));
 };
@@ -75,6 +79,7 @@ export type Shared = {
   include: SharePart[];
   files: Record<string, unknown>;
   allow_copy: boolean;
+  allow_download?: boolean;
   start: string | null;
 };
 type Bytes = { $bytes: { size: number; sha256: string; chunks: string[] } };
@@ -151,6 +156,7 @@ export async function shareOpen(link: string, o: Progress & { name?: string } = 
     ...(s.publisher ? { publisher: s.publisher.name } : {}),
     include: s.include,
     allow_copy: s.allow_copy,
+    allow_download: !!s.allow_download,
     size: total + Object.values(s.files).reduce<number>((n, v) => n + (isBytes(v) ? 0 : (typeof v === 'string' ? v : JSON.stringify(v)).length), 0),
     opened: new Date().toISOString(),
   };

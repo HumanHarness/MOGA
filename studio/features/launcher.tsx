@@ -13,7 +13,7 @@
 // project, where the conversation is, not here. The web build opens on the same page.
 import { computed, effect, Notifications, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
@@ -25,8 +25,7 @@ import { reachable } from './beta';
 import { startGuide } from './guide';
 import { isOfficialSample, isSample, openSample } from './sample';
 import { askLayout } from './setup';
-import { HomeSettings } from './home-settings';
-import { settingsOpen } from './settings-open';
+import { HomeSettings, openHomeSettings } from './home-settings';
 import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scopeEffect, scoped, scopedComputed, scopes, type Win } from '../scope';
@@ -39,7 +38,9 @@ import { openCloud } from './cloud-link';
 import { myOrgs } from './orgs';
 import { RowSkeleton } from '../ui/skeleton';
 import { LinearProgress } from '../ui/progress';
-import { account, loadAccount } from './account';
+import { account, Avatar, loadAccount, requireSignIn } from './account';
+import { homeAccountLabel, homeAccountState, homeWelcomeKey } from './home-account';
+import { spot } from '../ui/spot';
 import { byOpened, filterProjects, groupByOpened, withCloud, type Row } from './recent-groups';
 import { HomeCard, loadActivity } from './home';
 import { menuOpener, RightMenu } from '../ui/menu';
@@ -307,9 +308,33 @@ function Section(props: { title: string; body?: string; action?: JSX.Element; ch
   );
 }
 
-/** Settings from the start screen (home-settings.tsx). */
-function SettingsGear() {
-  return <IconButton icon="settings" label={tr('settings.title')} onPress={() => settingsOpen.set(true)} testID="launch-settings" />;
+/** Sign-in or account avatar beside Settings on the start screen: quiet while hub_me loads so neither state flashes,
+ * directly offering 登录 when signed out, and a compact actionable avatar opening Settings → 账号 once signed in. */
+function HomeActions() {
+  const state = () => homeAccountState(account());
+  const accountLabel = () => {
+    const l = homeAccountLabel(account());
+    return l.key === 'launcher.account_named' ? tr(l.key, { name: l.name }) : tr(l.key);
+  };
+  return (
+    <View class="flex-row items-center gap-(--space-2)" testID="launch-actions">
+      {state() === 'signed-out' ? (
+        <Button label={tr('account.sign_in')} icon="log-in" variant="tonal" size="sm" onPress={() => requireSignIn(() => {})} testID="launch-sign-in" />
+      ) : state() === 'signed-in' ? (
+        <Press
+          ref={spot('launch-account', () => () => openHomeSettings('account'))}
+          onPress={() => openHomeSettings('account')}
+          accessibilityLabel={accountLabel()}
+          tooltip={<Hint>{accountLabel()}</Hint>}
+          class="h-10 w-10 items-center justify-center rounded-(--radius-full) hover:bg-accent active:bg-muted"
+          testID="launch-account"
+        >
+          <Avatar user={account()} size={32} />
+        </Press>
+      ) : null}
+      <IconButton icon="settings" label={tr('settings.title')} onPress={() => openHomeSettings()} testID="launch-settings" />
+    </View>
+  );
 }
 
 function Page() {
@@ -413,6 +438,11 @@ function Page() {
   const found = () => filterProjects(listed(), query());
   // two columns once the window has room for both; one under the other when it is narrow
   const wide = () => windowSize().width >= 960;
+  const welcome = () => {
+    const w = homeWelcomeKey(account());
+    if (!w) return null;
+    return w.key === 'launcher.welcome_named' ? tr(w.key, { name: w.name }) : tr(w.key);
+  };
   effect(() => {
     if ((searching() || everything()) && !untracked(pinned)) pinned.set({ ...at });
   });
@@ -448,11 +478,11 @@ function Page() {
             class={wide() ? 'flex-row items-start gap-(--space-12)' : 'gap-(--space-10)'}
             onLayout={(e) => !pinned() && !(leftProject() && info()) && (at.top = e.bounds.origin.y)}
           >
-            {/* Settings, without opening a project first (the language among them), level with the logo's top edge: a
+            {/* Account entry and Settings, without opening a project first, level with the logo's top edge: a
                 narrow window's top right, beside the logo; a wide one's at the end of 最近的工程's title */}
             <If when={!wide()}>
               <View class="absolute right-0 top-0 z-10">
-                <SettingsGear />
+                <HomeActions />
               </View>
             </If>
             {/* left: who we are, then the ways in */}
@@ -475,7 +505,16 @@ function Page() {
                 </View>
                 <View class="gap-(--space-2)">
                   <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">MOGA</Text>
-                  <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) font-medium text-foreground">{tr('launcher.tagline')}</Text>
+                  {welcome() ? (
+                    <Text
+                      class="text-(length:--type-body-large) leading-(--type-body-large-line) font-medium text-foreground line-clamp-2"
+                      testID="launch-welcome"
+                    >
+                      {welcome()!}
+                    </Text>
+                  ) : (
+                    <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) font-medium text-foreground">{tr('launcher.tagline')}</Text>
+                  )}
                   <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('launcher.tagline_body')}</Text>
                 </View>
               </View>
@@ -556,7 +595,7 @@ function Page() {
               testID="launch-side"
             >
               <>
-                <Section title={tr('launcher.recent')} action={wide() ? <SettingsGear /> : undefined}>
+                <Section title={tr('launcher.recent')} action={wide() ? <HomeActions /> : undefined}>
                   <If
                     when={listed().length > 0 || !allCame() || minePending()}
                     else={

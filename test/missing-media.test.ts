@@ -9,6 +9,7 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { setUpload } from '../ops/media-ids.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -96,4 +97,21 @@ test('a file named by an old path, gone, is relinked and named by its new id', a
   assert.equal(r.path, 'media/found.png');
   assert.equal((await run('get_composition', { name: 'old' })).elements[0].props.src, r.src);
   assert.ok(!(await run('missing_media', {})).some((m: any) => m.name === 'lost.png'));
+});
+
+test('a file whose bytes are only on another device (its entry says why) is not missing: it is elsewhere', async () => {
+  const film = await run('import_file', { name: 'film.webp', data: b64('film') });
+  await run('put_composition', {
+    name: 'away',
+    composition: { meta: { duration: 2 }, elements: [{ id: 'f', type: 'image', props: { src: film.src, w: 100, h: 100 } }] },
+  });
+  assert.ok(setUpload(dir, 'media/film.webp', { device: 'MacBook', state: 'over-quota', need: 1000 }));
+  fs.rmSync(path.join(dir, 'media/film.webp'));
+  assert.ok(!(await run('missing_media', {})).some((m: any) => m.path === 'media/film.webp'));
+  const [s] = await run('media_state', { path: 'media/film.webp' });
+  assert.equal(s.phase, 'elsewhere');
+  assert.deepEqual(s.only, { from: 'MacBook', why: 'over-quota', need: 1000 });
+  // once nothing says why, a file not here is missing again
+  setUpload(dir, 'media/film.webp', null);
+  assert.ok((await run('missing_media', {})).some((m: any) => m.path === 'media/film.webp'));
 });
