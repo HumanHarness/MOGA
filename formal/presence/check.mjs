@@ -1,4 +1,5 @@
-// Model-checks formal/presence/Presence.tla (who is on a project, ops/presence.ts) with TLC, once per config, and
+// Model-checks formal/presence/Presence.tla (who is on a project, ops/presence.ts) and Remote.tla (who is on it on the
+// other devices of its live sync, ops/presence-live.ts) with TLC, once per config, and
 // compares each result with what the config is expected to give (EXPECT below); formal/tlc.mjs runs it.
 import path from 'node:path';
 import { check } from '../tlc.mjs';
@@ -20,4 +21,17 @@ const EXPECT = {
   Overlap: 'EditShown violated',
 };
 
-check(here, 'Presence', EXPECT);
+/** Remote.tla's configs. */
+const REMOTE = {
+  // the code: a (re)joining copy's list is fresh and answered, the room drops a closed copy's list unless it is back,
+  // a reader is shown looking: once nothing is on its way each device shows who is on the other, a copy gone is cleared
+  Remote: 'pass',
+  // a copy joins with no one on it: its empty list is not answered, so it never shows who is on the others
+  NoFresh: 'Agree violated',
+  // a copy back on a new socket before its old one closed on the room: the late close takes its new list away
+  NoGuard: 'Agree violated',
+  // a reader's editing passed on as it is
+  NoReaderLook: 'ReaderShown violated',
+};
+
+check(here, 'Presence', EXPECT, [{ module: 'Remote', expect: REMOTE }]);

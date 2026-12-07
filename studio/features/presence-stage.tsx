@@ -147,7 +147,8 @@ export function OthersOnBar(props: { from: number; to: number; width: number }) 
       {at().map((p) => (
         <View class="absolute top-0 bottom-0 items-center" style={{ left: x(p.where!.t!) - 9, width: 18, pointerEvents: 'none' }} testID="presence-playhead">
           <View class={`flex-1 ${LOOK[labelOf(p.id)].solid}`} style={{ width: EDGE }} />
-          <View style={{ position: 'absolute', top: -9 }}>{Face({ p, size: 14 })}</View>
+          {/* its top in the gap over the bar's row (8 points), never under the rows of moments above it */}
+          <View style={{ position: 'absolute', top: -7 }}>{Face({ p, size: 14 })}</View>
         </View>
       ))}
     </>

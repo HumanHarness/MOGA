@@ -59,11 +59,10 @@ export function drawGhost(cx: CanvasRenderingContext2D, g: FitGhost | null, pl: 
   cx.strokeStyle = ink;
 }
 
-/** `value` the value picked (its name and unit), `stops` its keyframes, `picked` the ones picked on the plot,
+/** `cur` the value picked (its name and unit) and its element's frame rate, `stops` its keyframes, `picked` the ones picked on the plot,
  * `sampler` them compiled; `ghost` takes the fit shown over the plot (null when none). */
 export function KeySmooth(props: {
-  value: () => { name: string; unit?: string } | undefined;
-  fps: () => number;
+  cur: () => { x: { name: string; unit?: string }; p: { fps: number } } | null;
   stops: () => CurveStop[];
   picked: () => number[];
   sampler: () => Sampler;
@@ -91,7 +90,7 @@ export function KeySmooth(props: {
     const r = run();
     if (!r) return close();
     const sm = props.sampler();
-    const res = fitStops(props.stops(), r[0], r[1], (t) => sm.numberAt(t), props.fps(), { count: n() });
+    const res = fitStops(props.stops(), r[0], r[1], (t) => sm.numberAt(t), props.cur()?.p.fps ?? 30, { count: n() });
     fit.set({ r, res });
     const kept = res.stops.slice(r[0], r[0] + res.kept.length);
     const drawn = sampler(kept, {});
@@ -99,7 +98,7 @@ export function KeySmooth(props: {
   };
   const apply = () => {
     const f = fit();
-    const name = props.value()?.name;
+    const name = props.cur()?.x.name;
     if (!f || !name) return;
     const s = props.stops();
     void fitKeys(name, s[f.r[0]]!.t, s[f.r[1]]!.t, n()).then(() => props.onApplied());
@@ -109,7 +108,7 @@ export function KeySmooth(props: {
     const f = fit();
     if (!f) return '';
     const e = f.res.error;
-    const by = `${e.toFixed(e >= 10 ? 0 : e >= 1 ? 1 : 2)}${props.value()?.unit ?? ''}`;
+    const by = `${e.toFixed(e >= 10 ? 0 : e >= 1 ? 1 : 2)}${props.cur()?.x.unit ?? ''}`;
     return tr('curve.smooth_strays', { by, share: `${(f.res.relative * 100).toFixed(1)}%` });
   };
   return (

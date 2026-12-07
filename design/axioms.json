@@ -120,6 +120,7 @@
         "ops/live-options.ts",
         "ops/live-over.ts",
         "ops/presence.ts",
+        "ops/presence-live.ts",
         "ops/sync-kinds.ts",
         "core/sync-patch.ts",
         "core/machine.ts",

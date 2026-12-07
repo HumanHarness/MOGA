@@ -15,6 +15,7 @@ import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
+import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
 
 export { LiveSync, type Agreed, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
@@ -228,6 +229,8 @@ function begin(dir: string, room: string): LiveSync {
   const say = async (rel: string, upload: MediaUpload | null) => {
     if (await history.exclusiveAfter(dir, () => setUpload(dir, rel, upload))) sync.noteWrite(path.join(dir, 'library', 'media.json'));
   };
+  // who is on the project here, told to the other devices, and theirs heard (ops/presence-live.ts)
+  let present: PresenceLink | undefined;
   const sync = new LiveSync(dir, room, {
     token,
     ...(view ? { share: view.token } : {}),
@@ -266,9 +269,18 @@ function begin(dir: string, room: string): LiveSync {
       remoteWrites.forEach((f) => f(dir, files));
       for (const file of files) if (!file.endsWith('.json')) heard.forEach((f) => f(path.resolve(dir), file));
     },
-    onState: (s) => (s.state === 'error' && isProjectDeleted(s.error) ? leftCloud(dir, room) : mediaMoved(dir, s)),
+    onState: (s) => {
+      present?.state(s.state);
+      return s.state === 'error' && isProjectDeleted(s.error) ? leftCloud(dir, room) : mediaMoved(dir, s);
+    },
+    onPresence: (by, list, device, fresh) => present?.heard(by, list, device, fresh),
   });
-  const unwatch = writes.watch(dir, (abs) => sync.noteWrite(abs));
+  present = presenceLink(dir, (list, fresh) => sync.sayPresence(list, fresh));
+  const watching = writes.watch(dir, (abs) => sync.noteWrite(abs));
+  const unwatch = () => {
+    watching();
+    present?.stop();
+  };
   running.set(dir, { sync, unwatch, at: Date.now() });
   return sync.start();
 }

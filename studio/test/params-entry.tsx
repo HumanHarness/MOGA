@@ -7,13 +7,15 @@
 // value last tuned on it (the `tune` the Studio sent the stage last, on its own or with a load; runtime/props.ts draws
 // it, test/value-tune.test.ts), else the document's keyframe there; then `test.probe`, counted up once both are written.
 // F10 writes the same element with a baked angle of 600 keyframes, one every 4 frames (params-sync.test.tsx), and F11
-// deletes that. F9 writes a dense one: a minute of an angle keyframed every second frame and a size keyframed on
+// deletes that. F12 zooms the play bar in to its second quarter (time-zoom.test.tsx), Shift+F12 to its first half (curve-zoom.test.tsx). F9 writes a dense one: a minute of an angle keyframed every second frame and a size keyframed on
 // the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
 // F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
 import { op } from '../api';
 import { st } from '../features/preview-stage';
-import { loadProject, openTab } from '../store';
+import { loadProject, openTab, playhead } from '../store';
+import { timeZoom, viewRange } from '../features/preview-time';
+import { keep } from '../features/time-view';
 import '../App';
 
 const PAGE = `<canvas id="c"></canvas>
@@ -192,6 +194,17 @@ keymap.bind(
       void Promise.all(['params-demo', 'params-dense', 'params-jitter'].map((name) => op('delete_composition', { name }).catch(() => undefined))).then(() =>
         loadProject(),
       ),
+    // the play bar zoomed in to its second quarter and a half, as a wheel over it would (time-zoom.test.tsx)
+    f12: () => {
+      const full = viewRange();
+      const d = full.to - full.from;
+      timeZoom.set(keep({ from: full.from + d * 0.25, to: full.from + d * 0.5 }, full, playhead()));
+    },
+    // its first half (curve-zoom.test.tsx)
+    'shift+f12': () => {
+      const full = viewRange();
+      timeZoom.set(keep({ from: full.from, to: full.from + (full.to - full.from) / 2 }, full, playhead()));
+    },
     f8: () => {
       watchStage();
       void Promise.all([
