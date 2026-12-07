@@ -83,3 +83,21 @@ export function moveLink(dir: string, from: LinkState, to: LinkState, room?: str
   save(k);
   return to;
 }
+
+/** Cloud projects a failed turn-on made and could not delete yet (offline): deleted when the Hub answers, so a join
+ * that failed leaves nothing in the cloud (no space taken, nothing in the list). */
+const unmadeFile = () => path.join(home(), 'sync', 'unmade.json');
+export function unmade(): string[] {
+  try {
+    return JSON.parse(fs.readFileSync(unmadeFile(), 'utf8')) as string[];
+  } catch {
+    return [];
+  }
+}
+export function markUnmade(id: string, on: boolean) {
+  const was = unmade();
+  const now = on ? [...new Set([...was, id])] : was.filter((x) => x !== id);
+  if (now.length === was.length && now.every((x, i) => x === was[i])) return;
+  fs.mkdirSync(path.dirname(unmadeFile()), { recursive: true });
+  writeFileAtomic(unmadeFile(), JSON.stringify(now) + '\n');
+}

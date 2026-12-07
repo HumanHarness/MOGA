@@ -11,8 +11,8 @@ import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
-import { keptLink, LEAVING_STALE_MS, moveLink, PROJECT_LINK } from '../ops/project-link.ts';
-import { linkState, leftCloud, liveSyncStatus, leaveCloud } from '../ops/live-sync.ts';
+import { keptLink, LEAVING_STALE_MS, moveLink, PROJECT_LINK, unmade } from '../ops/project-link.ts';
+import { deleteUnmade, linkState, leftCloud, liveSyncStatus, leaveCloud } from '../ops/live-sync.ts';
 import { idOf } from '../ops/projects.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -102,4 +102,45 @@ test('a folder cut off while leaving is live again, so deleting again carries it
   fs.writeFileSync(linksFile(), JSON.stringify(k));
   assert.equal(linkState(dir), 'live');
   await assert.rejects(run(dir, 'live_sync', { on: false }), /always live-synced/);
+});
+
+/** Fails the requests whose path matches `when` (the Hub away at that moment), the rest go through. */
+function cut(when: RegExp) {
+  const real = globalThis.fetch;
+  globalThis.fetch = ((u: string | URL | Request, i?: RequestInit) =>
+    when.test(String(u instanceof Request ? u.url : u)) && (i?.method ?? 'GET') !== 'GET'
+      ? Promise.reject(new Error('offline'))
+      : real(u as never, i)) as typeof fetch;
+  return () => (globalThis.fetch = real);
+}
+const cloudIds = async () =>
+  (await env.DB.prepare(`SELECT id FROM projects WHERE owner = 'user_lin' AND deleting_at IS NULL`).all<{ id: string }>()).results.map((r) => r.id);
+
+test('a turn-on that made its cloud project and failed to fill it deletes it: nothing is left in the cloud', async () => {
+  const dir = tmpProject();
+  const before = await cloudIds();
+  const back = cut(/\/snapshots$/);
+  await assert.rejects(run(dir, 'live_sync', { on: true }), /offline/);
+  back();
+  assert.equal(linkState(dir), 'local');
+  assert.deepEqual(await cloudIds(), before, 'the half-made cloud project is gone');
+  assert.deepEqual(unmade(), []);
+  // on again: a cloud project of its own, filled
+  await run(dir, 'live_sync', { on: true });
+  assert.equal(linkState(dir), 'live');
+  assert.equal((await cloudIds()).length, before.length + 1);
+});
+
+test('one the Hub cannot delete then is kept, and deleted once the Hub answers', async () => {
+  const dir = tmpProject();
+  const before = await cloudIds();
+  const back = cut(/\/snapshots$|\/v1\/projects\/[^/]+$/);
+  await assert.rejects(run(dir, 'live_sync', { on: true }), /offline/);
+  back();
+  assert.equal(linkState(dir), 'local');
+  assert.equal(unmade().length, 1, 'kept for later');
+  assert.equal((await cloudIds()).length, before.length + 1);
+  await deleteUnmade();
+  assert.deepEqual(unmade(), []);
+  assert.deepEqual(await cloudIds(), before);
 });

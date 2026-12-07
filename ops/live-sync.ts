@@ -9,13 +9,13 @@ import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type 
 import { thisDevice } from './device.ts';
 import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudSave, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
+import { bindingOf, cloudSave, deleteCloudProject, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
 import { Project, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
-import { keptLink, linkOf, moveLink, type LinkState } from './project-link.ts';
+import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
 
 export { LiveSync, type Agreed, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
 
@@ -386,10 +386,21 @@ export async function setLiveSync(
   if (from === 'leaving') throw new Error('this project is being deleted from the cloud: wait for that to finish, then turn it on again');
   if (joining) moveLink(dir, from, 'joining');
   let name: string;
+  const had = bindingOf(dir)?.project;
   try {
-    name = room ?? bindingOf(dir)?.project ?? (await cloudSave(dir, nameOf(dir), o)).project;
+    name = room ?? had ?? (await cloudSave(dir, nameOf(dir), o)).project;
   } catch (e) {
-    if (joining) moveLink(dir, 'joining', 'local');
+    if (joining) {
+      // a cloud project this turn-on made and could not fill goes again (later, when offline): a failed join leaves
+      // nothing in the cloud, and the folder is local, bound to nothing
+      const made = !room && !had ? bindingOf(dir)?.project : undefined;
+      if (made) {
+        unbind(dir, made);
+        markUnmade(made, true);
+        await deleteUnmade();
+      }
+      moveLink(dir, 'joining', 'local');
+    }
     throw e;
   }
   if (joining) moveLink(dir, 'joining', 'live');
@@ -471,11 +482,31 @@ export function resumeLiveSync(dir: string) {
   if (room && (r?.sync.room !== room || again) && (token() || viewOf(dir))) begin(dir, room);
 }
 
+/** Deletes the cloud projects failed turn-ons made (ops/project-link.ts unmade); one the Hub cannot reach now stays
+ * listed for the next try. */
+export async function deleteUnmade() {
+  for (const id of unmade()) {
+    try {
+      await deleteCloudProject(id);
+      markUnmade(id, false);
+    } catch (e) {
+      // gone already: nothing left to delete
+      if (/no such project|404/.test((e as Error).message)) markUnmade(id, false);
+    }
+  }
+}
+
 /** Keeps the host's projects in sync as they come and go (a project saved to the cloud from the CLI, signing in): every
- * few seconds, each open cloud project runs, and one that left the cloud stops. */
+ * few seconds, each open cloud project runs, and one that left the cloud stops; a cloud project a failed turn-on made
+ * is deleted once the Hub answers. */
 export function keepLive(dirs: () => string[]): () => void {
   host.on = true;
+  let tried = 0;
   const tick = () => {
+    if (token() && unmade().length && Date.now() - tried > 60_000) {
+      tried = Date.now();
+      void deleteUnmade();
+    }
     for (const d of dirs()) {
       if (roomOf(d)) resumeLiveSync(d);
       else end(d);
