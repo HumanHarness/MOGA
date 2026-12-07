@@ -331,13 +331,7 @@ export function SelectionToolbar() {
               </View>
             </View>
           </View>
-          <ResizeCorners
-            float={float}
-            now={() => ({ w: size().w, h: innerH() })}
-            fixed={fixedH}
-            rowH={rowH}
-            shown={lift.raised}
-          />
+          <ResizeCorners float={float} now={() => ({ w: size().w, h: innerH() })} fixed={fixedH} rowH={rowH} shown={lift.raised} />
         </View>
       </View>
     </If>

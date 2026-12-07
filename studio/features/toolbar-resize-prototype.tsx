@@ -135,5 +135,4 @@ export function ResizeCorners(props: {
 }
 
 /** How many rows of cards a toolbar this tall holds. */
-export const rowsFor = (h: number, fixed: number, rowH: number) =>
-  rowH > 0 ? Math.max(1, Math.floor((h - fixed + ROW_GAP) / (rowH + ROW_GAP))) : 1;
+export const rowsFor = (h: number, fixed: number, rowH: number) => (rowH > 0 ? Math.max(1, Math.floor((h - fixed + ROW_GAP) / (rowH + ROW_GAP))) : 1);
