@@ -101,7 +101,6 @@ const dpId = (f: { id: string }) => f.id.replace(/^FR/, 'DP');
  * from the contract, and a model must check them together. */
 export function checkProtocols(design: Design, files: SourceFile[], exists = (rel: string) => fs.existsSync(path.join(REPO, rel))): Finding[] {
   const out: Finding[] = [];
-  const byDp = new Map(design.frs.map((f) => [dpId(f), f]));
   const text = new Map(files.map((f) => [f.rel, f.text]));
   for (const p of design.protocols || []) {
     const err = (message: string, fix: string, file?: string) => out.push({ rule: 'axiom/protocol', message: `${p.name}: ${message}`, fix, file });
