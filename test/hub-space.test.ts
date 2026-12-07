@@ -158,3 +158,16 @@ test('the room linking a reserved file lets the reservation go, and counts its b
   assert.equal((await ana({ op: 'settle', project: 'p' })).used, 15, 'whole: the room holds it now');
   assert.deepEqual((await ana({ op: 'export', scopes: ['u:p:x'] })).scopes, {});
 });
+
+test("a deleted project's reservations go at once, linked or not, and give their quota back", async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  await ana({ op: 'reset', scopes: {} });
+  await ana({ op: 'reserve', scope: 'u:p:x', items: [item(H(4), 10)], limit: null });
+  await ana({ op: 'reserve', scope: 'u:p:y', items: [item(H(5), 5)], limit: null });
+  await ana({ op: 'reserve', scope: 'u:pq:z', items: [item(H(6), 7)], limit: null });
+  assert.equal((await ana({ op: 'used' })).used, 22);
+  assert.equal((await ana({ op: 'release', project: 'p' })).used, 7, "only p's, not pq's");
+  assert.equal((await ana({ op: 'holds', hash: H(4) })).ok, false, 'a chunk sent for it now needs room of its own');
+  assert.deepEqual([(await spaces(4)).spaces, (await spaces(5)).spaces], [0, 0], 'the sweep may take them');
+});

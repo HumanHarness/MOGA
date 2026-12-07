@@ -14,6 +14,7 @@ import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { lifeOf, moveProject, DELETED } from '../hub/project-life.ts';
 import { RoomCore } from '../hub/room.ts';
+import { isProjectDeleted } from '../core/sync-patch.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
@@ -209,4 +210,48 @@ test('a copy told "deleted" knows it was that, and stops: its folder stays', asy
   assert.equal(sockets.length, 1, 'it does not join again');
   assert.ok(fs.existsSync(path.join(dir, 'moga.json')), 'the folder stays');
   sync.stop();
+});
+
+test('deleting gives back the quota its uploads reserved, and a project being deleted takes no more', async () => {
+  const dir = tmpProject();
+  const saved = await run(dir, 'cloud_save');
+  const reserveIt = (b: object) =>
+    fetch(`${url}/v1/projects/${saved.project}/reserve`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(b),
+    });
+  const chunk = 'sha256-' + '7'.repeat(64);
+  const before = (await run(dir, 'cloud_projects')).used;
+  assert.equal((await reserveIt({ sha256: 'sha256-' + '8'.repeat(64), size: 5_000_000, chunks: [chunk] })).status, 200);
+  assert.equal((await run(dir, 'cloud_projects')).used, before + 5_000_000, 'an upload under way counts');
+  // the mark is set; the reservation that raced it is refused
+  await env.DB.prepare(`UPDATE projects SET deleting_at = ? WHERE id = ?`).bind(t, saved.project).run();
+  const late = await reserveIt({ sha256: 'sha256-' + '9'.repeat(64), size: 10, chunks: ['sha256-' + '6'.repeat(64)] });
+  assert.equal(late.status, 410);
+  assert.ok(isProjectDeleted(((await late.json()) as { error: string }).error));
+  await run(dir, 'cloud_delete', { id: saved.project });
+  assert.equal((await run(dir, 'cloud_projects')).used, 0, 'the reservation went with it');
+  const { holds } = await import('../hub/space.ts');
+  assert.equal(await holds(env, 'user_ana', chunk), false, 'its chunk needs room of its own now');
+});
+
+test('a copy that turns local forgets why its files were not in that cloud', async () => {
+  const { leftCloud } = await import('../ops/live-sync.ts');
+  const { idOf, mediaTable, setUpload } = await import('../ops/media-ids.ts');
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media', 'big.mp4'), 'bytes');
+  fs.writeFileSync(path.join(dir, 'media', 'small.png'), 'png');
+  idOf(dir, 'media/big.mp4');
+  idOf(dir, 'media/small.png');
+  setUpload(dir, 'media/big.mp4', { device: 'mac', state: 'over-quota', need: 10 });
+  leftCloud(dir, 'pjroom0000000000000000');
+  assert.deepEqual(
+    Object.values(mediaTable(dir)).map((e) => [e.path, e.upload ?? null]),
+    [
+      ['media/big.mp4', null],
+      ['media/small.png', null],
+    ],
+  );
 });

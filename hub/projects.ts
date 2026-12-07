@@ -33,7 +33,7 @@
 //                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 import { dayOf, RISING_FLOOR } from './listing.ts';
-import { chunkSizes, exportScopes, holds, link, reads, reserve, spaceUsed, unlink } from './space.ts';
+import { chunkSizes, exportScopes, holds, link, reads, release, reserve, spaceUsed, unlink } from './space.ts';
 import { ORG_ID } from './orgs.ts';
 import { mb, quotaOf } from './plans.ts';
 
@@ -41,7 +41,7 @@ export { chunkSizes };
 import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { dropShare, sharedChunk } from './shares.ts';
-import { lifeOf, moveProject, RESUME_AFTER_MS } from './project-life.ts';
+import { DELETED, lifeOf, moveProject, RESUME_AFTER_MS } from './project-life.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const MAX_FILE = 2 * 1024 ** 3;
@@ -489,6 +489,8 @@ async function letGo(env: Env, p: Row): Promise<number> {
     results.map((r) => r.id),
   );
   await unlink(env, String(p.owner), `r:${id}`, undefined, true);
+  // its uploads' reservations too: their quota comes back now, and a chunk sent for one is no longer held
+  await release(env, String(p.owner), id);
   await dropShare(env, id).catch(() => {});
   if (p.cover) await env.BLOBS.delete(String(p.cover));
   // 4. the row goes last
@@ -526,6 +528,8 @@ async function setCover(env: Env, req: Request, u: URL, p: Row, clear: boolean):
  * its chunks' sizes, less those the space holds already, count from now; refused at once when they do not fit. The
  * reservation is let go when the room links the file, or a day after its last chunk. */
 async function reserveUpload(env: Env, req: Request, p: Row): Promise<Response> {
+  // a deleted project takes no more uploads; 410, not 404, so the copy does not take it for a Hub without reservations
+  if (lifeOf(p) !== 'live') return fail(410, DELETED.error);
   const b = (await req.json().catch(() => null)) as { sha256?: unknown; size?: unknown; chunks?: unknown } | null;
   const size = Number(b?.size);
   const chunks = Array.isArray(b?.chunks) ? b.chunks.map(String) : [];
@@ -535,6 +539,11 @@ async function reserveUpload(env: Env, req: Request, p: Row): Promise<Response> 
   const owner = String(p.owner);
   const quota = await quotaOf(env, owner === 'moga' ? { id: owner, admin: true } : { id: owner, admin: false });
   const r = await reserve(env, owner, `u:${p.id}:${b.sha256}`, items, quota);
+  // deleted while this was under way: letGo may have released already, so this reservation goes now
+  if (lifeOf(await loadAny(env, String(p.id))) !== 'live') {
+    await release(env, owner, String(p.id));
+    return fail(410, DELETED.error);
+  }
   if (!r.ok) {
     const need = r.used + r.adds - (quota ?? 0);
     return json(
@@ -586,7 +595,7 @@ export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Pr
     const p = await load(env, id);
     return p ? manifestOf(env, ctx, req, u, p, sid) : fail(404, 'no such project');
   }
-  const p = await owned(env, await whoIs(req, env), id, m === 'DELETE' && !action);
+  const p = await owned(env, await whoIs(req, env), id, (m === 'DELETE' && !action) || (m === 'POST' && action === 'reserve'));
   if (p instanceof Response) return p;
   const who = (await whoIs(req, env))!;
   if (m === 'DELETE' && !action) return remove(env, ctx, p);

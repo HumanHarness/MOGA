@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDevicesFull, isProjectDeleted, type Ask, type Device, type Origin } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
-import { setUpload, type MediaUpload } from './media-ids.ts';
+import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { hubUrl, token } from './hub.ts';
 import { bindingOf, cloudSave, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf } from './projects.ts';
@@ -257,9 +257,11 @@ const told = new Map<string, number>();
 const deletedAt = new Map<string, string>();
 /** The room said this folder's cloud project was deleted (on this computer or another): the folder stays, now a project
  * of this computer alone, and nothing here joins that room again (sync.md#delete). */
-function leftCloud(dir: string, room: string) {
+export function leftCloud(dir: string, room: string) {
   forgetRoom(room);
   unbind(dir, room);
+  // "over quota" or "kept off the cloud" meant this room's space: the folder is local now, so neither says anything
+  for (const e of Object.values(mediaTable(dir))) if (e.upload) setUpload(dir, e.path, null);
   deletedAt.set(path.resolve(dir), new Date().toISOString());
   setTimeout(() => end(dir), 0);
 }
