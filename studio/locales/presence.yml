@@ -101,3 +101,13 @@ presence.window:
   de: 'Studio-Fenster'
   fr: 'Fenêtre Studio'
   pt: 'Janela do Studio'
+presence.on_stage_many:
+  en: '%{name} · %{n}'
+  zh: '%{name} · %{n} 个'
+  zh-Hant: '%{name} · %{n} 個'
+  ja: '%{name} · %{n} 個'
+  ko: '%{name} · %{n}개'
+  es: '%{name} · %{n}'
+  de: '%{name} · %{n}'
+  fr: '%{name} · %{n}'
+  pt: '%{name} · %{n}'

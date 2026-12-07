@@ -44,7 +44,11 @@ export function whereOf(name: string, input: unknown) {
   const i = (input ?? {}) as Record<string, unknown>;
   const composition = typeof i.composition === 'string' ? i.composition : name.endsWith('_composition') && typeof i.name === 'string' ? i.name : undefined;
   const elements = elementsNamed(input);
-  return composition || elements.length ? { ...(composition ? { composition } : {}), ...(elements.length ? { elements } : {}) } : undefined;
+  // a moment the call names (a look at second t): where its playhead is
+  const t = composition && typeof i.t === 'number' && Number.isFinite(i.t) && i.t >= 0 ? i.t : undefined;
+  return composition || elements.length
+    ? { ...(composition ? { composition } : {}), ...(elements.length ? { elements } : {}), ...(t !== undefined ? { t } : {}) }
+    : undefined;
 }
 
 /** What each participant of this process said last, by project, so a heartbeat says it again. */

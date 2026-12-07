@@ -92,6 +92,8 @@ test("an agent's call says where it is: editing at what it names while it runs, 
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'P' }));
   const ctx = { ...createContext(dir), surface: 'mcp' as const, client: 'claude-code', session: 'sX' };
   assert.deepEqual(whereOf('set_param', { composition: 'main', element: 'title', prop: 'x', value: 1 }), { composition: 'main', elements: ['title'] });
+  // a moment the call names is where its playhead is
+  assert.deepEqual(whereOf('look', { composition: 'main', t: 2.5 }), { composition: 'main', t: 2.5 });
   const end = callStarts(ctx, 'set_param', { composition: 'main', element: 'title' }, true);
   assert.deepEqual(
     participants(dir).map((x) => [x.id, x.name, x.state, x.where]),

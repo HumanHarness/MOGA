@@ -23,6 +23,7 @@ import {
 import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
 import { looking, picksOf } from './feedback';
+import { othersPicks } from './presence';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
@@ -369,8 +370,14 @@ export const colorsOf = scoped<Record<string, string[]>>({});
 export type FollowedBox = { scene: string; layer: string; box: Region };
 export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
 export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
+/** What the stage follows: this window's picks, then the elements others on the composition have picked or are
+ * changing (presence.tsx), each once. */
+export const followList = (): ElementPick[] => {
+  const mine = picksOf(selection());
+  return [...mine, ...othersPicks().filter((o) => !mine.some((m) => m.layer === o.layer))];
+};
 scopeEffect(() => {
-  const picks = picksOf(selection());
+  const picks = followList();
   // a stage started again follows nothing: tell it once it is ready
   if (!ready()) return followed.set(null);
   const key = picksKey(picks);
@@ -379,7 +386,7 @@ scopeEffect(() => {
   post({ type: 'follow', picks });
 });
 export function onBoxes(boxes: FollowedBox[]) {
-  followed.set({ key: picksKey(picksOf(untracked(selection))), boxes });
+  followed.set({ key: picksKey(untracked(followList)), boxes });
 }
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
