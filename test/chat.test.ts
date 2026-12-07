@@ -94,6 +94,15 @@ test('extract-taste is a guide, and {skill_dir} in a skill names its own folder 
   assert.match(s.body, /## 7\. Write into MOGA/);
 });
 
+test('filming-software is a guide; its companions are skills it reads', () => {
+  const all = ctxRef.chats.skills();
+  assert.equal(all.find((x: any) => x.name === 'filming-software').kind, 'guide');
+  for (const n of ['photographing-software', 'device-frames']) {
+    const s = all.find((x: any) => x.name === n);
+    assert.ok(s && s.kind === undefined && s.description.length > 40, n);
+  }
+});
+
 test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA', async () => {
   const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
   const r = await run('chat_send', {

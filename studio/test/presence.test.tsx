@@ -57,3 +57,54 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(`../out/pr/presence-where-${colorScheme}.png`);
   });
 }
+// in the lists: faces on the row of the group holding the elements they picked (在改 while one edits), and on the
+// tabs of compositions they have in front
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`lists ${colorScheme}`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.waitFor('id:element-presence-intro-editing', { timeout: 10000 });
+    await app.waitFor('id:tab-presence-teaser', { timeout: 5000 });
+    await app.wait(800);
+    await app.screenshot(`../out/pr/presence-lists-${colorScheme}.png`);
+  });
+}
+// following someone from the list: the preview goes where they are (小林: rec picked, stopped at 3.2 s), and the
+// header says whom it follows until its ✕
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`follow ${colorScheme}`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.waitFor('id:presence-stack', { timeout: 8000 });
+    await app.press('id:presence-stack');
+    await app.waitFor('id:presence-follow-window-lin', { timeout: 5000 });
+    await app.wait(300);
+    await app.screenshot(`../out/pr/presence-follow-list-${colorScheme}.png`);
+    await app.press('id:presence-follow-window-lin');
+    await app.waitFor('id:follow-chip', { timeout: 5000 });
+    await app.waitFor('id:selection-toolbar', { timeout: 8000 });
+    await app.waitFor('text:0:03.20', { timeout: 8000 });
+    await app.wait(800);
+    await app.screenshot(`../out/pr/presence-follow-${colorScheme}.png`);
+    // the person takes over (play): paused, and the chip says so
+    await app.press('id:play');
+    await app.waitFor('id:follow-resume', { timeout: 5000 });
+    await app.press('id:play');
+    await app.wait(500);
+    await app.screenshot(`../out/pr/presence-follow-paused-${colorScheme}.png`);
+  });
+}

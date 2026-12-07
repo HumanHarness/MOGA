@@ -23,6 +23,7 @@ import { tabItem } from './publish-pick';
 import { flipTabs, iconsOnly, otherSide, tabsPlace } from './tab-layout';
 import { boxOf, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
+import { othersOn, RowFaces } from './presence-rows';
 
 /** Moving the column to the other side, in words and as an icon: the side button and a tab's right-click menu. */
 const SIDE_LABEL = { left: 'preview.tabs_left', right: 'preview.tabs_right' } as const;
@@ -353,6 +354,10 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                     </TabPeek>
                   </TabMenu>
                 </DragHandle>
+                {/* the others with this composition in front (presence-rows.tsx) */}
+                <If when={named() && t.kind === 'composition'}>
+                  <RowFaces who={othersOn(t.name)} bare testID={`tab-presence-${t.name}`} />
+                </If>
                 {/* an icon-only tab has no ×, as a browser's narrow tabs: its right-click menu closes it */}
                 <If when={named()}>
                   <IconButton

@@ -10,8 +10,8 @@
 //   2. then from the start of the film up to there, so the next time through (a loop) plays those seconds baked too.
 //      Frames painted live are not kept: reading them back from the preview costs what baking them does.
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
-// Only where the Studio has its own MOGA (the desktop app or `moga serve`): the web version has no encoder.
-import { op, WEB } from '../api';
+// Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
+import { BAKES, op } from '../api';
 import { composition, mode, playhead, playing, revision, timeline } from '../store';
 import { later, rushWhile } from '../background';
 import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion } from './preview-quality';
@@ -62,7 +62,7 @@ function priority(name: string, s: number, at: number, key: string) {
 
 /** Bakes every second of the composition shown, in the order above, again after each edit. */
 export function bakeAsShown() {
-  if (WEB) return;
+  if (!BAKES) return;
   rushWhile(() => !!waiting());
   scopeEffect(() => {
     const name = composition();
