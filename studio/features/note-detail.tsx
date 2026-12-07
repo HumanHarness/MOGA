@@ -6,13 +6,13 @@ import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { type Note, type Who } from '../api';
 import { account } from './account';
-import { composition, phrases, quote, replyNote, settleNote, reviewNote, send, timeline, versions } from '../store';
+import { composition, quote, replyNote, settleNote, reviewNote, send, timeline, versions } from '../store';
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
 import { noteFocused } from './feedback';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { here, scoped, scopeEffect } from '../scope';
 
 /** Who wrote a reply, as the thread names them: the agent's program, or the person (我 when it is the one signed in
  * here, else their name), and the device it was written on. */
@@ -112,12 +112,9 @@ export function NoteDetail() {
             </View>
             <IconButton icon="send" label={tr('common.send')} size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
           </View>
-          {/* not sure how to say it: words said before, or ask the agent for a few ways to try */}
+          {/* not sure how to say it: ask the agent for a few ways to try */}
           <If when={following()}>
             <View class="flex-row flex-wrap items-center gap-(--space-2)">
-              {badWords().map((w) => (
-                <Chip label={w} onPress={() => followUp.set(followUp() ? tr('common.and_more', { a: followUp(), b: w }) : w)} testID={`follow-word-${w}`} />
-              ))}
               <Button
                 label={tr('timeline.ask_options')}
                 icon="sparkles"
@@ -170,14 +167,6 @@ scopeEffect(() => {
   following.set(false);
   followUp.set('');
 });
-/** Things said before about what was wrong, to pick instead of typing. */
-const badWords = scopedComputed(() =>
-  phrases()
-    .filter((p) => p.verdict === 'bad')
-    .sort((a, b) => b.uses - a.uses)
-    .slice(0, 5)
-    .map((p) => p.text),
-);
 /** Not fixed, and the person cannot say how: the agent tries a few different ways for them to compare. */
 async function askOptions(n: Note | null) {
   if (!n) return;

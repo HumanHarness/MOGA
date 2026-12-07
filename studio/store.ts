@@ -21,9 +21,7 @@ import {
   type Info,
   type Lint,
   type Message,
-  type Dimension,
   type Note,
-  type Phrase,
   type Quote,
   type Ref,
   type Region,
@@ -83,7 +81,7 @@ export const compareLength = scoped(0);
 /** How long the playhead may run: the composition, or in compare mode whichever of its two versions is longer. */
 export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
 export const examples = scoped<Example[]>([]);
-/** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip). */
+/** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, clip). */
 export const listedAsNote = (n: Note) => !n.mark;
 export const templates = scoped<Template[]>([]);
 export const references = scoped<Reference[]>([]);
@@ -274,18 +272,16 @@ export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
-  const [tl, ex, tp, rf, dm, ph, md] = await Promise.all([
+  const [tl, ex, tp, rf, md] = await Promise.all([
     target ? op<TimelineAnswer>('timeline', target, s).then(timelineOf) : Promise.resolve(null),
     op<Example[]>('list_examples', {}, s),
     op<Template[]>('list_templates', {}, s),
     op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),
-    op<Dimension[]>('list_dimensions', {}, s).catch(() => [] as Dimension[]),
-    op<Phrase[]>('list_phrases', { limit: 200 }, s).catch(() => [] as Phrase[]),
     op<Media[]>('list_media', {}, s).catch(() => [] as Media[]),
   ]);
-  s.run(() => afterRefresh(target, tl, ex, tp, rf, dm, ph, md));
+  s.run(() => afterRefresh(target, tl, ex, tp, rf, md));
 }
-function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[], tp: Template[], rf: Reference[], dm: Dimension[], ph: Phrase[], md: Media[]) {
+function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[], tp: Template[], rf: Reference[], md: Media[]) {
   const s = here();
   batch(() => {
     if (tl) timeline.set(tl);
@@ -297,8 +293,6 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
     templates.set(tp);
     references.set(rf);
     media.set(md);
-    dimensions.set(dm);
-    phrases.set(ph);
   });
   if (!target) return;
   void loadVersions();
@@ -415,18 +409,9 @@ export type Selection = {
 /** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
 export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
-/** The library's dimensions, and its reusable feedback, most used first. */
-export const dimensions = scoped<Dimension[]>([]);
-export const phrases = scoped<Phrase[]>([]);
-/** Scores on the dimensions, reusable phrases, tags and what it @-mentions (kind:id) that go with feedback; quote
- * false: it is not quoted in the composer. */
-export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[]; mentions?: string[]; quote?: false };
-const extras = (r: Rating) => ({
-  ...(r.scores && Object.keys(r.scores).length ? { scores: r.scores } : {}),
-  ...(r.phrases?.length ? { phrases: r.phrases } : {}),
-  ...(r.tags?.length ? { tags: r.tags } : {}),
-  ...(r.mentions?.length ? { mentions: r.mentions } : {}),
-});
+/** What feedback @-mentions (kind:id); quote false: it is not quoted in the composer. */
+export type Rating = { mentions?: string[]; quote?: false };
+const extras = (r: Rating) => (r.mentions?.length ? { mentions: r.mentions } : {});
 
 export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const w = here();

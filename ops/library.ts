@@ -1,11 +1,10 @@
 // The library (DP1.8, DP1.2): what a person judged, and what can be reused.
 //   library/examples/<id>.json   one piece of feedback: a comment at a moment, or a judged example
 //                                (good: an exemplar to reuse; bad: a failure to never repeat). One record for all of
-//                                them: a comment can carry a verdict and scores, a mark can carry a thread and a status.
+//                                them: a comment can carry a verdict, a mark can carry a thread and a status.
 //                                A mark keeps a snapshot of what it judged; a comment does not (it is placed by anchor).
 //   library/examples/<id>.png    the frame it was judged on, when one was rendered
 //   library/templates/<name>.json  a reusable clip, track or whole composition, promoted from a good example
-// Scores on the library's dimensions and reusable feedback phrases live in ratings.ts.
 // An example keeps a snapshot of exactly what was judged, so it still means something after the work is changed.
 // Bad examples are the visual equivalent of failing test cases: verification checks new work against them.
 import crypto from 'node:crypto';
@@ -53,11 +52,6 @@ export type Example = {
   refines?: string;
   /** The change (commit) it is about: feedback written on a step of the history. */
   about?: string;
-  tags: string[];
-  /** Scores from 1 to 5 on the library's dimensions (library/dimensions.json), e.g. { 可读性: 2 }. */
-  scores?: Record<string, number>;
-  /** Reusable feedback it says (library/phrases.json ids), e.g. 画面太简陋, linked rather than retyped. */
-  phrases?: string[];
   author: string;
   /** Who wrote it, exactly (core/types.ts Who). */
   by?: Who;
@@ -248,11 +242,6 @@ export class Library {
       asset?: string;
       reference?: string;
       open?: boolean;
-      /** Only marks scored on this dimension, within min..max. */
-      dimension?: string;
-      min?: number;
-      max?: number;
-      phrase?: string;
       /** Comments too, not only marks. */
       all?: boolean;
     } = {},
@@ -270,9 +259,7 @@ export class Library {
           (!f.composition || e.composition === f.composition) &&
           (!f.asset || e.asset === f.asset) &&
           (!f.reference || e.reference === f.reference) &&
-          (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)) &&
-          (!f.phrase || !!e.phrases?.includes(f.phrase)) &&
-          (!f.dimension || (e.scores?.[f.dimension] !== undefined && e.scores[f.dimension] >= (f.min ?? 1) && e.scores[f.dimension] <= (f.max ?? 5))),
+          (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)),
       )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((e) => ({ ...e, address: addressOf(e), ...(this.gone(e) ? { gone: true } : {}) }));
@@ -325,7 +312,7 @@ export class Library {
   }
 
   /** Make an example from a judgement: resolves the target, snapshots it and fingerprints the element. */
-  make(input: Omit<Example, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'tags' | 'author'> & { tags?: string[]; author?: string }): Example {
+  make(input: Omit<Example, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'author'> & { author?: string }): Example {
     // scope scene and a scene field are the old way to name a nested composition
     const i = asExample(input as Example) as typeof input;
     const assets = this.project.assets();
@@ -335,7 +322,6 @@ export class Library {
       ...i,
       ...(mentions.length ? { mentions } : {}),
       id,
-      tags: i.tags ?? [],
       author: i.author ?? 'human',
       createdAt: new Date().toISOString(),
     };

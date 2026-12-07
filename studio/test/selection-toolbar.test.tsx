@@ -37,10 +37,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     // the toolbar is where it is said
     expect(app.shows('id:toolbar-range')).toBe(true);
-    // nothing waits for a hover: the path, the elements nearby and the tags are there from the pick on, the pointer
-    // never having been over the toolbar
+    // nothing waits for a hover: the path and the elements nearby are there from the pick on, the pointer never
+    // having been over the toolbar
     expect(app.shows('id:toolbar-picked')).toBe(true);
-    expect(app.shows('id:create-open')).toBe(true);
     await app.waitFor('id:toolbar-cards', { timeout: 5000 });
     await app.wait(400);
     await app.screenshot(out(`toolbar-${colorScheme}`));
@@ -85,14 +84,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`toolbar-long-${colorScheme}`));
     await app.clear('id:toolbar-draft');
     await app.waitUntil(() => actions().y < field().y + field().height, { timeout: 3000 });
-
-    // a new tag or dimension: the words, then 建标签 or 建维度, as tall as the field
-    await app.press('id:create-open');
-    await app.type('id:create-input', '节奏感');
-    expect(app.layout('id:create-submit')!.height).toBe(app.layout('id:create-input')!.height);
-    await app.wait(300);
-    await app.screenshot(out(`toolbar-create-${colorScheme}`));
-    await app.press('id:create-cancel');
 
     // its own surface moves it (here a › of its path, no control), never out of the window, and it is kept there
     await app.waitFor('id:toolbar-path-gap-1', { timeout: 5000 });

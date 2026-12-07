@@ -1,7 +1,7 @@
 // Settings: what a person sets once and then forgets, kept off the working panels. A screen of its own over the panels
 // (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance,
-// the colour scheme and the app icon, the language the preview shows, system notifications, the agent new conversations start with, shortcuts, rating
-// dimensions, project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
+// the colour scheme and the app icon, the language the preview shows, system notifications, the agent new conversations start with, shortcuts,
+// project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
 // the latest errors with their references and the log packed for a report; the MOGA Hub account (its name and picture,
 // and the packages it published); and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
@@ -25,7 +25,7 @@ import { BetaPage } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER, WEB } from '../api';
-import { defaultEngine, dimensions, engineLabel, engines, info, lang, loadProject, refresh, saveSettings, scheme, sendKey, replySteps } from '../store';
+import { defaultEngine, engineLabel, engines, info, lang, loadProject, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { settingsOpen } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
@@ -43,7 +43,7 @@ import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
 import { SocialPage, SocialStack } from './social';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopeEffect } from '../scope';
+import { scoped, scopeEffect } from '../scope';
 import { AccountPage } from './account';
 import { OrgPage } from './orgs';
 import { BillingPage } from './billing-page';
@@ -273,7 +273,6 @@ export type Section =
   | 'agent'
   | 'usage'
   | 'keys'
-  | 'rating'
   | 'projects'
   | 'panels'
   | 'beta'
@@ -290,7 +289,6 @@ const SECTION_ICONS: [Section, IconName][] = [
   ['agent', 'bot'],
   ['usage', 'chart-column-stacked'],
   ['keys', 'keyboard'],
-  ['rating', 'star'],
   ['projects', 'server'],
   ['panels', 'panels-top-left'],
   ['beta', 'ticket'],
@@ -307,7 +305,7 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
   },
 }));
 /** Sections that are about the open project: left out while none is (Settings from the start screen). */
-const PROJECT_ONLY: Section[] = ['rating'];
+const PROJECT_ONLY: Section[] = [];
 export const available = () => SECTIONS.filter((x) => !!info() || !PROJECT_ONLY.includes(x.id));
 export const section = scoped<Section>('appearance');
 // which pages people open: a usage event, sent only when they said yes to analytics
@@ -344,7 +342,6 @@ const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', '
 }));
 export function Page(props: { id: Section }) {
   const address = signal(server());
-  const dimension = signal('');
   const editingKey = signal<string | null>(null);
   switch (props.id) {
     case 'appearance':
@@ -557,46 +554,6 @@ export function Page(props: { id: Section }) {
             {ACTIONS.map((a) => (
               <KeyRow a={a} editing={editingKey() === a.id} onEdit={(on) => editingKey.set(on ? a.id : null)} />
             ))}
-          </View>
-        </Row>
-      );
-    case 'rating':
-      return (
-        <Row title={tr('settings.section.rating')} body={tr('settings.rating_body')}>
-          <View class="gap-(--space-2)">
-            {dimensions().map((d) => (
-              <View class="h-10 flex-row items-center gap-(--space-3)" testID={`dimension-${d.id}`}>
-                <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{d.name}</Text>
-                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {d.scored ? tr('settings.scored', { n: d.scored, mean: d.mean }) : tr('settings.unscored')}
-                </Text>
-                <IconButton
-                  icon="x"
-                  label={tr('settings.remove_dimension', { name: d.name })}
-                  size="sm"
-                  onPress={async () => {
-                    const w = here();
-                    await op('remove_dimension', { id: d.id });
-                    await w.run(refresh);
-                  }}
-                />
-              </View>
-            ))}
-            <TextField
-              value={dimension()}
-              onChange={dimension.set}
-              onSubmit={async () => {
-                const id = dimension().trim();
-                if (!id) return;
-                const w = here();
-                await op('set_dimension', { id, name: id });
-                dimension.set('');
-                await w.run(refresh);
-              }}
-              label={tr('settings.new_dimension')}
-              placeholder={tr('settings.new_dimension_hint')}
-              testID="settings-dimension"
-            />
           </View>
         </Row>
       );

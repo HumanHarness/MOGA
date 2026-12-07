@@ -116,13 +116,6 @@ export const NOTE_OPERATIONS: Operation[] = [
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Words to group notes by' },
-        scores: {
-          type: 'object',
-          additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
-          description: "Scores on the library's dimensions (1 to 5), by dimension id",
-        },
-        phrases: { type: 'array', items: { type: 'string' }, description: 'Ids of reusable feedback phrases this note uses' },
         mentions: {
           type: 'array',
           items: { type: 'string' },
@@ -158,9 +151,6 @@ export const NOTE_OPERATIONS: Operation[] = [
         by: me,
         status: 'open',
         ...(i.verdict ? { verdict: i.verdict } : {}),
-        tags: i.tags ?? [],
-        ...(i.scores && Object.keys(i.scores).length ? { scores: i.scores } : {}),
-        ...(i.phrases?.length ? { phrases: i.phrases } : {}),
         ...(i.mentions?.length ? { mentions: [...new Set(i.mentions as string[])] } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
         ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),

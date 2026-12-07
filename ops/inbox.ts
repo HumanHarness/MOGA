@@ -176,7 +176,6 @@ async function holding(p: Project, notes: Example[], q: string): Promise<Example
       e.composition ?? '',
       e.layer ?? '',
       ...(e.layers ?? []),
-      ...(e.tags ?? []),
     ],
   }));
   const keys = await matching(

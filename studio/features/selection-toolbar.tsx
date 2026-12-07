@@ -2,9 +2,8 @@
 // the window, by default at the bottom above where the snack bar shows, in a colour of its own to stand apart from the
 // panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
 // have): the path on one line (the group and the composition it is in, a frame or a stretch), the picked elements and
-// what is drawn next to them on the frame, a row each, a chip moving between them to go in and out of the pick
-// (nearby.tsx), tags and
-// dimensions; then the stretch's ends as wide as the row leaves them, hide, focus, quote and
+// what is drawn next to them on the frame, one row of cards to go in and out of the pick (nearby.tsx); then the
+// stretch's ends as wide as the row leaves them, hide, focus, quote and
 // close; then the words, send (to the agent, which queues it) and thumbs. With the stretch, that is how several elements
 // over a time range are picked. Moved by its own surface (any part no control takes: ui/floating.tsx surface), raised
 // while hovered or pressed, it stays inside the window and where it was left. On a touch screen
@@ -13,7 +12,6 @@
 import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { TOUCH } from '../ui/touch';
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
 import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
@@ -22,14 +20,13 @@ import { spot } from '../ui/spot';
 import { TextField } from '../ui/field';
 import { sendKeyNow } from '../ui/keyboard';
 import { Button as Press } from 'nsh/base';
-import { composition, dimensions, launching, selection, sendKey } from '../store';
+import { composition, launching, selection, sendKey } from '../store';
 import {
   canSubmit,
   draft,
   elementsOf,
   judge,
   levels,
-  offeredTags,
   pickedHidden,
   pickedTracks,
   quoteSelection,
@@ -38,14 +35,12 @@ import {
   setSayInput,
   submit,
   type SayMode,
-  tag,
-  tagged,
   toggleFocus,
   isFocused,
   toggleHide,
   writing,
 } from './feedback';
-import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
+import { RangeBar } from './preview-feedback';
 import { clearMentions, mentionField, mentioned, MentionList } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
@@ -193,32 +188,6 @@ export function SelectionToolbar() {
               <If when={!subject()}>
                 <PickRows />
               </If>
-              <View class="flex-row flex-wrap items-center gap-(--space-2)" style={PASS}>
-                <CreateChip />
-                {tagged().map((t) => (
-                  <Chip
-                    label={t}
-                    icon="hash"
-                    tone="primary"
-                    size={TOUCH ? 'lg' : undefined}
-                    onRemove={() => tagged.set(tagged().filter((x) => x !== t))}
-                    testID={`tagged-${t}`}
-                  />
-                ))}
-                {dimensions().map((d) => (
-                  <DimensionChip id={d.id} name={d.name} />
-                ))}
-                {offeredTags().map((o) => (
-                  <Chip
-                    label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
-                    icon="hash"
-                    tone="raised"
-                    size={TOUCH ? 'lg' : undefined}
-                    onPress={() => tag(o.tag)}
-                    testID={`tag-${o.tag}`}
-                  />
-                ))}
-              </View>
             </View>
             {/* where it is and how to look at it (stretch, hide, focus, quote, close); the words, send and the thumbs */}
             <View class="gap-(--space-2)" style={PASS}>

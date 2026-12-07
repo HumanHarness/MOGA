@@ -81,11 +81,8 @@ export type Example = {
   mentions?: string[];
   /** Where it sits as one path: teaser/endcard/logo, teaser@6.2s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s. */
   address?: string;
-  tags: string[];
   /** Marked handled (resolved) or open again by a person (set_note_status); unset: as its verdict says. */
   status?: 'open' | 'resolved';
-  scores?: Record<string, number>;
-  phrases?: string[];
   still?: string;
   /** The judged stretch as it looked then (a small MP4) and a strip of its frames; kept after fixes and deletes. */
   clip?: string;
@@ -230,10 +227,6 @@ export type ShareView = {
 };
 export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle' | 'lut'; bytes: number };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
-/** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
-export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };
-/** Reusable feedback, linked by id rather than retyped (list_phrases). */
-export type Phrase = { id: string; text: string; verdict?: 'good' | 'bad'; dimension?: string; tags: string[]; uses: number };
 /** A product codebase linked to the project (list_codebases). */
 export type Codebase = { name: string; path: string; missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
 export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
@@ -430,7 +423,7 @@ export type Changes = { from: string; to: string; units: Unit[]; basis?: Basis[]
  */
 export type Basis = {
   ref: string;
-  kind: 'rule' | 'taste' | 'feedback' | 'commit' | 'composition' | 'asset' | 'template' | 'phrase' | 'reference' | 'media' | 'skill';
+  kind: 'rule' | 'taste' | 'feedback' | 'commit' | 'composition' | 'asset' | 'template' | 'reference' | 'media' | 'skill';
   id: string;
   title: string;
   summary?: string;

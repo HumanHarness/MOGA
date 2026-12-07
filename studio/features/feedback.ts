@@ -4,22 +4,18 @@
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { effect, untracked } from 'nsh';
-import { op, type Region, type Timeline } from '../api';
+import { type Region, type Timeline } from '../api';
 import {
   active,
   addNote,
   asset,
   composition,
-  dimensions,
-  examples,
   sendSaid,
   markExample,
   openTab,
-  phrases,
   playhead,
   playing,
   quote,
-  refresh,
   selection,
   timeline,
   type ElementPick,
@@ -342,15 +338,9 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
 // ---- saying something about it
 export const writing = scoped<'note' | 'good' | 'bad' | null>(null);
 export const draft = scoped('');
-/** A mark's scores on the library's dimensions. */
-export const scores = scoped<Record<string, number>>({});
-/** Tags say what the thing is (风格化, 标题动画, 实拍), never how good: how good is a score on a dimension. */
-export const tagged = scoped<string[]>([]);
 const reset = () => {
   writing.set(null);
   draft.set('');
-  scores.set({});
-  tagged.set([]);
 };
 // a half-written comment belongs to the tab it was started in
 scopeEffect(() => {
@@ -358,42 +348,8 @@ scopeEffect(() => {
   reset();
 });
 
-/** Tags to offer: known ones holding a typed #word (or every typed word), and a new one for a #word nobody used yet. */
-export const offeredTags = scopedComputed(() => {
-  if (!writing()) return [];
-  const raw = draft().split(/\s+/).filter(Boolean);
-  const hashed = raw.filter((x) => x.startsWith('#') && x.length > 1).map((x) => x.slice(1));
-  const known = [...new Set([...examples().flatMap((e) => e.tags), ...phrases().flatMap((p) => p.tags)])];
-  // nothing typed after #: the tags used most, ready to tap
-  if (!hashed.length) {
-    const uses = (t: string) => examples().filter((e) => e.tags.includes(t)).length;
-    return known
-      .filter((t) => !tagged().includes(t))
-      .sort((a, b) => uses(b) - uses(a))
-      .slice(0, 6)
-      .map((t) => ({ tag: t, fresh: false }));
-  }
-  const q = hashed.map((x) => x.toLowerCase());
-  const hits = known.filter((t) => !tagged().includes(t) && q.some((x) => t.toLowerCase().includes(x))).slice(0, 4);
-  const fresh = hashed.filter((x) => !known.includes(x) && !tagged().includes(x));
-  return [...hits.map((t) => ({ tag: t, fresh: false })), ...fresh.map((t) => ({ tag: t, fresh: true }))];
-});
-export const tag = (t: string) => {
-  tagged.set([...new Set([...tagged(), t])]);
-  draft.set(
-    draft()
-      .split(/\s+/)
-      .filter((x) => !(x.startsWith('#') && x.length > 1))
-      .join(' '),
-  );
-};
-/** The note without the #words being typed as tags. */
-const said = () =>
-  draft()
-    .split(/\s+/)
-    .filter((x) => !(x.startsWith('#') && x.length > 1))
-    .join(' ')
-    .trim();
+/** What is being said, trimmed. */
+const said = () => draft().trim();
 /** A thumb alone says enough; a note needs words, and a composition to sit on. */
 export const canSubmit = scopedComputed(() => {
   const w = writing();
@@ -403,18 +359,6 @@ export const canSubmit = scopedComputed(() => {
 
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
 export const judge = (v: 'good' | 'bad' | null) => writing.set(v ?? 'note');
-
-/** Made on the spot from the card's + chip: a tag goes on this mark, a dimension joins the library (unscored). */
-export async function create(kind: 'tag' | 'dimension', name: string) {
-  const n = name.trim().replace(/^#/, '');
-  if (!n) return;
-  if (kind === 'tag') return void tagged.set([...new Set([...tagged(), n])]);
-  if (!dimensions().some((d) => d.id === n || d.name === n)) {
-    const w = here();
-    await op('set_dimension', { id: n.replace(/\s+/g, '-').slice(0, 32), name: n }, w);
-    await w.run(refresh);
-  }
-}
 
 /** A mark on elements picked on one frame (no stretch dragged out) is about that moment of them. */
 const markedAt = (s: Selection): Selection =>
@@ -432,7 +376,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   const text = said();
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
-  const rating = { scores: scores(), tags: tagged(), mentions };
+  const rating = { mentions };
   const quoted = how === 'note' ? { ...rating, quote: false as const } : rating;
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
@@ -462,7 +406,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   // the first feedback asks once whether to share it with the MOGA team
   askShare(given?.id);
 }
-// something picked is something to say about: the card opens ready to write, its dimensions and tags in sight
+// something picked is something to say about: the card opens ready to write
 scopeEffect(() => {
   if (selection() && !untracked(writing)) writing.set('note');
 });

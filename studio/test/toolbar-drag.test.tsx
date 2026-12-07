@@ -48,7 +48,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // a drag that starts on a control is the control's: the toolbar stays, and what is picked is unchanged
     const picked = app.texts().filter((t) => t.includes('cta')).length;
-    for (const on of ['id:toolbar-quote', 'id:toolbar-draft', 'id:create-open']) {
+    for (const on of ['id:toolbar-quote', 'id:toolbar-draft']) {
       await app.drag(on, { x: 150, y: 90 });
       await app.wait(300);
       expect(bar()).toEqual(moved);

@@ -119,9 +119,8 @@ test('附近 is reached and used with presses alone', async () => {
   await app.wait(400);
   await app.drag('id:inspector', { x: 60, y: 40 });
   await app.waitFor('id:toolbar-cards', { timeout: 5000 });
-  // the path and the tags are there too
+  // the path is there too
   expect(app.shows('id:toolbar-picked')).toBe(true);
-  expect(app.shows('id:create-open')).toBe(true);
   const id = INTRO.find((c) => app.shows(`id:toolbar-nearby-${c}`));
   expect(id).toBeTruthy();
   await app.press(`id:toolbar-nearby-${id}`);
