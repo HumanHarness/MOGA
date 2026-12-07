@@ -35,7 +35,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('shift+enter');
     await app.type('id:toolbar-draft', '太快');
     await app.wait(300);
-    expect(app.value('id:toolbar-draft')).toBe('节奏\n太快');
+    // two lines: the words' editor reads its blocks back without a separator, so the field's height says it
+    expect(app.value('id:toolbar-draft')).toBe('节奏太快');
+    expect(app.layout('id:toolbar-draft')!.height).toBeGreaterThan(56);
     await app.screenshot(out(`feedback-send-key-${colorScheme}`));
     await app.keyboard.press('enter');
     await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 3000 });
@@ -47,7 +49,8 @@ test('Ctrl/⌘+Enter notes it when it sends; Enter starts a line', async () => {
   await app.keyboard.press('enter');
   await app.type('id:toolbar-draft', '太快');
   await app.wait(300);
-  expect(app.value('id:toolbar-draft')).toBe('节奏\n太快');
+  expect(app.value('id:toolbar-draft')).toBe('节奏太快');
+  expect(app.layout('id:toolbar-draft')!.height).toBeGreaterThan(56);
   await app.keyboard.press('mod+enter');
   await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 3000 });
 }, 60000);

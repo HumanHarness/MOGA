@@ -96,7 +96,7 @@ const INK: Record<ChipTone, string> = { neutral: 'text-foreground', good: 'text-
 const ICON_TONE: Record<ChipTone, Tone> = { neutral: 'muted-foreground', good: 'good-foreground', bad: 'bad-foreground' };
 
 /** The chip node: an inline atom, its text `@label` when the message is read as words. */
-const ChipNode = defineExtension({
+export const ChipNode = defineExtension({
   name: 'chip',
   node: {
     group: 'inline',
@@ -145,9 +145,8 @@ function paletteKeys() {
   return p;
 }
 
-/** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers; `onEnter` hears its Enter keys. */
-export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEditorPlugin): RichEditorSession {
-  // the editor takes these keys natively and says which one was pressed
+/** The editor takes the Enter keys natively and says which one was pressed. */
+function enterKeys(onEnter: (key: EnterKey) => void) {
   const enter = new RichEditorPlugin('moga.send').captureKeys([...SEND_KEYS], (key) => {
     const k = SEND_KEYS.find((x) => x === key);
     // Ctrl/⌘ or Alt with Enter: a keyboard of keys (the on-screen one has neither)
@@ -155,6 +154,42 @@ export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEdito
     if (k) onEnter(k);
   });
   enter.capturing = true;
+  return enter;
+}
+
+/** The words of a note (the selection toolbar's): text and the chips of what it @-mentions, undo, and the @ that opens
+ * the palette to pick (say-mentions.tsx; no list of its own, so it takes no keys); `onEnter` hears its Enter keys. */
+export function noteEditor(onEnter: (key: EnterKey) => void): RichEditorSession {
+  const enter = enterKeys(onEnter);
+  // Escape is the app's (shortcuts.ts clear: 批注's toolbar closes first, then the pick goes), as it was in a plain
+  // field: the editor would keep it for itself
+  const escape = new RichEditorPlugin('moga.escape').captureKeys(['Escape'], () => ACTIONS.find((a) => a.id === 'clear')?.run());
+  escape.capturing = true;
+  return createRichEditor({
+    extensions: [
+      defineExtension({ name: 'doc', topNode: true, node: { content: 'paragraph+' } }),
+      defineExtension({ name: 'paragraph', node: { group: 'block', content: 'inline*' } }),
+      defineExtension({ name: 'text', node: { group: 'inline' } }),
+      ChipNode,
+      defineExtension({
+        name: 'note-keys',
+        priority: 10000,
+        addProseMirrorPlugins: () => [escape, suggestion({ key: 'at', char: '@' }), enter],
+      }),
+    ],
+    plugins: [history()],
+  });
+}
+
+/** A note's words as text, each chip its @label (what the note says, and what a person reads back). */
+export const textOf = (doc: RichNodeJSON) =>
+  (doc.content ?? [])
+    .map((b) => (b.content ?? []).map((n) => (n.type === 'text' ? (n.text ?? '') : n.type === 'chip' ? `@${String(n.attrs?.label ?? '')}` : '')).join(''))
+    .join('\n');
+
+/** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers; `onEnter` hears its Enter keys. */
+export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEditorPlugin): RichEditorSession {
+  const enter = enterKeys(onEnter);
   return createRichEditor({
     extensions: [
       defineExtension({ name: 'doc', topNode: true, node: { content: 'paragraph+' } }),

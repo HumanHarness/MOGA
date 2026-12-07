@@ -8,7 +8,7 @@
 // as a double click in the library does; Shift+Enter puts it into the message being written, as @ does (a skill as its
 // /skill). Without keys (a touch screen) a tap previews, each card's quote button puts it into the message, and a held
 // finger (or a right click) opens its menu.
-import { effect, keymap, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { effect, keymap, Storage, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
@@ -33,18 +33,25 @@ import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { REF_ICON } from './draft';
 import { mentionOptions } from './chat-mentions';
-import { Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
+import { iconOfEntry, inkOfEntry, Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
+import { KeyCap } from '../ui/keycap';
 import { Button as Press } from 'nsh/base';
 
-// ---- picking: @ in a note opens the palette to name several things at once. A press or Tab checks a card, the tray
-// under the results lists what is checked, and Enter or its button gives them all back (the highlighted one when none
-// is checked); Escape gives nothing back. What is on screen at the playhead comes first, and only what the asker can
-// name is listed.
+// ---- picking: @ in a note opens the palette to name several things at once. The arrows take the keys from the search
+// field to the cards (the highlighted one is the focused one), Space or Tab checks it, / goes back to the field to type
+// again; a press checks a card too. The tray under the results lists what is checked, and Enter or its button gives
+// them all back (the highlighted one when none is checked); Escape gives nothing back. Each key is drawn on what it
+// works (the button, the field, the card), not said in a line of words. What is on screen at the playhead comes first,
+// and only what the asker can name is listed.
 export type PickRequest = { can: (e: Entry) => boolean; done: (picked: Entry[]) => void; cancel: () => void };
 export const picking = scoped<PickRequest | null>(null);
 const checked = scoped<Entry[]>([]);
+/** Picking: the keys are the cards' (the arrows took them from the field), so Space checks and / goes back. */
+const onCards = scoped(false);
+/** The search field, to give the keys back to it (/) or take them from it (the arrows). */
+let field: InputRef | undefined;
 const isChecked = (key: string) => checked().some((e) => e.key === key);
 function toggleChecked(e: Entry) {
   checked.set(isChecked(e.key) ? checked().filter((x) => x.key !== e.key) : [...checked(), e]);
@@ -52,6 +59,7 @@ function toggleChecked(e: Entry) {
 /** Opens the palette to pick, its field holding `q` (what was typed after the @). */
 export function pick(request: PickRequest, q = '') {
   checked.set([]);
+  onCards.set(false);
   query.set(q);
   picking.set(request);
   paletteOpen.set(true);
@@ -60,6 +68,7 @@ function endPick(got: Entry[] | null) {
   const req = picking();
   picking.set(null);
   checked.set([]);
+  onCards.set(false);
   paletteOpen.set(false);
   query.set('');
   kinds.set([]);
@@ -504,26 +513,45 @@ export function Palette() {
   const refs: ViewRef[] = [];
   const move = (key: 'up' | 'down' | 'left' | 'right') => {
     if (!items().length) return;
+    // picking, the first arrow takes the keys to the cards: the highlighted one has the focus, nothing moves yet
+    if (picking() && !onCards()) {
+      onCards.set(true);
+      field?.blur();
+      return refs[hi()]?.reveal({ vertical: 'nearest' });
+    }
     moved.set({ list: items(), i: step(items(), columns(), hi(), key) });
     refs[hi()]?.reveal({ vertical: 'nearest' });
   };
+  /** Back to the search field, its words selected to type over (/). */
+  const toField = () => {
+    onCards.set(false);
+    field?.focus();
+  };
+  const toggleHi = () => items()[hi()] && toggleChecked(items()[hi()]!.entry);
   // while it is open the arrows, Enter and Shift+Enter are the palette's, over the field that has the focus
   effect(() => {
     if (!paletteOpen()) return;
-    return keymap.bind(
+    const all = keymap.bind(
       {
         up: () => move('up'),
         down: () => move('down'),
         // across a line of cards (in the list they are the field's, to move the caret)
-        ...(layout() === 'grid' ? { left: () => move('left'), right: () => move('right') } : {}),
+        ...(layout() === 'grid' || onCards() ? { left: () => move('left'), right: () => move('right') } : {}),
         enter: () => choose(false),
         'shift+enter': () => choose(true),
         // picking: Tab checks the highlighted card
-        ...(picking() ? { tab: () => items()[hi()] && toggleChecked(items()[hi()]!.entry) } : {}),
+        ...(picking() ? { tab: toggleHi } : {}),
         escape: close,
       },
       { when: 'always', overFocused: true },
     );
+    // picking, with the keys on the cards: Space checks the highlighted one, / goes back to the field. Never while the
+    // field has the focus, where they type
+    const cards = picking() && onCards() ? keymap.bind({ space: toggleHi, '/': toField }, { overFocused: true }) : undefined;
+    return () => {
+      all();
+      cards?.();
+    };
   });
   const cur = () => items()[hi()]?.entry;
   return (
@@ -549,9 +577,10 @@ export function Palette() {
         <View class="flex-row items-center gap-(--space-2) px-(--space-2)" testID="pick-head">
           <Icon name="at-sign" size={18} tone="primary" />
           <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('palette.pick_title')}</Text>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {TOUCH ? tr('palette.pick_hint_touch') : tr('palette.pick_hint')}
-          </Text>
+          {/* the keys are on what they work; a finger has none, so it is told what a tap does */}
+          {TOUCH ? (
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('palette.pick_hint_touch')}</Text>
+          ) : null}
         </View>
       ) : null}
       {/* the field, and grid or list as the library's header switches them */}
@@ -561,6 +590,10 @@ export function Palette() {
             value={query()}
             onChange={query.set}
             onSubmit={() => paletteOpen() && choose(false)}
+            inputRef={(r) => (field = r)}
+            onFocus={() => onCards.set(false)}
+            // picking with the keys on the cards: / brings them back here
+            trailing={picking() && onCards() ? <KeyCap k="/" testID="palette-input-key" /> : null}
             autoFocus
             large
             icon="search"
@@ -616,6 +649,8 @@ export function Palette() {
         onCite={(i) => choose(true, i)}
         citable={(e) => !picking() && citable(e)}
         checked={picking() ? isChecked : undefined}
+        // the key that checks the highlighted card, on it, while the keys are the cards'
+        checkKey={picking() && onCards() ? 'space' : undefined}
         menu={menuAt}
         onColumns={columns.set}
         refs={refs}
@@ -633,7 +668,9 @@ export function Palette() {
                   accessibilityLabel={tr('palette.pick_remove', { title: e.title })}
                   testID={`pick-tray-${e.key}`}
                 >
-                  <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-on-secondary-container">@{e.title}</Text>
+                  {/* as it goes into the words: its kind's icon and its name */}
+                  <Icon name={iconOfEntry(e)} size={16} tone={inkOfEntry(e)} />
+                  <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-on-secondary-container">{e.title}</Text>
                   <Icon name="x" size={14} tone="on-secondary-container" />
                 </Press>
               ))
@@ -645,6 +682,7 @@ export function Palette() {
             variant="filled"
             icon="at-sign"
             label={checked().length ? tr('palette.pick_insert_n', { n: checked().length }) : tr('palette.pick_insert')}
+            shortcut="enter"
             onPress={() => confirmPick(items()[hi()]?.entry)}
             testID="pick-confirm"
           />

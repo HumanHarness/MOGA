@@ -341,6 +341,8 @@ export const draft = scoped('');
 const reset = () => {
   writing.set(null);
   draft.set('');
+  // the toolbar's words are an editor of their own (chips and all): emptied with the draft
+  sayInput?.clear?.();
 };
 // a half-written comment belongs to the tab it was started in
 scopeEffect(() => {
@@ -442,8 +444,8 @@ export function toggleFocus() {
   if (ts.length) soloTracks.set(isFocused() ? [] : ts);
 }
 /** The selection toolbar's words, given the focus by Enter once something is picked. */
-let sayInput: { focus(): void } | null = null;
-export const setSayInput = (r: { focus(): void } | null) => (sayInput = r);
+let sayInput: { focus(): void; clear?(): void } | null = null;
+export const setSayInput = (r: { focus(): void; clear?(): void } | null) => (sayInput = r);
 export function focusSay() {
   if (!selection() || !sayInput) return false;
   sayInput.focus();

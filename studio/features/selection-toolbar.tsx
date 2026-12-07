@@ -17,10 +17,8 @@ import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { spot } from '../ui/spot';
-import { TextField } from '../ui/field';
-import { sendKeyNow } from '../ui/keyboard';
-import { Button as Press } from 'nsh/base';
-import { composition, launching, selection, sendKey } from '../store';
+import { Button as Press, RichEditor } from 'nsh/base';
+import { composition, launching, selection } from '../store';
 import {
   canSubmit,
   draft,
@@ -41,8 +39,8 @@ import {
   writing,
 } from './feedback';
 import { RangeBar } from './preview-feedback';
-import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor } from './toolbar-size';
-import { clearMentions, mentionField, mentioned } from './say-mentions';
+import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing } from './toolbar-size';
+import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { colorsOf } from './preview-stage';
@@ -63,6 +61,8 @@ const FIELD_PAD = 32;
 const ISLAND = 'bg-primary-container';
 /** Its controls: a finger's size on a touch screen. */
 const SIZE = TOUCH ? 'lg' : 'sm';
+/** Send and the thumbs, beside the words: as tall as the words' one line (44), so the row lines up. */
+const WORDS_H = 'lg';
 
 /** What the toolbar's send does with the words: 'note' (the default) only saves the note, for an agent to read through
  * MCP (inbox, list_notes: the composition, the elements, the moment or stretch, what was said and what it @-mentions);
@@ -86,11 +86,7 @@ const MODE_LOOK: Record<SendMode, { title: Key; button: Key; icon: 'message-squa
 };
 /** note keeps it; quote keeps it and quotes it in the composer; send also sends it into the open conversation. What
  * the words @-mention goes with it. */
-const say = (m: SendMode) => {
-  const mentions = mentioned(draft());
-  clearMentions();
-  return submit(m, mentions);
-};
+const say = (m: SendMode, mentions: string[]) => submit(m, mentions);
 
 export function SelectionToolbar() {
   const size = signal({ w: 0, h: 0 });
@@ -128,8 +124,12 @@ export function SelectionToolbar() {
     !subject() && elementsOf(selection()).length ? levels().filter((l) => l.key !== 'layer' && l.key !== 'layers') : levels(),
   );
   let words: ViewRef | undefined;
-  // @ in the words opens the palette to pick what it names (say-mentions.tsx); the send key says it in the default mode
-  const m = mentionField(draft, () => void say(sendMode()));
+  // @ in the words opens the palette to pick what it names, which goes in as chips (say-mentions.tsx); the send key says
+  // it in the default mode
+  const m = mentionEditor(draft, () => void say(sendMode(), m.mentions()));
+  setSayInput({ focus: () => m.ed.focus(), clear: m.clear });
+  // the guide types into the words the way a person does, a letter more each time
+  const draftSpot = spot('toolbar-draft', undefined, { value: () => draft(), type: m.type });
   effect(() => {
     const w = wantWide();
     if (w === untracked(wide)) return;
@@ -153,7 +153,9 @@ export function SelectionToolbar() {
         >
           <View
             class={`max-w-full gap-(--space-3) rounded-(--radius-xl) ${ISLAND} p-(--space-5)`}
-            style={{ ...PASS, width: width(), minHeight: height() ?? undefined }}
+            // the height dragged out is the most it takes: while a corner is held it is that tall, then as tall as its cards
+            // need up to it (fewer cards than rows, fewer rows)
+            style={{ ...PASS, width: width(), minHeight: sizing() ? (height() ?? undefined) : undefined }}
             onLayout={(e) => innerH.set(e.bounds.size.height)}
           >
             {/* the empty surface: pressed and dragged, the toolbar follows, inside the window */}
@@ -270,26 +272,33 @@ export function SelectionToolbar() {
                   onLayout={(e) => !wide() && oneLine.set(e.bounds.size.width)}
                   tooltip={<Hint>{tr('toolbar.say_hint')}</Hint>}
                 >
-                  <TextField
-                    multiline
-                    sendKey={sendKeyNow(sendKey())}
-                    value={draft()}
-                    onChange={m.change}
-                    onSubmit={m.enter}
-                    onSelectionChange={m.caret.set}
-                    inputRef={(r) => {
-                      m.ref(r);
-                      setSayInput(r);
-                    }}
-                    label={tr('preview.write_comment')}
-                    placeholder={tr('toolbar.say_placeholder')}
-                    placeholderOneLine
-                    testID="toolbar-draft"
-                  />
+                  <View ref={draftSpot} class="relative">
+                    <RichEditor
+                      editor={m.ed}
+                      placeholder={null}
+                      accessibilityLabel={tr('preview.write_comment')}
+                      onChange={m.change}
+                      onCompositionChange={(e) => {
+                        m.ime.change(e.composing);
+                        m.composing.set(e.composing);
+                      }}
+                      class="max-h-40 min-h-11 rounded-(--radius) bg-muted px-(--space-4) py-(--space-4)"
+                      classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground' }}
+                      testID="toolbar-draft"
+                    />
+                    {/* the hint on one line, cut with …, however narrow the field: drawn over it, not the editor's own */}
+                    <If when={!draft() && !m.composing()}>
+                      <View class="absolute inset-x-0 top-0 px-(--space-4) py-(--space-4)" style={{ pointerEvents: 'none' }}>
+                        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+                          {tr('toolbar.say_placeholder')}
+                        </Text>
+                      </View>
+                    </If>
+                  </View>
                 </View>
                 {/* toolbar-keep: what the onboarding's demo presses to keep a comment without sending it (no model is called) */}
                 <View
-                  ref={spot('toolbar-keep', () => () => void say('quote'))}
+                  ref={spot('toolbar-keep', () => () => void say('quote', m.mentions()))}
                   class="flex-row items-end justify-end gap-(--space-2)"
                   style={PASS}
                   testID="toolbar-actions"
@@ -299,7 +308,7 @@ export function SelectionToolbar() {
                     label={tr(MODE_LOOK[sendMode()].button)}
                     icon={MODE_LOOK[sendMode()].icon}
                     disabled={!canSubmit()}
-                    onPress={() => void say(sendMode())}
+                    onPress={() => void say(sendMode(), m.mentions())}
                     items={MODES.map((m) => ({
                       value: m,
                       title: tr(MODE_LOOK[m].title),
@@ -308,7 +317,7 @@ export function SelectionToolbar() {
                     }))}
                     value={sendMode()}
                     onChange={(v) => setSendMode(v as SendMode)}
-                    size={TOUCH ? 'lg' : undefined}
+                    size={WORDS_H}
                     menuLabel={tr('toolbar.send_mode')}
                     align="end"
                     testID="toolbar-send"
@@ -319,7 +328,7 @@ export function SelectionToolbar() {
                     onChange={judge}
                     labels={{ good: tr('common.good'), bad: tr('common.bad') }}
                     testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
-                    size={TOUCH ? 'lg' : undefined}
+                    size={WORDS_H}
                   />
                 </View>
               </View>

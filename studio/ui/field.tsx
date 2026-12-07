@@ -1,5 +1,5 @@
 // Text entry: an M3 filled text field look over nsh/base Input.
-import { cleanup, keymap, Text, View, type InputRef, type PasteEvent } from 'nsh';
+import { cleanup, keymap, Text, View, type InputRef, type JSX, type PasteEvent } from 'nsh';
 import { Input } from 'nsh/base';
 import { imeGuard, type SendSetting } from './send-keys';
 import { heardKeyboard } from './keyboard';
@@ -34,6 +34,9 @@ export function TextField(props: {
   /** Its text selected as it takes the focus (a name to retype, as a new folder's). */
   selectTextOnFocus?: boolean;
   onBlur?: () => void;
+  onFocus?: () => void;
+  /** Drawn at the field's right, over it (a key that focuses it: the @ picker's /). */
+  trailing?: JSX.Element | null;
   /** Escape pressed in it. */
   onEscape?: () => void;
   /** What was pasted into it (files too: a screenshot, a copied image); with pasteReport, the paste inserts no text. */
@@ -72,6 +75,7 @@ export function TextField(props: {
       autoFocus={props.autoFocus}
       selectTextOnFocus={props.selectTextOnFocus}
       onFocus={() => {
+        props.onFocus?.();
         blur();
         // 'always': a multiline input would otherwise keep Ctrl/⌘+Enter as its own
         if (props.multiline && props.sendKey === 'mod-enter')
@@ -124,6 +128,11 @@ export function TextField(props: {
       <View class="absolute left-(--space-4)" style={{ pointerEvents: 'none' }}>
         <Icon name={props.icon} size={16} tone="muted-foreground" />
       </View>
+      {props.trailing ? (
+        <View class="absolute right-(--space-4)" style={{ pointerEvents: 'none' }}>
+          {props.trailing}
+        </View>
+      ) : null}
     </View>
   );
 }
