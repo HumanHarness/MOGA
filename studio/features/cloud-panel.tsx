@@ -16,7 +16,7 @@ import { info, launching, openTab, showLauncher, tellError } from '../store';
 import { here, scoped } from '../scope';
 import { requireSignIn } from './account';
 import { size } from './imports';
-import { myOrgs } from './orgs';
+import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
 import { act, busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
 
