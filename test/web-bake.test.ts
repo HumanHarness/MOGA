@@ -70,6 +70,8 @@ test(
         },
       });
       const bake = await op('bake', { composition: 'bake-check', theme: 'light' });
+      // a bake that failed says why here, not as the index that is missing below
+      if (!bake.ok) return { bake } as never;
       const ix = await (await fetch('/baked/index.json', { cache: 'no-store' })).json();
       const seg = ix.segments[0];
       const clip = await (await fetch(`/footage?src=${encodeURIComponent(`out/baked/${seg}.mp4`)}&fps=30&index`)).json();
