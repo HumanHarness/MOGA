@@ -197,7 +197,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     name: 'set_note_status',
     fr: 'FR7',
     description:
-      'A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown.',
+      "A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown. Handling a note whose fix waits for the person's look accepts that fix, as review_note accepted does.",
     mutates: true,
     input: {
       type: 'object',
@@ -207,7 +207,13 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     run: (ctx, i) =>
       onNote(ctx, i.composition, i.id, (note) => {
         if (statusOf(note) !== i.status) note.thread = [...withIds(note.thread), reply(whoOf(ctx), '', { status: i.status })];
-        Object.assign(note, { status: i.status, ...(i.status === 'resolved' ? fixOf(note) : {}) });
+        // handled while its fix waits for a look: the fix is accepted, so its verdict is asked no more
+        const accepts = i.status === 'resolved' && note.review === 'waiting';
+        Object.assign(note, {
+          status: i.status,
+          ...(i.status === 'resolved' ? fixOf(note) : {}),
+          ...(accepts ? { review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []) } : {}),
+        });
       }),
   },
   {

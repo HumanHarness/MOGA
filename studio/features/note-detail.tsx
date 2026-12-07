@@ -129,8 +129,9 @@ export function NoteDetail() {
             </View>
           </If>
         </If>
-        {/* a person's own feedback: they say when it is handled, and can take that back */}
-        <If when={note()!.status === 'open'}>
+        {/* a person's own feedback: they say when it is handled, and can take that back. A fix waiting for their look
+            is handled by 好了 */}
+        <If when={note()!.status === 'open' && note()!.review !== 'waiting'}>
           <View class="flex-row justify-end">
             <Button
               label={tr('comments.resolve')}

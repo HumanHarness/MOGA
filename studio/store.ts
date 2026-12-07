@@ -418,8 +418,8 @@ export const selection = scoped<Selection | null>(null);
 /** The library's dimensions, and its reusable feedback, most used first. */
 export const dimensions = scoped<Dimension[]>([]);
 export const phrases = scoped<Phrase[]>([]);
-/** Scores on the dimensions and reusable phrases that go with a mark. */
-export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[] };
+/** Scores on the dimensions and reusable phrases that go with a mark; quote false: it is not quoted in the composer. */
+export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[]; quote?: false };
 
 export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const w = here();
@@ -443,7 +443,7 @@ export async function markExample(sel: Selection, verdict: 'good' | 'bad', note:
       ...said,
     });
     await w.run(refresh);
-    w.run(() => refer({ kind: 'example', id: e.id }));
+    if (rating.quote !== false) w.run(() => refer({ kind: 'example', id: e.id }));
     return e;
   }
   // in an asset's tab, the whole thing is the asset itself
@@ -461,7 +461,7 @@ export async function markExample(sel: Selection, verdict: 'good' | 'bad', note:
   }
   const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
   await w.run(refresh);
-  w.run(() => refer({ kind: 'example', id: e.id }));
+  if (rating.quote !== false) w.run(() => refer({ kind: 'example', id: e.id }));
   return e;
 }
 
@@ -486,7 +486,7 @@ export async function addNote(
     ...(rating.tags?.length ? { tags: rating.tags } : {}),
   });
   await w.run(refresh);
-  w.run(() => refer({ kind: 'note', composition: on, id: n.id }));
+  if (rating.quote !== false) w.run(() => refer({ kind: 'note', composition: on, id: n.id }));
   return n;
 }
 /** Sends what was just said into the conversation that is open (a new one if none is): the selection toolbar's

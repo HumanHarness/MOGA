@@ -37,6 +37,7 @@ import {
   subject,
   setSayInput,
   submit,
+  type SayMode,
   tag,
   tagged,
   toggleFocus,
@@ -66,21 +67,29 @@ const ISLAND = 'bg-primary-container';
 /** Its controls: a finger's size on a touch screen. */
 const SIZE = TOUCH ? 'lg' : 'sm';
 
-/** What the toolbar's send does with the words: both make them a note quoted in the chat's composer; 'send' also sends
- * the chat's message at once, with every quote gathered there. The chosen one is on Enter and the button's own half,
- * the other on Alt+Enter. Sending is the default; with quote chosen, note, Enter, note, Enter, a third, Alt+Enter sends
- * all three. Kept on this device. */
-type SendMode = 'quote' | 'send';
+/** What the toolbar's send does with the words: 'note' only saves the note, for an agent to read through MCP (inbox,
+ * list_notes: the composition, the elements, the moment or stretch, what was said); 'quote' also quotes it in the chat's
+ * composer; 'send' also sends the chat's message at once, with every quote gathered there. The chosen one is on Enter
+ * and the button's own half; Alt+Enter is send (or quote, when send is chosen). Sending is the default; with quote
+ * chosen, note, Enter, note, Enter, a third, Alt+Enter sends all three. Kept on this device. */
+type SendMode = SayMode;
+const MODES: SendMode[] = ['note', 'quote', 'send'];
 const SEND_KEY = 'moga.toolbar-send';
 const sendMode = signal<SendMode>('send');
-void Storage.getItem(SEND_KEY).then((v) => (v === 'quote' || v === 'send') && sendMode.set(v));
+void Storage.getItem(SEND_KEY).then((v) => MODES.includes(v as SendMode) && sendMode.set(v as SendMode));
 const setSendMode = (v: SendMode) => {
   sendMode.set(v);
   void Storage.setItem(SEND_KEY, v);
 };
-const other = (m: SendMode): SendMode => (m === 'quote' ? 'send' : 'quote');
-/** quote keeps the note (its quote waits in the composer); send also sends it into the open conversation. */
-const say = (m: SendMode) => submit(m === 'send');
+const other = (m: SendMode): SendMode => (m === 'send' ? 'quote' : 'send');
+type Key = Parameters<typeof tr>[0];
+const MODE_LOOK: Record<SendMode, { title: Key; button: Key; icon: 'message-square-plus' | 'quote' | 'send' }> = {
+  note: { title: 'toolbar.send_note', button: 'toolbar.send_note_button', icon: 'message-square-plus' },
+  quote: { title: 'toolbar.send_quote', button: 'toolbar.send_quote_button', icon: 'quote' },
+  send: { title: 'toolbar.send_send', button: 'toolbar.send_send_button', icon: 'send' },
+};
+/** note keeps it; quote keeps it and quotes it in the composer; send also sends it into the open conversation. */
+const say = (m: SendMode) => submit(m);
 // Alt+Enter: the mode not chosen. The field's own Enter may come with it, so that one waits a turn and gives way
 let altAt = 0;
 function onAltEnter() {
@@ -304,14 +313,16 @@ export function SelectionToolbar() {
                 >
                   {/* send: what it does is chosen on its menu half, the keys named there */}
                   <SplitButton
-                    label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}
-                    icon={sendMode() === 'quote' ? 'quote' : 'send'}
+                    label={tr(MODE_LOOK[sendMode()].button)}
+                    icon={MODE_LOOK[sendMode()].icon}
                     disabled={!canSubmit()}
                     onPress={() => void say(sendMode())}
-                    items={(['quote', 'send'] as SendMode[]).map((m) => ({
+                    items={MODES.map((m) => ({
                       value: m,
-                      title: `${tr(m === 'quote' ? 'toolbar.send_quote' : 'toolbar.send_send')} · ${keyName(m === sendMode() ? 'enter' : 'alt+enter')}`,
-                      icon: m === 'quote' ? 'quote' : 'send',
+                      title: [tr(MODE_LOOK[m].title), m === sendMode() ? keyName('enter') : m === other(sendMode()) ? keyName('alt+enter') : '']
+                        .filter(Boolean)
+                        .join(' · '),
+                      icon: MODE_LOOK[m].icon,
                     }))}
                     value={sendMode()}
                     onChange={(v) => setSendMode(v as SendMode)}

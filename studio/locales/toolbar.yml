@@ -32,6 +32,28 @@ toolbar.say_hint:
   fr: 'Une sélection faite, Entrée vous amène ici. L’agent suit ce que vous envoyez'
   pt: 'Com algo selecionado, Enter traz você aqui. O agente segue o que você enviar'
 
+toolbar.send_note:
+  en: 'Note'
+  zh: '批注'
+  zh-Hant: '批註'
+  ja: 'メモ'
+  ko: '메모'
+  es: 'Nota'
+  de: 'Notiz'
+  fr: 'Note'
+  pt: 'Nota'
+
+toolbar.send_note_button:
+  en: 'Note'
+  zh: '批注'
+  zh-Hant: '批註'
+  ja: 'メモ'
+  ko: '메모'
+  es: 'Anotar'
+  de: 'Notieren'
+  fr: 'Noter'
+  pt: 'Anotar'
+
 toolbar.send_quote:
   en: 'Note + quote'
   zh: '批注 + 引用'

@@ -28,6 +28,8 @@ for (const colorScheme of ['dark', 'light'] as const)
     expect(app.shows('id:review-reject')).toBe(true);
     // still waiting for the verdict: nothing else to press, and no line asking what the buttons already ask
     expect(app.shows('id:reopen-note')).toBe(false);
+    // 好了 is what settles it: no 标为已处理 beside it
+    expect(app.shows('id:resolve-note')).toBe(false);
     expect(app.shows('text:Agent 说改好了，你看呢？')).toBe(false);
     await app.wait(300);
     await app.screenshot(out(`review-verdict-${colorScheme}`));
