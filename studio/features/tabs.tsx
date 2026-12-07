@@ -315,7 +315,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
             const p = props.peek?.(t);
             return (
               <View
-                // a tab takes the column's width: a long name (a compare tab's title is a whole sentence) ends in … and
+                // a tab takes the column's width: a long name ends in … and
                 // shows whole on hover
                 class={`h-9 w-full flex-row items-center rounded-(--radius-full) ${named() ? 'pr-(--space-2)' : 'justify-center'} ${dragged() === i ? 'bg-secondary-container' : i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
                 testID={`tab-${t.kind}-${t.name}`}

@@ -229,3 +229,30 @@ A preset is an ease as `set_param` takes it. 存到工程 writes it as an ease t
 存为我的预设 keeps an ease as one of the person's own, for every project: first on this computer (`curve-presets.json` in the MOGA home, `ops/curve-presets.ts`), so it works signed out and offline, and when signed in with their MOGA Hub account (`hub/curve-presets.ts`, migration 0017), as favorites are, so another computer signed in to it has them. A preset keeps a self-contained ease, never a token, which only means something in its project. Each preset has an id made where it was made and the time it last changed. A deletion is kept as a mark, and syncing is one request: the computer sends its whole list, and the Hub keeps the later copy of each id and answers with the whole list, which the computer keeps by the same rule (`merge`). So two computers that changed different presets offline both keep their changes, and the last change to one preset wins. Why not the Hub alone, as favorites: a curve is made mid-edit, often offline or signed out, and must not wait on the network. Why not a list kept in a project: the person wants their curves in every project, and a project's eases are already its tokens (存到工程).
 
 Enforced by: [curve maths](../../test/curve-maths.test.ts), [params](../../test/params.test.ts), [tokens](../../test/tokens.test.ts), [my curve presets](../../test/curve-presets.test.ts), `studio/test/curve.test.tsx`.
+
+## 12. Compare is a mode of the tab, not a tab of its own
+
+<a id="compare-mode"></a>
+_Accepted 2026-12-07 (#586)._
+
+A change before and after (a version from the history, a reply's change or one of its edits, a version chip in a reply, the history popover's diff against now) is shown in the tab of the composition it changed, as that tab's compare mode: its icon becomes the compare icon, the preview draws the two sides, the element list colours what changed, and the compare bar's ✕ takes the tab back to itself. Everything opens it through `openCompare` (`studio/features/review.tsx`): the tab in front when it shows that composition (for the diff against now, whatever is in front, a layer's tab too), else the composition's own tab, opened or brought forward. One tab compares at a time: opening a compare takes any other tab out of compare mode.
+
+When the compare is an agent's turn, its edits are listed one by one over the element list (`studio/features/compare-edits.tsx`); the turn travels with the compare, so pressing an edit that changed another composition moves the compare to that composition's tab and the list stays.
+
+Each row of the element list that the change touched has 撤回此改动 under it (`studio/features/element-revert.tsx`), never a ✕. It takes back that element's part of the compared change (for a nested composition, the changes inside it), and nothing else:
+
+- It is a new version on top of the history, which stays as it was. Undo takes it back like any edit.
+- Only the fields the change touched on that element are written, each set back to its value before the change. The element's other fields stay as they are now.
+- An element the change created is taken out. An element it deleted comes back with its props, at its place.
+- A field a later edit changed again (its value now is not the one the change set) is left as it is by default. Before anything is written, the person sees each such field with its value before the change and now, and chooses 撤回其余字段, 仍然覆盖 or 取消.
+- Afterwards the change reloads and the row says 已撤回.
+
+It is `review_change { decision: 'rollback', units }` (`ops/element-history.ts` rollback), the same operation the CLI and agents over MCP call to take back an element of a change. `force` overwrites the fields changed again. `changes` lists those fields per unit beforehand (`conflicts`), and the rollback answers with the ones it left. `restore` with an element is the other way back, and it is not used here: it puts the whole element back as it was in a version, later edits to it included.
+
+Why so narrow: a person reviewing a change wants to take back one element's part of it and nothing else. Silently overwriting a later edit would lose work the person may not have seen, so those fields are left alone unless the person says otherwise. One operation for the Studio and agents keeps the semantics in one place.
+
+Why: a separate compare tab was a second tab on the same composition, with the same element list and play bar, that closed and replaced itself; the person had two places for one thing, and the History popover (#593) already compared in place. _Replaces the one compare tab (the editor's preview tab way)._
+
+Costs: the composition's tab cannot be played as it is now while it compares (✕ first); a change to an asset alone is shown on the composition open now, or the asset's tab when none is.
+
+Enforced by: [compare mode](../../studio/test/history-tab.test.tsx), [the agent's edits](../../studio/test/compare-edits.test.tsx), [撤回此改动](../../studio/test/element-revert.test.tsx), [an element's part taken back](../../test/element-revert.test.ts).

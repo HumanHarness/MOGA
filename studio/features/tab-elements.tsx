@@ -8,11 +8,12 @@
 // A right click (a finger held, on a touch screen) on a row picks it, unless it is picked already, and offers the
 // preview's menu for what is picked (preview-menu.ts), 删除 last. Folded, only its
 // heading shows. An element hidden or shown alone on the preview has an icon at its row's end that shows it again
-// (visibility.tsx). A tab that is not a composition has no list. In a compare tab each row the version changed carries
+// (visibility.tsx). A tab that is not a composition has no list. In compare mode each row the version changed carries
 // its change's colour (changed amber, added green, removed red; diff-status.ts), the elements it removed are listed
 // after the rest (resting or holding on one outlines where it was on the before frame), and a line over the rows counts
 // them. Only those rows show at first, with a row after them that shows the rest (and the filter beside the counts); a
-// press on one takes the playhead to where its change starts playing (ops/plays.ts), as the play bar lights it.
+// press on one takes the playhead to where its change starts playing (ops/plays.ts), as the play bar lights it, and
+// 撤回此改动 under it takes that element's part of the change back (element-revert.tsx).
 import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -37,6 +38,7 @@ import { peek } from './peek';
 import { rowSweep } from './row-sweep';
 import { ColorDots } from '../ui/color-dots';
 import { elementsOpen, iconsOnly, setTabs } from './tab-layout';
+import { RevertConflicts, RevertRow } from './element-revert';
 
 /** `inline`: a composition nested inline (a group of this one), picked as its stretch is on the timeline. */
 type Row = { id: string; name: string; icon: IconName; look: Label; nested: boolean; inline: boolean; start: number; removed?: boolean };
@@ -61,13 +63,13 @@ const rowsOf = (): Row[] => {
           start: p.start,
         });
   rows.sort((a, b) => a.start - b.start);
-  // a compare tab: the elements the version removed are not in the composition shown, so they come after the rest
+  // compare mode: the elements the version removed are not in the composition shown, so they come after the rest
   const listed = new Set(rows.map((r) => r.id));
   for (const id of removedElements())
     if (!listed.has(id)) rows.push({ id, name: id, icon: 'layers', look: DIFF_LOOK.removed, nested: false, inline: false, start: Infinity, removed: true });
   return rows;
 };
-/** Only the rows the version looked at changed: a compare tab's filter, on at first, kept while the app is open. */
+/** Only the rows the version looked at changed: compare mode's filter, on at first, kept while the app is open. */
 const onlyChanged = scoped(true);
 const STATUSES: DiffStatus[] = ['changed', 'added', 'removed'];
 const summary = (s: DiffStatus, n: number) =>
@@ -112,7 +114,7 @@ export function ElementList() {
   };
   // the mouse: the row under it is outlined; a finger: held on a row, then slid, the outline follows it
   const peekOf = (r: Row) => peek(() => drawnRow(r.id));
-  // in a compare tab the frames are its own: the row rested or held on is outlined there in its change's colour
+  // in compare mode the frames are its own: the row rested or held on is outlined there in its change's colour
   const stress = (id: string | null) => diffHovered.set(id && diffStatus().has(id) ? id : null);
   const sweep = rowSweep({
     ids: () => rows().map((r) => r.id),
@@ -146,7 +148,7 @@ export function ElementList() {
     if (r.inline) pickScene(r.id);
     else pickLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
   };
-  // an element the version changed, added or removed, pressed in a compare tab: the playhead goes where its change starts
+  // an element the version changed, added or removed, pressed in compare mode: the playhead goes where its change starts
   // playing (the first stretch the play bar lights for it), else where it comes on
   const landOn = (r: Row) => {
     const own = diffUnits().get(r.id);
@@ -157,7 +159,7 @@ export function ElementList() {
     playing.set(false);
     playhead.set(t);
   };
-  /** A row's fill: its change's colour in a compare tab (fuller when picked), else picked, swept or hovered. */
+  /** A row's fill: its change's colour in compare mode (fuller when picked), else picked, swept or hovered. */
   const fill = (r: Row) => {
     const s = status(r);
     if (!s) return picked().has(r.id) ? 'bg-secondary-container' : sweep.swept() === r.id ? 'bg-accent' : 'hover:bg-accent';
@@ -180,7 +182,7 @@ export function ElementList() {
             </Text>
           </If>
         </Press>
-        {/* a compare tab: how many rows the version changed, added and removed, and a filter to only those */}
+        {/* compare mode: how many rows the version changed, added and removed, and a filter to only those */}
         <If when={elementsOpen() && diffing() && !iconsOnly()}>
           <View class="flex-row items-center gap-(--space-1) pl-(--space-3)" testID="element-diff-summary">
             <View class="min-w-0 flex-1 flex-row flex-wrap gap-(--space-1)">
@@ -272,13 +274,22 @@ export function ElementList() {
                     </If>
                   </View>
                 );
-                // an element the version removed is not in the composition: nothing to do to it
-                return r.removed ? (
+                // an element the version removed is not in the composition: nothing to do to it but bring it back
+                const item = r.removed ? (
                   row
                 ) : (
                   <RightMenu items={previewMenu} onOpenChange={(o) => o && pickForMenu(r)} testID={`element-menu-${r.id}`}>
                     {row}
                   </RightMenu>
+                );
+                // compare mode: under a row the change touched, taking its part of the change back (element-revert.tsx)
+                return status(r) && !iconsOnly() ? (
+                  <View>
+                    {item}
+                    <RevertRow id={r.id} name={r.name} />
+                  </View>
+                ) : (
+                  item
                 );
               })}
             </View>
@@ -297,6 +308,7 @@ export function ElementList() {
             </If>
           </Scroll>
         </If>
+        <RevertConflicts />
       </View>
     </If>
   );

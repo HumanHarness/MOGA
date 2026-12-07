@@ -1,9 +1,10 @@
-// Comparing a whole version: from History, the preview plays the whole composition as the version found it and as it
-// left it, unchanged parts and each side's own length included; the compare bar over the play bar sets how the two are
-// looked at, and the play bar lights up where the changes lie.
+// Comparing a whole version: from History in the preview header, the composition's own tab goes into compare mode and
+// plays the whole composition as the version found it and as it left it, unchanged parts and each side's own length
+// included; the compare bar over the play bar sets how the two are looked at, and the play bar lights up where the
+// changes lie.
 // nsh test --target web test/compare-step.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
-import { compareSetting } from './place';
+import { compareSetting, openVersion } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -22,12 +23,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.wait(3000);
-    await app.press('id:rail-history');
-    await app.waitFor('id:history', { timeout: 10000 });
-    await app.press(`id:history >> text:${STEP}`);
-    // the whole version: both sides whole, the changes' stretches lit on the play bar
-    await app.waitFor(`id:history-looking >> text:${STEP}`, { timeout: 10000 });
-    await app.waitFor('id:stage-before', { timeout: 10000 });
+    await openVersion(app, STEP);
+    // the whole version in the composition's own tab: both sides whole, the changes' stretches lit on the play bar
+    expect(app.count('id:tab-handle-composition-teaser')).toBe(1);
+    await app.waitFor('id:compare-bar', { timeout: 10000 });
     await app.waitUntil(() => app.count('id:playbar-range') > 0, { timeout: 10000 });
     await app.wait(3000);
     await app.screenshot(out(`compare-step-${colorScheme}`));
@@ -42,5 +41,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`compare-step-wipe-${colorScheme}`));
     await compareSetting(app, 'look-side');
     expect(app.shows('id:compare-side')).toBe(true);
+    // ✕ on the compare bar: the tab back to itself
+    await app.press('id:diff-close');
+    await app.waitUntil(() => !app.shows('id:stage-before'), { timeout: 5000 });
+    expect(app.shows('id:compare-bar')).toBe(false);
   }, 90000);
 }

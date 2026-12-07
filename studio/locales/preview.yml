@@ -151,16 +151,6 @@ preview.kind.asset:
   de: 'Medium'
   fr: 'Média'
   pt: 'Mídia'
-preview.kind.compare:
-  en: 'Compare changes'
-  zh: '改动对比'
-  zh-Hant: '改動對比'
-  ja: '変更の比較'
-  ko: '변경 비교'
-  es: 'Comparar cambios'
-  de: 'Änderungen vergleichen'
-  fr: 'Comparer les changements'
-  pt: 'Comparar mudanças'
 preview.kind.market:
   en: 'Market preview'
   zh: '素材预览'

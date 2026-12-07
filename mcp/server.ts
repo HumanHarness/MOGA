@@ -20,7 +20,7 @@ import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
-import { exclusive } from '../ops/history.ts';
+import { commitsAfter, exclusive, head } from '../ops/history.ts';
 import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
@@ -248,6 +248,8 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         project && typeof named === 'string' && project.list('compositions').includes(named)
           ? await exclusive(project, () => structuredClone(project.get('compositions', named) as Doc))
           : undefined;
+      // the history's last version before it, so the answer can name the versions this call made (a reply cites them)
+      const was = project ? (head(project)?.id ?? null) : undefined;
       const called: Context = {
         ...(ctx ?? ({} as Context)),
         surface: 'mcp',
@@ -257,7 +259,13 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       };
       const raw = await registry.run(name, args || {}, called);
-      const result = edits ? compactEdit(raw, named, before) : raw;
+      const made =
+        project && was !== undefined
+          ? commitsAfter(project, was)
+              .filter((c) => c.author.session === session)
+              .map((c) => c.id)
+          : [];
+      const result = edits ? compactEdit(raw, named, before, made) : raw;
       // a person reviewing while the agent edits: each edit says how many notes have news for it (ops/inbox.ts)
       if (edits && result && typeof result === 'object' && !Array.isArray(result)) {
         const n = unreadCount(called);

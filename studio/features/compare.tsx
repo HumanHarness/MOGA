@@ -1,4 +1,4 @@
-// A change before and after, as pictures: a compare tab in the preview shows the composition (or an asset) as it was
+// A change before and after, as pictures: a tab in compare mode in the preview shows the composition (or an asset) as it was
 // before the change and as the change left it, playing in step on the one playhead. Side by side, a wipe dragged
 // across one frame, or the old one laid over the new (onion skin), as an image diff shows two pictures. A person
 // can look at the whole frame (an element's effect on the picture), only the element, or an asset on its own. Under
@@ -613,7 +613,7 @@ export const changedRanges = () => {
   return changeRanges(list, delta()).map((r) => ({ from: r.from, to: r.to, look: DIFF_LOOK[r.status], dashed: r.status === 'removed' }));
 };
 
-/** What the preview shows in a compare tab, in the room the stage would have: the frames get all of it. */
+/** What the preview shows in compare mode, in the room the stage would have: the frames get all of it. */
 /** Each frame's size in `room` (and whether two stand one over the other): the frames take all the room, how they are
  * looked at and the verdicts being in the review side panel. The preview's drag around them scrubs by this width. */
 export function compareFrame(room: { width: number; height: number }) {

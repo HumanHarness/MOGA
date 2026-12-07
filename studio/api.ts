@@ -335,6 +335,12 @@ export type ContextUsage = {
     subscription: boolean;
   };
 };
+/** The run of versions a tab in compare mode steps through one edit at a time (an agent's turn): features/compare-edits.tsx. */
+export type Turn = { from: string; to: string; title: string };
+/** A tab's compare mode (store.ts Tab): the change it shows before and after (from..to), what it is shown on, and the
+ * turn it is a step of. `against`: the tab's own element or composition as it is now against version `from` (the
+ * history popover's diff), not a change. */
+export type CompareView = { from: string; to: string; title: string; composition?: string; asset?: string; chat?: boolean; turn?: Turn; against?: boolean };
 /** One change in the version history (op history). */
 export type Commit = {
   id: string;
@@ -382,6 +388,8 @@ export type Unit = {
   plays?: { from: number; to: number; status: 'added' | 'removed' | 'changed' }[];
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
+  /** Fields a later edit changed again: taking the element back leaves them as they are unless forced (ops/review.ts). */
+  conflicts?: { path: string; before: unknown; after: unknown; now: unknown }[];
 };
 export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
 /** One change an agent made for a piece of feedback, and what the person made of it. */

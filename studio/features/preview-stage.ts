@@ -80,7 +80,7 @@ export const st = perScope(() => ({
 /** How often the Studio's playhead follows the playing stage, ms. */
 const HEAD_MS = 1000 / 15;
 
-// a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
+// compare mode has stages of its own (features/compare.tsx); this one is not on screen then
 export const post = (m: object) => {
   if (!comparing()) st().web?.postMessage(JSON.stringify(m));
 };
@@ -530,11 +530,11 @@ scopeEffect(() => {
   if (ready() && !playing()) post({ type: 'frame', t: playhead() });
 });
 
-/** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a compare tab stepped at it). */
+/** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
 const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
 
 // play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
-// rate and frame-exact, and a reference video in its own <video> (the stage reports each frame); a compare tab is
+// rate and frame-exact, and a reference video in its own <video> (the stage reports each frame); compare mode is
 // stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
@@ -557,7 +557,7 @@ scopeEffect(() => {
   own.playFrames = 0;
   // played again where it stopped at the end, it starts from the beginning, as a video player does
   if (!untracked(layerSpan) && untracked(playhead) >= untracked(lastFrame) - 1e-3) playhead.set(0);
-  // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end
+  // compare mode's two stages follow the playhead: it is stepped from here too, up to the longer version's end
   if (!comparing()) {
     // a layer's tab played from the end of its stretch starts it again
     const span = untracked(layerSpan);

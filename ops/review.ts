@@ -15,6 +15,7 @@ import { statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
 import { MG, type Project } from './project.ts';
 import { playsOf, wholeOf, type Play } from './plays.ts';
+import { conflictsIn, type Conflict } from './change-conflicts.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
 export type Version = string;
@@ -63,6 +64,9 @@ export type Unit = {
   plays?: Play[];
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
+  /** The fields a later edit changed again (now neither what the change made nor what was there before): taking the
+   * element back skips them unless forced (rollback). */
+  conflicts?: Conflict[];
 };
 /** A piece of feedback a change answers, with enough to show it beside the change. */
 export type FeedbackLink = {
@@ -390,6 +394,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
         const doc = current(fileOf(u));
         const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
+        const conflicts = now === 'moved' ? conflictsIn(u, doc) : [];
         const dec = said.get(u.id);
         // a transition changed: both sides placed on the stretch of the longer one
         const dur = onlyTransition(u) ? Math.max(transitionAt(p, fromId, u, compiled), transitionAt(p, toId, u, compiled)) : undefined;
@@ -405,6 +410,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
           ...(after ? { after } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
           ...(plays ? { plays } : {}),
+          ...(conflicts.length ? { conflicts } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
           ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
         } as Unit;
@@ -446,7 +452,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 
 const byId = (x: unknown): x is { id: string }[] => Array.isArray(x) && x.every((y) => isObj(y) && typeof y.id === 'string');
 /** Sets `path` in `doc` to `value` (undefined removes it). `like` is a document where the path exists, to place an item
  * that has to come back at the position it had there. Returns false when the parent of the path is gone. */
-function setAt(doc: unknown, field: string, value: unknown, like: unknown): boolean {
+export function setAt(doc: unknown, field: string, value: unknown, like: unknown): boolean {
   const segs = field.split('/').slice(1);
   let at: unknown = doc;
   let ref: unknown = like;
@@ -490,47 +496,6 @@ function setAt(doc: unknown, field: string, value: unknown, like: unknown): bool
     ref = isObj(ref) || Array.isArray(ref) ? (ref as Record<string, unknown>)[k] : undefined;
   }
   return false;
-}
-
-/**
- * Takes elements back to what they were before the change, in the files as they are now (everything else stays).
- * Returns the files written and the fields that could not be put back (their element is gone since).
- */
-export function rollback(p: Project, from: string, to: Version, ids: string[]) {
-  const all = changes(p, from, to);
-  const chosen = all.units.filter((u) => ids.includes(u.id));
-  const missing = ids.filter((id) => !chosen.some((u) => u.id === id));
-  if (missing.length) throw new Error(`no change to "${missing.join('", "')}" in ${from}..${to} (changes lists them)`);
-  const next = new Map<string, unknown>();
-  const skipped: string[] = [];
-  for (const u of chosen) {
-    if (!next.has(u.file)) next.set(u.file, structuredClone(fileAt(p, 'now', u.file)));
-    const before = fileAt(p, all.from, u.file);
-    for (const x of u.fields) {
-      if (x.path === '/') next.set(u.file, structuredClone(before));
-      else if (next.get(u.file) === undefined || !setAt(next.get(u.file), x.path, valueAt(before, x.path), before)) skipped.push(`${u.id}${x.path}`);
-    }
-  }
-  // a broken document is never written: every composition must still compile with the assets as they will be
-  const assets = { ...p.assets() };
-  for (const [f, v] of next) {
-    const a = /^assets\/(.+)\.json$/.exec(f)?.[1];
-    if (a) {
-      if (v === undefined) delete assets[a];
-      else assets[a] = v as Asset;
-    }
-  }
-  for (const [f, v] of next)
-    if (f.startsWith('compositions/') && v !== undefined) MG.compile({ ...(v as Doc), assets: { ...assets, ...(v as Doc).assets } }, p.tokens());
-  for (const [f, v] of next) {
-    const abs = path.join(p.dir, f);
-    if (v === undefined) fs.rmSync(abs, { force: true });
-    else {
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
-    }
-  }
-  return { from: all.from, to: all.to, units: chosen, files: [...next.keys()], skipped };
 }
 
 /** What a tuned value says, in the words the agent reads: the element, the field, its value and the person's. */

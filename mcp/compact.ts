@@ -38,15 +38,20 @@ function slimLint(l: Lint): unknown {
   };
 }
 
+/** A conflict with its values kept when short (a whole element is long: changes shows it). */
+const slimConflict = (c: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v === undefined || plain(v) ? v : 'changes { from, to } shows it']));
 const isDoc = (r: unknown): r is Doc & Record<string, unknown> =>
   !!r && typeof r === 'object' && Array.isArray((r as Doc).elements) && 'version' in r && 'meta' in r;
 
-/** An edit's answer for an agent: ok, the ids it added or removed (against `before`, when it answered with the
- * document), lint errors, what to look at in what it wrote (put_component's review), and whatever else it said that is
- * a short plain value (a new element's id, a name). */
-export function compactEdit(result: unknown, composition: string | undefined, before: Doc | undefined): unknown {
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return small(result) ? { ok: true, result } : { ok: true };
-  const out: Record<string, unknown> = { ok: true };
+/** An edit's answer for an agent: ok, the version it made in the history (commit, the id a reply cites as
+ * <mention kind="commit" id="…"/>; commits when it made several), the ids it added or removed (against `before`, when
+ * it answered with the document), lint errors, what to look at in what it wrote (put_component's review), and whatever
+ * else it said that is a short plain value (a new element's id, a name). */
+export function compactEdit(result: unknown, composition: string | undefined, before: Doc | undefined, made: string[] = []): unknown {
+  const versions: Record<string, unknown> = made.length ? { commit: made.at(-1), ...(made.length > 1 ? { commits: made } : {}) } : {};
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return small(result) ? { ok: true, ...versions, result } : { ok: true, ...versions };
+  const out: Record<string, unknown> = { ok: true, ...versions };
   if (composition) out.composition = composition;
   let rest = result as Record<string, unknown>;
   if (isDoc(result)) {
@@ -64,6 +69,8 @@ export function compactEdit(result: unknown, composition: string | undefined, be
   for (const [k, v] of Object.entries(rest)) {
     if (k === 'lint' && v && typeof v === 'object') out.lint = slimLint(v as Lint);
     else if (k === 'review' && Array.isArray(v)) out.review = v;
+    // fields an element's take-back left as a later edit set them (review_change rollback): the agent decides on force
+    else if (k === 'conflicts' && Array.isArray(v)) out.conflicts = v.slice(0, FEW).map(slimConflict);
     else if (small(v) && !(k in out)) out[k] = v;
   }
   return out;

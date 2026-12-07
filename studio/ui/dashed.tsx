@@ -1,4 +1,4 @@
-// A dashed outline drawn of short filled blocks along a box's four edges: what is gone (a compare tab's removed stretch
+// A dashed outline drawn of short filled blocks along a box's four edges: what is gone (compare mode's removed stretch
 // on the play bar, an element's ghost on the after frame). Fills, not a border: the Studio draws no lines
 // (scripts/design-lint.ts style/line), and a dash in a label's own colour reads as "was here".
 import { View } from 'nsh';

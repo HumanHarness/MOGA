@@ -1,9 +1,9 @@
 // An element opened from somewhere else than the preview (a row of the palette, a chip in the conversation): its
 // composition in a preview tab (added when it is not one), the preview shown, then, once that composition's timeline is
 // in, the element picked as a click on it in the preview picks it, and the playhead taken into its stretch (or, for a
-// composition opened alone, to the moment asked for).
+// composition opened alone, to the moment asked for). It is looked at as it is now: a tab in compare mode leaves it.
 import { untracked } from 'nsh';
-import { composition, openTab, playhead, timeline } from '../store';
+import { active, composition, openTab, playhead, tabs, timeline } from '../store';
 import { openSide, PREVIEW } from '../panels';
 import { scoped, scopeEffect } from '../scope';
 import { pickLayer, pickMany, seek } from './feedback';
@@ -37,6 +37,7 @@ const pending = scoped<Opened | null>(null);
 export function openElement(el: Opened) {
   pending.set(el);
   openTab({ kind: 'composition', name: el.composition });
+  if (tabs()[active()]?.compare) tabs.set(tabs().map((x, k) => (k === active() ? { ...x, compare: undefined } : x)));
   if (!el.quiet) openSide(PREVIEW);
 }
 
