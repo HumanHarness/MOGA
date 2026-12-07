@@ -346,6 +346,23 @@ export function liveBring(dir: string, rel: string): Promise<boolean> {
   return r ? r.sync.bring(rel) : Promise.resolve(fs.existsSync(path.join(dir, rel)));
 }
 
+/** Lets a media file of a live-synced project go from this device, left in the cloud (the web version's storage
+ * budget, web/src/budget.ts): only when the cloud has these very bytes (LiveCopy.evict). True when it went. */
+export function liveEvict(dir: string, rel: string): Promise<boolean> {
+  const r = running.get(dir) ?? [...running].find(([d]) => path.resolve(d) === path.resolve(dir))?.[1];
+  return r ? r.sync.evict(rel) : Promise.resolve(false);
+}
+
+/** A copy made outside this module (a check's, joined to a room in memory) known by its folder as one begun here is:
+ * liveMedia, liveBring and liveEvict find it. Returns how to let it go. */
+export function adopt(dir: string, sync: LiveSync): () => void {
+  running.set(dir, { sync, unwatch: () => {}, at: Date.now() });
+  return () => void running.delete(dir);
+}
+
+/** The folders of the projects kept in sync here now. */
+export const liveDirs = () => [...running.keys()];
+
 /** The media files of a project on their way, as live sync knows them: another device uploading (incoming, by its
  * name) and this copy fetching. Nothing when the project is not live here. */
 export function liveMedia(dir: string): Pick<SyncStatus, 'incoming' | 'fetching' | 'away'> {

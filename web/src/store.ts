@@ -5,6 +5,7 @@
 import { Buffer } from 'buffer';
 import fs, { touched, vol } from './node/fs.ts';
 import { backed, backWith, type ByteSource } from './node/handles.ts';
+import { budgetSoon } from './budget.ts';
 import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
 import { addPrebuilt } from '../../ops/components.ts';
@@ -341,7 +342,11 @@ async function mirror(): Promise<void> {
         }
         await writeOpfs(root, f.slice(ROOT.length + 1), data);
         // a media file now in storage leaves memory, unless it was written again meanwhile
-        if (!touched.has(f) && data.length >= IN_STORAGE && MEDIA.test(f) && canBack()) await storedNow(root, f, data.length);
+        if (!touched.has(f) && data.length >= IN_STORAGE && MEDIA.test(f) && canBack()) {
+          await storedNow(root, f, data.length);
+          // storage grew: past its budget, the media read least lately go back to the cloud (budget.ts)
+          budgetSoon();
+        }
         // a merged file is agreed as this tab had it, until the merge is in memory too (below): a write made here
         // meanwhile then still merges onto storage's
         remember(f, mergedHere.has(f) ? new TextEncoder().encode(mergedHere.get(f)!.expect!) : data);

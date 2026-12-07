@@ -24,6 +24,9 @@ const inWorker = new URLSearchParams(location.search).get('engine') !== 'page' &
 
 async function run() {
   setSource('web');
+  // the projects live in this site's storage: asked to be kept, the browser does not clear it when the disk runs short
+  // (only the person can); what is kept within its share is budget.ts's part
+  void navigator.storage?.persist?.().catch(() => false);
   if (inWorker) await startWorker();
   else await startInPage();
   navigator.serviceWorker.startMessages();
