@@ -54,6 +54,7 @@ import eyeOff from '../icons/eye-off.svg';
 import focus from '../icons/focus.svg';
 import zoomIn from '../icons/zoom-in.svg';
 import zoomOut from '../icons/zoom-out.svg';
+import hand from '../icons/hand.svg';
 import type from '../icons/type.svg';
 import image from '../icons/image.svg';
 import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
@@ -254,6 +255,7 @@ export const ICONS = {
   focus: focus,
   'zoom-in': zoomIn,
   'zoom-out': zoomOut,
+  hand: hand,
   type: type,
   image: image,
   'rectangle-horizontal': rectangleHorizontal,

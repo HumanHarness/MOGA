@@ -21,6 +21,7 @@ import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
 import { spaceOverPreview } from './features/preview-zoom';
+import { spaceOverCurve } from './features/curve-tools';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
@@ -128,8 +129,8 @@ export const ACTIONS: Action[] = [
     },
     keys: 'space',
     overClicked: true,
-    // over a zoomed-in preview Space takes the hand instead (preview-zoom.tsx)
-    run: () => spaceOverPreview() || playing.set(!playing()),
+    // over the curve area, or a zoomed-in preview, Space takes the hand there instead (curve-tools.tsx, preview-zoom.tsx)
+    run: () => spaceOverCurve() || spaceOverPreview() || playing.set(!playing()),
   },
   {
     id: 'prev-frame',

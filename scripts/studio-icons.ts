@@ -61,6 +61,7 @@ export const ICONS = [
   'focus',
   'zoom-in',
   'zoom-out',
+  'hand',
   'type',
   'image',
   'rectangle-horizontal',
