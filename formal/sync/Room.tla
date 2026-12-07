@@ -50,7 +50,7 @@ VARIABLES
   took,     \* ghost, per copy: the last change number the room applied from it
   gwait,    \* ghost, per copy: its change the room has applied or will, as an all-knowing copy would track it
   kept, once,  \* ghost: Kept and Once held at every step
-  reader,   \* per copy: joined past the plan's limit, it views and takes notes (hub/room.ts Attachment.read)
+  reader,   \* per copy: joined past the plan's limit, it only views (hub/room.ts Attachment.read)
   clean,    \* ghost: the room never applied a change a reader made to the project
   edits, drops
 
@@ -200,7 +200,7 @@ Drop(c) ==
                  clean, edits>>
 
 \* Limit = TRUE is the code: a copy edits only while fewer than MaxDevices edit (hub/room.ts deviceRoom, the owner's
-\* plan); one more joins as a reader: it hears every change, takes notes (other files: not modelled) and changes
+\* plan); one more joins as a reader: it hears every change, writes nothing (notes neither) and changes
 \* nothing of the project, until an editor's socket closes and it edits in its place (Promote). DeviceLimit: never
 \* more editing at once. Away: copies that start not joined (another device opening the project while the room is
 \* full). Filter = TRUE is the code: a reader makes no edit (agent/claims.ts), sends none (ops/live-copy.ts flush), and

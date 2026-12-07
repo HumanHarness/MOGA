@@ -1,5 +1,5 @@
-// A copy past its plan's device limit (hub/room.ts lets it join as a reader): it sends its notes alone, keeps what else
-// changed here until the room lets it edit again, and says why (status read). Against a socket in memory.
+// A copy past its plan's device limit (hub/room.ts lets it join as a reader): it sends nothing, notes included, keeps
+// what changed here until the room lets it edit again, and says why (status read). Against a socket in memory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
 };
 
-test('a reader sends only its notes, and the rest once it edits again', async () => {
+test('a reader sends nothing, notes included, and all of it once it edits again', async () => {
   const comp = { meta: { title: 'Launch' }, scenes: [] };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-read-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
@@ -49,7 +49,7 @@ test('a reader sends only its notes, and the rest once it edits again', async ()
   });
   sync.start();
   await settle();
-  assert.match(sync.status().read ?? '', /views it and takes notes/);
+  assert.match(sync.status().read ?? '', /only views it and changes nothing, notes included/);
 
   const put = (f: string, v: unknown) => {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
@@ -60,12 +60,13 @@ test('a reader sends only its notes, and the rest once it edits again', async ()
   put('library/examples/n1.json', { id: 'n1', note: 'bigger title' });
   await settle();
   const changed = () => sent.flatMap((m) => (m.t === 'change' ? m.changes.map((c) => c.file) : []));
-  assert.deepEqual(changed(), ['library/examples/n1.json'], 'the note alone');
+  assert.deepEqual(changed(), [], 'nothing, the note neither');
 
   // a device closed the project: this one edits again, and what waited goes
   say({ t: 'read', limit: null });
   await settle();
   assert.equal(sync.status().read, undefined);
   assert.ok(changed().includes('compositions/main.json'));
+  assert.ok(changed().includes('library/examples/n1.json'), 'the note goes too');
   sync.stop();
 });

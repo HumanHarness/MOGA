@@ -111,7 +111,7 @@ test('the room closes a crashed copy when another device asks to join, and makes
   await r.webSocketMessage(phone, JSON.stringify({ t: 'resync' }));
   assert.ok(
     phone.sent.some((t) => JSON.parse(t).t === 'read' && JSON.parse(t).limit === 1),
-    'told it only views and takes notes',
+    'told it only views',
   );
   assert.equal(phone.att.read, true);
   assert.notEqual(phone.att.who, null, 'it still hears the project');
@@ -120,7 +120,7 @@ test('the room closes a crashed copy when another device asks to join, and makes
   assert.ok(isDevicesFull(readOnly(1)), 'a reader says why the way a refused device did');
 });
 
-test('a device past the limit joins as a reader: its notes go through, nothing else, and it edits once a place frees', async () => {
+test('a device past the limit joins as a reader: nothing of it goes through, notes included, and it edits once a place frees', async () => {
   const { Room } = await import('../hub/room.ts');
   type Sock = {
     att: Record<string, unknown>;
@@ -175,7 +175,7 @@ test('a device past the limit joins as a reader: its notes go through, nothing e
   await hello(mac, 'mac');
   await hello(tab, 'tab');
   assert.deepEqual(said(mac)[0], { t: 'read', limit: null }, 'the first device edits');
-  assert.deepEqual(said(tab)[0], { t: 'read', limit: 1 }, 'the second only views and takes notes');
+  assert.deepEqual(said(tab)[0], { t: 'read', limit: 1 }, 'the second only views');
   assert.ok(
     said(tab).some((m) => m.t === 'state'),
     'and still gets the project',
@@ -192,11 +192,10 @@ test('a device past the limit joins as a reader: its notes go through, nothing e
       ],
     }),
   );
-  const applied = said(mac).find((m) => m.t === 'applied');
   assert.deepEqual(
-    applied?.changes?.map((c) => c.file),
-    ['library/examples/n1.json'],
-    "the reader's note reaches the editor; its edit does not",
+    said(mac).flatMap((m) => (m.t === 'applied' ? (m.changes ?? []).map((c) => c.file) : [])),
+    [],
+    "neither the reader's edit nor its note reaches the editor",
   );
   await r.webSocketMessage(tab, JSON.stringify({ t: 'ask', ask: { id: 'a1', chat: 'c', home: { id: 'mac', name: 'mac' }, input: {}, at: '' } }));
   assert.equal(said(tab).at(-1)?.code, 'read', 'a reader sends no asks');

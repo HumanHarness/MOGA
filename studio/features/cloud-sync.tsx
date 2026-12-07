@@ -47,6 +47,11 @@ type Status = {
 const status = scoped<Status | null>(null);
 /** This window's project's sync, as cloud_sync_status last said (null before it has). */
 export const syncStatus = () => status();
+/** This copy is a reader now (past the plan's devices, or its organization unpaid): it only views, notes included. */
+export const readerNow = () => {
+  const l = status()?.liveSync;
+  return !!(l && l.state !== 'off' && l.read);
+};
 export type { Status as SyncStatus, Live as LiveStatus };
 /** The cloud project this window's project is saved to (pj…), once the sync status says (null before, or none). */
 export const cloudProject = () => status()?.project ?? null;

@@ -1151,3 +1151,13 @@ cloud.live_deleted:
   de: 'Die Cloud-Kopie dieses Projekts wurde gelöscht. Es bleibt auf diesem Computer und wird nicht mehr synchronisiert.'
   fr: 'La copie cloud de ce projet a été supprimée. Il reste sur cet ordinateur et ne se synchronise plus.'
   pt: 'A cópia na nuvem deste projeto foi excluída. Ele fica neste computador e não sincroniza mais.'
+cloud.reader_chat:
+  en: 'View only: this project is being edited on another device. This one edits again by itself once that device closes it.'
+  zh: '只能看：这个工程正在另一台设备上编辑。那台设备关掉后，这里会自动恢复编辑。'
+  zh-Hant: '只能看：這個工程正在另一台裝置上編輯。那台裝置關掉後，這裡會自動恢復編輯。'
+  ja: '閲覧のみ：このプロジェクトは別のデバイスで編集中です。そのデバイスで閉じると、ここで自動的に編集できるようになります。'
+  ko: '보기 전용: 이 프로젝트는 다른 기기에서 편집 중입니다. 그 기기에서 닫으면 여기서 자동으로 다시 편집할 수 있습니다.'
+  es: 'Solo lectura: este proyecto se está editando en otro dispositivo. Aquí se podrá editar de nuevo cuando ese dispositivo lo cierre.'
+  de: 'Nur ansehen: Dieses Projekt wird auf einem anderen Gerät bearbeitet. Sobald es dort geschlossen wird, kannst du hier wieder bearbeiten.'
+  fr: 'Lecture seule : ce projet est modifié sur un autre appareil. Il redevient modifiable ici dès que cet appareil le ferme.'
+  pt: 'Somente leitura: este projeto está sendo editado em outro dispositivo. Aqui volta a ser editável quando esse dispositivo o fechar.'
