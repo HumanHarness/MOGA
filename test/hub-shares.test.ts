@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
-import { orgAsk, session, spaceUsed } from '../hub/space.ts';
+import { orgAsk, session } from '../hub/space.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -215,17 +215,15 @@ test('reset ends the old link and stop ends it', async () => {
   assert.equal((await anyone(`/v1/shares/${reset.body.token}`)).status, 404);
 });
 
-test('a signed-in visitor copies what a link shows into their own space, when its owner lets them', async () => {
+test('a signed-in visitor may copy what a link shows, when its owner lets them', async () => {
   const id = await project(ana);
   await save(ana, id, { 'moga.json': '{"e":1}', 'media/e.bin': 'e-bytes', 'chats/c.json': 'chat' });
   const token = (await share(ana, id)).body.token;
   assert.equal((await anyone(`/v1/shares/${token}/copy`, { body: {} })).status, 401);
   const copied = await bo(`/v1/shares/${token}/copy`, { body: {} });
-  assert.equal(copied.status, 201, JSON.stringify(copied.body));
+  assert.equal(copied.status, 200, JSON.stringify(copied.body));
   assert.deepEqual(Object.keys(copied.body.files).sort(), ['media/e.bin', 'moga.json']);
-  const mine = (await bo('/v1/me/projects')).body.projects.map((p: any) => p.id);
-  assert.ok(mine.includes(copied.body.project));
-  assert.ok((await spaceUsed(env, 'user_bo')) >= 'e-bytes'.length);
+  assert.equal(copied.body.size, 'e-bytes'.length);
 
   await share(ana, id, { allow_copy: false });
   assert.equal((await bo(`/v1/shares/${token}/copy`, { body: {} })).status, 403);
@@ -306,5 +304,36 @@ test('the operations: cloud_share gives the url, cloud_share_info and cloud_unsh
   assert.equal((await run('cloud_share_info')).url, made.url);
   assert.equal((await run('cloud_share_reset')).url === made.url, false);
   assert.equal((await run('cloud_unshare')).shared, false);
+  delete process.env.MOGA_HUB_TOKEN;
+});
+
+test('share_open opens what a link shows, view-only; copy_shared copies it into your own cloud, no longer following it', async () => {
+  const id = await project(ana);
+  await save(ana, id, {
+    'moga.json': JSON.stringify({ name: 'Launch film', codebases: ['/Users/ana/x'] }),
+    'compositions/main.json': '{"elements":[]}',
+    'chats/c.json': 'chat',
+  });
+  const link = `https://app.trymoga.app/s/${(await share(ana, id)).body.token}`;
+  const at = tmpProject();
+  const run = (name: string, input: Record<string, unknown> = {}, dir = at): Promise<any> => registry.run(name, input, createContext(dir));
+
+  delete process.env.MOGA_HUB_TOKEN;
+  const opened = await run('share_open', { link });
+  assert.deepEqual(fs.readdirSync(opened.dir).sort(), ['compositions', 'moga.json']);
+  const cfg = JSON.parse(fs.readFileSync(path.join(opened.dir, 'moga.json'), 'utf8'));
+  assert.equal(cfg.codebases, undefined);
+  assert.equal(cfg.view.project, id);
+  await assert.rejects(run('put_asset', { name: 'a', asset: { type: 'text', props: {} } }, opened.dir), /view of a public link/);
+  await assert.rejects(run('copy_shared', { link }), /sign/i);
+
+  process.env.MOGA_HUB_TOKEN = tokenOf('user_bo');
+  const copy = await run('copy_shared', { link });
+  assert.notEqual(copy.cloud, id);
+  assert.equal(copy.from, id);
+  const mine = JSON.parse(fs.readFileSync(path.join(copy.dir, 'moga.json'), 'utf8'));
+  assert.equal(mine.view, undefined);
+  assert.equal(mine.from.project, id);
+  assert.equal(fs.existsSync(path.join(copy.dir, 'chats')), false);
   delete process.env.MOGA_HUB_TOKEN;
 });

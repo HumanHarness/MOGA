@@ -24,15 +24,15 @@
 //                                                   as chunks), whether it is live (a room to follow)
 //   GET    /v1/chunks/<hash>?share=<token>          anyone: a chunk those files use (projects.ts asks sharedChunk)
 //   WS     /v1/rooms/<project> hello { share }      anyone: follows the room read-only (room.ts asks viewerMay)
-//   POST   /v1/shares/<token>/copy { space? }       the project as it is now, as a new cloud project of one's own (signed in)
+//   POST   /v1/shares/<token>/copy                  may I copy it: its files, for MOGA to save as one's own   (signed in)
 //   GET    /v1/orgs/<id>/policy                     an organization's sharing policy                         (member)
 //   PUT    /v1/orgs/<id>/policy { public_share }    off, admins or members                                   (admin)
 //   PUT    /v1/admin/shares/<token> { reason }      MOGA takes a link down (reason) or puts it back (null)   (MOGA)
 import { fail, governs, json, now, OWNER, publisherOf, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { audit } from './audit.ts';
 import { ORG_ID, orgQuota } from './orgs.ts';
-import { mb, planOf, quotaOf } from './plans.ts';
-import { chunkSizes, link, orgAsk, reads, spaceUsed, type OrgProfile } from './space.ts';
+import { planOf } from './plans.ts';
+import { orgAsk, reads, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { chunksOf, isBytes, type Change, type Files } from '../core/sync-patch.ts';
 import { portableConfigOf, SHARE_PARTS, sharePartOf, type SharePart } from '../ops/package-format.ts';
@@ -41,9 +41,7 @@ const TOKEN = /^sh_[a-z2-7]{22}$/;
 const PROJECT_ID = /^pj[a-z2-7]{20}$/;
 export const POLICIES = ['off', 'admins', 'members'] as const;
 export type Policy = (typeof POLICIES)[number];
-const random = (prefix: string, n: number) =>
-  prefix + [...crypto.getRandomValues(new Uint8Array(n))].map((b) => 'abcdefghijklmnopqrstuvwxyz234567'.charAt(b & 31)).join('');
-const newToken = () => random('sh_', 22);
+const newToken = () => 'sh_' + [...crypto.getRandomValues(new Uint8Array(22))].map((b) => 'abcdefghijklmnopqrstuvwxyz234567'.charAt(b & 31)).join('');
 
 /** Why a space's projects cannot be shared publicly now, or who in it may share them. */
 export type Shareable = { ok: true; by: 'members' | 'admins' } | { ok: false; reason: 'plan' | 'policy'; error: string };
@@ -325,46 +323,17 @@ async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Pr
   );
 }
 
-/** What a link shows now, as a new cloud project of the signed-in person (or an organization of theirs): its media's
- * chunks counted in their space, its text files sent back to be saved by MOGA as any save is (the copy's first save). */
-async function copy(env: Env, req: Request, u: URL, who: Who, token: string): Promise<Response> {
+/** May the signed-in person copy what a link shows into their own cloud? Answers its files as the link shows them; the
+ * copy is then saved by their MOGA as any first save is (cloud_save into their space, against their quota), with
+ * moga.json saying where it came from. */
+async function copy(env: Env, token: string): Promise<Response> {
   const l = await live(env, token);
   if (!l) return fail(404, 'no such link, or it is paused');
   if (!l.share.allow_copy) return fail(403, 'its owner does not let this project be copied');
-  const b = (await req.json().catch(() => ({}))) as { space?: string };
-  const space = b.space ?? who.id;
-  if (!may(who, space)) return fail(403, 'you are not in that organization');
   const v = await shown(env, l.project, partsOf(l.share.include), true);
   if (!v) return fail(404, 'this project has nothing in the cloud yet');
-  const hashes = [...v.chunks];
-  const sizes = await chunkSizes(env, hashes);
-  const quota = await quotaOf(env, space === who.id ? who : { id: space, admin: false });
-  // the copy's media is its new owner's at once (held by a scope of the new project until its first save replaces it)
-  const pid = random('pj', 20);
-  const took = await link(
-    env,
-    space,
-    `r:${pid}`,
-    hashes.map((h) => ({ hash: h, size: sizes.get(h) ?? 0 })),
-    quota,
-  );
-  if (!took.ok)
-    return json({ error: `a copy needs ${mb(took.used + took.adds)} of cloud space and you have ${mb(quota ?? 0)}`, used: took.used, quota }, 413, 'no-store');
-  const t = now();
-  await env.DB.prepare(`INSERT INTO projects (id, owner, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`).bind(pid, space, l.project.name, t, t).run();
-  return json(
-    {
-      project: pid,
-      name: l.project.name,
-      include: partsOf(l.share.include),
-      from: { token, project: l.project.id },
-      files: v.files,
-      used: await spaceUsed(env, space),
-      quota,
-    },
-    201,
-    'no-store',
-  );
+  const size = Object.values(v.files).reduce<number>((n, f) => n + (isBytes(f) ? f.$bytes.size : 0), 0);
+  return json({ token, project: l.project.id, name: l.project.name, include: partsOf(l.share.include), size, files: v.files }, 200, 'no-store');
 }
 
 async function policy(env: Env, req: Request, who: Who | null, org: string): Promise<Response> {
@@ -416,7 +385,7 @@ export async function shareRoute(req: Request, env: Env, ctx: Ctx, u: URL): Prom
     if (pub[2]) {
       if (m !== 'POST') return fail(405, 'method not allowed');
       const who = await whoIs(req, env);
-      return who ? copy(env, req, u, who, token) : fail(401, 'sign in to copy this project');
+      return who ? copy(env, token) : fail(401, 'sign in to copy this project');
     }
     return m === 'GET' ? open(env, ctx, req, u, token) : fail(405, 'method not allowed');
   }

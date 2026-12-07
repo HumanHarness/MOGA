@@ -3,6 +3,7 @@
 // (agent/toolset.ts STUDIO_ONLY).
 import type { Operation } from '../operation.ts';
 import * as shares from '../cloud-share.ts';
+import { reportTo } from '../download.ts';
 
 const ID = { type: 'string', description: "A cloud project's id (cloud_projects), instead of this project's" };
 const PARTS = {
@@ -58,6 +59,40 @@ export const SHARE_OPERATIONS: Operation[] = [
     description: "Give this cloud project's public link a new token: the old link stops opening, the new one shows the same.",
     input: { type: 'object', properties: { id: ID } },
     run: (ctx, i) => shares.resetShare(ctx.project.dir, i.id),
+  },
+  {
+    name: 'share_open',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Open someone's public link (https://app.trymoga.app/s/sh_…, or its token) as a view-only project on this computer: what the link shows now, nothing else. No account needed. Nothing in it can be changed (every changing operation refuses); copy_shared copies it into your own cloud to work on it. name names the folder.",
+    input: {
+      type: 'object',
+      required: ['link'],
+      properties: { link: { type: 'string', description: 'The public link or its token (sh_…)' }, name: { type: 'string', maxLength: 80 } },
+    },
+    positional: ['link'],
+    run: (ctx, i) => shares.shareOpen(i.link, { ...reportTo(ctx), progress: ctx.progress, name: i.name }),
+  },
+  {
+    name: 'copy_shared',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Copy a public link's project into your own cloud as a new project of yours: exactly what the link shows now (its work, and the chats, history, documents or feedback it includes), counted against your space's storage. The copy no longer follows the original; its moga.json remembers where it came from. Only when its owner allows copies; needs hub_sign_in. space puts it in an organization (org_…) instead of your own space.",
+    input: {
+      type: 'object',
+      required: ['link'],
+      properties: {
+        link: { type: 'string', description: 'The public link or its token (sh_…)' },
+        name: { type: 'string', maxLength: 80 },
+        space: { type: 'string', description: 'An organization (org_…) to copy it into' },
+      },
+    },
+    positional: ['link'],
+    run: (ctx, i) => shares.copyShared(i.link, { ...reportTo(ctx), progress: ctx.progress, name: i.name, space: i.space }),
   },
   {
     name: 'hub_org_share_policy',
