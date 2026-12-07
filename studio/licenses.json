@@ -207,7 +207,7 @@
     },
     {
       "name": "@types/node",
-      "version": "22.20.7",
+      "version": "26.6.11",
       "license": "MIT",
       "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/node"
     },

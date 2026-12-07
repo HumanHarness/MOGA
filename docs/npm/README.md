@@ -36,7 +36,7 @@ One server works across projects: `new_project`, `list_projects`, `use_project` 
 
 `npx -y moga doctor` checks all of it and prints the command for anything missing; `npx -y moga doctor --fix` downloads Chromium for you. Agents call the same check as the `doctor` tool, and `moga serve` shows it on the Studio's start screen.
 
-- **Node.js 22.18 or newer.**
+- **Node.js 26 or newer.**
 - **Chromium for Playwright.** MOGA renders every frame in a headless Chromium. The first render tells you if it is missing; download it once with:
 
   ```bash

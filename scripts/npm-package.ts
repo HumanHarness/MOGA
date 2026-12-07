@@ -72,7 +72,7 @@ async function buildPackage() {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node22',
+    target: 'node26',
     packages: 'external',
     metafile: true,
     logLevel: 'warning',
