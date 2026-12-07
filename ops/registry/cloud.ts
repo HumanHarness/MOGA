@@ -8,7 +8,7 @@ import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
 import { ORG_OPERATIONS } from './orgs.ts';
 import { SHARE_OPERATIONS } from './shares.ts';
-import { openProject } from '../projects.ts';
+import { listProjects, openProject } from '../projects.ts';
 import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
 
 /** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one. */
@@ -124,6 +124,15 @@ export const CLOUD_OPERATIONS: Operation[] = [
     run: (ctx) => live.restoreOverwritten(ctx.project.dir),
   },
   {
+    name: 'live_sync_seen',
+    writes: true,
+    fr: 'FR1',
+    description:
+      "The person saw that this project's cloud project was deleted (live_sync_status says off with deleted): it becomes a project of this computer like any other, and the status no longer says deleted. Answers the folder's link (local, joining, live, viewing, leaving, left; ops/project-link.ts).",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.seenLeft(ctx.project.dir),
+  },
+  {
     name: 'live_sync_status',
     fr: 'FR1',
     description:
@@ -177,11 +186,9 @@ export const CLOUD_OPERATIONS: Operation[] = [
       'Delete one of your cloud projects for good: its snapshots and media, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are and sync no more (a copy open here stops live sync). Needs hub_sign_in.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
-    run: async (_ctx, i) => {
-      const r = await cloud.deleteCloudProject(i.id);
-      live.forgetRoom(i.id);
-      return r;
-    },
+    // every folder here that syncs it is leaving while the Hub deletes it, then local (ops/project-link.ts)
+    run: (ctx, i) =>
+      live.leaveCloud(i.id, [ctx.project.dir, ...listProjects().flatMap((e) => (e.missing ? [] : [e.dir]))], () => cloud.deleteCloudProject(i.id)),
   },
   ...ORG_OPERATIONS,
   ...SHARE_OPERATIONS,
