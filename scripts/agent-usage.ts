@@ -79,16 +79,11 @@ async function first(text: string) {
   const project = new Project(dir);
   const chats = new Chats(project, REPO);
   const chat = chats.create('deepseek');
-  let asked = 0;
   const t0 = Date.now();
   // what the agent waits on (Chats keeps it by id until answered)
   const waiting = (chats as unknown as { asks: Map<string, { chat: string }> }).asks;
   const skip = setInterval(() => {
-    for (const [id, q] of waiting)
-      if (q.chat === chat.id) {
-        asked++;
-        chats.answer(chat.id, id, true);
-      }
+    for (const [id, q] of waiting) if (q.chat === chat.id) chats.answer(chat.id, id, true);
   }, 500);
   const { reply } = await chats
     .send({ chat: chat.id, text })
