@@ -11,7 +11,7 @@ import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
 import { composition, info, playhead, playing, selection } from '../store';
 import { here, perScope, scoped } from '../scope';
-import { Hint } from '../ui/button';
+import { Hint, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { LABELS, LOOK, type Label } from '../ui/labels';
 import { account } from './account';
@@ -27,6 +27,8 @@ export type Participant = {
   where?: { composition?: string; elements?: string[]; t?: number };
 };
 
+/** The participant this window was asked to follow from the list (follow.tsx moves the preview where they are), if any. */
+export const followedId = scoped<string | null>(null);
 /** Everyone on the project, as the server last said (this window too). */
 export const presence = scoped<Participant[]>([]);
 /** This window's own id, made once per window. */
@@ -180,7 +182,7 @@ export function PresenceStack() {
             {tr('presence.title')}
           </Text>
           {others().map((p) => (
-            <View class="flex-row items-center gap-(--space-3) px-(--space-4) py-(--space-2)" testID="presence-row">
+            <View class="flex-row items-center gap-(--space-3) py-(--space-2) pl-(--space-4) pr-(--space-2)" testID="presence-row">
               {Face({ p, size: 28 })}
               <View class="min-w-0 flex-1">
                 <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.name}</Text>
@@ -195,6 +197,18 @@ export function PresenceStack() {
                   {stateWord(p.state)}
                 </Text>
               </View>
+              {/* follow them: the preview goes where they are (follow.tsx); pressed again, it stops */}
+              <IconButton
+                icon="scan-eye"
+                size="sm"
+                selected={followedId() === p.id}
+                label={followedId() === p.id ? tr('follow.stop') : tr('follow.person', { name: p.name })}
+                onPress={() => {
+                  followedId.set(followedId() === p.id ? null : p.id);
+                  open.set(false);
+                }}
+                testID={`presence-follow-${p.id}`}
+              />
             </View>
           ))}
           <View class="flex-row items-center gap-(--space-2) px-(--space-4) pt-(--space-1)">

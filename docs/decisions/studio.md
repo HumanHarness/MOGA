@@ -42,14 +42,15 @@ Enforced by: the play action's `overClicked` in `studio/shortcuts.ts`, bound wit
 ## 3. Follow mode: the preview follows the agent, and the person wins
 
 <a id="follow-mode"></a>
-_Accepted 2026-12-04._
+_Accepted 2026-12-04; changed 2026-12-07 to follow any participant on the project, replacing "the open chat's agent, from the calls in its reply": an agent outside the Studio (Claude Code, Codex through `moga mcp`) could not be followed, and another window could not either._
 
-While an agent's reply runs, the preview goes where it changes and looks, as a press of that call's chip would: the composition's tab, the elements it changed picked (several, when one call changed several), the playhead at the start of the change, or at the moment a look asked for, playing from there. It is a toggle in the conversation's header, on by default and kept on the device.
+The preview goes where a participant on the project is (see [presence](#presence)): the composition they have in front, the elements they picked or are changing, the moment they stopped at or a look asked for. Anyone can be followed from the list of who is here (跟随 on their row): a person's other window, an agent outside the Studio, a chat's agent. While a reply runs, the open chat's own agent is followed without asking; the toggle in the conversation's header turns that off on this device. While it follows, the preview's header says whom (正在跟随 Claude Code), with a ✕ that stops it.
 
-- **Pace.** Each target stays at least 1.5 s. Targets that come faster are not replayed one by one: the preview goes to the latest once the dwell is over. A call is followed once it has landed (its answer is in, or something came after it), so the frame shows the change; a failed call changed nothing and is skipped.
-- **What.** Edits and looks only. A lint, a search, a read of the document or a removal is not followed: they would move the preview without showing anything new.
-- **The end of the reply.** The preview stops on its last change, paused at its start. It does not loop (the person's decision).
-- **The person wins.** A pick, a scrub, a tab switch or a press of play while the agent works pauses following until their next message, a press of the toggle, or the 已暂停跟随 chip beside it. The setting itself stays on.
+- **Pace.** Each target stays at least 1.5 s. Targets that come faster are not replayed one by one: the preview goes to the latest once the dwell is over. An agent's change is followed once its call has answered (it says the same place again, as looking), so the frame shows the change and an element it added is there to pick.
+- **What.** Where they are, from presence. An agent's call that names only a composition (a lint, a read of the document) is not followed: it would move the preview without showing anything new. A window that switched tabs is followed there.
+- **How.** An agent's place plays from the change's start (or the look's moment); a person's is paused where they stopped.
+- **The end of the reply.** Following the chat's agent, the preview stops on its last change, paused at its start. It does not loop (the person's decision).
+- **The person wins.** A pick, a scrub, a tab switch or a press of play while following pauses it until their next message, a press of the toggle, or the 已暂停跟随 chip; taken up again, it goes where they are now. The setting itself stays on.
 - **No preview, no following.** Follow never opens the preview: a person who closed it wanted the room, and a panel that keeps opening fights that. The toggle's hint says so.
 
 ## 4. Hidden and shown alone are a tab's way of looking, never an edit
@@ -97,6 +98,7 @@ What floats over the window and can be moved (the selection toolbar, a comment's
 - **It rises when it can be picked up.** Hovered (a pointer) or pressed (a finger), the surface goes from M3 elevation level 3 to level 5, and back when the pointer leaves or the finger lifts. The shadow is the M3 Expressive elevation tokens (`md.sys.elevation.level*`, in the Studio theme as `elevation-*`) and moves on the effects spring (`md.sys.motion.spring.expressive.effects.default`).
 - **The pointer.** The open hand over the empty surface, closed while it is held; controls keep their own.
 - **The keyboard.** Once a drag has moved it, the surface has the focus and the arrow keys nudge it on (Shift: further), as the grip's did.
+- **The selection toolbar is sized by its corners.** _Added 2026-12-08._ Any of its four corners is dragged as a window's is (the diagonal resize arrows; a dot shows in each corner while the surface is raised), the opposite corner staying put, kept inside the window, never narrower than 400 pt or shorter than one row of cards. The extra height goes to the 已选/附近 cards: as many rows as fit, each card dealt to the row that is shortest so far so the nearest stay at the left, the rows still scrolling sideways together; let go, the height snaps to whole rows. The size is kept on this device (`moga.toolbar-size`) and comes back the next time the toolbar opens; a double press on a corner forgets it. Until a person sizes it, it is a third of the window wide (480 to 720 pt) and shows two rows once the window is 1000 pt tall, so a big screen starts with a bigger toolbar. Why: one fixed 480 pt row showed three cards, and on a large screen the nearby elements were mostly out of sight. `studio/features/toolbar-size.tsx`.
 
 How: a ground (`Ground` in `studio/ui/floating.tsx`) lies under the content and takes the drag; the views between it and the controls let presses through (`PASS`, `pointerEvents: box-none`) and labels that are only words take none (`LABEL`). NSH's buttons do not take the responder, so a handler on the surface itself would also hear a press on a button. NSH draws a shadow set in style, not one named by a class, so the level is read from the theme (`elevation()` in `studio/ui/shape.ts`).
 
@@ -306,4 +308,17 @@ This is the single-computer half of collaboration (the person and their agents),
 - **Memory, never the project.** The list is the serving process's memory (`moga serve`, or the web version's worker). An agent in another process writes one small file under the project's `out/presence/` (written whole, then moved in), outside history and live sync as `out/show.json` is; the server's watcher reads it and sends the whole list on `/api/events` whenever it changes. Nothing of it is versioned or synced.
 - **Timeouts are the server's.** Silent 30 s: away (mid-edit too: a crashed agent). Away a minute more: gone, and a file left by a killed process is removed. Looking at nothing new for 30 s: here. A state counts only when said after the last one (`stateAt`, a clock that never repeats in a process), and a file read again unchanged is no news: it does not bring one back from away.
 - **Where, on the work itself.** On the frame, each other's picked or changing elements are outlined in their colour under one name tab (小林 · 5; past 20 elements, one frame round them all), and their playhead stops are lines with their face on the play bar (`presence-stage.tsx`). In the lists, small faces end the row of an element they are on (a group's row when it is inside one), with 在改 while one edits, and the tab of a composition they have in front (`presence-rows.tsx`). Away participants are left out of all of these.
-- **Show in Studio.** `show_in_studio`, how an agent points the person's Studio at what it means, sits beside presence (`ops/registry/presence.ts`); the [follow mode](#follow-mode) is to be rebuilt on this list, following any participant rather than only the open chat's agent.
+- **What just changed.** A version that lands from an agent or from another device shows on the frame for a moment: the elements it changed on the composition in front, outlined in its author's colour, with a tab that says who and what (Claude Code · 标题和副标题加粗). It holds about 1.6 s and fades (`presence-changed.ts`, drawn by `presence-stage.tsx`); with less motion asked for, it goes at once when `landed.ts` lets it go (4 s). While it shows, its author's own outline steps aside for it. A person's own change in this Studio shows nothing: they saw it as they made it. A version's author is named as presence names them, or by its program (`core/clients.ts`) once they have left.
+- **Show in Studio.** `show_in_studio`, how an agent points the person's Studio at what it means, sits beside presence (`ops/registry/presence.ts`); the [follow mode](#follow-mode) follows any participant on this list.
+
+## 16. A switch taken off the rail takes its panel off the screen
+
+<a id="rail-hidden"></a>
+_Accepted 2026-12-07._
+
+A person who never uses a panel (the conversation, the library, the Marketplace) takes its switch off the Control Rail: from the switch's right-click menu (从控制栏隐藏), or from the rail's blank space, whose right-click menu lists every switch the rail can have, checked while it is on the rail, and puts one back.
+
+- **Off the rail is off the screen.** Taking a switch off closes its panel wherever it shows, a window of its own included, as its menu's 关闭 does (it remembers where it was). A switch put back does not open its panel; pressing it does.
+- **A view preference, not an edit.** The list is kept on the device (`moga.rail-hidden`, beside the rail's order) for every window, as the order is; no operation reads or writes it, as none does the layout. The palette and an agent can still open a panel whose switch is off; the rail does not grow it back.
+- **Settings stays.** The switches pinned to the rail's foot (Settings), Search and the cloud are not listed.
+- **The numbers count what shows.** Ctrl/⌘ 1 to 9 press the switches on the rail, top down; a switch taken off keeps its spot in the order for when it comes back.
