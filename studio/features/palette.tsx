@@ -83,7 +83,15 @@ function onScreen(): El[] {
   return tl.tracks.flatMap((k) =>
     k.parts
       .filter((p) => t >= p.start && t < p.end)
-      .map((p) => ({ composition: c, id: p.layer, ...(p.name ? { name: p.name } : {}), type: k.type, in: p.scene, time: `${p.start.toFixed(1)}–${p.end.toFixed(1)} s`, at: t })),
+      .map((p) => ({
+        composition: c,
+        id: p.layer,
+        ...(p.name ? { name: p.name } : {}),
+        type: k.type,
+        in: p.scene,
+        time: `${p.start.toFixed(1)}–${p.end.toFixed(1)} s`,
+        at: t,
+      })),
   );
 }
 const searching = () => paletteOpen() || !!pickReq();
@@ -289,7 +297,15 @@ const items = scopedComputed<Item[]>(() => {
 });
 
 const groupTitle = (g: Group) =>
-  g === 'now' ? '画面里' : g === 'open' ? tr('palette.g.open') : g === 'recent' ? tr('palette.g.recent') : g === 'element' ? tr('palette.element') : KIND_TITLE(g);
+  g === 'now'
+    ? '画面里'
+    : g === 'open'
+      ? tr('palette.g.open')
+      : g === 'recent'
+        ? tr('palette.g.recent')
+        : g === 'element'
+          ? tr('palette.element')
+          : KIND_TITLE(g);
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
@@ -581,7 +597,13 @@ export function Palette() {
               <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">还没选，回车插入高亮的那个</Text>
             )}
           </View>
-          <Button variant="filled" icon="at-sign" label={checked().length ? `插入 ${checked().length} 个` : '插入'} onPress={() => confirmPick(items()[hi()]?.entry)} testID="pick-confirm" />
+          <Button
+            variant="filled"
+            icon="at-sign"
+            label={checked().length ? `插入 ${checked().length} 个` : '插入'}
+            onPress={() => confirmPick(items()[hi()]?.entry)}
+            testID="pick-confirm"
+          />
         </View>
       ) : null}
       {/* what the keys do on the highlighted row; on a touch screen, what a finger does instead */}

@@ -67,7 +67,14 @@ export function ElCover(props: { el: El; shown: boolean; icon: IconName; tone: T
       {src() && b() ? (
         <View
           class="absolute rounded-(--radius-xs)"
-          style={{ borderWidth: 2, borderColor: token('primary'), left: b()!.x * size().w - 2, top: b()!.y * size().h - 2, width: b()!.w * size().w + 4, height: b()!.h * size().h + 4 }}
+          style={{
+            borderWidth: 2,
+            borderColor: token('primary'),
+            left: b()!.x * size().w - 2,
+            top: b()!.y * size().h - 2,
+            width: b()!.w * size().w + 4,
+            height: b()!.h * size().h + 4,
+          }}
         />
       ) : null}
     </View>

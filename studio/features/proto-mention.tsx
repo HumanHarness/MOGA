@@ -32,11 +32,23 @@ export function ProtoSwitcher() {
   return (
     <View class="absolute inset-x-0 top-(--space-2) items-center" style={{ pointerEvents: 'box-none' }} testID="proto-switcher">
       <View class="flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-inverse-surface px-(--space-2) py-(--space-1) shadow-lg">
-        <Press onPress={() => go(-1)} class="h-7 w-7 items-center justify-center rounded-(--radius-full)" style={{ cursor: POINTER }} accessibilityLabel="上一个方案">
+        <Press
+          onPress={() => go(-1)}
+          class="h-7 w-7 items-center justify-center rounded-(--radius-full)"
+          style={{ cursor: POINTER }}
+          accessibilityLabel="上一个方案"
+        >
           <Icon name="chevron-left" size={16} tone="inverse-on-surface" />
         </Press>
-        <Text class="px-(--space-2) text-(length:--type-label-large) leading-(--type-label-large-line) text-inverse-on-surface">原型 · {VARIANTS[i()]?.name}</Text>
-        <Press onPress={() => go(1)} class="h-7 w-7 items-center justify-center rounded-(--radius-full)" style={{ cursor: POINTER }} accessibilityLabel="下一个方案">
+        <Text class="px-(--space-2) text-(length:--type-label-large) leading-(--type-label-large-line) text-inverse-on-surface">
+          原型 · {VARIANTS[i()]?.name}
+        </Text>
+        <Press
+          onPress={() => go(1)}
+          class="h-7 w-7 items-center justify-center rounded-(--radius-full)"
+          style={{ cursor: POINTER }}
+          accessibilityLabel="下一个方案"
+        >
           <Icon name="chevron-right" size={16} tone="inverse-on-surface" />
         </Press>
       </View>
@@ -86,21 +98,21 @@ const groupName = (g: string) =>
 function Row(props: { e: Entry; i: number; hi: boolean; refs?: ViewRef[] }) {
   return (
     <View ref={(r: ViewRef) => props.refs && (props.refs[props.i] = r)} onMouseEnter={() => searchSetHi(props.i)}>
-    <Press
-      onPress={() => toggleChecked(props.e)}
-      selected={props.hi}
-      class="flex-row items-center gap-(--space-3) rounded-(--radius-md) px-(--space-2) py-(--space-1) hover:bg-accent selected:bg-secondary-container"
-      style={{ cursor: POINTER }}
-      accessibilityLabel={props.e.title}
-      testID={`pick-row-${props.e.key}`}
-    >
-      <CheckDot on={isChecked(props.e.key)} />
-      <SmallPicture e={props.e} />
-      <View class="min-w-0 flex-1">
-        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{props.e.title}</Text>
-        <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{shortDetail(props.e)}</Text>
-      </View>
-    </Press>
+      <Press
+        onPress={() => toggleChecked(props.e)}
+        selected={props.hi}
+        class="flex-row items-center gap-(--space-3) rounded-(--radius-md) px-(--space-2) py-(--space-1) hover:bg-accent selected:bg-secondary-container"
+        style={{ cursor: POINTER }}
+        accessibilityLabel={props.e.title}
+        testID={`pick-row-${props.e.key}`}
+      >
+        <CheckDot on={isChecked(props.e.key)} />
+        <SmallPicture e={props.e} />
+        <View class="min-w-0 flex-1">
+          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{props.e.title}</Text>
+          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{shortDetail(props.e)}</Text>
+        </View>
+      </Press>
     </View>
   );
 }
@@ -138,7 +150,13 @@ function Tray(props: { compact?: boolean }) {
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">Tab 或点一下多选，回车插入</Text>
         )}
       </View>
-      <Button size="sm" variant="filled" label={checked().length ? `插入 ${checked().length} 个` : '插入'} onPress={() => confirmPick(searchItems()[searchHi()]?.entry)} testID="pick-confirm" />
+      <Button
+        size="sm"
+        variant="filled"
+        label={checked().length ? `插入 ${checked().length} 个` : '插入'}
+        onPress={() => confirmPick(searchItems()[searchHi()]?.entry)}
+        testID="pick-confirm"
+      />
     </View>
   );
 }
@@ -152,7 +170,12 @@ export function PickInline() {
   };
   cleanup(
     keymap.bind(
-      { up: () => move('up'), down: () => move('down'), tab: () => searchItems()[searchHi()] && toggleChecked(searchItems()[searchHi()]!.entry), escape: cancelPick },
+      {
+        up: () => move('up'),
+        down: () => move('down'),
+        tab: () => searchItems()[searchHi()] && toggleChecked(searchItems()[searchHi()]!.entry),
+        escape: cancelPick,
+      },
       { when: 'always', overFocused: true },
     ),
   );
@@ -189,7 +212,13 @@ export function PickBeside() {
   effect(() => {
     if (pickReq()?.variant !== 'C') return;
     return keymap.bind(
-      { up: () => move('up'), down: () => move('down'), tab: () => searchItems()[searchHi()] && toggleChecked(searchItems()[searchHi()]!.entry), enter: () => confirmPick(searchItems()[searchHi()]?.entry), escape: cancelPick },
+      {
+        up: () => move('up'),
+        down: () => move('down'),
+        tab: () => searchItems()[searchHi()] && toggleChecked(searchItems()[searchHi()]!.entry),
+        enter: () => confirmPick(searchItems()[searchHi()]?.entry),
+        escape: cancelPick,
+      },
       { when: 'always', overFocused: true },
     );
   });
