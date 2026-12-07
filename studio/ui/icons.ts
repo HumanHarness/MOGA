@@ -29,6 +29,7 @@ import cloudUpload from '../icons/cloud-upload.svg';
 import cloudCheck from '../icons/cloud-check.svg';
 import cloudAlert from '../icons/cloud-alert.svg';
 import cloudOff from '../icons/cloud-off.svg';
+import cloudDownload from '../icons/cloud-download.svg';
 import folderCog from '../icons/folder-cog.svg';
 import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
@@ -220,6 +221,7 @@ export const ICONS = {
   'cloud-check': cloudCheck,
   'cloud-alert': cloudAlert,
   'cloud-off': cloudOff,
+  'cloud-download': cloudDownload,
   'folder-cog': folderCog,
   'badge-check': badgeCheck,
   ruler: ruler,

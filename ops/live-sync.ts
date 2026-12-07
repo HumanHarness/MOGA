@@ -308,6 +308,15 @@ export async function setLiveSync(
   return (live?.sync.room === name ? live.sync : begin(dir, name)).status();
 }
 
+/** Forgets a room whose cloud project was deleted (cloud_delete): no copy here joins it again, and what this computer
+ * agreed with it goes. A copy open in the host stops within a tick (keepLive), its folder left as it is. */
+export function forgetRoom(room: string) {
+  const r = rooms();
+  const left = Object.entries(r).filter(([, v]) => v !== room);
+  if (left.length !== Object.keys(r).length) saveRooms(Object.fromEntries(left));
+  fs.rmSync(agreedFile(room), { force: true });
+}
+
 /** The room a project syncs with: the one it joined, else its own cloud project's, else the one the public link it was
  * opened from shows; null for a project never in the cloud. */
 export function roomOf(dir: string): string | null {
