@@ -65,14 +65,33 @@ async function fetchLiveUatSha(hubUrl: string): Promise<string | null> {
   }
 }
 
-async function cmdCheckStale(opts: { targetSha: string; hubUrl: string; trigger: 'workflow_run' | 'workflow_dispatch'; allowRollback: boolean }) {
+async function webHasDeployedSha(webUrl: string, targetSha: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${webUrl}/`, { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
+    return res.ok && res.headers.get('x-moga-deploy-sha') === targetSha;
+  } catch {
+    return false;
+  }
+}
+
+async function cmdCheckStale(opts: {
+  targetSha: string;
+  hubUrl: string;
+  webUrl: string;
+  skipWeb: boolean;
+  trigger: 'workflow_run' | 'workflow_dispatch';
+  allowRollback: boolean;
+}) {
   const hubUrl = assertUatUrl(opts.hubUrl, 'hub-url');
+  const webUrl = assertUatUrl(opts.webUrl, 'web-url');
   if (!/^[0-9a-f]{40}$/i.test(opts.targetSha)) throw new Error(`--target-sha must be a 40-char commit SHA (got "${opts.targetSha}")`);
   const liveSha = await fetchLiveUatSha(hubUrl);
   const liveInGit = !!liveSha && gitOk(['cat-file', '-e', `${liveSha}^{commit}`]);
   const isTargetAncestorOfLive = liveInGit && gitOk(['merge-base', '--is-ancestor', opts.targetSha, liveSha!]);
+  const webIsCurrent = opts.skipWeb || (liveSha === opts.targetSha && opts.trigger === 'workflow_run' && (await webHasDeployedSha(webUrl, opts.targetSha)));
   const decision = decideDeployOrder({
     liveSha: liveInGit ? liveSha : null,
+    webIsCurrent,
     targetSha: opts.targetSha,
     isTargetAncestorOfLive,
     trigger: opts.trigger,
@@ -297,6 +316,8 @@ async function main() {
       return cmdCheckStale({
         targetSha: values['target-sha'] ?? values.sha ?? '',
         hubUrl: values['hub-url']!,
+        webUrl: values['web-url']!,
+        skipWeb: !!values['skip-web'],
         trigger: values.trigger === 'workflow_run' ? 'workflow_run' : 'workflow_dispatch',
         allowRollback: !!values['allow-rollback'],
       });

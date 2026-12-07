@@ -85,7 +85,7 @@ jobs:
             ALLOW_ROLLBACK=false
           else
             RAW_REF="${INPUT_REF:-$GITHUB_SHA}"
-            TARGET_SHA=$(git rev-parse --verify "${RAW_REF}^{commit}")
+            TARGET_SHA=$(git rev-parse --verify --end-of-options "${RAW_REF}^{commit}")
             SKIP_WEB="${INPUT_SKIP_WEB:-false}"
             DRY_RUN="${INPUT_DRY_RUN:-false}"
             ALLOW_ROLLBACK="${INPUT_ALLOW_ROLLBACK:-false}"
@@ -143,7 +143,8 @@ jobs:
         id: stale
         run: |
           set -euo pipefail
-          ARGS=(check-stale --target-sha "$TARGET_SHA" --hub-url "$MOGA_UAT_HUB_URL" --trigger "$TRIGGER")
+          ARGS=(check-stale --target-sha "$TARGET_SHA" --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --trigger "$TRIGGER")
+          if [ "$SKIP_WEB" = "true" ]; then ARGS+=(--skip-web); fi
           if [ "$ALLOW_ROLLBACK" = "true" ]; then ARGS+=(--allow-rollback); fi
           node scripts/uat-deploy.ts "${ARGS[@]}"
 

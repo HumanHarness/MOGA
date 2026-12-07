@@ -269,6 +269,7 @@ export type DeployDecision = 'deploy' | 'skip-duplicate' | 'skip-stale' | 'refus
 /** Prevents a delayed stale workflow_run from rolling back a newer UAT deployment on main. */
 export function decideDeployOrder(input: {
   liveSha: string | null;
+  webIsCurrent: boolean;
   targetSha: string;
   isTargetAncestorOfLive: boolean;
   trigger: 'workflow_run' | 'workflow_dispatch';
@@ -277,7 +278,7 @@ export function decideDeployOrder(input: {
   const live = input.liveSha?.trim().toLowerCase() ?? '';
   const target = input.targetSha.trim().toLowerCase();
   if (!live || !SHA_RE.test(live)) return 'deploy';
-  if (live === target) return input.trigger === 'workflow_run' ? 'skip-duplicate' : 'deploy';
+  if (live === target) return input.trigger === 'workflow_run' && input.webIsCurrent ? 'skip-duplicate' : 'deploy';
   if (input.isTargetAncestorOfLive) {
     if (input.trigger === 'workflow_dispatch' && input.allowRollback) return 'deploy';
     return input.trigger === 'workflow_run' ? 'skip-stale' : 'refuse-rollback';

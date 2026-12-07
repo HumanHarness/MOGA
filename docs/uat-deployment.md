@@ -70,18 +70,20 @@ Separate from Waffo Pancake Test Mode checkout, UAT staff in `WORKOS_STAGING_ADM
 
 1. Sign in to UAT Hub as a WorkOS Staging staff user (`org-moga-admin` in `WORKOS_STAGING_ADMIN_ORG`):
    ```sh
-   MOGA_HUB_URL=https://uat-hub.trymoga.app moga hub-sign-in --wait true
+   export MOGA_HUB_URL=https://uat-hub.trymoga.app
+   export MOGA_HOME="$HOME/.moga-uat"
+   moga hub-sign-in --wait
    ```
 2. After the invited tester registers and signs in on `https://uat-app.trymoga.app`, look up their user ID with `hub_users` and grant a time-limited personal or organization plan with `hub_plan` (for example, `pro` with an expiry date, or `team` with seats for an org):
    ```sh
    # Look up signed-in UAT accounts
-   MOGA_HUB_URL=https://uat-hub.trymoga.app moga hub-users
+   moga hub-users
    # Personal time-limited plan
-   MOGA_HUB_URL=https://uat-hub.trymoga.app moga hub-plan --subject <user_id> --plan pro --until 2027-01-31T00:00:00Z
+   moga hub-plan "$TEST_UAT_USER_ID" pro --until 2027-01-31T00:00:00Z
    # Organization seats for testing WorkOS Staging invitations
-   MOGA_HUB_URL=https://uat-hub.trymoga.app moga hub-plan --subject <org_id> --plan team --seats 5 --until 2027-01-31T00:00:00Z
+   moga hub-plan "$TEST_UAT_ORG_ID" team --seats 5 --until 2027-01-31T00:00:00Z
    ```
-   (Both `hub_users` and `hub_plan` are also available via MCP when `MOGA_HUB_URL=https://uat-hub.trymoga.app`.)
+   Set `TEST_UAT_USER_ID` and `TEST_UAT_ORG_ID` to the IDs you intend to grant. Both operations are also available via MCP with the same UAT Hub URL and MOGA home.
 3. **Use a separate test user for Pancake Test Mode checkout:** manual plans live on the user's `PlanRecord` and take precedence over Pancake Test Mode subscriptions (`hub/billing.ts` returns `409` if a user with an active staff-set paid plan tries Test Mode checkout). Keep one test account for staff-granted `hub_plan` verification and a separate test account (without an active staff-set paid plan) for Pancake sandbox checkout.
 
 ## Deployment Workflow (`.github/workflows/deploy-uat.yml`)

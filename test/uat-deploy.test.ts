@@ -200,26 +200,57 @@ test('web/wrangler.uat.jsonc uses uat-app.trymoga.app with workers_dev/preview_u
 });
 
 test('decideDeployOrder prevents delayed stale workflow_run from rolling back a newer UAT deployment', () => {
-  assert.equal(decideDeployOrder({ liveSha: null, targetSha: SHA_A, isTargetAncestorOfLive: false, trigger: 'workflow_run', allowRollback: false }), 'deploy');
   assert.equal(
-    decideDeployOrder({ liveSha: SHA_B, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_run', allowRollback: false }),
-    'skip-stale',
-  );
-  assert.equal(
-    decideDeployOrder({ liveSha: SHA_A, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_run', allowRollback: false }),
-    'skip-duplicate',
-  );
-  assert.equal(decideDeployOrder({ liveSha: SHA_A, targetSha: SHA_B, isTargetAncestorOfLive: false, trigger: 'workflow_run', allowRollback: false }), 'deploy');
-  assert.equal(
-    decideDeployOrder({ liveSha: SHA_B, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_dispatch', allowRollback: false }),
-    'refuse-rollback',
-  );
-  assert.equal(
-    decideDeployOrder({ liveSha: SHA_B, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_dispatch', allowRollback: true }),
+    decideDeployOrder({ webIsCurrent: true, liveSha: null, targetSha: SHA_A, isTargetAncestorOfLive: false, trigger: 'workflow_run', allowRollback: false }),
     'deploy',
   );
   assert.equal(
-    decideDeployOrder({ liveSha: SHA_A, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_dispatch', allowRollback: false }),
+    decideDeployOrder({ webIsCurrent: true, liveSha: SHA_B, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_run', allowRollback: false }),
+    'skip-stale',
+  );
+  assert.equal(
+    decideDeployOrder({ webIsCurrent: true, liveSha: SHA_A, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_run', allowRollback: false }),
+    'skip-duplicate',
+  );
+  assert.equal(
+    decideDeployOrder({ webIsCurrent: false, liveSha: SHA_A, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_run', allowRollback: false }),
+    'deploy',
+  );
+  assert.equal(
+    decideDeployOrder({ webIsCurrent: true, liveSha: SHA_A, targetSha: SHA_B, isTargetAncestorOfLive: false, trigger: 'workflow_run', allowRollback: false }),
+    'deploy',
+  );
+  assert.equal(
+    decideDeployOrder({
+      webIsCurrent: true,
+      liveSha: SHA_B,
+      targetSha: SHA_A,
+      isTargetAncestorOfLive: true,
+      trigger: 'workflow_dispatch',
+      allowRollback: false,
+    }),
+    'refuse-rollback',
+  );
+  assert.equal(
+    decideDeployOrder({
+      webIsCurrent: true,
+      liveSha: SHA_B,
+      targetSha: SHA_A,
+      isTargetAncestorOfLive: true,
+      trigger: 'workflow_dispatch',
+      allowRollback: true,
+    }),
+    'deploy',
+  );
+  assert.equal(
+    decideDeployOrder({
+      webIsCurrent: true,
+      liveSha: SHA_A,
+      targetSha: SHA_A,
+      isTargetAncestorOfLive: true,
+      trigger: 'workflow_dispatch',
+      allowRollback: false,
+    }),
     'deploy',
   );
 });
