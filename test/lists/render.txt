@@ -1,0 +1,23 @@
+# The render tests (Chromium and ffmpeg): `pnpm test:render`, in local `pnpm check` only. One file per line, kept sorted.
+test/code.test.ts
+test/component-render.test.ts
+test/crop-render.test.ts
+test/depth-render.test.ts
+test/descriptions.test.ts
+test/follow-box.test.ts
+test/golden.test.ts
+test/grade-render.test.ts
+test/ground-render.test.ts
+test/library-sort-sound.test.ts
+test/media-pack.test.ts
+test/nested-pick.test.ts
+test/playback.test.ts
+test/references.test.ts
+test/render-jobs.test.ts
+test/render-media.test.ts
+test/render-rules.test.ts
+test/render.test.ts
+test/search-sample.test.ts
+test/stage-load.test.ts
+test/stage-reuse.test.ts
+test/web-ime.test.ts
