@@ -167,10 +167,10 @@ test('an organization opens once its subscription is paid, follows its events, a
   const org = made.body.id as string;
   assert.deepEqual(
     [made.body.state, made.body.quota, made.body.checkout.kind, made.body.checkout.seats, made.body.checkout.amount],
-    ['pending', 0, 'subscription', 1, 10],
+    ['pending', 0, 'subscription', 1, 12],
   );
   const sent = lastSession();
-  assert.deepEqual([sent.productId, sent.priceSnapshot.amount, sent.metadata.moga_org_id, sent.withTrial], [PRODUCTS.team_monthly, '10.00', org, false]);
+  assert.deepEqual([sent.productId, sent.priceSnapshot.amount, sent.metadata.moga_org_id, sent.withTrial], [PRODUCTS.team_monthly, '12.00', org, false]);
   // unpaid: nobody is invited, nothing is kept
   assert.equal((await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'bo@example.com' } })).status, 402);
 
@@ -184,7 +184,7 @@ test('an organization opens once its subscription is paid, follows its events, a
   });
   assert.deepEqual([paid.status, paid.body.state, paid.body.seats], [200, 'active', 1]);
   let v = (await ana(`/v1/orgs/${org}`)).body;
-  assert.deepEqual([v.state, v.seats, v.quota, v.billing.pay, v.billing.interval], ['active', 1, 50 * GB, 'subscription', 'monthly']);
+  assert.deepEqual([v.state, v.seats, v.quota, v.billing.pay, v.billing.interval], ['active', 1, 100 * GB, 'subscription', 'monthly']);
   // one seat, the owner's: an invitation needs another
   assert.equal((await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'bo@example.com' } })).status, 409);
 
@@ -194,7 +194,7 @@ test('an organization opens once its subscription is paid, follows its events, a
   const change = lastSession();
   assert.deepEqual(
     [change.originOrderId, change.changeTiming, change.productId, change.priceSnapshot.amount],
-    [order, 'immediate', PRODUCTS.team_monthly, '30.00'],
+    [order, 'immediate', PRODUCTS.team_monthly, '36.00'],
   );
   const changed = await deliver('subscription.plan_changed', {
     orderId: order,
@@ -247,12 +247,12 @@ test('an organization opens once its subscription is paid, follows its events, a
   const done = await deliver('order.completed', { orderId: 'ORD_once1', orderMerchantExternalId: again.body.checkout_id });
   assert.deepEqual([done.body.state, done.body.seats], ['active', 2]);
   v = (await ana(`/v1/orgs/${org}`)).body;
-  assert.deepEqual([v.billing.pay, v.billing.interval, v.quota], ['prepaid', null, 100 * GB]);
+  assert.deepEqual([v.billing.pay, v.billing.interval, v.quota], ['prepaid', null, 200 * GB]);
   assert.ok(v.billing.period_end > inMonths(2.9) && v.billing.period_end < inMonths(3.2), 'three months from now');
   // while it runs, no subscription beside it; more seats cost the days left
   assert.equal((await ana(`/v1/orgs/${org}/checkout`, { body: { pay: 'subscription', interval: 'monthly' } })).status, 409);
   assert.equal((await ana(`/v1/orgs/${org}/checkout`, { body: { seats: 4 } })).status, 201);
-  assert.equal(lastSession().priceSnapshot.amount, prorateUsd(20, v.billing.period_end).toFixed(2));
+  assert.equal(lastSession().priceSnapshot.amount, prorateUsd(24, v.billing.period_end).toFixed(2));
 });
 
 test('a person owns at most three organizations; one left unpaid goes after 7 days', async () => {
