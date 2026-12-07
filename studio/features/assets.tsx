@@ -86,6 +86,8 @@ function RowMedia(props: { r: Row }) {
     );
   if (r.project) return null;
   if (r.missing) return <Chip label={tr('missing.badge')} icon="unlink" tone="bad" size="sm" testID={`missing-chip-${r.name}`} />;
+  // in the cloud: a picture is not fetched for its thumbnail; a sound still plays (and comes) when pressed
+  if (r.cloud && r.media !== 'audio') return <Chip label={tr('library.in_cloud')} icon="cloud-download" size="sm" testID={`cloud-chip-${r.name}`} />;
   if (r.kind === 'media' && r.media === 'image')
     return (
       <Press
@@ -100,7 +102,7 @@ function RowMedia(props: { r: Row }) {
   const sound = r.kind === 'media' && r.media === 'audio';
   if (!sound && r.kind !== 'reference') return null;
   const on = () => sound && sounding() === r.name;
-  return (
+  const play = (
     <Press
       onPress={() => {
         if (sound) return toggleSound(r.name);
@@ -113,6 +115,15 @@ function RowMedia(props: { r: Row }) {
     >
       <Icon name={on() ? 'pause' : 'play'} size={20} tone="primary-foreground" />
     </Press>
+  );
+  // a sound in the cloud says so beside its play button
+  return r.cloud ? (
+    <View class="flex-row items-center gap-(--space-2)">
+      <Chip label={tr('library.in_cloud')} icon="cloud-download" size="sm" testID={`cloud-chip-${r.name}`} />
+      {play}
+    </View>
+  ) : (
+    play
   );
 }
 
