@@ -346,6 +346,8 @@ Decided 2026-12-07 (issue #668, the launch checklist): the personal subscription
 - **What it pays for.** A live subscription pays for its plan until `currentPeriodEnd`; one whose renewal failed (`past_due`) or whose renewal news is late keeps it `GRACE_DAYS` (7) more, as an organization does; a cancelled one ends with its paid period, with no refund. A plan MOGA set by hand still counts, and the higher of the two is the person's plan, so a person MOGA gave a plan may still subscribe. One subscription at a time: to move to another plan, cancel and subscribe again once it ends (until plan changes go live).
 - **Verified, bound, once.** The webhook checks the raw-body signature first, then environment, store, the server-side binding (by `orderMerchantExternalId`, then `orderId`, bound on the first verified event and never to another), the mapped product, period, currency and metadata, applies each `(mode, storeId, eventType, eventId)` once in the person's space, and never lets a late event bring a canceled order back.
 
+What staff do for a refund, a complaint or a chargeback: [billing support runbook](../billing-runbook.md).
+
 Enforced by: [live billing](../../test/hub-billing-live.test.ts).
 
 <a id="as-moga"></a>
