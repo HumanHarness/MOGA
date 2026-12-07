@@ -187,6 +187,12 @@ import magnet from '../icons/magnet.svg';
 import spline from '../icons/spline.svg';
 import rotateCcw from '../icons/rotate-ccw.svg';
 import redo2 from '../icons/redo-2.svg';
+import creditCard from '../icons/credit-card.svg';
+import mail from '../icons/mail.svg';
+import minus from '../icons/minus.svg';
+import crown from '../icons/crown.svg';
+import receipt from '../icons/receipt.svg';
+import lock from '../icons/lock.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
 
@@ -379,6 +385,12 @@ export const ICONS = {
   spline: spline,
   'rotate-ccw': rotateCcw,
   'redo-2': redo2,
+  'credit-card': creditCard,
+  mail: mail,
+  minus: minus,
+  crown: crown,
+  receipt: receipt,
+  lock: lock,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
 };

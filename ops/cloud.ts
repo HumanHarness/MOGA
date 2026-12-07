@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, idOf, openProject, viewIn, type ProjectEntry } from './projects.ts';
+import { home, idOf, onMoved, openProject, viewIn, type ProjectEntry } from './projects.ts';
 import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
 import { addLater, comesLater } from './media-later.ts';
 import { download, downloadGroup, type Download } from './download.ts';
@@ -71,6 +71,13 @@ type State = {
 };
 
 const stateFile = (dir: string) => path.join(home(), 'cloud', `${idOf(dir)}.json`);
+// a project moved to another folder stays bound to its cloud project
+onMoved.add((from, to) => {
+  if (!fs.existsSync(stateFile(from))) return;
+  const s = JSON.parse(fs.readFileSync(stateFile(from), 'utf8')) as State;
+  writeFileAtomic(stateFile(to), JSON.stringify({ ...s, dir: to }, null, 2));
+  fs.rmSync(stateFile(from), { force: true });
+});
 function loadState(dir: string): State | null {
   try {
     const s = JSON.parse(fs.readFileSync(stateFile(dir), 'utf8')) as State;

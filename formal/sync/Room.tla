@@ -25,9 +25,9 @@
 \* Interleave = TRUE is the room before it answered one message at a time: a change whose media chunks it counted
 \* first (RoomStore.bytes: D1 and the owner's space, I/O during which a Durable Object takes the next message) changed
 \* the files at once but took its revision only after.
-EXTENDS Naturals, Sequences
+EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave, Ids
+CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave, Ids, MaxDevices, Limit, Away
 
 VARIABLES
   files,    \* the room's value (RoomCore.files)
@@ -60,7 +60,7 @@ Max(a, b) == IF a > b THEN a ELSE b
 Init ==
   /\ files = 0 /\ rev = 0 /\ log = <<>> /\ last = [c \in Copies |-> 0] /\ waits = <<>>
   /\ up = [c \in Copies |-> <<>>] /\ late = [c \in Copies |-> <<>>] /\ down = [c \in Copies |-> <<>>]
-  /\ joined = [c \in Copies |-> TRUE] /\ ep = [c \in Copies |-> 0] /\ live = [c \in Copies |-> TRUE]
+  /\ joined = [c \in Copies |-> c \notin Away] /\ ep = [c \in Copies |-> 0] /\ live = [c \in Copies |-> c \notin Away]
   /\ shadow = [c \in Copies |-> 0] /\ crev = [c \in Copies |-> 0] /\ local = [c \in Copies |-> 0]
   /\ seqn = [c \in Copies |-> 0] /\ waiting = [c \in Copies |-> 0] /\ sent = [c \in Copies |-> 0]
   /\ took = [c \in Copies |-> 0] /\ gwait = [c \in Copies |-> 0] /\ kept = TRUE /\ once = TRUE
@@ -195,11 +195,17 @@ Drop(c) ==
   /\ UNCHANGED <<files, rev, log, last, waits, ep, shadow, crev, local, seqn, waiting, sent, took, gwait, kept, once,
                  edits>>
 
+\* Limit = TRUE is the code: the room lets a copy join only while fewer than MaxDevices are joined (hub/room.ts
+\* deviceRoom, the owner's plan); one turned away is refused (ops/live-link.ts) and says hello again later, what it
+\* changed meanwhile kept on its disk. DeviceLimit: never more joined at once. Away: copies that start not joined
+\* (another device opening the project while the room is full).
+Room_full == Limit /\ Cardinality({d \in Copies : joined[d]}) >= MaxDevices
+
 \* the copy is back on a new socket: hello, and the room sends its project (RoomCore.join, "state") or what changed
 \* since the copy's revision ("catchup"), with the last number it applied from this copy; Ids: then it fences every
 \* number up to the copy's newest, so a change still on its way on the old socket is never applied
 Back(c) ==
-  /\ ~joined[c]
+  /\ ~joined[c] /\ ~Room_full
   /\ joined' = [joined EXCEPT ![c] = TRUE] /\ ep' = [ep EXCEPT ![c] = @ + 1]
   /\ \/ down' = [down EXCEPT ![c] = <<Msg("state", rev, files, c, 0, 0, last[c], took[c])>>]
      \/ down' = [down EXCEPT ![c] = <<Msg("catchup", rev, files, c, 0, 0, last[c], took[c])>>
@@ -226,4 +232,5 @@ Agree == Quiet => \A c \in Copies : local[c] = files
 Kept == kept
 Once == once
 Knows == \A c \in Copies : waiting[c] = gwait[c]
+DeviceLimit == Cardinality({c \in Copies : joined[c]}) <= MaxDevices
 =============================================================================

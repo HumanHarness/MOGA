@@ -1,8 +1,10 @@
 // Making and keeping projects (FR1): new_project, which makes a new project with its main composition (made by
-// new_composition, as any composition is), and what the start screen's menu on a project does to it: rename it, copy
-// it, take it off the list, delete it (those two closing it first wherever it is open, with close). Part of the
+// new_composition, as any composition is), and what the Home's menu on a project does to it: rename it, copy it, move
+// it to another folder, take it off the list, delete it (the last three closing it first wherever it is open, with
+// close), and project_cover, the picture its card shows. Part of the
 // operation registry (DP6): ops/registry.ts lists them in OPERATIONS at their place, so the order every surface shows
 // stays the same.
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import { runOperation, type Operation } from '../operation.ts';
@@ -18,7 +20,7 @@ const CLOSE = {
     'Close it first wherever it is open: stop the AI answering in it (as the stop button does) and let go of what serves it (its live updates, folder watches and renderer), so a Studio window on it goes back to the start screen or closes. Never the project an agent itself works in.',
 } as const;
 
-/** Before a project is deleted or taken off the list: refused for the project an agent's own turn works in, which
+/** Before a project is deleted, moved or taken off the list: refused for the project an agent's own turn works in, which
  * stays its floor; with close, every turn in it is stopped and what serves it lets it go; without it, refused for the
  * project this call runs in and, when deleting, for one the AI is answering in. */
 async function closing(ctx: Context, id: string, close: boolean | undefined, deleting: boolean) {
@@ -35,6 +37,45 @@ async function closing(ctx: Context, id: string, close: boolean | undefined, del
   await stopTurnsIn(e.dir);
   projects.closeProject(id, e.dir);
 }
+
+/** The picture a project's card on the Home shows: a still of one composition, in each theme. */
+export const project_cover: Operation = {
+  name: 'project_cover',
+  writes: true,
+  idempotent: true,
+  fr: 'FR1',
+  description:
+    "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover): a still of composition (default main, else the first) at t (default 40% of the way through), in light and dark, or only theme. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns the composition, the time and the files.",
+  input: {
+    type: 'object',
+    properties: {
+      composition: { type: 'string' },
+      t: { type: ['number', 'string'], description: 'Seconds (2.5), frames ("80f") or beats ("4b")' },
+      theme: { type: 'string', enum: ['light', 'dark'] },
+    },
+  },
+  run: async (ctx, i) => {
+    const names = fs.existsSync(path.join(ctx.project.dir, 'compositions'))
+      ? fs
+          .readdirSync(path.join(ctx.project.dir, 'compositions'))
+          .filter((f) => f.endsWith('.json'))
+          .map((f) => f.slice(0, -5))
+          .sort()
+      : [];
+    const composition = i.composition ?? (names.includes('main') ? 'main' : names[0]);
+    if (!composition) throw new Error('this project has no composition yet: nothing to make a cover of');
+    const t = i.t ?? `${Math.floor(ctx.project.compiled({ composition }).frames * 0.4)}f`;
+    const cover: { light?: string; dark?: string } = {};
+    for (const theme of i.theme ? [i.theme as 'light' | 'dark'] : (['light', 'dark'] as const)) {
+      const [still] = (await runOperation('still', { composition, t: [t], theme, cover: true }, ctx)) as { file: string; t: number }[];
+      const to = projects.COVER_FILE(theme);
+      fs.mkdirSync(path.dirname(path.join(ctx.project.dir, to)), { recursive: true });
+      fs.copyFileSync(path.join(ctx.project.dir, still!.file), path.join(ctx.project.dir, to));
+      cover[theme] = to;
+    }
+    return { composition, t, cover };
+  },
+};
 
 export const PROJECT_OPERATIONS: Operation[] = [
   {
@@ -101,6 +142,27 @@ export const PROJECT_OPERATIONS: Operation[] = [
     run: (_ctx, i) => projects.duplicateProject(i.id, i.name.trim()),
   },
   {
+    name: 'move_project',
+    writes: true,
+    fr: 'FR1',
+    description:
+      "Move a project (id from list_projects) into another folder on this computer: one of the indexed folders the Home lists, or any folder. Its folder moves whole and keeps its name there (-2, -3… if taken); it stays at its place in the list, and stays bound to its cloud project and its live-sync room. Its id follows its folder, so it changes: the answer is the project at its new place, with was (its old id). Refused for the project this call runs in and for one the AI is answering in, unless close: true, which stops the AI's answer in it and closes it wherever it is open first. To keep a project in the cloud or an organization instead, cloud_save and cloud_move.",
+    input: {
+      type: 'object',
+      required: ['id', 'folder'],
+      properties: {
+        id: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+        folder: { type: 'string', description: 'Absolute path of the folder to move it into' },
+        close: CLOSE,
+      },
+    },
+    positional: ['id', 'folder'],
+    run: async (ctx, i) => {
+      await closing(ctx, i.id, i.close, true);
+      return projects.moveProject(i.id, i.folder);
+    },
+  },
+  {
     name: 'forget_project',
     writes: true,
     idempotent: true,
@@ -133,4 +195,5 @@ export const PROJECT_OPERATIONS: Operation[] = [
       return projects.deleteProject(i.id, i.trash ?? true, toTrash);
     },
   },
+  project_cover,
 ];

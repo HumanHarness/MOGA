@@ -4,6 +4,7 @@ test/activity.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
 test/backgrounds.test.ts
+test/bake-encode.test.ts
 test/bake-key.test.ts
 test/bake-prune.test.ts
 test/beta.test.ts
@@ -64,6 +65,7 @@ test/history.test.ts
 test/home-account.test.ts
 test/hub-admins.test.ts
 test/hub-billing.test.ts
+test/hub-browser-sign-in.test.ts
 test/hub-counts.test.ts
 test/hub-org-billing.test.ts
 test/hub-orgs.test.ts
@@ -121,6 +123,7 @@ test/path.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
+test/presence.test.ts
 test/preview-framing.test.ts
 test/product-ui.test.ts
 test/progress-follow.test.ts

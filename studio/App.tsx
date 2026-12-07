@@ -68,6 +68,7 @@ import { FeedbackShareDialog } from './features/feedback-share';
 import { CopySharedDialog, PublicShareDialog, ViewBanner } from './features/public-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
+import { TeamFlowDialog } from './features/team-flow';
 import { PublishDialog } from './features/publish';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
@@ -544,6 +545,7 @@ function App() {
         <CopySharedDialog onCopied={(p) => void goTo(p.id)} />
         <LayoutDialog />
         <AccountDialogs />
+        <TeamFlowDialog />
         <PublishDialog />
       </If>
       <GuideLayer />

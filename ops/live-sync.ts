@@ -5,15 +5,15 @@
 // device. One copy, what it says to its room and how it merges, is ops/live-copy.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isDevicesFull, isProjectDeleted, type Ask, type Device, type Origin } from '../core/sync-patch.ts';
+import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
 import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { hubUrl, token } from './hub.ts';
 import { bindingOf, cloudSave, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
-import { home, idOf } from './projects.ts';
+import { home, idOf, onMoved } from './projects.ts';
 import { Project, type ShareView } from './project.ts';
 import * as history from './history.ts';
-import { atomicWrites } from './write-atomic.ts';
+import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 
 export { LiveSync, type Agreed, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
@@ -35,6 +35,14 @@ function saveRooms(r: Rooms) {
   fs.mkdirSync(syncDir(), { recursive: true });
   fs.writeFileSync(roomsFile(), JSON.stringify(r, null, 2) + '\n');
 }
+// a project moved to another folder keeps the room it joined
+onMoved.add((from, to) => {
+  const r = rooms();
+  if (!(idOf(from) in r)) return;
+  r[idOf(to)] = r[idOf(from)]!;
+  delete r[idOf(from)];
+  saveRooms(r);
+});
 function readAgreed(room: string): (Agreed & { through?: string | null }) | null {
   try {
     return JSON.parse(fs.readFileSync(agreedFile(room), 'utf8')) as Agreed & { through?: string | null };
@@ -360,12 +368,39 @@ export function roomOf(dir: string): string | null {
 
 /** How a project's live sync is doing; off when it is not synced (deleted: when its cloud project was deleted, as its
  * room said while this process ran). */
-export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; deleted?: string } {
+export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; deleted?: string } | (SyncStatus & { here: false; note: string }) {
   const room = roomOf(dir);
-  const at = deletedAt.get(path.resolve(dir));
-  return (
-    running.get(dir)?.sync.status() ?? (room ? { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 } : { state: 'off', ...(at ? { deleted: at } : {}) })
-  );
+  const live = running.get(dir)?.sync.status();
+  if (live) return live;
+  if (!room) {
+    const at = deletedAt.get(path.resolve(dir));
+    return { state: 'off', ...(at ? { deleted: at } : {}) };
+  }
+  const status: SyncStatus = { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 };
+  // a CLI command or an agent's MCP server only edits the files (sync.md, "On a computer"): it cannot see the room, so
+  // it says who can instead of reading as a project that lost its connection
+  return host.on
+    ? status
+    : {
+        ...status,
+        here: false,
+        note: 'this process does not sync: the MOGA app or `moga serve` syncs the project while it has it open, and sends every edit made to its files; its own live_sync_status (POST /api/ops/live_sync_status) says how it is doing',
+      };
+}
+
+/** Puts back the values overwritten on reconnect (sync.md#offline): the other device's that this copy's offline edits
+ * overwrote, or this device's that another copy's overwrote. Written here as an edit, so they sync like one. */
+export function restoreOverwritten(dir: string): { files: string[] } {
+  const back = running.get(dir)?.sync.overBack() ?? [];
+  const files: Files = {};
+  for (const f of new Set(back.map((c) => c.file))) {
+    try {
+      files[f] = parseFile(f, fs.readFileSync(path.join(dir, f), 'utf8'));
+    } catch {}
+  }
+  applyAll(files, back);
+  for (const [f, v] of Object.entries(files)) writeFileAtomic(path.join(dir, f), formatFile(f, v));
+  return { files: Object.keys(files) };
 }
 
 /** Whether a project is live-synced: every cloud project is (auto sync leaves it alone). */

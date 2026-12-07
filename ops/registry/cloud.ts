@@ -11,6 +11,9 @@ import { SHARE_OPERATIONS } from './shares.ts';
 import { openProject } from '../projects.ts';
 import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
 
+/** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one. */
+export const ACCOUNT_ANYWHERE = ['hub_sign_in', 'hub_sign_in_check', 'hub_sign_out', 'hub_me', 'cloud_projects', 'cloud_open'];
+
 export const CLOUD_OPERATIONS: Operation[] = [
   {
     name: 'link',
@@ -110,6 +113,15 @@ export const CLOUD_OPERATIONS: Operation[] = [
     },
     positional: ['on'],
     run: (ctx, i) => live.setLiveSync(ctx.project.dir, i.on, i.room, { ...reportTo(ctx), progress: ctx.progress }),
+  },
+  {
+    name: 'live_sync_restore',
+    writes: true,
+    fr: 'FR1',
+    description:
+      "Put back the values overwritten when a copy came back online (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true). This writes those values back as an edit here, which syncs like any other. Answers the files written.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.restoreOverwritten(ctx.project.dir),
   },
   {
     name: 'live_sync_status',

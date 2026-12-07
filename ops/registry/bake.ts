@@ -31,7 +31,7 @@ function encodeArgs(pixels: number): string[] {
 /** Encodes a second's frames, of `pixels` each, into one video at `out`, without holding up the server meanwhile:
  * `input` says how they come (ffmpeg's input arguments), `feed` writes them, waiting while ffmpeg is behind; `signal`
  * ends ffmpeg. */
-function encode(
+export function encode(
   input: string[],
   pixels: number,
   fps: number,
@@ -52,9 +52,24 @@ function encode(
     ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`))));
     // EPIPE when ffmpeg ends early: its exit says why
     ff.stdin.on('error', () => {});
-    const write = async (b: Buffer) => {
-      if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r));
-    };
+    // a write waits while ffmpeg is behind, and fails once ffmpeg is gone (stopped by `signal`, or ended early): waiting
+    // for a drain that never comes held moga-capture's reading, and every bake after it, for good
+    const write = (b: Buffer) =>
+      new Promise<void>((resolve, reject) => {
+        const gone = () => reject(new Error('ffmpeg ended'));
+        if (signal?.aborted || ff.stdin.destroyed) return gone();
+        if (ff.stdin.write(b)) return resolve();
+        const settle = (ok: boolean) => {
+          ff.stdin.off('drain', drained);
+          ff.stdin.off('close', closed);
+          if (ok) resolve();
+          else gone();
+        };
+        const drained = () => settle(true);
+        const closed = () => settle(false);
+        ff.stdin.once('drain', drained);
+        ff.stdin.once('close', closed);
+      });
     feed(write).then(
       () => ff.stdin.end(),
       (e) => {
@@ -69,38 +84,36 @@ function encode(
 const versions = new WeakMap<object, number>();
 let version = 0;
 
+/** Where moga-capture paints a composition's stage, and at what size. */
+async function stagePage(ctx: Context, c: Compiled, composition: string, theme: string, how: { motion: string; scale: number }) {
+  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
+  // small text at its smallest size); sizes even, as 4:2:0 needs
+  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
+  if (!versions.has(c)) versions.set(c, ++version);
+  const q = new URLSearchParams({ composition, theme, motion: how.motion, v: String(versions.get(c)) });
+  return { url: `${await ctx.renderer.stage()}/runtime/stage.html?${q}`, W: even(c.meta.width), H: even(c.meta.height) };
+}
+
 /** Bakes frames [from, to) of the stage with moga-capture (ops/capture-mac.ts) into `out`; false where it cannot run. */
 async function bakeCaptured(
   ctx: Context,
   c: Compiled,
   composition: string,
   theme: string,
-  how: { motion: string; scale: number },
+  how: { motion: string; scale: number; views?: number },
   from: number,
   to: number,
   out: string,
 ): Promise<boolean> {
   const cap = capture();
   if (!cap) return false;
-  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
-  // small text at its smallest size); sizes even, as 4:2:0 needs
-  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
-  const [W, H] = [even(c.meta.width), even(c.meta.height)];
-  const motion = how.motion;
+  const { url, W, H } = await stagePage(ctx, c, composition, theme, how);
   const fps = Math.round(c.meta.fps);
-  if (!versions.has(c)) versions.set(c, ++version);
-  const q = new URLSearchParams({
-    composition,
-    theme,
-    motion,
-    v: String(versions.get(c)),
-  });
-  const url = `${await ctx.renderer.stage()}/runtime/stage.html?${q}`;
   const frames = Array.from({ length: to - from }, (_, k) => from + k);
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
   try {
     await encode(input, W * H, fps, out, ctx.signal, (write) =>
-      cap.frames(url, W, H, how.scale !== 1, frames, (n, w, h, px) => {
+      cap.frames(url, W, H, how.scale !== 1, frames, how.views, (n, w, h, px) => {
         if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
         return write(px);
       }),
@@ -174,6 +187,12 @@ export const BAKE_OPERATIONS: Operation[] = [
           enum: [1, 0.5],
           description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
+        views: {
+          type: 'integer',
+          minimum: 1,
+          description:
+            "Paint with at most this many of the Mac's WebKit capture views (one per performance core by default): fewer while the preview plays, so playing keeps the cores it needs.",
+        },
         keep: {
           type: 'number',
           minimum: 0.25,
@@ -215,7 +234,7 @@ export const BAKE_OPERATIONS: Operation[] = [
             to = Math.min(c.frames, from + fps);
           const tmp = `${file}.${process.pid}.part`;
           try {
-            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale }, from, to, tmp))) {
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale, views: i.views }, from, to, tmp))) {
               // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
               // seconds live
               if (motion !== 'full' || scale !== 1) {

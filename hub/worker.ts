@@ -47,6 +47,9 @@
 //   GET|PUT /v1/covers/<key without type>.640.webp   its thumbnail, as a packed cover's                (PUT: owner)
 //   POST /v1/auth/device                     start signing in: a code to confirm in the browser (WorkOS)
 //   POST /v1/auth/token  { device_code }     once confirmed: a session token for this computer
+//   GET  /v1/auth/authorize?redirect_uri&code_challenge&state   a browser page signing in: WorkOS's sign-in page, which
+//                                            comes back to redirect_uri with ?code&state
+//   POST /v1/auth/token  { code, code_verifier }   that code: a session token for this browser
 //   POST /v1/auth/logout                     end this session                               (signed in)
 //   GET  /v1/me                              who is signed in                               (signed in)
 //   POST /v1/me  { name?, avatar? }          their name and picture (a PNG/JPEG, base64)    (signed in)
@@ -421,14 +424,40 @@ async function device(env: Env): Promise<Response> {
   );
 }
 
+/** A page that signs in in the browser it is open in (the web version, opened at a cloud project's address while
+ * signed out): WorkOS's sign-in page, with a PKCE challenge, which sends the person back to redirect_uri with a code
+ * (token: { code, code_verifier }). WorkOS takes only the redirect URIs set up for this client. */
+function authorize(env: Env, u: URL): Response {
+  if (!env.WORKOS_CLIENT_ID) return fail(503, 'signing in is not set up on this hub');
+  const redirect = u.searchParams.get('redirect_uri') ?? '';
+  const challenge = u.searchParams.get('code_challenge') ?? '';
+  if (!/^https?:\/\//.test(redirect)) return fail(400, 'redirect_uri is missing');
+  if (!/^[\w-]{43,128}$/.test(challenge)) return fail(400, 'code_challenge is missing');
+  const to = new URL(`${workos(env)}/user_management/authorize`);
+  to.search = new URLSearchParams({
+    client_id: env.WORKOS_CLIENT_ID,
+    redirect_uri: redirect,
+    response_type: 'code',
+    provider: 'authkit',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    ...(u.searchParams.get('state') ? { state: u.searchParams.get('state')! } : {}),
+  }).toString();
+  return new Response(null, { status: 302, headers: { location: to.href, 'cache-control': 'no-store' } });
+}
+
 async function token(env: Env, req: Request): Promise<Response> {
   if (!env.WORKOS_CLIENT_ID) return fail(503, 'signing in is not set up on this hub');
-  const { device_code } = (await req.json().catch(() => ({}))) as { device_code?: string };
-  if (!device_code) return fail(400, 'device_code is missing');
+  const { device_code, code, code_verifier } = (await req.json().catch(() => ({}))) as { device_code?: string; code?: string; code_verifier?: string };
+  if (!device_code && !(code && code_verifier)) return fail(400, 'device_code is missing');
   const r = await fetch(`${workos(env)}/user_management/authenticate`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code, client_id: env.WORKOS_CLIENT_ID }),
+    body: JSON.stringify(
+      device_code
+        ? { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code, client_id: env.WORKOS_CLIENT_ID }
+        : { grant_type: 'authorization_code', code, code_verifier, client_id: env.WORKOS_CLIENT_ID },
+    ),
   });
   const b = (await r.json().catch(() => ({}))) as { error?: string; error_description?: string; user?: WorkosUser };
   if (b.error === 'authorization_pending' || b.error === 'slow_down') return json({ pending: true, slow: b.error === 'slow_down' }, 202, 'no-store');
@@ -680,6 +709,7 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
         if (!p || p.action) return fail(404, 'not found');
         return p.version ? await manifest(env, p.name, p.version) : await info(env, req, u, p.name);
       }
+      if (u.pathname === '/v1/auth/authorize') return authorize(env, u);
       if (u.pathname === '/v1/me' || u.pathname === '/v1/me/packages' || u.pathname === '/v1/me/favorites') {
         const who = await whoIs(req, env);
         if (!who) return fail(401, 'not signed in');

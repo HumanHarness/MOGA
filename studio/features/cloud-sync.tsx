@@ -23,6 +23,7 @@ type Live =
       rev: number;
       joining?: true;
       dropped?: number;
+      over?: { n: number; by: string[]; mine: boolean };
       uploading?: { file: string; done: number; total: number };
       incoming?: Record<string, { done: number; total: number; name?: string }>;
       fetching?: Record<string, { done: number; total: number }>;
@@ -87,6 +88,7 @@ onScope((s) => {
   let told = '';
   let dropped = 0;
   let gone = '';
+  let over = 0;
   const ask = () => {
     if (s.closed) return;
     // not on the start screen, nor before it is known whether it shows (null): it asks about the project
@@ -97,15 +99,25 @@ onScope((s) => {
         // sooner while live sync moves a file, up or down, so its percentage moves
         const moving = l && l.state !== 'off' && (l.uploading || Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length);
         setTimeout(ask, status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY);
-        // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
         // its cloud project deleted (here or on another device): said once; the project stays on this computer
         if (l?.state === 'off' && l.deleted && l.deleted !== gone) {
           gone = l.deleted;
           tell(tr('cloud.live_deleted'));
         }
+        // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
         if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
         dropped = n;
+        // values overwritten on reconnect, one way or the other: said once, with a way to put them back
+        const o = l && l.state !== 'off' ? l.over : undefined;
+        if (o && o.n > over) {
+          const by = o.by.join('、') || tr('cloud.live_over_someone');
+          tell(tr(o.mine ? 'cloud.live_overwritten' : 'cloud.live_overwrote', { n: o.n, by }), {
+            label: tr(o.mine ? 'cloud.live_over_mine_back' : 'cloud.live_over_theirs_back'),
+            run: () => void op('live_sync_restore', {}),
+          });
+        }
+        over = o?.n ?? 0;
         const last = status()?.auto ? status()?.last : null;
         if (last?.state !== 'conflict' || last.theirs === told) return;
         told = last.theirs ?? last.at;

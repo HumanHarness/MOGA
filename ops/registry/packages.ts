@@ -18,6 +18,7 @@ import { folders } from '../organize.ts';
 import { HOT_TAGS_OPERATION, PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './library-filing.ts';
 import { describedOf, tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
+export { ACCOUNT_ANYWHERE } from './cloud.ts';
 import { HUB_REVIEW_OPERATIONS } from './hub-review.ts';
 import { AS, HUB_LISTING_OPERATIONS, HUB_YANK } from './hub-manage.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
@@ -465,10 +466,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_sign_in',
     fr: 'FR1',
     description:
-      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
+      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check. With redirect_uri (a browser signing itself in, as the web version does): no code, but the sign-in page to send the browser to (url) and a code_verifier; the page comes back to redirect_uri with ?code and ?state, finished by hub_sign_in_check { code, code_verifier }.',
     input: {
       type: 'object',
       properties: {
+        redirect_uri: { type: 'string', description: 'Sign this browser in: the page the sign-in comes back to (registered for MOGA)' },
+        state: { type: 'string', description: 'With redirect_uri: passed back to it unchanged' },
         wait: {
           type: 'boolean',
           default: false,
@@ -477,6 +480,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       },
     },
     run: async (_ctx, i) => {
+      if (i.redirect_uri) return hub.signInHere(i.redirect_uri, i.state);
       const s = await hub.signIn();
       if (!i.wait) return s;
       process.stderr.write(`Open ${s.verification_uri_complete} and confirm ${s.user_code}\n`);
@@ -495,14 +499,21 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_sign_in_check',
     fr: 'FR1',
     description:
-      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call.',
+      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call. A browser coming back from hub_sign_in { redirect_uri } passes its code and code_verifier instead of device_code.',
     input: {
       type: 'object',
-      required: ['device_code'],
-      properties: { device_code: { type: 'string' } },
+      properties: {
+        device_code: { type: 'string' },
+        code: { type: 'string', description: 'The code the sign-in page came back with (hub_sign_in redirect_uri)' },
+        code_verifier: { type: 'string', description: "With code: hub_sign_in's code_verifier" },
+      },
     },
     positional: ['device_code'],
-    run: (_ctx, i) => hub.signInCheck(i.device_code),
+    run: (_ctx, i) => {
+      if (i.code && i.code_verifier) return hub.signInCheck({ code: i.code, code_verifier: i.code_verifier });
+      if (!i.device_code) throw new Error('device_code is missing (or code and code_verifier)');
+      return hub.signInCheck(i.device_code);
+    },
   },
   {
     name: 'hub_sign_out',

@@ -46,7 +46,8 @@ export type ToRoom =
       seq?: number;
       keys?: boolean;
     }
-  | { t: 'change'; seq: number; changes: Change[]; from?: Origin }
+  /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline) */
+  | { t: 'change'; seq: number; changes: Change[]; from?: Origin; over?: Over[] }
   | { t: 'resync' }
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
@@ -54,13 +55,15 @@ export type ToRoom =
   | { t: 'done'; id: string }
   | { t: 'stop'; chat: string };
 export type Device = { id: string; name: string };
+/** A value a change set over a newer one another copy set while it was away; device: whose value it was. */
+export type Over = { file: string; path: Seg[]; device?: Device };
 /** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
  * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
 export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
-export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number };
+export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number; over?: Over[] };
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
  * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
 export type FromRoom =
@@ -268,6 +271,17 @@ function slot(holder: unknown, seg: Seg) {
 /** Applies one change to the files, in place. False when it could not apply: what it changes inside was removed (an
  * element another copy deleted), so it is dropped. Never makes a missing holder: a property set on a deleted element
  * must not bring back a piece of it. */
+/** The value at a change's path in a file (undefined when it is not there). */
+export function valueAt(file: unknown, path: Seg[]): unknown {
+  let x = file;
+  for (const seg of path) {
+    const s = slot(x, seg);
+    if (!s) return undefined;
+    x = s.get();
+  }
+  return x;
+}
+
 export function apply(files: Files, c: Change): boolean {
   if (!c.path.length) {
     if ('del' in c) delete files[c.file];

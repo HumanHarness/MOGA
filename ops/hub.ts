@@ -621,11 +621,26 @@ export type SignIn = {
 /** Starts signing in: a code for the person to confirm at verification_uri_complete (Google or GitHub). */
 export const signIn = () => call<SignIn>('/v1/auth/device', { method: 'POST' });
 
-/** Asks once whether the code was confirmed; when it was, keeps the session on this computer. */
-export async function signInCheck(deviceCode: string): Promise<{ pending: true; slow?: boolean } | { user: HubUser }> {
+/** Starts signing in in this browser, instead of with a code (the web version at a cloud project's address): the page
+ * to send the browser to, and the verifier to finish with (signInCheck { code, code_verifier }) once the sign-in
+ * page sends it back to redirect, with ?code and ?state. PKCE (S256), so the Hub needs no secret. */
+export function signInHere(redirect: string, state?: string): { url: string; code_verifier: string } {
+  // hex: the web version's Buffer has no base64url
+  const verifier = crypto.randomBytes(32).toString('hex');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const u = new URL('/v1/auth/authorize', hubUrl());
+  u.search = new URLSearchParams({ redirect_uri: redirect, code_challenge: challenge, ...(state ? { state } : {}) }).toString();
+  return { url: u.href, code_verifier: verifier };
+}
+
+/** Asks once whether the code was confirmed; when it was, keeps the session on this computer. With a browser's
+ * code (signInHere) instead of a device code, the session is kept at once, or the call fails. */
+export async function signInCheck(
+  deviceCode: string | { code: string; code_verifier: string },
+): Promise<{ pending: true; slow?: boolean } | { user: HubUser }> {
   const r = await call<{ pending?: boolean; slow?: boolean; token?: string; user?: HubUser }>('/v1/auth/token', {
     method: 'POST',
-    body: JSON.stringify({ device_code: deviceCode }),
+    body: JSON.stringify(typeof deviceCode === 'string' ? { device_code: deviceCode } : deviceCode),
     headers: { 'content-type': 'application/json' },
   });
   if (r.pending || !r.token || !r.user) return { pending: true, ...(r.slow ? { slow: true } : {}) };

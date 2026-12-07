@@ -99,8 +99,8 @@ type ProductsConfig = {
 const EXTRA_KEYS = ['team_monthly', 'team_yearly', 'onetime_plus', 'onetime_pro', 'onetime_studio', 'onetime_team'] as const;
 export type ExtraKey = (typeof EXTRA_KEYS)[number];
 
-/** Team's price per seat (a placeholder until MOGA sets it: docs/decisions/hub.md#lifecycle). */
-export const TEAM_OFFER = { monthly: { usd: 10 }, yearly: { usd: 100 } } as const;
+/** Team's price per seat: as personal Pro, $10 a month billed yearly (docs/decisions/hub.md#team-price). */
+export const TEAM_OFFER = { monthly: { usd: 12 }, yearly: { usd: 120 } } as const;
 /** The prepaid periods sold once: 1, 3 or 12 months (12 at the yearly price). */
 export const PREPAID_MONTHS = [1, 3, 12] as const;
 type AnyPlan = PaidPlan | 'team';

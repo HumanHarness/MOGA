@@ -17,7 +17,7 @@ import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { info, refresh, tell } from '../store';
 import { account, Avatar, contentsLine, CoverPicker, Labeled, requireSignIn, type ChosenCover } from './account';
-import { loadOrgs, myOrgs } from './orgs';
+import { loadOrgs, myOrgs } from './org-data';
 import { descriptionOf, leftOutGroups, nameOf, publishable, type Picked as PickedRow } from './publish-pick';
 
 /** What is being published: a component (tag), library items picked (items) or a library folder (folder) as a bundle,
