@@ -1,6 +1,5 @@
 // What the preview knows of its baked seconds (studio/features/bake-preview.ts), per window: which seconds of the
-// composition shown are baked as it is now, which one is baking, which this computer could not paint at the film's rate
-// when they last played (baked sooner), and what bake, then play waits for (bake-buffer.ts). The play bar draws the
+// composition shown are baked as it is now, which one is baking, and what bake, then play waits for (bake-buffer.ts). The play bar draws the
 // baked seconds on its track ahead of the playhead, as a video player draws what it has buffered (preview-time.tsx).
 import { untracked } from 'nsh';
 import { scoped } from '../scope';
@@ -16,9 +15,6 @@ export type BakeView = {
   baking: number | null;
 };
 export const bakeView = scoped<BakeView>({ key: '', baked: new Set(), live: new Set(), baking: null });
-
-/** Seconds of each composition this computer painted too slowly when they last played. */
-export const slowSeconds = scoped<ReadonlyMap<string, ReadonlySet<number>>>(new Map());
 
 /** Bake, then play: where it plays from, and the seconds that must be baked before it does. */
 export type BakeFirst = { composition: string; at: number; seconds: number[] };
@@ -54,11 +50,3 @@ export function baked(key: string, s: number, live = false) {
 }
 /** Whether second s needs nothing more before it plays: baked, or it cannot be. */
 export const ready = (v: BakeView, s: number) => v.baked.has(s) || v.live.has(s);
-export function markSlow(name: string, seconds: number[]) {
-  const all = slowSeconds();
-  const had = all.get(name);
-  if (had && seconds.every((s) => had.has(s))) return;
-  const next = new Map(all);
-  next.set(name, new Set([...(had ?? []), ...seconds]));
-  slowSeconds.set(next);
-}

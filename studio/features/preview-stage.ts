@@ -31,7 +31,6 @@ import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { holdWhile } from '../background';
-import { heardPace } from './bake-preview';
 import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
@@ -438,7 +437,6 @@ export function onMessage(data: string) {
   } else if (m.type === 'sound') onStageSound(m as SoundMsg);
   else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
-    heardPace(composition(), timeline()?.fps ?? 30, m as unknown as { t: number; frames: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
