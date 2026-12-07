@@ -1,0 +1,66 @@
+// Design lint, held/write: a value is written when the hand lets go, never while it moves.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkHeldWrites } from '../scripts/held-writes.ts';
+
+const MUTATING = new Set(['set_param', 'put_token']);
+const check = (files: Record<string, string>) =>
+  checkHeldWrites(
+    Object.entries(files).map(([rel, text]) => ({ rel, text })),
+    MUTATING,
+  ).map((f) => `${f.file}:${f.line} ${f.message}`);
+
+test("a held control's onChange may not write, directly, through the file's functions or another file's", () => {
+  const writer = "import { op } from '../api';\nexport function setParam(v: number) {\n  return op('set_param', { value: v });\n}\n";
+  assert.deepEqual(
+    check({
+      'studio/features/params.ts': writer,
+      'studio/features/a.tsx': [
+        "import { setParam } from './params';",
+        'const set = (n: number) => setParam(n);',
+        'export const A = () => <Slider onChange={set} />;',
+        "export const B = () => <NumberField onChange={(n) => void op<T>('put_token', { n })} />;",
+        'export const C = () => <Slider onChange={(n) => setTimeout(() => setParam(n), 400)} />;',
+      ].join('\n'),
+    }),
+    [
+      'studio/features/a.tsx:3 <Slider> onChange writes the project while it is held (set_param via setParam())',
+      'studio/features/a.tsx:4 <NumberField> onChange writes the project while it is held (put_token)',
+      'studio/features/a.tsx:5 <Slider> onChange writes the project while it is held (set_param via setParam())',
+    ],
+  );
+});
+
+test('writing as it ends is fine, and so is a read, a parameter that shadows a writer, or a write marked once', () => {
+  assert.deepEqual(
+    check({
+      'studio/features/a.tsx': [
+        "const set = (n: number) => op('set_param', { n });",
+        'const draft = (n: number) => tune(n);',
+        'export const A = () => <Slider onChange={draft} onEnd={set} />;',
+        "export const B = () => <Slider onChange={() => op('element_params', {})} />;",
+        'const row = (set: (n: number) => void) => <NumberField onChange={(n) => set(n)} />;',
+        'export const C = () => <View onResponderMove={() => { set(1); // held/write: once, what was open before',
+        '}} />;',
+      ].join('\n'),
+    }),
+    [],
+  );
+});
+
+test("a component's own props called from a held handler are held where it is used, through wrappers", () => {
+  assert.deepEqual(
+    check({
+      'studio/ui/color.tsx':
+        'export function ColorValue(props: { onChange: (v: string) => void }) {\n  return <ColorPicker onChange={(e) => props.onChange(e.formatted)} />;\n}\n',
+      'studio/features/b.tsx': [
+        "import { ColorValue } from '../ui/color';",
+        'function Wrap(props: { onPick: (v: string) => void }) {',
+        '  return <ColorValue onChange={(v) => props.onPick(v)} />;',
+        '}',
+        "export const A = () => <Wrap onPick={(v) => op('set_param', { v })} />;",
+      ].join('\n'),
+    }),
+    ['studio/features/b.tsx:5 <Wrap> onPick writes the project while it is held (set_param)'],
+  );
+});

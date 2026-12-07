@@ -273,3 +273,16 @@ Why not a cache keyed by moment (as before): every frame the playhead rested on 
 On a scrub across the play bar (2.5 s, 150 moves): `element_params` requests went from 145 / 151 / 106 (baseline / 7.5k stops / 20k stops) to 0, and 0.3 / 77.5 / 153.8 MB to 0. What still blocks the main thread on a baked path is the play bar's keyframe row, drawn again each frame.
 
 Enforced by: [params sync](../../test/params-sync.test.ts), `studio/test/params-sync.test.tsx`.
+
+## 14. A value is written when the hand lets go, never while it moves
+
+<a id="held-values"></a>
+_Accepted 2026-12-07._
+
+While a value is held (a slider or a number field dragged, a colour dragged on the picker's area or sliders, a keyframe moved along the play bar, a number or a name typed), it lives in memory only: its row shows the draft at once and the stage draws it through `tune` (`studio/features/preview-stage.ts`, the stage's `MOGA.tune`), once a display frame at most, so the picture follows the hand. Nothing reaches the project. One write follows as the hold ends (`onEnd` of `studio/ui/scrub.tsx`'s controls, `onChangeEnd` of the colour picker, a field left or submitted, the drag released): one commit in the history, one change sent to the room for [live sync](sync.md#room), one reload of the stage; the stage keeps drawing what was tuned until that reload has it (`untune(written)`), so the old value never shows in between. A press that sets a value at once (a preset colour, a switch, a choice) is its own end.
+
+The same holds for the project's design tokens (`studio/features/tokens.tsx`): a dragged number or colour is held and written once as it is let go, and a token's name once as its field is left. Before, they were sent 400 or 600 ms after the last move, so a slow drag or a pause in typing wrote several times.
+
+Why: the colour picker reported every pointer move (nsh's `ColorPicker` `onChange`) and the params panel wrote each one with `set_param`: a commit, a room message to every copy and a stage reload per move, with the stage a round trip behind the hand. What a person is still deciding is no change to the film; what they settle on is.
+
+Enforced by: the design lint's `held/write` (`scripts/held-writes.ts`, `test/held-writes-lint.test.ts`). An `onChange` of a control that reports while it is held (`Slider`, `NumberField`, `ColorPicker`, `ColorArea`, `ColorSlider`, `ScrollBar`, `TextField`), a move handler (`onMove`, `onResponderMove`, `onPointerMove`, `onDragMove`, `onScrub`), and a component's prop that one of its own held handlers calls (`ColorValue`'s `onMove`, through any number of wrappers) may not reach an operation that `mutates`, through its own code, the file's functions or the Studio's exported ones. The one exception is a write that ends what was held before, marked on its line `// held/write: once, <why>` (a keyframe's open value written as a drag of another starts).
