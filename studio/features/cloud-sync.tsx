@@ -26,6 +26,7 @@ type Live =
       rev: number;
       joining?: true;
       dropped?: number;
+      over?: { n: number; by: string[]; mine: boolean };
       uploading?: { file: string; done: number; total: number };
       incoming?: Record<string, { done: number; total: number; name?: string }>;
       fetching?: Record<string, { done: number; total: number }>;
@@ -86,6 +87,7 @@ const load = (w = here()) =>
 onScope((s) => {
   let told = '';
   let dropped = 0;
+  let over = 0;
   const ask = () => {
     if (s.closed) return;
     // not on the start screen, nor before it is known whether it shows (null): it asks about the project
@@ -100,6 +102,16 @@ onScope((s) => {
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
         if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
         dropped = n;
+        // values overwritten on reconnect, one way or the other: said once, with a way to put them back
+        const o = l && l.state !== 'off' ? l.over : undefined;
+        if (o && o.n > over) {
+          const by = o.by.join('、') || tr('cloud.live_over_someone');
+          tell(tr(o.mine ? 'cloud.live_overwritten' : 'cloud.live_overwrote', { n: o.n, by }), {
+            label: tr(o.mine ? 'cloud.live_over_mine_back' : 'cloud.live_over_theirs_back'),
+            run: () => void op('live_sync_restore', {}),
+          });
+        }
+        over = o?.n ?? 0;
         const last = status()?.auto ? status()?.last : null;
         if (last?.state !== 'conflict' || last.theirs === told) return;
         told = last.theirs ?? last.at;
