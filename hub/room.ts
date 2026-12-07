@@ -19,6 +19,8 @@
 //                 { t: 'turn', chat, messages }       a turn as it grows (the person's message, the reply so far), from the device running it (passed on)
 //                 { t: 'done', id }                   the home device ran an ask
 //                 { t: 'stop', chat }                 stop the turn running in a chat (passed on to every copy)
+//                 { t: 'presence', list, device?, fresh? }   who is on the project on this copy's device (passed on,
+//                                                     not kept); fresh: it just joined, the others tell theirs back
 //   room → copy   { t: 'state', you, rev, files, last?, keys }   the whole project (on hello and resync)
 //                 { t: 'catchup', you, rev, applied, last?, keys }   what changed since the rev a copy said it has (on
 //                                                     hello); last: the last of this copy's numbers the room applied;
@@ -30,6 +32,7 @@
 //                                                     online: whether the home device is here to run it now
 //                 { t: 'turn', by, chat, messages }   a turn as it grows
 //                 { t: 'done', id }                   an ask was run
+//                 { t: 'presence', by, list, device? }   who is on another copy's device; an empty list as it closes
 //                 { t: 'error', error }
 //
 // A copy that says hello with its id (copy) is named by it, not by its socket, and the room keeps the last number of
@@ -47,6 +50,7 @@ import {
   byProp,
   chunksOf,
   isBytes,
+  presenceList,
   type Applied,
   type Ask,
   type Change,
@@ -220,6 +224,12 @@ export class RoomCore {
       if (typeof m.file !== 'string' || !PATH.test(m.file) || !Number.isFinite(m.done) || !Number.isFinite(m.total)) return [];
       const name = typeof m.name === 'string' ? { name: m.name.slice(0, 80) } : {};
       return [{ to: 'all', msg: { t: 'progress', by: copy, file: m.file, done: m.done, total: m.total, ...name } }];
+    }
+    if (m.t === 'presence') {
+      const list = presenceList(m.list);
+      if (!list) return [];
+      const device = typeof m.device === 'string' ? { device: m.device.slice(0, 80) } : {};
+      return [{ to: 'all', msg: { t: 'presence', by: copy, list, ...device, ...(m.fresh === true ? { fresh: true as const } : {}) } }];
     }
     if (m.t === 'change') {
       if (!Array.isArray(m.changes) || !m.changes.every(valid)) return back({ t: 'error', error: 'a change is not one this room takes' });
@@ -631,6 +641,9 @@ export class Room {
     }
     // a reader's change keeps only its notes; asks to a chat run edits on another device, so a reader sends none
     if (a.read && m.t === 'change' && Array.isArray(m.changes)) m = { ...m, changes: m.changes.filter((c) => isNoteFile(c.file)) };
+    // a reader changes nothing but notes: never shown editing to the others (presence)
+    if (a.read && m.t === 'presence' && Array.isArray(m.list))
+      m = { ...m, list: m.list.map((p) => (p?.state === 'editing' ? { ...p, state: 'looking' as const } : p)) };
     if (a.read && m.t === 'ask') return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0), code: 'read' } satisfies FromRoom));
     const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
     const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, (device) => here().some((x) => x.who && x.device === device));
@@ -736,6 +749,13 @@ export class Room {
     // its device's place may be free now: a reader takes it, in turn with the room's other messages
     const x = ws.deserializeAttachment() as Attachment;
     ws.serializeAttachment({ ...x, who: null });
+    // the others drop who was on the project through it
+    // (unless the copy is back already on a new socket, the old one closing late)
+    const joined = this.state.getWebSockets().filter((s) => s !== ws && (s.deserializeAttachment() as Attachment).who);
+    if (x.who && x.copy && !joined.some((s) => (s.deserializeAttachment() as Attachment).copy === x.copy)) {
+      const gone = JSON.stringify({ t: 'presence', by: x.copy, list: [] } satisfies FromRoom);
+      for (const s of joined) s.send(gone);
+    }
     if (x.who && !x.read) this.turn = this.turn.then(() => this.promote()).catch(() => {});
     return this.turn;
   }

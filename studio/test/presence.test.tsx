@@ -130,3 +130,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(app.shows('id:changed-tab')).toBe(false);
   });
 }
+// who is on the project on its other devices (live sync, ops/presence-live.ts): on the list with their device's name, and
+// outlined on the frame as anyone here is. Run against a `moga serve` that heard two other devices' lists.
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`devices ${colorScheme}`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.waitFor('id:presence-stack', { timeout: 8000 });
+    await app.press('id:presence-stack');
+    await app.waitFor('id:presence-list', { timeout: 5000 });
+    expect(app.texts().some((t) => t.startsWith('MacBook Air · '))).toBe(true);
+    await app.wait(500);
+    await app.screenshot(`../out/pr/presence-devices-${colorScheme}.png`);
+  });
+}

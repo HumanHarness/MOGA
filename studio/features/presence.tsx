@@ -23,6 +23,8 @@ export type Participant = {
   name: string;
   client?: string;
   chat?: string;
+  /** on another device of the project's live sync: its name */
+  device?: string;
   state: PresenceState;
   where?: { composition?: string; elements?: string[]; t?: number };
 };
@@ -148,13 +150,15 @@ export function Face(props: { p: Participant; size: number }) {
   );
 }
 
-/** Where a participant is, in words: the composition's title and how many elements. */
+/** Where a participant is, in words: which other device (its name), the composition's title and how many elements. */
 function whereWords(p: Participant): string {
+  const on = p.device ?? '';
   const c = p.where?.composition;
-  if (!c) return '';
+  if (!c) return on;
   const title = info()?.compositions.find((x) => x.name === c)?.title || c;
   const n = p.where?.elements?.length ?? 0;
-  return n ? tr('presence.where_elements', { composition: title, n }) : tr('presence.where', { composition: title });
+  const at = n ? tr('presence.where_elements', { composition: title, n }) : tr('presence.where', { composition: title });
+  return on ? `${on} · ${at}` : at;
 }
 
 /** The preview header's stack of the others on the project, and the list of them under it. Nothing when alone. */
@@ -228,7 +232,9 @@ export function PresenceStack() {
           ))}
           <View class="flex-row items-center gap-(--space-2) px-(--space-4) pt-(--space-1)">
             <Icon name="users" size={12} tone="muted-foreground" />
-            <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('presence.local')}</Text>
+            <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {tr(others().some((p) => p.device) ? 'presence.devices' : 'presence.local')}
+            </Text>
           </View>
         </View>
       </Popover>

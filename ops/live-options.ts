@@ -1,5 +1,5 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
-import type { Bytes, Device, Files, Origin } from '../core/sync-patch.ts';
+import type { Bytes, Device, Files, Origin, RoomPresence } from '../core/sync-patch.ts';
 import type { ManifestFile } from './cloud.ts';
 import type { SyncState } from './live-link.ts';
 
@@ -87,4 +87,6 @@ export type LiveSyncOptions = {
   stop?: (chat: string) => void;
   /** A chat's shown state changed here without its file changing: an ask came or ended, or the home device's turn grew. */
   onChat?: (chat: string) => void;
+  /** Another copy told who is on the project on its device (presence): fresh, it just joined. */
+  onPresence?: (by: string, list: RoomPresence[], device: string | undefined, fresh: boolean) => void;
 };

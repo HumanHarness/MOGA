@@ -32,6 +32,7 @@ import {
   type Files,
   type FromRoom,
   type Origin,
+  type RoomPresence,
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { keepView, LIVE_ROOTS, syncedBytes, syncedNow } from './sync-kinds.ts';
@@ -403,6 +404,10 @@ export class LiveSync {
     this.link = move(this.link, { s: 'offline', ...(unsure ? { unsure } : {}) });
   }
 
+  /** Tells the other copies who is on the project on this device (a viewer tells nothing); fresh: just joined. */
+  sayPresence(list: RoomPresence[], fresh = false) {
+    if (!this.o.share) this.send({ t: 'presence', list, ...(this.o.device ? { device: this.o.device.name } : {}), ...(fresh ? { fresh: true } : {}) });
+  }
   private send(m: ToRoom) {
     this.socket?.send(JSON.stringify(m));
   }
@@ -509,6 +514,10 @@ export class LiveSync {
     }
     if (m.t === 'stop') {
       this.o.stop?.(m.chat);
+      return;
+    }
+    if (m.t === 'presence') {
+      if (m.by !== this.you) this.o.onPresence?.(m.by, m.list, m.device, m.fresh === true);
       return;
     }
     if (m.t === 'progress') {
