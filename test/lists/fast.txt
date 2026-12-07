@@ -160,6 +160,7 @@ test/sync-patch.test.ts
 test/tabs-gone.test.ts
 test/tags.test.ts
 test/test-lists.test.ts
+test/time-view.test.ts
 test/tokens.test.ts
 test/toolset.test.ts
 test/trail.test.ts
