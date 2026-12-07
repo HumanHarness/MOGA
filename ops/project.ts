@@ -55,6 +55,8 @@ export type ShareView = {
   publisher?: string;
   include: string[];
   allow_copy: boolean;
+  /** Whether its owner lets it be downloaded whole, media included (pack_project, export_project, a package). */
+  allow_download?: boolean;
   /** The bytes a copy takes: what the link showed when it was opened. */
   size: number;
   opened: string;
@@ -65,6 +67,13 @@ export type ShareView = {
 export function viewOnly(view: ShareView | undefined): string | null {
   if (!view) return null;
   return `this project is a view of a public link${view.publisher ? ` by ${view.publisher}` : ''}: nothing in it can be changed. Signed in, copy it into your own cloud (copy_shared) to work on it`;
+}
+
+/** Why a project may not be downloaded or exported whole: it is a view of a public link whose owner did not allow it.
+ * null when it may. */
+export function downloadRefused(view: ShareView | undefined): string | null {
+  if (!view || view.allow_download) return null;
+  return `this project is a view of a public link${view.publisher ? ` by ${view.publisher}` : ''} whose owner does not let it be downloaded or exported${view.allow_copy ? '. Signed in, copy it into your own cloud (copy_shared) instead' : ''}`;
 }
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
