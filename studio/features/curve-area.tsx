@@ -440,6 +440,8 @@ function CurvePanel() {
 
   return (
     <View class="rounded-(--radius-lg) bg-surface-container-low" testID="curve-panel">
+      {/* at its top edge, where there is room to grow: dragged up the plot is taller, down shorter */}
+      <HeightGrip />
       {/* one row of fixed height: nothing in it grows, wraps or comes and goes */}
       <View class="h-11 flex-row items-center gap-(--space-2) px-(--space-3)">
         <Segmented
@@ -516,8 +518,6 @@ function CurvePanel() {
           />
         ))}
       </View>
-      {/* dragged up or down, the plot is shorter or taller */}
-      <HeightGrip />
     </View>
   );
 }

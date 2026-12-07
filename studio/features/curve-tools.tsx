@@ -1,5 +1,5 @@
 // The curve area's tools around its plot (curve-area.tsx): the hand that moves the plot (Space over the area, or its
-// button), the button that shows everything again, the grip under the plot that makes it taller or shorter, and the
+// button), the button that shows everything again, the grip at its top edge that makes it taller or shorter, and the
 // canvas over the plot that draws the playhead and the box being drawn. How the wheel, a pinch and the hand move the
 // plot is curve-zoom.ts.
 import { Canvas, signal, token, View, type GestureResponderEvent } from 'nsh';
@@ -41,8 +41,9 @@ export function ZoomTools(props: { zoomed: () => boolean; onFit: () => void }) {
   );
 }
 
-/** The grip under the plot: dragged up or down, the plot is shorter or taller (between curve-zoom.ts's least and most),
- * drawn as it moves and kept on this device when let go. */
+/** The grip at the curve area's top edge, where it has room to grow (the area stands on the row of controls): dragged
+ * up the plot is taller, down shorter (between curve-zoom.ts's least and most), drawn as it moves and kept on this
+ * device when let go. */
 export function HeightGrip() {
   const held = signal(false);
   let y0 = 0,
@@ -57,7 +58,7 @@ export function HeightGrip() {
         h0 = curveHeight();
         held.set(true);
       }}
-      onResponderMove={(e: GestureResponderEvent) => curveHeight.set(clampHeight(h0 + inContent(e).pageY - y0))}
+      onResponderMove={(e: GestureResponderEvent) => curveHeight.set(clampHeight(h0 - (inContent(e).pageY - y0)))}
       onResponderRelease={() => {
         held.set(false);
         setParamsView({ curveH: curveHeight() });

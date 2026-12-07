@@ -1,4 +1,4 @@
-// The curve area made bigger and zoomed (curve-tools.tsx, curve-zoom.ts), on the web target: its grip dragged down
+// The curve area made bigger and zoomed (curve-tools.tsx, curve-zoom.ts), on the web target: its grip (at its top) dragged up
 // makes the plot taller; zoomed in on time (Shift+F12 in params-entry.tsx, as the wheel would), a handle dragged still
 // moves with the pointer point for point, so the same travel changes the curve less; the hand (its button, or Space
 // over the area) drags the plot along; 显示全部 shows everything again; a keyframe's value tuned in its popover moves
@@ -44,9 +44,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.enabled('id:curve-fit')).toBe(false);
       await app.screenshot(out(`curve-zoom-before-${colorScheme}`));
 
-      // the grip dragged down: the plot is taller by as much
+      // the grip at the area's top dragged up: the plot is taller by as much
       const h0 = app.layout('id:curve-plot')!.height;
-      await app.drag('id:curve-grip', { x: 0, y: 120 });
+      await app.drag('id:curve-grip', { x: 0, y: -120 });
       await app.wait(500);
       const h1 = app.layout('id:curve-plot')!.height;
       expect(Math.abs(h1 - (h0 + 120)) <= 4).toBe(true);
