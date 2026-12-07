@@ -58,8 +58,16 @@ export type Ask =
   | { op: 'reads'; scopes: string[]; project?: string; hash: string }
   /** these scopes' items, to move them to another space */
   | { op: 'export'; scopes: string[] }
-  /** lets go what rooms let go before this time */
-  | { op: 'expire'; before: string }
+  /** lets go what rooms let go before this time, and reservations not used since `reserved` (a day ago) */
+  | { op: 'expire'; before: string; reserved?: string }
+  /** takes room for one upload before its first chunk (sync.md#media-quota): its chunks, as link with a limit, kept as
+   * scope u:<project>:<sha256> until the room links the file (settle) or the reservation lapses */
+  | { op: 'reserve'; scope: string; items: Item[]; limit: number | null }
+  /** whether the space holds this chunk (a reservation's chunk may be sent though the space is full) and, when it
+   * does under a reservation, keeps the reservation alive */
+  | { op: 'holds'; hash: string }
+  /** a room's files now point at these chunks: the reservations of project whose chunks the room holds are let go */
+  | { op: 'settle'; project: string }
   /** make the scopes starting with prefix exactly these */
   | { op: 'replace'; prefix: string; scopes: Record<string, Item[]> }
   /** forget everything and hold exactly these (and these gone from rooms) */
@@ -155,6 +163,8 @@ const TRIAL_MS = 14 * 24 * 3_600_000;
 
 /** How long a chunk a room no longer points at is kept (a deleted file can come back). */
 export const ROOM_KEEP_MS = 30 * 24 * 3_600_000;
+/** How long a reservation lasts after its last chunk (sync.md#media-quota): a device away longer reserves again. */
+export const RESERVE_MS = 24 * 3_600_000;
 
 /** A chunk's hash, as D1 counts it (a package's own file, pkg:<hash>, is not one). */
 const isChunk = (h: string) => h.startsWith('sha256-');
@@ -208,6 +218,7 @@ export class SpaceCore {
     sql.all(`CREATE TABLE IF NOT EXISTS members (user TEXT PRIMARY KEY, role TEXT NOT NULL, membership TEXT)`);
     sql.all(`CREATE TABLE IF NOT EXISTS gone (project TEXT NOT NULL, hash TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS billing_events (k TEXT PRIMARY KEY, at TEXT NOT NULL)`);
+    sql.all(`CREATE TABLE IF NOT EXISTS reserved (scope TEXT PRIMARY KEY, at TEXT NOT NULL)`);
   }
 
   /** chunks the last ask began holding (firsts) and stopped holding (lasts): what D1's counts move by */
@@ -223,7 +234,7 @@ export class SpaceCore {
 
   /** the chunks an ask would begin holding: D1 counts them up before the space keeps them */
   wouldHold(a: Ask): string[] {
-    const items = a.op === 'link' && !a.dry ? a.items : a.op === 'replace' || a.op === 'reset' ? Object.values(a.scopes).flat() : [];
+    const items = (a.op === 'link' && !a.dry) || a.op === 'reserve' ? a.items : a.op === 'replace' || a.op === 'reset' ? Object.values(a.scopes).flat() : [];
     const gone = a.op === 'reset' ? (a.gone ?? []).map((g) => g.hash) : [];
     return [...new Set([...items.map((i) => i.hash), ...gone])].filter((h) => isChunk(h) && !this.held(h));
   }
@@ -408,7 +419,10 @@ export class SpaceCore {
     if (a.op === 'unlink') return this.sql.tx(() => (this.unlink(a.scope, a.hashes, !!a.keep, !!a.drop), { used: this.used() }));
     if (a.op === 'reads') return { used: this.used(), ok: this.reads(a.scopes, a.hash, a.project) };
     if (a.op === 'export') return { used: this.used(), scopes: this.export(a.scopes) };
-    if (a.op === 'expire') return this.sql.tx(() => this.expire(a.before));
+    if (a.op === 'expire') return this.sql.tx(() => this.expire(a.before, a.reserved));
+    if (a.op === 'reserve') return this.reserve(a.scope, a.items, a.limit);
+    if (a.op === 'holds') return { used: this.used(), ok: this.holds(a.hash) };
+    if (a.op === 'settle') return this.sql.tx(() => this.settle(a.project));
     if (a.op === 'replace') return this.replace(a.prefix, a.scopes);
     throw new Error(`a space does not answer ${a.op}`);
   }
@@ -468,8 +482,39 @@ export class SpaceCore {
     for (const h of new Set(rows.map((r) => String(r.hash)))) if (isChunk(h) && !this.held(h)) this.moves.lasts.push(h);
   }
 
-  private expire(before: string): Answer {
+  private expire(before: string, reserved?: string): Answer {
     this.letGo(this.sql.all(`DELETE FROM gone WHERE at < ? RETURNING hash`, before));
+    // a reservation no chunk came for in a day: its device is away; it reserves again when back
+    if (reserved) for (const r of this.sql.all(`DELETE FROM reserved WHERE at < ? RETURNING scope`, reserved)) this.unlink(String(r.scope));
+    return { used: this.used() };
+  }
+
+  private reserve(scope: string, items: Item[], limit: number | null): Answer {
+    const r = this.link(scope, items, limit, false);
+    if (r.ok)
+      this.sql.all(`INSERT INTO reserved (scope, at) VALUES (?, ?) ON CONFLICT (scope) DO UPDATE SET at = excluded.at`, scope, new Date().toISOString());
+    return r;
+  }
+
+  private holds(hash: string): boolean {
+    const under = this.sql.all(`SELECT r.scope FROM refs r JOIN reserved x ON x.scope = r.scope WHERE r.hash = ?`, hash).map((r) => String(r.scope));
+    for (const scope of under) this.sql.all(`UPDATE reserved SET at = ? WHERE scope = ?`, new Date().toISOString(), scope);
+    return !!this.sql.all(`SELECT 1 FROM holds WHERE hash = ?`, hash).length;
+  }
+
+  private settle(project: string): Answer {
+    const room = `r:${project}`;
+    for (const r of this.sql.all(`SELECT scope FROM reserved WHERE substr(scope, 1, ?) = ?`, project.length + 3, `u:${project}:`)) {
+      const scope = String(r.scope);
+      const left = this.sql.all(
+        `SELECT 1 FROM refs a WHERE a.scope = ? AND NOT EXISTS (SELECT 1 FROM refs b WHERE b.scope = ? AND b.hash = a.hash) LIMIT 1`,
+        scope,
+        room,
+      );
+      if (left.length) continue;
+      this.sql.all(`DELETE FROM reserved WHERE scope = ?`, scope);
+      this.unlink(scope);
+    }
     return { used: this.used() };
   }
 
@@ -521,21 +566,29 @@ type DOState = {
   storage: { sql: { exec(q: string, ...a: unknown[]): { toArray(): Row[] } }; transactionSync<T>(fn: () => T): T };
 };
 
-/** Moves D1's counts of how many spaces hold these chunks: up (+1) or down (-1, marking when one fell to none). */
+/** Moves D1's counts of how many spaces hold these chunks: up (+1) or down (-1, marking when one fell to none). A chunk
+ * counted up before it is uploaded (a reservation's, sync.md#media-quota) gets its row then, size 0 until it comes, so
+ * the sweep never takes a chunk a space holds and chunks/missing still lists it as missing. */
 async function count(env: Env, hashes: string[], by: 1 | -1) {
   const t = new Date().toISOString();
   const stmts = [];
-  for (let i = 0; i < hashes.length; i += 90) {
-    const part = hashes.slice(i, i + 90);
-    const marks = part.map(() => '?').join(',');
-    stmts.push(
-      by > 0
-        ? env.DB.prepare(`UPDATE chunks SET spaces = spaces + 1, released_at = NULL WHERE hash IN (${marks})`).bind(...part)
-        : env.DB.prepare(
-            `UPDATE chunks SET spaces = max(spaces - 1, 0), released_at = CASE WHEN spaces <= 1 THEN ? ELSE released_at END WHERE hash IN (${marks})`,
-          ).bind(t, ...part),
-    );
-  }
+  if (by > 0)
+    for (const h of hashes)
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO chunks (hash, size, created_at, spaces) VALUES (?, 0, ?, 1) ON CONFLICT (hash) DO UPDATE SET spaces = spaces + 1, released_at = NULL`,
+        ).bind(h, t),
+      );
+  else
+    for (let i = 0; i < hashes.length; i += 90) {
+      const part = hashes.slice(i, i + 90);
+      const marks = part.map(() => '?').join(',');
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE chunks SET spaces = max(spaces - 1, 0), released_at = CASE WHEN spaces <= 1 THEN ? ELSE released_at END WHERE hash IN (${marks})`,
+        ).bind(t, ...part),
+      );
+    }
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
 }
 
@@ -590,7 +643,7 @@ export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string
   const out = new Map<string, number>();
   for (let i = 0; i < hashes.length; i += 90) {
     const part = hashes.slice(i, i + 90);
-    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE hash IN (${part.map(() => '?').join(',')})`)
+    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE size > 0 AND hash IN (${part.map(() => '?').join(',')})`)
       .bind(...part)
       .all<{ hash: string; size: number }>();
     for (const r of results) out.set(r.hash, r.size);
@@ -679,6 +732,13 @@ export const spaceUsed = async (env: Env, owner: string) => (await ask(env, owne
 export const link = (env: Env, owner: string, scope: string, items: Item[], limit: number | null = null, dry = false) =>
   ask(env, owner, { op: 'link', scope, items, limit, dry }) as Promise<Answer & { ok: boolean; adds: number }>;
 
+/** Takes room for one upload's chunks under scope (u:<project>:<sha256>) unless it would go over limit. */
+export const reserve = (env: Env, owner: string, scope: string, items: Item[], limit: number | null) =>
+  ask(env, owner, { op: 'reserve', scope, items, limit }) as Promise<Answer & { ok: boolean; adds: number }>;
+
+/** Whether owner's space holds this chunk (and keeps a reservation that holds it alive). */
+export const holds = async (env: Env, owner: string, hash: string) => !!(await ask(env, owner, { op: 'holds', hash })).ok;
+
 /** Lets a scope go (or only these hashes of it); drop: a deleted project's room, its gone files with it. */
 export const unlink = (env: Env, owner: string, scope: string, hashes?: string[], drop = false) => ask(env, owner, { op: 'unlink', scope, hashes, drop });
 
@@ -709,6 +769,8 @@ export async function keepRoomBytes(env: Env, project: string, added: string[], 
     );
   }
   if (gone.length) await ask(env, p.owner, { op: 'unlink', scope: `r:${project}`, hashes: gone, keep: true });
+  // the reservations whose file the room now points at have done their job
+  if (added.length) await ask(env, p.owner, { op: 'settle', project });
 }
 
 /** The daily cron: in every space, lets go what rooms let go 30 days ago, and puts its packages in line with D1. A space
@@ -719,7 +781,7 @@ export async function reconcile(env: Env, keepMs = ROOM_KEEP_MS) {
   }>();
   const before = new Date(Date.now() - keepMs).toISOString();
   for (const r of results) {
-    await ask(env, r.owner, { op: 'expire', before });
+    await ask(env, r.owner, { op: 'expire', before, reserved: new Date(Date.now() - RESERVE_MS).toISOString() });
     await syncPackages(env, r.owner);
   }
   await env.DB.batch([env.DB.prepare(`DELETE FROM snapshot_chunks`), env.DB.prepare(`DELETE FROM room_chunks`)]);
