@@ -65,6 +65,7 @@ test/history-list.test.ts
 test/history.test.ts
 test/home-account.test.ts
 test/hub-admins.test.ts
+test/hub-billing-live.test.ts
 test/hub-billing.test.ts
 test/hub-browser-sign-in.test.ts
 test/hub-counts.test.ts
