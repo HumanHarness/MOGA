@@ -25,6 +25,16 @@ const shownNow = () => `${composition()}|${asset()}|${reference()}`;
 
 /** The pointer is over the preview's body: Space there, zoomed in, takes the hand instead of playing (shortcuts.ts). */
 export const overPreview = signal(false);
+/** The pointer moved over the frame a moment ago (`STILL_MS`): while it plays, the chip shows only then, so a zoomed-in
+ * film plays with nothing over its corner. */
+const stirred = signal(false);
+const STILL_MS = 1500;
+let stillTimer: ReturnType<typeof setTimeout> | undefined;
+function stir() {
+  stirred.set(true);
+  clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => stirred.set(false), STILL_MS);
+}
 /** The hand is held: a drag on the frame moves the picture instead of picking or drawing a box. */
 export const previewHand = signal(false);
 /** Whether the hand moved the picture since it was taken: a tap of Space that moved nothing still plays when let go. */
@@ -77,6 +87,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     if (off()) return false;
     const m = previewWheel(e, zoomed());
     if (!m) return false;
+    stir();
     if ('zoom' in m) zoomBy(m.zoom, at);
     else moveBy(m.pan.x, m.pan.y);
     return true;
@@ -85,8 +96,13 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   let from: { x: number; y: number } | null = null;
   const onFrame: FrameZoom = {
     wheel: (e) => wheel(e, inRoom(e.position)),
-    pinch: (e) => !off() && zoomBy(1 + e.delta, inRoom(e.position)),
+    pinch: (e) => {
+      if (off()) return;
+      stir();
+      zoomBy(1 + e.delta, inRoom(e.position));
+    },
     middle: (e) => {
+      stir();
       if (e.pressedButton !== 'middle') {
         from = null;
         return false;
@@ -103,6 +119,9 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   return {
     shown,
     zoomed,
+    /** The chip over the corner: zoomed in, with the pointer over the preview, and while it plays only just after the
+     * pointer moved. */
+    chip: () => zoomed() && overPreview() && (!playing() || stirred()),
     onFrame,
     step: (dir: 1 | -1) => set(zoomAt(room(), film(), shown().view, stepZoom(shown().view.zoom, dir))),
     whole: () => set(WHOLE),
@@ -119,7 +138,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
 }
 
 /** The frame's box: the whole frame at 1×; zoomed in, the frame cut to the body, the part shown where the view is, and
- * the chip over its corner. The children are the frame's own (the stage and what is drawn over it), at the zoomed size. */
+ * the chip over its corner while the pointer is there (`chip`). The children are the frame's own (the stage and what is drawn over it), at the zoomed size. */
 export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; children?: JSX.Element }) {
   const f = () => props.zoom.shown();
   return (
@@ -145,7 +164,7 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; child
       <If when={previewHand()}>
         <HandLayer move={props.zoom.onFrame.hand} />
       </If>
-      <If when={props.zoom.zoomed()}>
+      <If when={props.zoom.chip()}>
         <ZoomChip zoom={f().view.zoom} step={props.zoom.step} whole={props.zoom.whole} />
       </If>
     </View>
@@ -186,6 +205,7 @@ export function ZoomChip(props: { zoom: number; step: (dir: 1 | -1) => void; who
   return (
     <View
       class="absolute bottom-(--space-2) right-(--space-2) flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-surface-container-high p-(--space-1) shadow-md"
+      onMouseMove={stir}
       testID="zoom-chip"
     >
       <IconButton icon="zoom-out" label={tr('preview.zoom_out')} size="sm" onPress={() => props.step(-1)} testID="zoom-out" />
