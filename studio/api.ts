@@ -504,4 +504,10 @@ export type ProjectEntry = {
   working?: boolean;
   /** The project package it was opened from. */
   from?: { package: string; version: string };
+  /** The indexed folder it is kept in, if any (the Home's sidebar lists each). */
+  folder?: string;
+  /** Its cover in each theme, relative to its folder (project_cover makes them). */
+  cover?: { light?: string; dark?: string };
+  /** How many compositions it has. */
+  compositions?: number;
 };

@@ -18,6 +18,8 @@ import pin from '../icons/pin.svg';
 import pinOff from '../icons/pin-off.svg';
 import folderPlus from '../icons/folder-plus.svg';
 import folderInput from '../icons/folder-input.svg';
+import hardDrive from '../icons/hard-drive.svg';
+import userPlus from '../icons/user-plus.svg';
 import folderCode from '../icons/folder-code.svg';
 import layoutGrid from '../icons/layout-grid.svg';
 import list from '../icons/list.svg';
@@ -215,6 +217,8 @@ export const ICONS = {
   'pin-off': pinOff,
   'folder-plus': folderPlus,
   'folder-input': folderInput,
+  'hard-drive': hardDrive,
+  'user-plus': userPlus,
   'folder-code': folderCode,
   'layout-grid': layoutGrid,
   list: list,

@@ -64,6 +64,9 @@ export function Chip(props: {
    * or a value's chip in its own colour (param-look.ts). */
   look?: Label | ParamLook;
   selected?: boolean;
+  /** Selected, a chip in a colour label (`look`) takes the label's own colour, solid, instead of a tone: the
+   * Marketplace's kind filter, as trymoga.app/market picks one. */
+  strong?: boolean;
   /** The tone a selected chip takes: primary by default; secondary on a surface that is itself primary-container (the
    * selection toolbar), as M3's selected filter chip. */
   selectedTone?: ChipTone;
@@ -88,11 +91,13 @@ export function Chip(props: {
   const tone = (): ChipTone => (props.selected ? (props.selectedTone ?? 'primary') : (props.tone ?? 'neutral'));
   const gap = props.size === 'sm' || props.size === 'inline' ? 'gap-(--space-1)' : 'gap-(--space-2)';
   const look = () => (props.look && !props.selected ? (typeof props.look === 'string' ? LOOK[props.look] : props.look) : undefined);
+  /** The label picked, solid (strong). */
+  const solid = () => (props.strong && props.selected && typeof props.look === 'string' ? LOOK[props.look] : undefined);
   // an element's chip keeps its icon by the label's first line: the two sit in a block of their own, centred in the chip
   // as one, so a one-line chip is as centred as any other and a long name wraps under the icon's line
   const byFirstLine = () => !!look() && props.size !== 'lg';
   const box = () =>
-    `min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'inline' ? 'px-(--space-2)' : props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : props.size === 'md' ? `${CONTROL_HEIGHT.md} px-(--space-4)` : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
+    `min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'inline' ? 'px-(--space-2)' : props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : props.size === 'md' ? `${CONTROL_HEIGHT.md} px-(--space-4)` : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${solid()?.solid ?? look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
   // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
   const hasIcon = computed(() => !!props.icon);
   const content = (
@@ -102,7 +107,7 @@ export function Chip(props: {
           <Icon
             name={props.icon!}
             size={props.size === 'inline' ? 14 : 16}
-            tone={look()?.onTone ?? (tone() === 'neutral' && props.ink ? props.ink : ICON[tone()])}
+            tone={solid() ? 'background' : (look()?.onTone ?? (tone() === 'neutral' && props.ink ? props.ink : ICON[tone()]))}
           />
         </View>
       ) : props.mark ? (
@@ -110,7 +115,7 @@ export function Chip(props: {
       ) : null}
       {props.label ? (
         <Text
-          class={`min-w-0 shrink tabular-nums ${props.size === 'inline' ? 'truncate' : ''} ${props.size === 'sm' || props.size === 'inline' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
+          class={`min-w-0 shrink tabular-nums ${props.size === 'inline' ? 'truncate' : ''} ${props.size === 'sm' || props.size === 'inline' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${solid() ? 'text-background' : (look()?.on ?? TEXT[tone()])} ${props.gone ? 'line-through' : ''}`}
         >
           {props.label}
         </Text>

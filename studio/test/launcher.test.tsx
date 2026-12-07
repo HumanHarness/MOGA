@@ -22,10 +22,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1', ...SEEN },
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
-    // even the first time, nothing to fill in: Settings (the language among them) at the top right, then the ways in; none of them asks the AI
+    // even the first time, nothing to fill in: Settings (the language among them) beside MOGA, then the ways in; none of them asks the AI
     // (the look and the layout are asked once a project opens)
     await app.waitFor('id:launch-settings', { timeout: 10000 });
-    for (const id of ['sample', 'new', 'open', 'pack']) expect(app.shows(`id:launch-${id}`)).toBe(true);
+    for (const id of ['new', 'open', 'search']) expect(app.shows(`id:launch-${id}`)).toBe(true);
     expect(app.shows('id:launch-ai')).toBe(false);
     await app.wait(3500); // the launch's zoom, and the scroll bar fades
     await app.screenshot(out(`launcher-${colorScheme}`));

@@ -1,16 +1,6 @@
 # The Studio's words for launcher, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
-launcher.all:
-  en: 'All %{n}'
-  zh: '全部 %{n} 个'
-  zh-Hant: '全部 %{n} 個'
-  ja: 'すべて %{n} 件'
-  ko: '전체 %{n}개'
-  es: 'Todos (%{n})'
-  de: 'Alle %{n}'
-  fr: 'Tous (%{n})'
-  pt: 'Todos (%{n})'
 launcher.create:
   en: 'Create'
   zh: '新建'
@@ -21,16 +11,6 @@ launcher.create:
   de: 'Erstellen'
   fr: 'Créer'
   pt: 'Criar'
-launcher.folder:
-  en: 'Project folder'
-  zh: '工程文件夹'
-  zh-Hant: '專案資料夾'
-  ja: 'プロジェクトフォルダ'
-  ko: '프로젝트 폴더'
-  es: 'Carpeta del proyecto'
-  de: 'Projektordner'
-  fr: 'Dossier du projet'
-  pt: 'Pasta do projeto'
 launcher.folder_hint:
   en: 'Path to a folder with moga.json'
   zh: '有 moga.json 的文件夹的路径'
@@ -91,16 +71,6 @@ launcher.last_opened:
   de: 'Zuletzt geöffnet'
   fr: 'Ouvert récemment'
   pt: 'Aberto por último'
-launcher.less:
-  en: 'Show less'
-  zh: '收起'
-  zh-Hant: '收起'
-  ja: 'たたむ'
-  ko: '접기'
-  es: 'Mostrar menos'
-  de: 'Weniger zeigen'
-  fr: 'Afficher moins'
-  pt: 'Mostrar menos'
 launcher.missing:
   en: 'Folder is gone: %{dir}'
   zh: '文件夹不见了：%{dir}'
@@ -131,16 +101,6 @@ launcher.name_hint:
   de: 'Zum Beispiel: Launch-Promo, 15 s'
   fr: 'Par exemple : Promo de lancement, 15 s'
   pt: 'Por exemplo: Promo de lançamento, 15 s'
-launcher.new_body:
-  en: 'Name it and start from blank.'
-  zh: '起个名字，从空白开始。'
-  zh-Hant: '起個名字，從空白開始。'
-  ja: '名前を付けて、白紙から始めます。'
-  ko: '이름을 붙이고 빈 상태에서 시작합니다.'
-  es: 'Ponle nombre y empieza desde cero.'
-  de: 'Benennen und leer starten.'
-  fr: 'Nommez-le et partez de zéro.'
-  pt: 'Dê um nome e comece do zero.'
 launcher.open:
   en: 'Open project'
   zh: '打开工程'
@@ -191,26 +151,6 @@ launcher.recent:
   de: 'Letzte Projekte'
   fr: 'Projets récents'
   pt: 'Projetos recentes'
-launcher.open_any_body:
-  en: 'A project folder, or a .moga file from another computer.'
-  zh: '工程文件夹，或别的电脑带来的 .moga 工程包。'
-  zh-Hant: '專案資料夾，或別的電腦帶來的 .moga 專案包。'
-  ja: 'プロジェクトフォルダ、または別のパソコンからの .moga ファイル。'
-  ko: '프로젝트 폴더, 또는 다른 컴퓨터에서 가져온 .moga 파일.'
-  es: 'Una carpeta de proyecto o un archivo .moga de otro ordenador.'
-  de: 'Ein Projektordner oder eine .moga-Datei von einem anderen Computer.'
-  fr: 'Un dossier de projet, ou un fichier .moga venu d’un autre ordinateur.'
-  pt: 'Uma pasta de projeto ou um arquivo .moga de outro computador.'
-launcher.open_any_body_web:
-  en: 'A project folder, copied into this browser, or a .moga file.'
-  zh: '工程文件夹（复制到浏览器里打开），或 .moga 工程包。'
-  zh-Hant: '專案資料夾（複製到瀏覽器裡開啟），或 .moga 專案包。'
-  ja: 'プロジェクトフォルダ（このブラウザにコピー）、または .moga ファイル。'
-  ko: '프로젝트 폴더(이 브라우저로 복사) 또는 .moga 파일.'
-  es: 'Una carpeta de proyecto, copiada en este navegador, o un archivo .moga.'
-  de: 'Ein Projektordner, in diesen Browser kopiert, oder eine .moga-Datei.'
-  fr: 'Un dossier de projet, copié dans ce navigateur, ou un fichier .moga.'
-  pt: 'Uma pasta de projeto, copiada para este navegador, ou um arquivo .moga.'
 launcher.open_folder:
   en: 'Project folder'
   zh: '工程文件夹'
@@ -241,26 +181,6 @@ launcher.back:
   de: 'Zurück zu %{name}'
   fr: 'Retour à %{name}'
   pt: 'Voltar para %{name}'
-launcher.tagline:
-  en: 'Your taste, agent-made.'
-  zh: '你的品味，Agent 来做。'
-  zh-Hant: '你的品味，Agent 來做。'
-  ja: 'あなたのセンスで、Agent がつくる。'
-  ko: '당신의 취향대로, Agent가 만듭니다.'
-  es: 'Tu gusto, hecho por agentes.'
-  de: 'Dein Geschmack, von Agents gemacht.'
-  fr: 'Vos goûts, faits par des agents.'
-  pt: 'Seu gosto, feito por agentes.'
-launcher.tagline_body:
-  en: "Say what you want, say what's off, and it remembers. Pick a project to start."
-  zh: '说一句想要什么，哪里不好就告诉它，它会记住。先选一个工程开始。'
-  zh-Hant: '說一句想要什麼，哪裡不好就告訴它，它會記住。先選一個專案開始。'
-  ja: 'ほしいものを一言伝え、気になる点を言えば、覚えてくれます。まずプロジェクトを選んで始めましょう。'
-  ko: '원하는 걸 한마디 하고, 아쉬운 점을 말하면 기억합니다. 먼저 프로젝트를 골라 시작하세요.'
-  es: 'Di lo que quieres y qué falla, y lo recuerda. Elige un proyecto para empezar.'
-  de: 'Sag, was du willst und was nicht passt, und es merkt es sich. Wähl ein Projekt zum Starten.'
-  fr: 'Dites ce que vous voulez et ce qui cloche, il s’en souvient. Choisissez un projet pour commencer.'
-  pt: 'Diga o que você quer e o que está errado, e ele lembra. Escolha um projeto para começar.'
 launcher.recent_empty:
   en: 'Projects you make or open show up here.'
   zh: '新建或打开的工程会出现在这里。'
