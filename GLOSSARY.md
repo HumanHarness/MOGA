@@ -236,6 +236,10 @@ _Avoid_: envelope, automation
 A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that. A component's props are params too (`attr:<name>`, declared in its `schema.json`, `title` the name a person reads, `x-moga-group` the visible part of the picture it changes, such as 标题 or 注释; a component with more than 6 groups every one, and the params without a group form one group). Either kind is one of five: number, color, boolean, text, choice. In an element's own tab the Studio lists them under the tabs, and the moments any of them has a keyframe at are its keyframes A, B, C, each a press away there and on the play bar; a value set at one sets that keyframe (`set_param`). The agent and a person edit the same keyframes, and each sees the other's changes.
 _Avoid_: uniform, variable
 
+**Held value**:
+A value a person is still moving (a slider or number dragged, a colour dragged, a keyframe slid along the play bar, a field typed in): shown at once in its row and on the stage, never written; it is written once, as one change, when the hand lets go ([decision](docs/decisions/studio.md#held-values)).
+_Avoid_: live edit, autosave
+
 **Token**:
 A named design value (a colour, a corner, a spring, a type size) that elements use instead of a raw value.
 _Avoid_: variable, constant

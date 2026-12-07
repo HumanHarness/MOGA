@@ -25,6 +25,7 @@ Why the room applies changes and does not run operations: an operation reads the
 - **Through the room, live:** `moga.json`, compositions, assets, locales, components' source, taste, library filing, the version history, and chats (`chats/<id>.json`).
 - **Through the cloud save's chunks, with progress:** media (video, pictures, sound). See [media](#media).
 - **Never:** renders and everything under `out/`, the MOGA home, API keys.
+- **Never either: what one person is looking at.** The playhead, playing or paused, a scrub, the selection, zoom, the open tabs, compare, the curve area, the listening volume and a value still held under the hand ([held values](studio.md#held-values)) are each copy's own: in the Studio's memory or its device storage, never in a project file, so never a change to the room. A value is sent once, when the hand lets go. If copies ever show each other where they are (a presence: who is watching, at which moment), it goes through the room as a passing message, as upload progress and a growing turn do, never stored and never a revision.
 
 <a id="opt-in"></a>
 

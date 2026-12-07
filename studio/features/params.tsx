@@ -296,11 +296,11 @@ function change(input: Record<string, unknown>, name: string, v?: unknown, f: Ta
 
 /** Sets a value: where it rests, or for one with keyframes its keyframe at the playhead. `key` starts keyframes on one
  * that has none (at the playhead); `remove` takes its keyframe at the playhead away. */
-export function setParam(x: Param, v: unknown, how: { remove?: boolean; key?: boolean } = {}) {
+export function setParam(x: Param, v: unknown, how: { remove?: boolean; key?: boolean } = {}): Promise<boolean> {
   const p = params();
-  if (!p) return;
+  if (!p) return Promise.resolve(false);
   const at = x.keyable && (x.stops?.length || how.key || how.remove) ? { t: momentOf(p) } : {};
-  void change({ name: x.name, ...(how.remove ? { remove: true } : { value: v }), ...at }, x.name, how.remove ? undefined : v);
+  return change({ name: x.name, ...(how.remove ? { remove: true } : { value: v }), ...at }, x.name, how.remove ? undefined : v);
 }
 /** Sets one value's keyframe (seconds from the element's start) on element `f` to v. */
 export const setStop = (f: Target, name: string, t: number, v: unknown) => change({ name, t, value: v }, name, v, f);
