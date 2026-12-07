@@ -3,7 +3,7 @@
 // cannot be scripted by the page, reach its service worker or be read for pixels, so this page talks to it in messages
 // (web/src/stage.ts holds the other end):
 //   page → { moga: 'files', seq, files: { <media/…>: Blob } }     ← { moga: 'filed', seq }: the media, as the preview's are handed
-//   page → { moga: 'capture', seq, n, scale, alpha }             ← { moga: 'captured', seq, bitmap } (moved)
+//   page → { moga: 'capture', seq, n, scale, alpha }             ← { moga: 'captured', seq, width, height, pixels } (moved)
 //   page → { moga: 'eval', seq, source, arg }                    ← { moga: 'evaluated', seq, value } (a function's source)
 //   ← { moga: 'fetch', seq, url }  → { moga: 'fetched', seq, blob }   what the stage would ask the tab's service worker
 //   ← { moga: 'error', message }                                  an error thrown in the stage
@@ -71,8 +71,11 @@ async function answer(d: Ask) {
     try {
       await w.renderFrameIndex(d.n);
       await w.mogaSettled();
-      const bitmap = await createImageBitmap(await w.mogaCapture(d.scale, d.alpha));
-      tell({ moga: 'captured', seq: d.seq, bitmap }, [bitmap]);
+      // its pixels, not a bitmap: a bitmap moved to the page (another process) cost 24 ms a 1080p frame, read back where
+      // it crossed; the pixels read here and moved cost a few
+      const pic = await w.mogaCapture(d.scale, d.alpha);
+      const { data, width, height } = pic.getContext('2d')!.getImageData(0, 0, pic.width, pic.height);
+      tell({ moga: 'captured', seq: d.seq, width, height, pixels: data.buffer }, [data.buffer]);
     } catch (err) {
       tell({ moga: 'captured', seq: d.seq, error: String(err) });
     }

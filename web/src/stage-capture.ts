@@ -10,7 +10,25 @@ import { textZoom, unzoomed } from '../../runtime/text-zoom.ts';
 type W = Window & { mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void> };
 const w = window as unknown as W;
 
-const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+// The animation frames the stage's code asked for and that have not run yet. A picture waits for frames only while
+// there are any: the stage is a frame of another origin that draws nothing anyone sees, which Chromium runs at 30
+// frames a second, so two frames waited for on every picture were two thirds of an export's time.
+const raf = window.requestAnimationFrame.bind(window);
+const pending = new Set<number>();
+window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+  const id = raf((t) => {
+    pending.delete(id);
+    cb(t);
+  });
+  pending.add(id);
+  return id;
+};
+const caf = window.cancelAnimationFrame.bind(window);
+window.cancelAnimationFrame = (id: number) => {
+  pending.delete(id);
+  caf(id);
+};
+const frame = () => new Promise<void>((r) => raf(() => r()));
 
 w.mogaSettled = async () => {
   await document.fonts.ready;
@@ -36,9 +54,10 @@ w.mogaSettled = async () => {
   );
   const videos = [...document.querySelectorAll<HTMLVideoElement>('#stage video')];
   await Promise.all(videos.map((v) => (v.seeking ? new Promise((r) => v.addEventListener('seeked', r, { once: true })) : null)));
-  // custom elements update on a microtask or the next frame
-  await frame();
-  await frame();
+  // custom elements update on a microtask or the next frame: a task lets every microtask run, then frames, while one
+  // is asked for (a frame's callback may ask for the next)
+  await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < 2 && pending.size; i++) await frame();
 };
 
 /** Each code element's page (another origin, which neither snapdom nor the browser paints into a picture of this

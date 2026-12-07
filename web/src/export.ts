@@ -98,13 +98,23 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
       mix && audioCodec ? new AudioSampleSource({ codec: audioCodec, bitrate: (e.audio ?? ENCODE_DEFAULTS[o.draft ? 'draft' : 'final'].audio) * 1000 }) : null;
     if (audio) output.addAudioTrack(audio);
     await output.start();
+    // the stage paints the next frame while this one goes to the encoder: the stage is a page of its own process and the
+    // picture crosses to this worker, so waiting for each before asking for the next left both idle half the time. One
+    // is asked for at a time, so the stage never paints two frames at once.
+    const ask = (n: number) => {
+      const p = page.capture(n, scale, o.alpha);
+      p.catch(() => {}); // awaited below; one asked for ahead and left when the export fails is no unhandled rejection
+      return p;
+    };
+    let coming: ReturnType<typeof ask> | null = ask(first);
     for (let k = 0; k < total; k++) {
       const n = first + k;
       if (o.signal?.aborted) {
         await output.cancel();
         throw new Error(say('web.export_cancelled'));
       }
-      const shot = await page.capture(n, scale, o.alpha);
+      const shot = await coming!;
+      coming = k + 1 < total ? ask(n + 1) : null;
       g.clearRect(0, 0, W, H);
       g.drawImage(shot, cut.x, cut.y, W, H, 0, 0, W, H);
       await video.add(k / fps, 1 / fps);

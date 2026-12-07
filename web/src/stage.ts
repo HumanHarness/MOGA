@@ -39,8 +39,10 @@ export class StagePage implements Stage {
     const w = payload.doc.meta?.width ?? 1920;
     const h = payload.doc.meta?.height ?? 1080;
     const frame = document.createElement('iframe');
-    // in the viewport, though nearly see-through and behind the page: WebKit (Safari, every iPhone browser) stops
-    // animation frames in an iframe placed off screen, so the stage, and the code layers in it, never settled there
+    // in the viewport and above the page, though nearly see-through, shrunk to a corner and never pressed: WebKit
+    // (Safari, every iPhone browser) stops animation frames in an iframe placed off screen, and Chromium all but stops
+    // them (one a second) in a frame of another origin that the page covers, as it covered this one behind it, so the
+    // stage, and the code layers in it, waited on every picture
     Object.assign(frame.style, {
       position: 'fixed',
       left: '0',
@@ -50,7 +52,7 @@ export class StagePage implements Stage {
       border: '0',
       pointerEvents: 'none',
       opacity: '0.01',
-      zIndex: '-1',
+      zIndex: '2147483647',
       transform: 'scale(0.05)',
       transformOrigin: '0 0',
     });
@@ -136,7 +138,8 @@ export class StagePage implements Stage {
 
   /** Paints frame n and pictures it at the page's size (with alpha: what is see-through stays so), as a bitmap. */
   async captureBitmap(n: number, scale = this.scale, alpha = false): Promise<ImageBitmap> {
-    return (await this.ask({ moga: 'capture', n, scale, alpha })).bitmap as ImageBitmap;
+    const r = await this.ask({ moga: 'capture', n, scale, alpha });
+    return createImageBitmap(new ImageData(new Uint8ClampedArray(r.pixels!), r.width!, r.height!));
   }
 
   /** Paints frame n and takes a picture of it at the page's size (with alpha: what is see-through stays so). */
@@ -223,7 +226,10 @@ type Reply = {
   message?: unknown;
   url?: unknown;
   value?: unknown;
-  bitmap?: ImageBitmap;
+  /** a picture: its size and RGBA pixels */
+  width?: number;
+  height?: number;
+  pixels?: ArrayBuffer;
 };
 
 /** The stage page's HTML, fetched once per page. */
