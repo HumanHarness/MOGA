@@ -81,6 +81,9 @@ export type LiveSyncOptions = {
   holds?: (rel: string) => boolean;
   /** This device, said on joining: the room sends it the asks to the chats whose home it is. */
   device?: Device;
+  /** What this device's hardware or browser looks like, hashed (ops/device.ts fingerprint): said on joining, so the room
+   * tells two machines sharing one sign-in apart (hub/room.ts seat). */
+  fp?: string;
   /** Runs an ask here, this device being its chat's home: resolves once the turn ended. */
   run?: (chat: string, input: Record<string, unknown>) => Promise<void>;
   /** Stops the turn running here in a chat, another copy having asked. */

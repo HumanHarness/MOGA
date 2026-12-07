@@ -54,9 +54,9 @@ async function signedIn(req: Request, env: Env): Promise<Who | null> {
     const s = await session(env, user, 'session', h);
     if (!s.ok) return null;
     const f = await fresh(env, user, { orgs: s.orgs ?? {}, staff: !!s.staff }, s.orgsAt ?? null);
-    return { id: user, admin: false, orgs: f.orgs, ...(f.staff ? { staff: true } : {}) };
+    return { id: user, admin: false, orgs: f.orgs, ...(f.staff ? { staff: true } : {}), session: h.slice(0, 32) };
   }
   // a session from before spaces kept them: read in D1 until its person signs in again
   const s = await env.DB.prepare(`SELECT user_id FROM sessions WHERE token_hash = ?`).bind(h).first<{ user_id: string }>();
-  return s ? { id: s.user_id, admin: false } : null;
+  return s ? { id: s.user_id, admin: false, session: h.slice(0, 32) } : null;
 }

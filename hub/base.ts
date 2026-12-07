@@ -133,7 +133,9 @@ export type Role = 'owner' | 'admin' | 'member';
 /** Who is asking: their id, whether they are MOGA itself, the organizations they belong to with their role in each,
  * and whether they are a person who runs the Hub (staff: org-moga-admin in WorkOS) (who.ts says who). A staff member
  * acting as MOGA is MOGA (id 'moga', admin) with `by` their own id, which the audit trail keeps (audit.ts). */
-export type Who = { id: string; admin: boolean; orgs?: Record<string, Role>; staff?: boolean; by?: string };
+/** session: the signed-in session the request came with (a hash of its token, cut short): one per sign-in, so one per
+ * device or browser; a live sync room counts devices by it (hub/room.ts seat). */
+export type Who = { id: string; admin: boolean; orgs?: Record<string, Role>; staff?: boolean; by?: string; session?: string };
 /** Whether `who` may run the Hub: MOGA itself, or a person with the org-moga-admin role in MOGA's WorkOS organization (workos.ts). */
 export const governs = (who: Who | null | undefined) => !!who && (who.admin || !!who.staff);
 

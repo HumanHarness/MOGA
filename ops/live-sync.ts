@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
-import { thisDevice } from './device.ts';
+import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { hubUrl, token } from './hub.ts';
 import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
@@ -239,6 +239,7 @@ function begin(dir: string, room: string): LiveSync {
     lock: (fn) => history.exclusiveAfter(dir, fn),
     holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
     device: thisDevice(),
+    fp: fingerprint(),
     run: (chat, input) => asks.run(dir, chat, input),
     stop: (chat) => asks.stop(dir, chat),
     onChat: (chat) => heard.forEach((f) => f(path.resolve(dir), `chats/${chat}.json`)),

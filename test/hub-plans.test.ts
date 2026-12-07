@@ -265,6 +265,84 @@ test('hellos that name no device are a device each: the second of them only view
   assert.deepEqual(said(one)[0], { t: 'read', limit: null }, 'the first edits');
   assert.deepEqual(said(two)[0], { t: 'read', limit: 1 }, 'the second, naming no device either, only views');
 });
+
+test('the plan counts sign-ins, not the device a copy says: another sign-in saying the same device only views', async () => {
+  const { Room } = await import('../hub/room.ts');
+  type Sock = {
+    att: Record<string, unknown>;
+    sent: string[];
+    send(t: string): void;
+    close(): void;
+    serializeAttachment(v: unknown): void;
+    deserializeAttachment(): unknown;
+  };
+  const sock = (att: Record<string, unknown>): Sock => ({
+    att,
+    sent: [],
+    send(t) {
+      this.sent.push(t);
+    },
+    close() {},
+    serializeAttachment(v) {
+      this.att = structuredClone(v) as Record<string, unknown>;
+    },
+    deserializeAttachment() {
+      return structuredClone(this.att);
+    },
+  });
+  const sockets: Sock[] = [];
+  const kept = new Map<string, unknown>();
+  const storage = {
+    get: async (k: string) => kept.get(k),
+    list: async () => new Map(),
+    put: async (o: Record<string, unknown>) => {
+      for (const [k, v] of Object.entries(o)) kept.set(k, v);
+    },
+    delete: async () => 0,
+  };
+  const room = new Room(
+    { acceptWebSocket() {}, getWebSockets: () => sockets, storage } as never,
+    { HUB_ADMIN_TOKEN: 'secret', DB: { prepare: () => ({ bind: () => ({ first: async () => ({ user_id: 'u1' }) }) }) } } as never,
+  );
+  const r = room as unknown as {
+    limit(): Promise<number | null>;
+    webSocketMessage(ws: unknown, d: string): Promise<unknown>;
+    webSocketClose(ws: unknown): Promise<unknown>;
+  };
+  r.limit = async () => 1;
+  // the Hub's admin token signs both in: the limit is the test's own
+  const said = (s: Sock) => s.sent.map((t) => JSON.parse(t) as { t: string; limit?: number | null; changes?: { file: string }[]; code?: string });
+  // two sign-ins (sessions from before spaces, read in D1), both saying they are the Mac
+  const mac = sock({ id: 'a', who: null, device: null });
+  const spoof = sock({ id: 'b', who: null, device: null });
+  const tab = sock({ id: 'c', who: null, device: null });
+  sockets.push(mac, spoof, tab);
+  const say = (s: Sock, token: string, device: string) =>
+    r.webSocketMessage(s, JSON.stringify({ t: 'hello', token, device: { id: device, name: device }, copy: `copy-${s.att.id}`, seq: 0, keys: true }));
+  await say(mac, 'tok-mac', 'mac');
+  await say(spoof, 'tok-other', 'mac');
+  assert.deepEqual(said(mac)[0], { t: 'read', limit: null }, 'the Mac edits');
+  assert.deepEqual(said(spoof)[0], { t: 'read', limit: 1 }, 'another sign-in saying it is the Mac only views');
+  // the Mac's own sign-in on another copy (its second window, a tab of the same browser) is the same device
+  await say(tab, 'tok-mac', 'tab');
+  assert.deepEqual(said(tab)[0], { t: 'read', limit: null }, 'the same sign-in edits as the same device');
+  // the Mac's sign-in, with its fingerprint, from another network: copied to another machine (or the Mac moved off
+  // its Wi-Fi). It edits there, and the copies on the old network only view: never both at once
+  const away = sock({ id: 'd', who: null, device: null, net: '203.0.113.9' });
+  sockets.push(away);
+  await say(away, 'tok-mac', 'mac');
+  assert.deepEqual(said(away)[0], { t: 'read', limit: null }, 'the newest edits');
+  assert.deepEqual(said(mac).at(-1), { t: 'read', limit: 1 }, 'the Mac on its old network only views');
+  // another machine with the sign-in copied but its own fingerprint: a device of its own, past the plan
+  const other = sock({ id: 'e', who: null, device: null, net: '203.0.113.9' });
+  sockets.push(other);
+  await r.webSocketMessage(
+    other,
+    JSON.stringify({ t: 'hello', token: 'tok-mac', fp: 'another-machine', device: { id: 'mac', name: 'mac' }, copy: 'copy-e', seq: 0, keys: true }),
+  );
+  assert.deepEqual(said(other)[0], { t: 'read', limit: 1 }, 'a copied sign-in on another machine only views');
+});
+
 test('an organization that may not edit makes every device a reader that says why; paid again, they edit by themselves', async () => {
   const { Room } = await import('../hub/room.ts');
   const { READ_ONLY_ORG } = await import('../core/sync-patch.ts');
