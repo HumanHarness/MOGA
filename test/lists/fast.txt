@@ -61,6 +61,7 @@ test/held.test.ts
 test/history-atomic.test.ts
 test/history-list.test.ts
 test/history.test.ts
+test/home-account.test.ts
 test/hub-admins.test.ts
 test/hub-billing.test.ts
 test/hub-counts.test.ts

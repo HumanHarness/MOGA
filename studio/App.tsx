@@ -83,7 +83,7 @@ import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
-import { goTo, openLinked, openShared } from './features/projects';
+import { goTo, openLinked, openShared, packProject } from './features/projects';
 import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './features/place';
 import { opensProject } from '../core/place-link.ts';
 import { reloaded } from './launch';
@@ -497,7 +497,7 @@ function App() {
               <Rail />
               <View class="flex-1 gap-(--panel-gap)">
                 {/* a project opened from a public link: whose it is, what it shows, and a copy of one's own (public-share.tsx) */}
-                <ViewBanner onRefresh={(t) => void openShared(t)} />
+                <ViewBanner onRefresh={(t) => void openShared(t)} onDownload={() => void packProject()} />
                 <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
                   {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
                   {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
