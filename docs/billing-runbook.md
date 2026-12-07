@@ -32,9 +32,9 @@ Each row is one of the cases below. Also look for `outcome = 'stale'` or events 
 
 1. Reply within one working day, and always within 72 hours.
 2. Find the payment in Waffo (Payments, by the person's email or the order id) and the person in the Hub (`moga hub-users`, then `moga hub-plan`). Check that the order's `user_id` in `billing_live_checkouts` is that person.
-3. Decide. By default, cancelling ends renewal and keeps the plan until the paid period ends, with no refund (what Studio's cancel dialog says). Refund when MOGA charged in error or the person could not use what they paid for. Any wider policy, such as a refund window after the first charge, is MOGA's to publish first; until then, ask the owner.
-4. To refund, open the payment in Waffo and choose **Refund + Cancel** (full or partial). Never "Refund only": the subscription would keep charging.
-5. Check the plan with `moga hub-plan user_…` a few minutes later. A `subscription.canceled` delivery ends the plan at once. If the plan still shows the paid tier with status `canceling`, it lasts until the period end; that is acceptable for a partial refund. For a full refund, note it on #668 (the Hub has no staff action to end a live subscription early yet).
+3. Decide. **MOGA's policy: no refunds, except in special cases.** Every person gets a free trial first, and cancelling ends renewal while keeping the plan until the paid period ends (what Studio's cancel dialog says). A special case is one where MOGA is at fault: a charge made in error (twice, or after a confirmed cancel), or the person could not use what they paid for because MOGA was broken. Anything else gets a polite no and how to cancel; if unsure, ask the owner.
+4. To refund, open the payment in Waffo and refund it (full or partial), then cancel the subscription on Waffo's Subscriptions page. A refund does not cancel the subscription; without the cancel it charges again.
+5. The plan does not end at once. Cancelling sends `subscription.canceling`, and the plan stays until the paid period ends; Waffo sends `subscription.canceled` around the period end ([Waffo webhooks](https://docs.waffo.ai/api-reference/webhooks.md)). A refund sends only `refund.succeeded`, which the Hub records as `unhandled`. So after a full refund the person keeps the plan until the period ends. The Hub has no staff action to end a live subscription early yet; note the case on #668 if that matters.
 6. Reply with the amount and that it takes 5–10 business days to arrive.
 
 Refunds cannot be undone. Waffo sets no time limit on them.
