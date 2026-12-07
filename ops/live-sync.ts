@@ -203,6 +203,13 @@ export function readOnlyWhy(dir: string): { why: string } | null {
   return r ? { why: r.why } : null;
 }
 
+/** Refuses any change to a project that may not change now (readOnlyWhy, or a view held in memory): the registry asks
+ * it before every changing operation, apart from who claimed what (agent/claims.ts). */
+export function mayWrite(p: { dir: string; config: { view?: ShareView } }) {
+  const why = viewOnly(p.config.view) ?? readOnlyWhy(p.dir)?.why;
+  if (why) throw new Error(why);
+}
+
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;
 
 /** The public link a project was opened from (cloud-share.ts shareOpen): it follows that link's room as a viewer. */
