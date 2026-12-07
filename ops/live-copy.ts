@@ -32,7 +32,7 @@ import {
   type Origin,
   type ToRoom,
 } from '../core/sync-patch.ts';
-import { LIVE_ROOTS, syncedBytes, syncedNow } from './sync-kinds.ts';
+import { keepView, LIVE_ROOTS, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { hashFile, type Cached } from './cloud.ts';
 import { flightOf, move, stateOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
@@ -685,10 +685,10 @@ export class LiveSync {
     return fs.existsSync(path.join(this.dir, rel));
   }
 
-  /** Makes the files at these paths on disk what `want` says (absent: removed), touching only those that differ, and
-   * records them as one commit when `record`, said to come from `from`. */
+  /** Makes these paths on disk what `want` says (absent: removed), touching only those that differ; one commit from `from` when `record`. */
   private writeLocal(files: Set<string>, want: Files, record: boolean, from?: Origin) {
     const have = this.read(files);
+    if (this.o.share) want = keepView(have, want); // a view stays one: the room's moga.json is the owner's
     const wrote: string[] = [];
     this.writing = true;
     try {

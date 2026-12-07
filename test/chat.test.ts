@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { tmpProject } from './helpers.ts';
+import { REPO, tmpProject } from './helpers.ts';
 
 const seen: any[] = [];
 let srv: http.Server;
@@ -83,6 +83,15 @@ test('every project has the guides: the agent is told them on every turn and rea
   const body = (Array.isArray(r) ? r[0] : r).detail.body as string;
   assert.ok(body.length > 4000 && !body.includes('more characters)'), 'a guide is read whole');
   assert.match(body, /import \* as THREE from 'three'/);
+});
+
+test('extract-taste is a guide, and {skill_dir} in a skill names its own folder so it runs the scripts beside it', () => {
+  const s = ctxRef.chats.skills().find((x: any) => x.name === 'extract-taste');
+  assert.equal(s.kind, 'guide');
+  const dir = path.join(REPO, 'skills', 'extract-taste');
+  assert.ok(s.body.includes(`node ${dir}/measure.mjs`) && !s.body.includes('{skill_dir}'));
+  assert.ok(fs.existsSync(path.join(dir, 'measure.mjs')) && fs.existsSync(path.join(dir, 'canvas', 'canvas.js')));
+  assert.match(s.body, /## 7\. Write into MOGA/);
 });
 
 test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA', async () => {

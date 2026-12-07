@@ -3,6 +3,8 @@
   "singleQuote": true,
   "ignorePatterns": [
     "examples/**/golden/**",
+    "skills/extract-taste/measure.mjs",
+    "skills/extract-taste/canvas/**",
     "examples/**/media/**",
     "examples/**/*.min.js",
     "packages/player/dist/**",
