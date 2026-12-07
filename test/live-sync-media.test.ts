@@ -14,7 +14,11 @@ import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
 import { LiveSync, type MediaMover, type Socket } from '../ops/live-sync.ts';
-import { fetchBytes, uploadFile } from '../ops/cloud.ts';
+import { hubMedia } from '../ops/live-sync.ts';
+import { uploadFile } from '../ops/cloud.ts';
+import { entryAt, idOf, setUpload } from '../ops/media-ids.ts';
+import { mediaStateOf } from '../ops/media-state.ts';
+import { thisDevice } from '../ops/device.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
@@ -82,10 +86,12 @@ function memoryRoom() {
   };
 }
 
-const media: MediaMover = {
-  upload: (abs, rel, f, progress) => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }).then(() => {}),
-  fetch: (rel, f) => fetchBytes(ROOM, rel, f),
-};
+/** Each copy's mover as the app builds it (ops/live-sync.ts): room in the space first (sync.md#media-quota), a
+ * refusal written on the file's entry so the other copies say where it is, then the chunks. */
+const mover = (s: () => LiveSync) =>
+  hubMedia(ROOM, async (rel, u) => {
+    if (setUpload(s().dir, rel, u)) s().noteWrite(path.join(s().dir, 'library', 'media.json'));
+  });
 function project(files: Record<string, string | Buffer>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-media-'));
   for (const [f, v] of Object.entries(files)) {
@@ -95,9 +101,9 @@ function project(files: Record<string, string | Buffer>) {
   return dir;
 }
 const connect = memoryRoom();
-const one = new LiveSync(project({ 'moga.json': '{"name":"P"}\n' }), ROOM, { token: () => 'x', connect, gather: 0, media }).start();
+const one: LiveSync = new LiveSync(project({ 'moga.json': '{"name":"P"}\n' }), ROOM, { token: () => 'x', connect, gather: 0, media: mover(() => one) }).start();
 await until(() => one.status().state === 'live', 'the first copy starts the room');
-const two = new LiveSync(project({}), ROOM, { token: () => 'x', connect, gather: 0, media }).start();
+const two: LiveSync = new LiveSync(project({}), ROOM, { token: () => 'x', connect, gather: 0, media: mover(() => two) }).start();
 await until(() => two.status().state === 'live', 'the second joins');
 after(() => {
   one.stop();
@@ -154,11 +160,72 @@ test('a full space stops the upload, says so, and sends nothing the other copy c
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(has(two, 'media/big.mp4'), false);
   await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  fs.rmSync(path.join(one.dir, 'media/big.mp4'));
+  one.noteWrite(path.join(one.dir, 'media/big.mp4'));
+});
+
+test('a file bigger than the room left is refused before its first chunk, and the space stays within its quota', async () => {
+  const used = await usage(env, 'user_ana');
+  await env.DB.prepare(`UPDATE users SET quota = ? WHERE id = 'user_ana'`)
+    .bind(used + 100_000)
+    .run();
+  const big = crypto.randomBytes(250_000);
+  const hash = 'sha256-' + crypto.createHash('sha256').update(big).digest('hex');
+  fs.mkdirSync(path.join(one.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(one.dir, 'media/too-big.mp4'), big);
+  idOf(one.dir, 'media/too-big.mp4'); // the Studio gives an imported file its entry
+  one.noteWrite(path.join(one.dir, 'library', 'media.json'));
+  one.noteWrite(path.join(one.dir, 'media/too-big.mp4'));
+  await until(() => one.status().full === 'media/too-big.mp4', 'says the space is full');
+  // the refusal rides on the file's entry: the other copy knows the file is only on that device, and why
+  await until(() => entryAt(two.dir, 'media/too-big.mp4')?.upload?.state === 'over-quota', 'the other copy hears the refusal');
+  const said = entryAt(two.dir, 'media/too-big.mp4')!.upload!;
+  assert.equal(said.device, thisDevice().name);
+  assert.ok((said.need ?? 0) > 0, 'with how much more room it needs');
+  assert.equal(mediaStateOf(two.dir, 'media/too-big.mp4').phase, 'elsewhere');
+  const row = await env.DB.prepare(`SELECT size FROM chunks WHERE hash = ?`).bind(hash).first<{ size: number }>();
+  assert.ok(!row?.size, 'not one chunk of it was sent');
+  assert.equal(await usage(env, 'user_ana'), used, `nothing taken: ${used} then ${await usage(env, 'user_ana')}`);
+  assert.equal(has(two, 'media/too-big.mp4'), false);
+  // room comes: the copy reserves again (its 30 s retry, brought forward here), the entry stops saying so, and the
+  // file goes up whole
+  await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  one.noteWrite(path.join(one.dir, 'media/too-big.mp4'));
+  await until(() => has(two, 'media/too-big.mp4'), 'the file arrives once there is room');
+  await until(() => entryAt(two.dir, 'media/too-big.mp4')?.upload === undefined, 'and its entry no longer says it is only on one device');
+  fs.rmSync(path.join(one.dir, 'media/too-big.mp4'));
+  one.noteWrite(path.join(one.dir, 'media/too-big.mp4'));
+});
+
+test("a reservation holds its chunks before they come (the sweep leaves them, chunks/missing still lists them); the room's link lets it go", async () => {
+  const bytes = crypto.randomBytes(20_000);
+  const sha = 'sha256-' + crypto.createHash('sha256').update(bytes).digest('hex');
+  const auth = { authorization: 'Bearer mh_ana', 'content-type': 'application/json' };
+  const r = await fetch(`${url}/v1/projects/${ROOM}/reserve`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ sha256: sha, size: bytes.length, chunks: [sha] }),
+  });
+  assert.equal(r.status, 200, await r.text());
+  assert.deepEqual(
+    { ...(await env.DB.prepare(`SELECT size, spaces FROM chunks WHERE hash = ?`).bind(sha).first()) },
+    { size: 0, spaces: 1 },
+    'held before it came',
+  );
+  const lacks = (await (await fetch(`${url}/v1/chunks/missing`, { method: 'POST', headers: auth, body: JSON.stringify({ hashes: [sha] }) })).json()) as {
+    missing: string[];
+  };
+  assert.deepEqual(lacks.missing, [sha]);
+  write(one, 'media/reserved.mp4', bytes);
+  await until(() => has(two, 'media/reserved.mp4'), 'the other copy gets it');
+  assert.deepEqual({ ...(await env.DB.prepare(`SELECT size, spaces FROM chunks WHERE hash = ?`).bind(sha).first()) }, { size: bytes.length, spaces: 1 });
+  assert.deepEqual(await exportScopes(env, 'user_ana', [`u:${ROOM}:${sha}`]), {}, 'the reservation is let go once the room links the file');
 });
 
 test("an edit does not wait on a large file's upload: the other copy has the edit, shows the file coming from that device, then gets it", async () => {
   let open!: () => void;
   const gate = new Promise<void>((r) => (open = r));
+  const media = mover(() => mac);
   const slow: MediaMover = {
     ...media,
     upload: async (abs, rel, f, progress) => {
@@ -167,7 +234,7 @@ test("an edit does not wait on a large file's upload: the other copy has the edi
       await media.upload(abs, rel, f, progress);
     },
   };
-  const mac = new LiveSync(project({}), ROOM, { token: () => 'x', connect, gather: 0, media: slow, device: { id: 'mac', name: 'MacBook' } }).start();
+  const mac: LiveSync = new LiveSync(project({}), ROOM, { token: () => 'x', connect, gather: 0, media: slow, device: { id: 'mac', name: 'MacBook' } }).start();
   await until(() => mac.status().state === 'live' && has(mac, 'moga.json'), 'a third copy joins');
   const film = crypto.randomBytes(200_000);
   fs.mkdirSync(path.join(mac.dir, 'compositions'), { recursive: true });
@@ -191,11 +258,11 @@ test('a lazy copy (the web version) leaves media in the cloud, never takes them 
   write(one, 'media/late.mp4', late);
   await until(() => has(two, 'media/late.mp4'), 'a file every copy has');
   const commits: unknown[] = [];
-  const tab = new LiveSync(project({}), ROOM, {
+  const tab: LiveSync = new LiveSync(project({}), ROOM, {
     token: () => 'x',
     connect,
     gather: 0,
-    media: { ...media, lazy: true },
+    media: { ...mover(() => tab), lazy: true },
     commit: (f) => commits.push(f),
   }).start();
   await until(() => tab.status().state === 'live' && has(tab, 'moga.json'), 'the tab joins');

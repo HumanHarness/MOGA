@@ -28,7 +28,7 @@ import {
   zipPackage,
   type ProjectManifest,
 } from './package-format.ts';
-import type { Project } from './project.ts';
+import { downloadRefused, type Project } from './project.ts';
 import { tagged } from './organize.ts';
 import { normaliseTags, packageTags } from './tags.ts';
 import { openFiles, type ProjectEntry } from './projects.ts';
@@ -135,6 +135,8 @@ export const defaultName = (p: Project) =>
 
 /** Packs the whole project into one package (its bytes, manifest and what it left out), checked as opening checks it. */
 export function packProjectPackage(p: Project, o: ProjectPackOptions): { bytes: Uint8Array; manifest: ProjectManifest; skipped: Skipped[] } {
+  const refused = downloadRefused(p.config.view);
+  if (refused) throw new Error(refused);
   const name = o.name ?? defaultName(p);
   if (!NAME.test(name))
     throw new Error(`invalid package name "${name}": give name (lowercase letters, digits and -, with an optional @scope/), e.g. launch-film`);

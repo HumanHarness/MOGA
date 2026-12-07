@@ -529,6 +529,8 @@ test('activation, duplicates, distinct renewals, stale updates, canceling vs can
 
   // 10. Re-subscribing with new order activates Studio; delayed cancel on another older order cannot revoke it
   const chk2 = await alice('/v1/billing/test/checkout', { body: { plan: 'studio', interval: 'yearly' } });
+  // a second checkout opened before the first is paid (once one renews, another is refused: change its plan instead)
+  const chk3 = await alice('/v1/billing/test/checkout', { body: { plan: 'plus', interval: 'monthly' } });
   assert.equal(
     (
       await sendSub('subscription.activated', {
@@ -546,7 +548,7 @@ test('activation, duplicates, distinct renewals, stale updates, canceling vs can
   );
   assert.deepEqual([(await planOf(env, 'user_life1')).plan, await devicesOf(env, 'user_life1')], ['studio', 10]);
 
-  const chk3 = await alice('/v1/billing/test/checkout', { body: { plan: 'plus', interval: 'monthly' } });
+  assert.equal((await alice('/v1/billing/test/checkout', { body: { plan: 'plus', interval: 'monthly' } })).status, 409);
   const lateCancel = await sendSub('subscription.canceled', {
     orderId: 'ORD_life_old',
     orderStatus: 'canceled',

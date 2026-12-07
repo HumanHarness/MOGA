@@ -1,5 +1,5 @@
 // Public links, light and dark: the library's 工程 menu with 公开分享…, the owner's dialog (what the link shows, ticked),
-// and a project opened from a link (the view bar, and what a copy brings). Against a running
+// and a project opened from a link (the view bar, its download when allowed, and what a copy brings). Against a running
 // `moga serve --project <a project saved to the cloud and shared>` whose MOGA_HUB_URL is
 // `node scripts/hub-local.ts --sign-in-as Ana`, signed in; or against one serving the project
 // share_open made (not signed in), the view's pictures.
@@ -26,6 +26,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     if (app.shows('id:share-view-banner')) {
       await app.wait(1500);
       await app.screenshot(out(`public-view-${colorScheme}`));
+      if (app.shows('id:share-view-download')) {
+        await app.press('id:share-view-download');
+        await app.wait(1500);
+        await app.screenshot(out(`public-download-${colorScheme}`));
+      }
       await app.press('id:share-view-copy');
       await app.waitFor('id:share-copy-dialog', { timeout: 5000 });
       await app.wait(500);

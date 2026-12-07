@@ -61,9 +61,11 @@ test/held.test.ts
 test/history-atomic.test.ts
 test/history-list.test.ts
 test/history.test.ts
+test/home-account.test.ts
 test/hub-admins.test.ts
 test/hub-billing.test.ts
 test/hub-counts.test.ts
+test/hub-org-billing.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-review.test.ts
@@ -98,6 +100,7 @@ test/m3e-shape.test.ts
 test/market-preview.test.ts
 test/mcp.test.ts
 test/media-later.test.ts
+test/media-machine.test.ts
 test/media-packages.test.ts
 test/media-state.test.ts
 test/migrate.test.ts
@@ -109,6 +112,7 @@ test/notes.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
 test/orchestrate.test.ts
+test/org-life.test.ts
 test/packages.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts

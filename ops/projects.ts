@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { writeFileAtomic } from './write-atomic.ts';
-import type { ShareView } from './project.ts';
+import { downloadRefused, type ShareView } from './project.ts';
 
 export type ProjectEntry = {
   id: string;
@@ -44,11 +44,33 @@ const metaIn = (dir: string): { name: string; from?: ProjectEntry['from'] } => {
  * project package it was opened from, and the public link it is a view of (view, cloud-share.ts shareOpen). */
 export function cameFrom(dir: string, later: number): { later?: number; from?: ProjectEntry['from']; view?: ShareView } {
   const { from } = metaIn(dir);
-  let view: ShareView | undefined;
-  try {
-    view = (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { view?: ShareView }).view;
-  } catch {}
+  const view = viewIn(dir);
   return { ...(later ? { later } : {}), ...(from ? { from } : {}), ...(view ? { view } : {}) };
+}
+
+/** The public link a project is a view of, if it is one (cloud-share.ts shareOpen). */
+export function viewIn(dir: string): ShareView | undefined {
+  try {
+    return (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { view?: ShareView }).view;
+  } catch {
+    return undefined;
+  }
+}
+
+/** moga.json as a downloaded copy of a viewed link has it: one's own project now, saying where it came from, as a copy
+ * into one's cloud says (cloud-share.ts copyShared). */
+function ownCopyConfig(json: string): string {
+  const c = JSON.parse(json) as { view?: ShareView; from?: unknown };
+  if (!c.view) return json;
+  const { view, ...rest } = c;
+  const from = { hub: view.hub, share: view.token, project: view.project, title: view.name, copied: new Date().toISOString() };
+  return JSON.stringify({ ...rest, from }, null, 2);
+}
+
+/** Throws when the project may not leave MOGA whole: a view of a public link whose owner did not allow downloads. */
+export function checkDownload(dir: string): void {
+  const refused = downloadRefused(viewIn(dir));
+  if (refused) throw new Error(refused);
 }
 
 // Indexed folders: folders a person keeps projects in (a synced drive, a shared disk). Every project found in one is
@@ -94,6 +116,7 @@ export function listProjects(): ProjectEntry[] {
 
 /** Copies a project's folder (all but out/, which is made again) to <to>/<its name>, where another computer finds it. */
 export function exportProject(dir: string, to?: string): ProjectEntry {
+  checkDownload(dir);
   const into = to ?? indexedFolders()[0];
   if (!into) throw new Error('say where to (to), or add a folder to index in Settings first');
   const name = metaIn(dir).name.replace(/[\\/:*?"<>|]/g, '-');
@@ -101,6 +124,7 @@ export function exportProject(dir: string, to?: string): ProjectEntry {
   if (path.resolve(dest) === path.resolve(dir)) throw new Error(`the project is in ${into} already`);
   if (fs.existsSync(dest)) throw new Error(`${dest} exists already`);
   fs.cpSync(dir, dest, { recursive: true, filter: (s) => path.relative(dir, s).split(path.sep)[0] !== 'out' });
+  if (viewIn(dest)) fs.writeFileSync(path.join(dest, 'moga.json'), ownCopyConfig(fs.readFileSync(path.join(dest, 'moga.json'), 'utf8')));
   return { id: idOf(dest), dir: dest, name: metaIn(dest).name, openedAt: '', found: path.resolve(into) };
 }
 
@@ -203,6 +227,7 @@ export function deleteProject(id: string, trash: boolean, toTrash: (dir: string)
 /** A project as one file: its folder zipped, all but out/ (renders and caches are made again where it is opened). The
  * same file opens on the desktop and on trymoga.app (openPack), so a project moves between them either way. */
 export function packProject(dir: string): Uint8Array {
+  checkDownload(dir);
   const files: Record<string, Uint8Array> = {};
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -214,6 +239,7 @@ export function packProject(dir: string): Uint8Array {
     }
   };
   walk(dir);
+  if (files['moga.json']) files['moga.json'] = new TextEncoder().encode(ownCopyConfig(new TextDecoder().decode(files['moga.json'])));
   // pictures, video and sound are compressed already
   return zipSync(files, { level: 6, mtime: new Date(1980, 0, 2) });
 }

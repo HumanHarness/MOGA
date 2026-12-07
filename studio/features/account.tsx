@@ -21,17 +21,23 @@ import { ask as cachedAsk } from '../query';
 import { mode, tell, tellError } from '../store';
 import { OrgsSection } from './orgs';
 import { PlanSection, type HubPlan } from './plan';
+import { avatarInitials, safeDisplayName } from './home-account';
 
 export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan };
 type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
 
 /** Who is signed in (null: nobody; undefined: not asked yet). */
 export const account = signal<HubUser | null | undefined>(undefined);
+let loadingAccount: Promise<HubUser | null> | null = null;
 export const loadAccount = () =>
-  op<{ user: HubUser | null }>('hub_me').then(
-    (r) => (account.set(r.user), r.user),
-    () => account.set(null),
-  );
+  (loadingAccount ??= op<{ user: HubUser | null }>('hub_me')
+    .then(
+      (r) => (account.set(r.user), r.user),
+      () => (account.set(null), null),
+    )
+    .finally(() => {
+      loadingAccount = null;
+    }));
 
 const signInOpen = signal(false);
 const code = signal<SignIn | null>(null);
@@ -64,7 +70,7 @@ async function beginSignIn() {
       if (r.user) {
         account.set(r.user);
         signInOpen.set(false);
-        tell(tr('account.signed_in', { name: r.user.name }));
+        tell(tr('account.signed_in', { name: safeDisplayName(r.user) ?? tr('launcher.account') }));
         const next = then;
         then = null;
         next?.();
@@ -97,18 +103,22 @@ export function Labeled(props: { label: string; children: JSX.Element }) {
   );
 }
 
-/** A person's picture, or the first letter of their name in a circle. */
-export function Avatar(props: { user?: { name: string; avatar?: string } | null; size?: number }) {
-  const size = props.size ?? 24;
-  const u = props.user;
+/** A person's picture, or their initials in a circle (or a user icon when no safe name is available). */
+export function Avatar(props: { user?: { name?: string | null; email?: string | null; avatar?: string | null } | null; size?: number }) {
+  const size = () => props.size ?? 24;
+  const initials = () => {
+    const raw = props.user?.name?.trim() ?? '';
+    if (raw === '?') return '?';
+    return avatarInitials(props.user);
+  };
   return (
-    <View class="items-center justify-center overflow-hidden rounded-(--radius-full) bg-primary-container" style={{ width: size, height: size }}>
-      {u?.avatar ? (
-        <Image src={u.avatar} class="h-full w-full object-cover" />
+    <View class="items-center justify-center overflow-hidden rounded-(--radius-full) bg-primary-container" style={{ width: size(), height: size() }}>
+      {props.user?.avatar ? (
+        <Image src={props.user.avatar} class="h-full w-full object-cover" />
+      ) : initials() ? (
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-primary-container">{initials()}</Text>
       ) : (
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-primary-container">
-          {(u?.name ?? '?').slice(0, 1).toUpperCase()}
-        </Text>
+        <Icon name="user" size={Math.max(12, Math.round(size() * 0.5))} tone="on-primary-container" />
       )}
     </View>
   );
