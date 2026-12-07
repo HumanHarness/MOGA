@@ -15,6 +15,7 @@ test/camera-view.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat.test.ts
+test/cloud-cover.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts

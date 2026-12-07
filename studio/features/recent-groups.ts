@@ -37,7 +37,7 @@ export function filterProjects<P extends Opened>(list: P[], query: string): P[] 
 }
 
 /** A cloud project as cloud_projects lists it: dir when it is on this computer. */
-export type CloudOwn = { id: string; name: string; dir?: string; updated: string; latestSize: number; space?: string };
+export type CloudOwn = { id: string; name: string; dir?: string; updated: string; latestSize: number; space?: string; cover?: string };
 /** A row of the list: a project on this computer, its cloud project's id in cloud when it has one; or a cloud project
  * not on this computer (remote: its row opens it from the cloud), its dir empty. */
 export type Row<P> = (P & { cloud?: string; remote?: undefined }) | (Opened & { id: string; cloud: string; remote: CloudOwn });
