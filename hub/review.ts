@@ -26,7 +26,7 @@ import { may, spaceOf, whoIs } from './who.ts';
 import { actorOf, audit } from './audit.ts';
 import { itemOut } from './items.ts';
 import { card } from './listing.ts';
-import { mb, quotaOf } from './projects.ts';
+import { mb, quotaOf } from './plans.ts';
 import { chunkSizes, link, spaceUsed, syncPackages } from './space.ts';
 import { refreshLatest } from './versions.ts';
 import { NAME } from '../ops/package-format.ts';
