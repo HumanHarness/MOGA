@@ -465,11 +465,15 @@ async function token(env: Env, req: Request): Promise<Response> {
     return fail(401, b.error === 'expired_token' ? 'the code expired; sign in again' : (b.error_description ?? 'signing in did not finish'));
   const w = b.user;
   const t = now();
-  const had = await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(w.id).first();
+  const had = await env.DB.prepare(`SELECT id, avatar FROM users WHERE id = ?`).bind(w.id).first();
   if (!had)
     await env.DB.prepare(`INSERT INTO users (id, name, avatar, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
       .bind(w.id, [w.first_name, w.last_name].filter(Boolean).join(' ') || (w.email ?? '').split('@')[0], w.profile_picture_url ?? null, w.email ?? null, t, t)
       .run();
+  // the picture from Google or GitHub is a link WorkOS hands out again at each sign-in, and an old one stops answering
+  // (404): it is taken again each time, unless the person chose a picture of their own (kept under avatars/)
+  else if (w.profile_picture_url && !String(had.avatar ?? '').startsWith('avatars/') && had.avatar !== w.profile_picture_url)
+    await env.DB.prepare(`UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?`).bind(w.profile_picture_url, t, w.id).run();
   const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
   // the token names its person, whose own space keeps the session (space.ts): checking it later reads no D1
   const token = `mh_${w.id}.${secret}`;

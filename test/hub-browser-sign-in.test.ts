@@ -12,7 +12,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
-const workos = await fakeWorkos({ id: 'user_bo', email: 'bo@example.com', first_name: 'Bo' });
+const bo: { id: string; email: string; first_name: string; profile_picture_url?: string } = { id: 'user_bo', email: 'bo@example.com', first_name: 'Bo' };
+const workos = await fakeWorkos(bo);
 after(() => workos.server.close());
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 delete process.env.MOGA_HUB_TOKEN;
@@ -45,4 +46,27 @@ test('a browser signs itself in: the sign-in page with a PKCE challenge, then it
   await assert.rejects(run('hub_sign_in_check', { code, code_verifier: s.code_verifier }), /not valid/, 'a code is good once');
   await assert.rejects(run('hub_sign_in_check', {}), /device_code is missing/);
   assert.equal((await fetch(`${base}/v1/auth/authorize?redirect_uri=https://x.example/`)).status, 400, 'a challenge is needed');
+});
+
+/** Signs in again through the browser's way, as whoever the stand-in for WorkOS is now. */
+async function signIn() {
+  const s = await run('hub_sign_in', { redirect_uri: 'https://app.trymoga.app/' });
+  const to = (await fetch(s.url, { redirect: 'manual' })).headers.get('location')!;
+  const code = new URL((await fetch(to, { redirect: 'manual' })).headers.get('location')!).searchParams.get('code')!;
+  return (await run('hub_sign_in_check', { code, code_verifier: s.code_verifier })).user;
+}
+
+test("the picture from Google or GitHub is taken again at each sign-in (an old link stops answering), not one's own", async () => {
+  bo.profile_picture_url = 'https://workoscdn.example/images/v1/old';
+  await signIn();
+  bo.profile_picture_url = 'https://workoscdn.example/images/v1/new';
+  assert.equal((await signIn()).avatar, 'https://workoscdn.example/images/v1/new');
+  // a name of their own stays too
+  await run('hub_profile', { name: 'Bo B.' });
+  assert.equal((await signIn()).name, 'Bo B.');
+  // a picture of their own stays through the next sign-in
+  fs.writeFileSync(path.join(ctx.project.dir, 'me.png'), Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
+  await run('hub_profile', { avatar: 'me.png' });
+  bo.profile_picture_url = 'https://workoscdn.example/images/v1/newer';
+  assert.match((await signIn()).avatar, /\/v1\/avatars\/user_bo\?v=/);
 });
