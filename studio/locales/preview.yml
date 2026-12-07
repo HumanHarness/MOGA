@@ -1791,3 +1791,13 @@ preview.bake_play_stop:
   de: 'Backen stoppen'
   fr: 'Arrêter le précalcul'
   pt: 'Parar pré-renderização'
+preview.bake_count:
+  en: '%{done} / %{total} s'
+  zh: '%{done} / %{total} 秒'
+  zh-Hant: '%{done} / %{total} 秒'
+  ja: '%{done} / %{total} 秒'
+  ko: '%{done} / %{total}초'
+  es: '%{done} / %{total} s'
+  de: '%{done} / %{total} s'
+  fr: '%{done} / %{total} s'
+  pt: '%{done} / %{total} s'

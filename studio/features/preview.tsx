@@ -26,7 +26,7 @@ import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, pick
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
-import { BakePlayButton } from './bake-play';
+import { BakeCount, BakePlayButton } from './bake-play';
 import { PreviewQuality } from './preview-quality-menu';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
@@ -601,6 +601,8 @@ const FRAME_RIGHT = 16;
 /** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. Where
  * the preview bakes, bake, then play sits between them (40 px and a gap). */
 const ROW_WORDS = WEB ? 480 : 532;
+/** The room the right group must have free at its left for how far a bake, then play is (BakeCount, "55 / 55 秒"). */
+const COUNT_ROOM = 88;
 
 /** An action's name with its keys as this platform writes them, for a tooltip; the name alone when it has none. */
 const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
@@ -608,6 +610,8 @@ const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with
 export function PreviewPane() {
   const jump = signal('');
   const rowWidth = signal(0);
+  /** The right group's free room at its left (its controls sit at its right end). */
+  const restRoom = signal(0);
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
   const size = computed(() => {
@@ -744,14 +748,22 @@ export function PreviewPane() {
                         />
                       </View>
                     </View>
-                    <View class="min-w-0 shrink grow flex-row flex-wrap items-center justify-end gap-(--space-3)" testID="tool-row-rest">
-                      {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
-                      <SnapToggle />
-                      {/* the curve area under the track opened and shut (curve-area.tsx) */}
-                      <CurveToggle />
-                      <Clock jump={jump()} onJump={jump.set} />
-                      {/* how loud it is heard here (never what is exported), and looping */}
-                      <PlayOptions />
+                    <View class="min-w-0 shrink grow flex-row items-center justify-end" testID="tool-row-rest">
+                      {/* how many seconds bake, then play has baked, over the room left of the group, if there is enough
+                      (bake-play.tsx): laid over it, so showing it moves nothing */}
+                      <BakeCount room={restRoom() >= COUNT_ROOM} />
+                      <View
+                        class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)"
+                        onLayout={(e) => restRoom.set(e.bounds.origin.x)}
+                      >
+                        {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
+                        <SnapToggle />
+                        {/* the curve area under the track opened and shut (curve-area.tsx) */}
+                        <CurveToggle />
+                        <Clock jump={jump()} onJump={jump.set} />
+                        {/* how loud it is heard here (never what is exported), and looping */}
+                        <PlayOptions />
+                      </View>
                     </View>
                   </View>
                 </View>
