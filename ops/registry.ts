@@ -69,13 +69,12 @@ import {
   writeComponent,
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
-import { previewDoc, previewHint } from './component-build.ts';
 import { listSites } from './sites.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
-import { COMPONENT_ERRORS, layerMoves, lintDoc, RULES, schemaReview } from '../core/lint.ts';
+import { layerMoves, RULES, schemaReview } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
@@ -106,6 +105,7 @@ import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { nearIn, withPlace } from './registry/place.ts';
+import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -784,57 +784,7 @@ export const OPERATIONS: Operation[] = [
       return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), usedBy: used, ...schemaReview(i.tag, ctx.project.components()[i.tag]) };
     },
   },
-  {
-    name: 'preview_component',
-    fr: 'FR4',
-    description:
-      'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), in a 1920×1080 frame, with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]). Unset, they come from its schema\'s "x-moga-preview" { w, h, x?, y?, attrs, anim, dur } (how the Hub\'s live preview and its packed cover show it: write one before publishing), else it covers the whole frame and every animatable number of a project component runs from its minimum to its maximum (else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
-    input: {
-      type: 'object',
-      required: ['tag'],
-      properties: {
-        tag: { type: 'string' },
-        attrs: { type: 'object', description: 'Props, as an element sets them' },
-        anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as an element's anim[]" },
-        dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, description: 'Seconds (default: its x-moga-preview dur, else 2)' },
-        frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
-        w: { type: 'number', minimum: 16, maximum: 1920, description: 'Its box (default: its x-moga-preview w, else the whole frame)' },
-        h: { type: 'number', minimum: 16, maximum: 1080, description: 'Its box (default: its x-moga-preview h, else the whole frame)' },
-        theme: { enum: ['light', 'dark', 'both'], default: 'both' },
-      },
-    },
-    positional: ['tag'],
-    image: true,
-    run: async (ctx, i) => {
-      const schema = ctx.project.components()[i.tag];
-      if (!schema) {
-        const broken = readProjectComponents(ctx.project.dir).problems.find((p) => p.tag === i.tag);
-        throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
-      }
-      const dur = i.dur ?? previewHint(schema).dur ?? 2;
-      const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
-      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => COMPONENT_ERRORS.has(x.rule));
-      if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
-      const n = i.frames ?? 6;
-      const frames = Array.from({ length: n }, (_, k) => Math.round(((dur * 30 - 1) * k) / Math.max(1, n - 1)));
-      const themes = i.theme === 'light' || i.theme === 'dark' ? [i.theme] : (['light', 'dark'] as const);
-      const out = path.join(ctx.outDir, 'components', i.tag);
-      const sheets: Record<string, string> = {};
-      const errors = new Set<string>();
-      let stills: { frame: number; t: number; file: string; theme: string }[] = [];
-      for (const theme of themes) {
-        const r = await ctx.renderer.docStills(ctx.project.withStageComponents(doc), frames, { theme, outDir: path.join(out, theme) });
-        r.errors.forEach((e) => errors.add(e));
-        stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
-        // one frame is its own sheet
-        sheets[theme] = rel(
-          ctx,
-          r.files.length > 1 ? await contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file,
-        );
-      }
-      return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
-    },
-  },
+  PREVIEW_COMPONENT,
   // ------------------------------------------------------------------ write
   ...PACKAGE_OPERATIONS,
   {

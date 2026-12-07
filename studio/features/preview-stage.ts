@@ -37,7 +37,8 @@ import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
-export type Near = { element: string; scene: string; box: Region; gap: number };
+/** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
+export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number] };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({

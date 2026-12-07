@@ -159,7 +159,11 @@ export function SelectionToolbar() {
                   return (
                     <>
                       {i ? (
-                        <Text class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" style={LABEL}>
+                        <Text
+                          class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
+                          style={LABEL}
+                          testID={`toolbar-path-gap-${i}`}
+                        >
                           ›
                         </Text>
                       ) : null}
@@ -184,8 +188,8 @@ export function SelectionToolbar() {
                   );
                 })}
               </View>
-              {/* what is picked, and what sits next to it on the frame: a chip moves between the two rows (批注's subject
-              is one whole: none) */}
+              {/* what is picked, and what sits next to it on the frame: one row of cards (批注's subject is one whole:
+              none) */}
               <If when={!subject()}>
                 <PickRows />
               </If>

@@ -314,16 +314,25 @@ function drawnBox(l: HTMLElement, k: number): Box | null {
 }
 /** Whether a layer is left out of what is drawn (a layer's tab draws only its element; the eye hides one): picking
  * never finds it, whatever the frame's own styles say just now. */
+/** What a card names an element by besides its name (the selection toolbar's): the words a text draws, and the size
+ * of the picture an image shows. */
+function aboutOf(l: HTMLElement): { text?: string; size?: [number, number] } {
+  const img = l.querySelector('img');
+  if (img?.naturalWidth) return { size: [img.naturalWidth, img.naturalHeight] };
+  if (l.querySelector('video, canvas, svg image')) return {};
+  const text = (l.textContent ?? '').replace(/\s+/g, ' ').trim();
+  return text ? { text: text.slice(0, 80) } : {};
+}
 /** Every element drawn on the frame shown (in a nested composition that shows), with its box and where it is. */
 function drawnNow() {
   const k = innerWidth / window.MOGA.compiled.meta.width;
-  const drawn: { element: string; scene: string; box: Box }[] = [];
+  const drawn: { element: string; scene: string; box: Box; text?: string; size?: [number, number] }[] = [];
   for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer;
     if (!name || soloedOut(name) || !visible(l) || drawn.some((d) => d.element === name)) continue;
     if (l.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
     const box = drawnBox(l, k);
-    if (box) drawn.push({ element: name, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
+    if (box) drawn.push({ element: name, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box, ...aboutOf(l) });
   }
   return drawn;
 }
@@ -570,7 +579,13 @@ async function handle(m: Msg) {
     const meta = window.MOGA.compiled.meta;
     const drawn = drawnNow();
     const near = nearest(drawn, m.layers ?? [], { w: meta.width, h: meta.height }, m.max);
-    reply({ type: 'near', near: near.map((n) => ({ ...n, scene: drawn.find((d) => d.element === n.element)!.scene })) });
+    reply({
+      type: 'near',
+      near: near.map((n) => {
+        const { scene, text, size } = drawn.find((d) => d.element === n.element)!;
+        return { ...n, scene, ...(text ? { text } : {}), ...(size ? { size } : {}) };
+      }),
+    });
   } else if (m.type === 'drawn') {
     // every element and nested composition drawn on the frame shown, with its box: the Studio's element list outlines
     // the one under the pointer

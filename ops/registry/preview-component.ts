@@ -1,0 +1,73 @@
+// preview_component: a component drawn on its own, frames over a stretch in light and dark, as a contact sheet; with
+// trim, each frame cut to what it draws (the library's card of a project component). Part of the operation registry
+// (DP6): ops/registry.ts lists it in OPERATIONS.
+import path from 'node:path';
+import { COMPONENT_ERRORS, lintDoc } from '../../core/lint.ts';
+import { previewDoc, previewHint } from '../component-build.ts';
+import { readProjectComponents } from '../components.ts';
+import { trimStills } from '../ink.ts';
+import type { Operation } from '../operation.ts';
+import { MG } from '../project.ts';
+import { contactSheet } from '../render.ts';
+import { rel } from './inputs.ts';
+
+export const PREVIEW_COMPONENT: Operation = {
+  name: 'preview_component',
+  fr: 'FR4',
+  description:
+    'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), in a 1920×1080 frame, with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]). Unset, they come from its schema\'s "x-moga-preview" { w, h, x?, y?, attrs, anim, dur } (how the Hub\'s live preview and its packed cover show it: write one before publishing), else it covers the whole frame and every animatable number of a project component runs from its minimum to its maximum (else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
+  input: {
+    type: 'object',
+    required: ['tag'],
+    properties: {
+      tag: { type: 'string' },
+      attrs: { type: 'object', description: 'Props, as an element sets them' },
+      anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as an element's anim[]" },
+      dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, description: 'Seconds (default: its x-moga-preview dur, else 2)' },
+      frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
+      w: { type: 'number', minimum: 16, maximum: 1920, description: 'Its box (default: its x-moga-preview w, else the whole frame)' },
+      h: { type: 'number', minimum: 16, maximum: 1080, description: 'Its box (default: its x-moga-preview h, else the whole frame)' },
+      theme: { enum: ['light', 'dark', 'both'], default: 'both' },
+      trim: {
+        type: 'boolean',
+        description: 'Cut each frame to what it draws (the same 16:9 box for every frame of a theme, with a margin), so a small component fills a card',
+      },
+    },
+  },
+  positional: ['tag'],
+  image: true,
+  run: async (ctx, i) => {
+    const schema = ctx.project.components()[i.tag];
+    if (!schema) {
+      const broken = readProjectComponents(ctx.project.dir).problems.find((p) => p.tag === i.tag);
+      throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
+    }
+    const dur = i.dur ?? previewHint(schema).dur ?? 2;
+    const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
+    const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => COMPONENT_ERRORS.has(x.rule));
+    if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
+    const n = i.frames ?? 6;
+    const frames = Array.from({ length: n }, (_, k) => Math.round(((dur * 30 - 1) * k) / Math.max(1, n - 1)));
+    const themes = i.theme === 'light' || i.theme === 'dark' ? [i.theme] : (['light', 'dark'] as const);
+    const out = path.join(ctx.outDir, 'components', i.tag);
+    const sheets: Record<string, string> = {};
+    const errors = new Set<string>();
+    let stills: { frame: number; t: number; file: string; theme: string }[] = [];
+    for (const theme of themes) {
+      const r = await ctx.renderer.docStills(ctx.project.withStageComponents(doc), frames, { theme, outDir: path.join(out, theme) });
+      r.errors.forEach((e) => errors.add(e));
+      if (i.trim)
+        trimStills(
+          r.files.map((f) => f.file),
+          16 / 9,
+        );
+      stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
+      // one frame is its own sheet
+      sheets[theme] = rel(
+        ctx,
+        r.files.length > 1 ? await contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file,
+      );
+    }
+    return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
+  },
+};

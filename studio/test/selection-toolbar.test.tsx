@@ -41,7 +41,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // never having been over the toolbar
     expect(app.shows('id:toolbar-picked')).toBe(true);
     expect(app.shows('id:create-open')).toBe(true);
-    await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
+    await app.waitFor('id:toolbar-cards', { timeout: 5000 });
     await app.wait(400);
     await app.screenshot(out(`toolbar-${colorScheme}`));
 
@@ -94,16 +94,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`toolbar-create-${colorScheme}`));
     await app.press('id:create-cancel');
 
-    // its own surface moves it (here the 附近 label, no control), never out of the window, and it is kept there
-    await app.waitFor('id:toolbar-nearby-label', { timeout: 5000 });
+    // its own surface moves it (here a › of its path, no control), never out of the window, and it is kept there
+    await app.waitFor('id:toolbar-path-gap-1', { timeout: 5000 });
     const before = app.layout('id:selection-toolbar')!;
-    await app.drag('id:toolbar-nearby-label', { x: -2000, y: -2000 });
+    await app.drag('id:toolbar-path-gap-1', { x: -2000, y: -2000 });
     const moved = app.layout('id:selection-toolbar')!;
     expect(moved.x).toBe(0);
     expect(moved.y).toBe(0);
     expect(before.y > 0).toBe(true);
     await app.waitUntil(() => !!app.storage()['moga.toolbar-at'], { timeout: 3000 });
-    await app.drag('id:toolbar-nearby-label', { x: 300, y: 200 });
+    await app.drag('id:toolbar-path-gap-1', { x: 300, y: 200 });
     const again = app.layout('id:selection-toolbar')!;
     expect(again.x).toBe(300);
     expect(again.y).toBe(200);
