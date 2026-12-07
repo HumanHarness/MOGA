@@ -127,7 +127,7 @@ export default class KmType extends HTMLElement {
       }
       const k = clamp((t - t0) / ENT);
       const e3 = out(k, 3);
-      width += w * out(clamp((t - t0) / 0.42), 3);
+      width += p.pill ? w : w * out(clamp((t - t0) / 0.42), 3); // a prompt box keeps its size while the words type into it
       caretX += w * out(clamp((t - t0 + 0.02) / 0.12), 2);
       set(s.e, 'opacity', t < t0 ? 0 : mix(0.18, 1, out(k, 2)).toFixed(3));
       set(s.e, 'filter', k > 0 && k < 1 ? `blur(${((1 - e3) * px * 0.11).toFixed(2)}px)` : 'none');
@@ -139,7 +139,7 @@ export default class KmType extends HTMLElement {
         set(s.e, 'background-position', `${accL - s.e.offsetLeft}px 0`);
       }
     // the trailing space of the last word is not part of the line
-    set(P.line, 'width', `${Math.max(1, width - (p.mode === 'rise' ? 0 : trailingSpace(P.spans, t, p.at, each, px, p.beat))).toFixed(1)}px`);
+    set(P.line, 'width', `${Math.max(1, width - (p.mode === 'rise' || p.pill ? 0 : trailingSpace(P.spans, t, p.at, each, px, p.beat))).toFixed(1)}px`);
     const n = P.spans.length;
     const typedTo = n ? (p.beat > 0 ? p.at + (n - 1) * p.beat + 0.2 : p.at + (P.spans[n - 1].from + P.spans[n - 1].n) * each) : p.at;
     const on = p.caret && t >= p.caretFrom && t < p.caretTo && caretOn(t, p.at, typedTo);

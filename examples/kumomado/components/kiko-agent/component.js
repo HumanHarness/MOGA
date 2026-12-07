@@ -200,9 +200,9 @@ export default class KikoAgent extends HTMLElement {
     const lf = idle(t, rnd);
     const look = num(p.look) + lf.look * life * wake,
       lookY = num(p.lookY) + lf.lookY * life * wake;
-    // the head follows the eyes a little, so a glance turns the whole body
-    const yaw = (num(p.yaw) + lf.yaw * life * wake + look * 14) * DEG;
-    const pitch = (num(p.pitch) + lf.pitch * life * wake - lookY * 8) * DEG;
+    // a glance is mostly the head turning (so what it wears turns with it), and only a little the eyes sliding
+    const yaw = (num(p.yaw) + lf.yaw * life * wake + look * 28) * DEG;
+    const pitch = (num(p.pitch) + lf.pitch * life * wake - lookY * 24) * DEG;
     const roll = (num(p.roll) + lf.roll * life) * DEG;
     const R = rotation(yaw, pitch, roll);
     const round = clamp(num(p.round)),
@@ -265,7 +265,7 @@ export default class KikoAgent extends HTMLElement {
       [this.e2, 1],
     ]) {
       const gz = 1 - 0.6 * clamp(num(p.glasses)); // behind glasses the eyes stay inside the lenses
-      const dir = [side * (0.42 - 0.17 * round) + look * 0.42 * gz, -0.2 + 0.34 * round + lookY * 0.3 * gz, 1];
+      const dir = [side * (0.42 - 0.17 * round) + look * 0.14 * gz, -0.2 + 0.34 * round + lookY * 0.1 * gz, 1];
       const { p: at, n } = along(dir, S);
       const c = proj(at);
       const nz = apply(R, n)[2];
@@ -363,14 +363,31 @@ export default class KikoAgent extends HTMLElement {
       const band = [];
       for (let i = 0; i <= 24; i++) {
         const a = -Math.PI / 2 + (i / 24) * Math.PI;
-        band.push([Math.sin(a) * (A + 3.5), -Math.cos(a) * (B + 4.5) + 4 - lift, -2]);
+        band.push([Math.sin(a) * (A + 4), -Math.cos(a) * (B + 10) + 4 - lift, -2]);
       }
-      P[0].setAttribute('d', line(band));
-      P[0].setAttribute('fill', 'none');
-      P[0].setAttribute('stroke', color);
-      P[0].setAttribute('stroke-width', '4.2');
-      P[0].setAttribute('stroke-linecap', 'round');
-      put(P[0], true);
+      // the half of the band on the camera's side of the head is drawn over it, the far half behind it, so a turned
+      // head shows the band going over its top and never through its face
+      const near = [],
+        far = [];
+      let prevNear = null;
+      for (const v of band) {
+        const isNear = apply(R, v)[2] >= -2.5;
+        if (prevNear !== null && isNear !== prevNear) (isNear ? near : far).push(null);
+        (isNear ? near : far).push(v);
+        prevNear = isNear;
+      }
+      const seg = (pts) => pts.map((v, i) => (v ? (i && pts[i - 1] ? 'L' : 'M') + fmt(proj(v)) : '')).join('');
+      for (const [n, pts, front] of [
+        [P[0], near, true],
+        [P[3], far, false],
+      ]) {
+        n.setAttribute('d', pts.filter(Boolean).length > 1 ? seg(pts) : '');
+        n.setAttribute('fill', 'none');
+        n.setAttribute('stroke', color);
+        n.setAttribute('stroke-width', '5');
+        n.setAttribute('stroke-linecap', 'round');
+        put(n, front);
+      }
       [-1, 1].forEach((side, i) => {
         const cup = [];
         for (const off of [A - 2, A + 7])
