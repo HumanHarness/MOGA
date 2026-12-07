@@ -39,6 +39,7 @@ import { rowSweep } from './row-sweep';
 import { ColorDots } from '../ui/color-dots';
 import { elementsOpen, iconsOnly, setTabs } from './tab-layout';
 import { RevertConflicts, RevertRow } from './element-revert';
+import { othersAt, RowFaces } from './presence-rows';
 
 /** `inline`: a composition nested inline (a group of this one), picked as its stretch is on the timeline. */
 type Row = { id: string; name: string; icon: IconName; look: Label; nested: boolean; inline: boolean; start: number; removed?: boolean };
@@ -69,6 +70,12 @@ const rowsOf = (): Row[] => {
     if (!listed.has(id)) rows.push({ id, name: id, icon: 'layers', look: DIFF_LOOK.removed, nested: false, inline: false, start: Infinity, removed: true });
   return rows;
 };
+/** Each element inside an inline group, to the group's row: someone on an element in it is on the group's row. */
+const groupsOf = (): Map<string, string> => {
+  const m = new Map<string, string>();
+  for (const t of timeline()?.tracks ?? []) for (const p of t.parts) if (p.scene) m.set(p.layer, p.scene);
+  return m;
+};
 /** Only the rows the version looked at changed: compare mode's filter, on at first, kept while the app is open. */
 const onlyChanged = scoped(true);
 const STATUSES: DiffStatus[] = ['changed', 'added', 'removed'];
@@ -77,6 +84,7 @@ const summary = (s: DiffStatus, n: number) =>
 
 export function ElementList() {
   const all = computed(rowsOf);
+  const groupOf = computed(groupsOf);
   // a nested composition something inside was changed in counts as changed
   const status = (r: Row): DiffStatus | undefined => diffStatus().get(r.id) ?? (insideUnits().has(r.id) ? 'changed' : undefined);
   const diffing = () => diffStatus().size > 0;
@@ -247,6 +255,10 @@ export function ElementList() {
                         <ColorDots colors={colorsOf()[r.id]} testID={`element-colors-${r.id}`} />
                       </If>
                     </Press>
+                    {/* the others who picked it or are changing it (presence-rows.tsx) */}
+                    <If when={!r.removed && !iconsOnly() && composition()}>
+                      <RowFaces who={othersAt(composition()!, (e) => e === r.id || (r.inline && groupOf().get(e) === r.id))} testID={`element-presence-${r.id}`} />
+                    </If>
                     {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
                     <If when={!r.inline && !r.removed && !iconsOnly()}>
                       <LookButton layer={r.id} name={r.name} />
