@@ -70,6 +70,14 @@ export type Env = {
   WAFFO_TEST_PRODUCT_PRO_YEARLY?: string;
   WAFFO_TEST_PRODUCT_STUDIO_MONTHLY?: string;
   WAFFO_TEST_PRODUCT_STUDIO_YEARLY?: string;
+  /** the Team seat products (per seat, the price snapshot multiplies it by the seats): organizations (org-life.ts) */
+  WAFFO_TEST_PRODUCT_TEAM_MONTHLY?: string;
+  WAFFO_TEST_PRODUCT_TEAM_YEARLY?: string;
+  /** one-time products for prepaid periods (priced per month; Team per seat): the way to pay with WeChat Pay */
+  WAFFO_TEST_PRODUCT_ONETIME_PLUS?: string;
+  WAFFO_TEST_PRODUCT_ONETIME_PRO?: string;
+  WAFFO_TEST_PRODUCT_ONETIME_STUDIO?: string;
+  WAFFO_TEST_PRODUCT_ONETIME_TEAM?: string;
   /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
   WAFFO_TEST_ALLOW_USERS?: string;
   /** Deployment environment marker ('uat' on moga-hub-uat; unset in production). */

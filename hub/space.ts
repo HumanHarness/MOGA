@@ -22,8 +22,20 @@
 // is built once from what D1 kept before (snapshot_chunks, room_chunks); once every space is, the cron empties those.
 // A space's packages are put in line with D1 after each publish, and once a day.
 import { type Env, type Role } from './base.ts';
+import {
+  orgAfter,
+  prepaidAfter,
+  type BillingInterval,
+  type OrgProfile,
+  type OrgSubEvent,
+  type PaidPlan,
+  type PrepaidEvent,
+  type PrepaidRecord,
+} from './org-pay.ts';
 
 export type { Role };
+export type { BillingInterval, OrgProfile, OrgSubEvent, OrgSubscription, PaidPlan, PayKind, PrepaidEvent, PrepaidRecord } from './org-pay.ts';
+export { addMonths } from './org-pay.ts';
 
 export type Item = { hash: string; size: number };
 export type Gone = { project: string; hash: string; at: string };
@@ -46,8 +58,16 @@ export type Ask =
   | { op: 'reads'; scopes: string[]; project?: string; hash: string }
   /** these scopes' items, to move them to another space */
   | { op: 'export'; scopes: string[] }
-  /** lets go what rooms let go before this time */
-  | { op: 'expire'; before: string }
+  /** lets go what rooms let go before this time, and reservations not used since `reserved` (a day ago) */
+  | { op: 'expire'; before: string; reserved?: string }
+  /** takes room for one upload before its first chunk (sync.md#media-quota): its chunks, as link with a limit, kept as
+   * scope u:<project>:<sha256> until the room links the file (settle) or the reservation lapses */
+  | { op: 'reserve'; scope: string; items: Item[]; limit: number | null }
+  /** whether the space holds this chunk (a reservation's chunk may be sent though the space is full) and, when it
+   * does under a reservation, keeps the reservation alive */
+  | { op: 'holds'; hash: string }
+  /** a room's files now point at these chunks: the reservations of project whose chunks the room holds are let go */
+  | { op: 'settle'; project: string }
   /** make the scopes starting with prefix exactly these */
   | { op: 'replace'; prefix: string; scopes: Record<string, Item[]> }
   /** forget everything and hold exactly these (and these gone from rooms) */
@@ -65,12 +85,14 @@ export type Ask =
   /** a person's plan (plans.ts): read it, or change it */
   | { op: 'plan'; set?: Partial<PlanRecord> }
   /** a person's Waffo Test Mode subscription (billing.ts): read it, or apply one verified test event atomically */
-  | { op: 'test_sub'; apply?: TestSubEvent };
+  | { op: 'test_sub'; apply?: TestSubEvent }
+  /** an organization's seat subscription: apply one verified event atomically (billing.ts), deduplicated */
+  | { op: 'org_event'; event: OrgSubEvent }
+  /** a person's prepaid period (billing.ts): read it, or apply one paid one-time order atomically, deduplicated */
+  | { op: 'prepaid'; apply?: PrepaidEvent };
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
-export type PaidPlan = 'plus' | 'pro' | 'studio';
-export type BillingInterval = 'monthly' | 'yearly';
 export type SubscriptionStatus = 'active' | 'canceling' | 'past_due' | 'canceled';
 /** A person's Waffo Pancake Test Mode subscription kept apart from their live PlanRecord (billing.ts, plans.ts). */
 export type TestSubscriptionRecord = {
@@ -100,7 +122,8 @@ export type TestSubEvent = {
     | 'subscription.canceling'
     | 'subscription.uncanceled'
     | 'subscription.past_due'
-    | 'subscription.canceled';
+    | 'subscription.canceled'
+    | 'subscription.plan_changed';
   storeId: string;
   orderId: string;
   externalId: string;
@@ -115,19 +138,6 @@ export type TestSubEvent = {
   now: string;
 };
 export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
-export type OrgProfile = {
-  name: string;
-  owner: string;
-  seats: number;
-  quota: number | null;
-  created: string;
-  /** team or enterprise (plans.ts); none until it is paid for */
-  plan?: string | null;
-  /** storage bought for a while, stacked on its seats' */
-  grants?: { bytes: number; until: string }[];
-  /** who may open its projects to anyone with a link (shares.ts): nobody (off, the default), its admins, or any member */
-  publicShare?: 'off' | 'admins' | 'members';
-};
 export type Member = { user: string; role: Role; membership: string | null };
 export type Answer = {
   used: number;
@@ -144,6 +154,7 @@ export type Answer = {
   scopes?: Record<string, Item[]>;
   plan?: PlanRecord | null;
   testSub?: TestSubscriptionRecord | null;
+  prepaid?: PrepaidRecord | null;
   billingOutcome?: BillingOutcome;
 };
 
@@ -152,6 +163,8 @@ const TRIAL_MS = 14 * 24 * 3_600_000;
 
 /** How long a chunk a room no longer points at is kept (a deleted file can come back). */
 export const ROOM_KEEP_MS = 30 * 24 * 3_600_000;
+/** How long a reservation lasts after its last chunk (sync.md#media-quota): a device away longer reserves again. */
+export const RESERVE_MS = 24 * 3_600_000;
 
 /** A chunk's hash, as D1 counts it (a package's own file, pkg:<hash>, is not one). */
 const isChunk = (h: string) => h.startsWith('sha256-');
@@ -185,7 +198,11 @@ function isStaleTestSub(cur: TestSubscriptionRecord | null, ev: TestSubEvent): b
     return false;
   }
   const curActive = cur.status !== 'canceled' && (!cur.periodEnd || cur.periodEnd > ev.now);
-  const activates = ev.eventType === 'subscription.activated' || ev.eventType === 'subscription.renewed' || ev.eventType === 'subscription.recovered';
+  const activates =
+    ev.eventType === 'subscription.activated' ||
+    ev.eventType === 'subscription.renewed' ||
+    ev.eventType === 'subscription.recovered' ||
+    ev.eventType === 'subscription.plan_changed';
   if (!activates) return true;
   return curActive && ev.eventAt < cur.lastEventAt;
 }
@@ -201,6 +218,7 @@ export class SpaceCore {
     sql.all(`CREATE TABLE IF NOT EXISTS members (user TEXT PRIMARY KEY, role TEXT NOT NULL, membership TEXT)`);
     sql.all(`CREATE TABLE IF NOT EXISTS gone (project TEXT NOT NULL, hash TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS billing_events (k TEXT PRIMARY KEY, at TEXT NOT NULL)`);
+    sql.all(`CREATE TABLE IF NOT EXISTS reserved (scope TEXT PRIMARY KEY, at TEXT NOT NULL)`);
   }
 
   /** chunks the last ask began holding (firsts) and stopped holding (lasts): what D1's counts move by */
@@ -216,7 +234,7 @@ export class SpaceCore {
 
   /** the chunks an ask would begin holding: D1 counts them up before the space keeps them */
   wouldHold(a: Ask): string[] {
-    const items = a.op === 'link' && !a.dry ? a.items : a.op === 'replace' || a.op === 'reset' ? Object.values(a.scopes).flat() : [];
+    const items = (a.op === 'link' && !a.dry) || a.op === 'reserve' ? a.items : a.op === 'replace' || a.op === 'reset' ? Object.values(a.scopes).flat() : [];
     const gone = a.op === 'reset' ? (a.gone ?? []).map((g) => g.hash) : [];
     return [...new Set([...items.map((i) => i.hash), ...gone])].filter((h) => isChunk(h) && !this.held(h));
   }
@@ -347,6 +365,39 @@ export class SpaceCore {
     });
   }
 
+  /** One verified payment event for this organization's seats, applied as org-pay.ts says, each event once. */
+  private applyOrgEvent(ev: OrgSubEvent): Answer {
+    return this.sql.tx(() => {
+      const had = this.org().org;
+      if (!had) return { ...this.org(), billingOutcome: 'stale' as const };
+      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length) return { ...this.org(), billingOutcome: 'duplicate' as const };
+      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
+      const next = orgAfter(had, ev);
+      if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const };
+      this.setMeta('org', JSON.stringify(next));
+      return { ...this.org(), billingOutcome: 'applied' as const };
+    });
+  }
+
+  private prepaid(): PrepaidRecord | null {
+    const raw = this.meta('test_prepaid');
+    return raw ? (JSON.parse(String(raw)) as PrepaidRecord) : null;
+  }
+
+  /** One paid one-time order for this person's own plan, applied as org-pay.ts says, each order once. */
+  private applyPrepaid(ev: PrepaidEvent): Answer {
+    return this.sql.tx(() => {
+      const cur = this.prepaid();
+      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length)
+        return { used: this.used(), prepaid: cur, billingOutcome: 'duplicate' as const };
+      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
+      const next = prepaidAfter(cur, ev);
+      if (next === 'stale') return { used: this.used(), prepaid: cur, billingOutcome: 'stale' as const };
+      this.setMeta('test_prepaid', JSON.stringify(next));
+      return { used: this.used(), prepaid: next, billingOutcome: 'applied' as const };
+    });
+  }
+
   answer(a: Ask): Answer {
     this.moves = { firsts: [], lasts: [] };
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
@@ -356,9 +407,11 @@ export class SpaceCore {
       if (a.set)
         this.setMeta('plan', JSON.stringify({ plan: 'free', until: null, trial: null, grants: [], ...(had ? JSON.parse(String(had)) : {}), ...a.set }));
       const now = this.meta('plan');
-      return { used: this.used(), plan: now ? (JSON.parse(String(now)) as PlanRecord) : null, testSub: this.testSub() };
+      return { used: this.used(), plan: now ? (JSON.parse(String(now)) as PlanRecord) : null, testSub: this.testSub(), prepaid: this.prepaid() };
     }
     if (a.op === 'test_sub') return a.apply ? this.applyTestSub(a.apply) : { used: this.used(), testSub: this.testSub() };
+    if (a.op === 'org_event') return this.applyOrgEvent(a.event);
+    if (a.op === 'prepaid') return a.apply ? this.applyPrepaid(a.apply) : { used: this.used(), prepaid: this.prepaid() };
     if (a.op === 'reset') return this.reset(a.scopes, a.gone ?? []);
     if (this.meta('built') === undefined) return { used: 0, rebuild: true };
     if (a.op === 'used') return { used: this.used() };
@@ -366,7 +419,10 @@ export class SpaceCore {
     if (a.op === 'unlink') return this.sql.tx(() => (this.unlink(a.scope, a.hashes, !!a.keep, !!a.drop), { used: this.used() }));
     if (a.op === 'reads') return { used: this.used(), ok: this.reads(a.scopes, a.hash, a.project) };
     if (a.op === 'export') return { used: this.used(), scopes: this.export(a.scopes) };
-    if (a.op === 'expire') return this.sql.tx(() => this.expire(a.before));
+    if (a.op === 'expire') return this.sql.tx(() => this.expire(a.before, a.reserved));
+    if (a.op === 'reserve') return this.reserve(a.scope, a.items, a.limit);
+    if (a.op === 'holds') return { used: this.used(), ok: this.holds(a.hash) };
+    if (a.op === 'settle') return this.sql.tx(() => this.settle(a.project));
     if (a.op === 'replace') return this.replace(a.prefix, a.scopes);
     throw new Error(`a space does not answer ${a.op}`);
   }
@@ -426,8 +482,39 @@ export class SpaceCore {
     for (const h of new Set(rows.map((r) => String(r.hash)))) if (isChunk(h) && !this.held(h)) this.moves.lasts.push(h);
   }
 
-  private expire(before: string): Answer {
+  private expire(before: string, reserved?: string): Answer {
     this.letGo(this.sql.all(`DELETE FROM gone WHERE at < ? RETURNING hash`, before));
+    // a reservation no chunk came for in a day: its device is away; it reserves again when back
+    if (reserved) for (const r of this.sql.all(`DELETE FROM reserved WHERE at < ? RETURNING scope`, reserved)) this.unlink(String(r.scope));
+    return { used: this.used() };
+  }
+
+  private reserve(scope: string, items: Item[], limit: number | null): Answer {
+    const r = this.link(scope, items, limit, false);
+    if (r.ok)
+      this.sql.all(`INSERT INTO reserved (scope, at) VALUES (?, ?) ON CONFLICT (scope) DO UPDATE SET at = excluded.at`, scope, new Date().toISOString());
+    return r;
+  }
+
+  private holds(hash: string): boolean {
+    const under = this.sql.all(`SELECT r.scope FROM refs r JOIN reserved x ON x.scope = r.scope WHERE r.hash = ?`, hash).map((r) => String(r.scope));
+    for (const scope of under) this.sql.all(`UPDATE reserved SET at = ? WHERE scope = ?`, new Date().toISOString(), scope);
+    return !!this.sql.all(`SELECT 1 FROM holds WHERE hash = ?`, hash).length;
+  }
+
+  private settle(project: string): Answer {
+    const room = `r:${project}`;
+    for (const r of this.sql.all(`SELECT scope FROM reserved WHERE substr(scope, 1, ?) = ?`, project.length + 3, `u:${project}:`)) {
+      const scope = String(r.scope);
+      const left = this.sql.all(
+        `SELECT 1 FROM refs a WHERE a.scope = ? AND NOT EXISTS (SELECT 1 FROM refs b WHERE b.scope = ? AND b.hash = a.hash) LIMIT 1`,
+        scope,
+        room,
+      );
+      if (left.length) continue;
+      this.sql.all(`DELETE FROM reserved WHERE scope = ?`, scope);
+      this.unlink(scope);
+    }
     return { used: this.used() };
   }
 
@@ -479,21 +566,29 @@ type DOState = {
   storage: { sql: { exec(q: string, ...a: unknown[]): { toArray(): Row[] } }; transactionSync<T>(fn: () => T): T };
 };
 
-/** Moves D1's counts of how many spaces hold these chunks: up (+1) or down (-1, marking when one fell to none). */
+/** Moves D1's counts of how many spaces hold these chunks: up (+1) or down (-1, marking when one fell to none). A chunk
+ * counted up before it is uploaded (a reservation's, sync.md#media-quota) gets its row then, size 0 until it comes, so
+ * the sweep never takes a chunk a space holds and chunks/missing still lists it as missing. */
 async function count(env: Env, hashes: string[], by: 1 | -1) {
   const t = new Date().toISOString();
   const stmts = [];
-  for (let i = 0; i < hashes.length; i += 90) {
-    const part = hashes.slice(i, i + 90);
-    const marks = part.map(() => '?').join(',');
-    stmts.push(
-      by > 0
-        ? env.DB.prepare(`UPDATE chunks SET spaces = spaces + 1, released_at = NULL WHERE hash IN (${marks})`).bind(...part)
-        : env.DB.prepare(
-            `UPDATE chunks SET spaces = max(spaces - 1, 0), released_at = CASE WHEN spaces <= 1 THEN ? ELSE released_at END WHERE hash IN (${marks})`,
-          ).bind(t, ...part),
-    );
-  }
+  if (by > 0)
+    for (const h of hashes)
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO chunks (hash, size, created_at, spaces) VALUES (?, 0, ?, 1) ON CONFLICT (hash) DO UPDATE SET spaces = spaces + 1, released_at = NULL`,
+        ).bind(h, t),
+      );
+  else
+    for (let i = 0; i < hashes.length; i += 90) {
+      const part = hashes.slice(i, i + 90);
+      const marks = part.map(() => '?').join(',');
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE chunks SET spaces = max(spaces - 1, 0), released_at = CASE WHEN spaces <= 1 THEN ? ELSE released_at END WHERE hash IN (${marks})`,
+        ).bind(t, ...part),
+      );
+    }
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
 }
 
@@ -548,7 +643,7 @@ export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string
   const out = new Map<string, number>();
   for (let i = 0; i < hashes.length; i += 90) {
     const part = hashes.slice(i, i + 90);
-    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE hash IN (${part.map(() => '?').join(',')})`)
+    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE size > 0 AND hash IN (${part.map(() => '?').join(',')})`)
       .bind(...part)
       .all<{ hash: string; size: number }>();
     for (const r of results) out.set(r.hash, r.size);
@@ -613,6 +708,12 @@ export const planAsk = (env: Env, user: string, set?: Partial<PlanRecord>) => se
 /** A person's Waffo Test Mode subscription in their own space (billing.ts). */
 export const testSubAsk = (env: Env, user: string, apply?: TestSubEvent) => send(env, user, { op: 'test_sub', apply });
 
+/** A person's prepaid period in their own space (billing.ts): read it, or apply one paid one-time order. */
+export const prepaidAsk = (env: Env, user: string, apply?: PrepaidEvent) => send(env, user, { op: 'prepaid', apply });
+
+/** Applies one verified seat-subscription event to an organization's space (billing.ts). */
+export const orgEventAsk = (env: Env, org: string, event: OrgSubEvent) => send(env, org, { op: 'org_event', event });
+
 /** Asks a space about its organization, or a person's space about their organizations (orgs.ts). */
 export const orgAsk = (env: Env, space: string, a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>) => send(env, space, a);
 
@@ -630,6 +731,13 @@ export const spaceUsed = async (env: Env, owner: string) => (await ask(env, owne
 /** Keeps items for scope in owner's space unless it would go over limit (null: no limit); dry only answers. */
 export const link = (env: Env, owner: string, scope: string, items: Item[], limit: number | null = null, dry = false) =>
   ask(env, owner, { op: 'link', scope, items, limit, dry }) as Promise<Answer & { ok: boolean; adds: number }>;
+
+/** Takes room for one upload's chunks under scope (u:<project>:<sha256>) unless it would go over limit. */
+export const reserve = (env: Env, owner: string, scope: string, items: Item[], limit: number | null) =>
+  ask(env, owner, { op: 'reserve', scope, items, limit }) as Promise<Answer & { ok: boolean; adds: number }>;
+
+/** Whether owner's space holds this chunk (and keeps a reservation that holds it alive). */
+export const holds = async (env: Env, owner: string, hash: string) => !!(await ask(env, owner, { op: 'holds', hash })).ok;
 
 /** Lets a scope go (or only these hashes of it); drop: a deleted project's room, its gone files with it. */
 export const unlink = (env: Env, owner: string, scope: string, hashes?: string[], drop = false) => ask(env, owner, { op: 'unlink', scope, hashes, drop });
@@ -661,6 +769,8 @@ export async function keepRoomBytes(env: Env, project: string, added: string[], 
     );
   }
   if (gone.length) await ask(env, p.owner, { op: 'unlink', scope: `r:${project}`, hashes: gone, keep: true });
+  // the reservations whose file the room now points at have done their job
+  if (added.length) await ask(env, p.owner, { op: 'settle', project });
 }
 
 /** The daily cron: in every space, lets go what rooms let go 30 days ago, and puts its packages in line with D1. A space
@@ -671,7 +781,7 @@ export async function reconcile(env: Env, keepMs = ROOM_KEEP_MS) {
   }>();
   const before = new Date(Date.now() - keepMs).toISOString();
   for (const r of results) {
-    await ask(env, r.owner, { op: 'expire', before });
+    await ask(env, r.owner, { op: 'expire', before, reserved: new Date(Date.now() - RESERVE_MS).toISOString() });
     await syncPackages(env, r.owner);
   }
   await env.DB.batch([env.DB.prepare(`DELETE FROM snapshot_chunks`), env.DB.prepare(`DELETE FROM room_chunks`)]);

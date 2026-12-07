@@ -119,6 +119,7 @@
         "ops/download.ts",
         "ops/media-later.ts",
         "ops/media-state.ts",
+        "ops/media-machine.ts",
         "ops/media-used.ts",
         "ops/media-missing.ts",
         "ops/open-link.ts",

@@ -3,7 +3,8 @@
 // linked video moved away). They are listed with where they are used (missingMedia) and pointed at a file again
 // (relinkMedia): the id stays, so every element that names "media:<id>" shows the new file with no document changed.
 // One that came from MOGA Hub (a package, or the project package the project was opened from) can be downloaded again
-// (refetchMedia). Files still to come from the web are media-later's, not missing.
+// (refetchMedia). Files still to come from the web are media-later's, and files only on another device (their entry
+// says why, ops/media-machine.ts) are media-state's `elsewhere`: neither is missing.
 import fs from 'node:fs';
 import path from 'node:path';
 import { docLayers } from '../core/core.ts';
@@ -83,7 +84,9 @@ export function missingMedia(p: Project): MissingFile[] {
     if (!at || isFile(abs(dir, at)) || coming.has(at)) return undefined;
     const kind = mediaKind(at);
     if (!kind) return undefined;
-    const e = id ? table[id] : undefined;
+    const e = id ? table[id] : Object.values(table).find((x) => x.path === at);
+    // its bytes are only on another device, which says why (media-machine.ts elsewhere): not missing
+    if (e?.upload) return undefined;
     const outside = path.isAbsolute(at);
     const from = outside ? undefined : (e?.from ?? fromProject);
     const m: MissingFile = {

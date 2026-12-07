@@ -10,7 +10,9 @@ import { asset, composition, info, reference, mediaFile, revision } from '../sto
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { importLater, jobs, type DownloadState, type Later } from './imports';
 
-export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'missing';
+/** elsewhere: its bytes are only on another device, which says why on the file's entry (`only`): the cloud space was
+ * full, it was kept off the cloud, or its upload is paused (ops/media-machine.ts). */
+export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'elsewhere' | 'missing';
 export type MediaState = {
   path: string;
   kind: 'video' | 'audio' | 'image';
@@ -21,6 +23,8 @@ export type MediaState = {
   uploading?: { done: number; from?: string };
   /** left in the cloud by live sync until played (the web version): brought when its tab opens */
   cloud?: true;
+  /** its bytes are only on another device, and why */
+  only?: { from: string; why: 'over-quota' | 'kept' | 'paused'; need?: number };
   error?: string;
   preview: 'plays' | 'waits' | 'none';
 };
@@ -42,8 +46,8 @@ export function mediaState(p: string): MediaState | undefined {
 /** Whether the preview can show the file now: in and a format MOGA reads (a file never asked about is taken as in). */
 export const playsNow = (p: string) => (mediaState(p)?.preview ?? 'plays') === 'plays';
 
-/** What the preview's composition or asset waits on: its media not in yet, how far they have got, and those that did
- * not come (with a retry). */
+/** What the preview's composition or asset waits on: its media not in yet, how far they have got, those only on
+ * another device, and those that did not come (with a retry). */
 export const waiting = scopedComputed(() => {
   const open = used()
     .map((p) => mediaState(p))
@@ -51,6 +55,7 @@ export const waiting = scopedComputed(() => {
   const size = open.reduce((n, s) => n + s.size, 0);
   return {
     coming: open.filter((s) => s.preview === 'waits'),
+    elsewhere: open.filter((s) => s.phase === 'elsewhere'),
     failed: open.filter((s) => s.phase === 'failed' || s.phase === 'missing'),
     progress: size ? open.reduce((n, s) => n + (s.received ?? 0), 0) / size : 0,
   };
