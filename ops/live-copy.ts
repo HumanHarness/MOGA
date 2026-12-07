@@ -7,10 +7,9 @@
 // what this copy changed is always the difference between it and the files on disk, so nothing is queued apart from the
 // files themselves: an edit made while the app was closed, by an agent or in an editor, is sent when it opens.
 //
-// Atomic (sync.md#atomic): the files are read and written under the project's lock (history.exclusiveDir), so a read
-// never sees half of an operation and an operation never sees half of a remote change; one message carries what the
-// operations since the last one changed, and the room applies it as one revision. A remote change is recorded in the
-// history as its own commit.
+// Atomic (sync.md#atomic): files are read and written under the project's lock (history.exclusiveDir), so a read never
+// sees half of an operation and an operation never sees half of a remote change; one message carries what operations
+// since the last one changed, the room applies it as one revision, and a remote change is its own commit in history.
 //
 // The link to the room is a state machine (ops/live-link.ts, sync.md#reconnect).
 import crypto from 'node:crypto';
@@ -82,6 +81,7 @@ export type Agreed = { rev: number; files: Files; fetching?: Record<string, Byte
 
 export type LiveSyncOptions = {
   token: () => string | undefined;
+  /** A public link's token: this copy follows the room as a viewer (hub/shares.ts), sending nothing. */ share?: string;
   connect: () => Socket;
   /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
   lock?: <T>(fn: () => T) => Promise<T>;
@@ -242,7 +242,7 @@ export class LiveSync {
 
   /** Something wrote this path (absolute): sent to the room once the writes around it are done. */
   noteWrite(abs: string) {
-    if (this.writing) return;
+    if (this.writing || this.o.share) return;
     const rel = path.relative(this.dir, abs).split(path.sep).join('/');
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
     // a folder written or removed whole stands for every file known under it
@@ -362,7 +362,7 @@ export class LiveSync {
 
   /** Sends what changed here since the room last agreed: read under the project's lock, so only whole operations. */
   private async flush() {
-    if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size) return;
+    if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
     const ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
     if (!ready.length) return;
@@ -429,7 +429,7 @@ export class LiveSync {
       // a copy that has the project says which revision, and catches up from it; a new one gets the whole project. Its
       // id and last number: the answer says whether the change on its way when the socket dropped was applied
       const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}) };
-      this.send({ t: 'hello', token: this.o.token(), copy: this.id, seq: this.seq, keys: true, ...has });
+      this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy: this.id, seq: this.seq, keys: true, ...has });
     };
     s.onmessage = (e) => {
       let m: FromRoom;
