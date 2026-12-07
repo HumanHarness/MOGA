@@ -12,7 +12,7 @@
 // never holds the preview still.
 import { bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
-import { Footage, fetchFile, SERVED } from './footage.ts';
+import { Footage, fetchFile, served } from './footage.ts';
 import { canAsk } from './app-fetch.ts';
 import { motionLevel } from './depth.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
@@ -105,7 +105,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
   async function look() {
     looked = Date.now();
     // the web version's preview asks the app (runtime/app-fetch.ts); a page that can do neither has nothing baked
-    if (!SERVED && !canAsk()) return;
+    if (!served() && !canAsk()) return;
     const mine = gen;
     const ix = (await fetchFile(local('/baked/index.json'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))

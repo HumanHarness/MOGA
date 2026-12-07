@@ -6,9 +6,13 @@
 import { after } from 'node:test';
 import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { chromium, type Page } from 'playwright';
 import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
+import { createHandler } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
 
 const ctx = createContext(tmpProject());
@@ -149,6 +153,101 @@ test('a code layer of a stage loaded as HTML reads its media by the page’s bas
     assert.equal(drive, 'seek', 'the three.js page loaded its library from the project’s media');
   } finally {
     await page.close();
+    s.close();
+  }
+});
+
+// NSH's web target on `moga serve` hands the stage in the same way (an about:srcdoc frame, no origin of its own, the
+// server as its base). Since #685 a page of no origin asked for no footage, so every video layer there was black: a
+// stage that fetched its document from its server asks that server for footage stills too. The web version's stage,
+// handed its document, still asks for none (its /footage is a 404 across origins).
+test('a stage loaded as HTML on a stage server shows its video layers; one handed its document asks no server', async () => {
+  const clips = createContext(tmpProject());
+  const dir = clips.project.dir;
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc=size=320x180:rate=30:duration=1',
+    '-pix_fmt',
+    'yuv420p',
+    path.join(dir, 'media', 'clip.mp4'),
+  ]);
+  fs.writeFileSync(path.join(dir, 'compositions', 'clip.json'), JSON.stringify(doc('/media/clip.mp4')));
+  // as `moga serve` serves it: open across origins, which a frame of no origin needs for its module scripts
+  const s = await listen(createHandler(clips.project, { ctx: clips }), 0);
+  const at = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+  const html = (await (await fetch(`${at}/runtime/stage.html`)).text()).replace('<head>', `<head><base href="${at}/runtime/stage.html">`);
+  const run = async (load: object) => {
+    const page = await browser.newPage({
+      viewport: { width: 640, height: 400 },
+    });
+    const footage: string[] = [];
+    page.on('request', (r) => r.url().includes('/footage?') && footage.push(r.url()));
+    await page.goto(`${at}/host`);
+    await page.evaluate((html) => {
+      const w = window as unknown as {
+        answers: Answer[];
+        send(m: object): void;
+      };
+      w.answers = [];
+      const f = document.createElement('iframe');
+      f.id = 'stage';
+      f.style.cssText = 'width:320px;height:180px;border:0';
+      // sandboxed as NSH's web view is: no origin of its own
+      f.sandbox.add('allow-scripts');
+      f.srcdoc = html;
+      addEventListener('message', (e) => e.source === f.contentWindow && w.answers.push(JSON.parse(e.data)));
+      w.send = (m) => f.contentWindow!.postMessage(JSON.stringify(m), '*');
+      document.body.appendChild(f);
+    }, html);
+    await page.waitForFunction(() => (window as unknown as { answers: Answer[] }).answers.some((m) => m.type === 'hello'));
+    await page.evaluate((load) => {
+      const w = window as unknown as { send(m: object): void };
+      w.send({ type: 'frame', t: 0.5 });
+      w.send({ ...load, type: 'load', theme: 'light', seq: 1 });
+    }, load);
+    await page.waitForFunction(
+      () => (window as unknown as { answers: Answer[] }).answers.some((m) => m.seq === 1 && (m.type === 'loaded' || m.type === 'error')),
+      null,
+      {
+        timeout: 30000,
+      },
+    );
+    const answer = await page.evaluate(() => (window as unknown as { answers: Answer[] }).answers.find((m) => m.seq === 1 && m.type !== 'progress')!);
+    assert.equal(answer.type, 'loaded', answer.message);
+    return {
+      page,
+      footage,
+      stage: page.frames().find((f) => f !== page.mainFrame())!,
+    };
+  };
+  try {
+    const own = await run({ composition: 'clip' });
+    // the still for the frame shown arrives and is in the layer
+    await own.stage.waitForFunction(
+      () => {
+        const img = document.querySelector<HTMLImageElement>('[data-layer="clip"] img');
+        return !!img && img.complete && img.naturalWidth > 0;
+      },
+      null,
+      { timeout: 30000 },
+    );
+    assert.ok(own.footage.length > 0, 'the stage asked its server for footage');
+    await own.page.close();
+
+    const handed = await run({
+      composition: 'clip',
+      doc: doc('/media/clip.mp4'),
+    });
+    await handed.page.waitForTimeout(1000);
+    assert.deepEqual(handed.footage, [], 'a stage handed its document asks no server for footage');
+    await handed.page.close();
+  } finally {
     s.close();
   }
 });

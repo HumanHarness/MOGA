@@ -57,7 +57,7 @@ import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { setMotionLevel } from './depth.ts';
 import { setBakeScale } from './baked.ts';
-import { SERVED } from './footage.ts';
+import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
 
 type Msg = {
@@ -542,6 +542,8 @@ async function handle(m: Msg) {
           const s = await r.json();
           // 404: the version has no such composition or asset (the compare says so, rather than "could not load")
           if (!s.doc) throw new Error(r.status === 404 ? 'not found: ' + (s.error || '') : s.error || 'no document');
+          // its server answered: a frame of no origin on a stage server (NSH's web target) asks it for footage too
+          reachedServer();
           return s;
         });
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
@@ -710,7 +712,7 @@ quietMenu(window);
 // a handed file's blob: URL is this frame's own (blob:null/…), which the app cannot fetch: it gets the file's path
 const handedPath = (u: string) => [...files].find(([, url]) => url === u)?.[0] ?? u;
 // the web version's preview asks the app for the files it cannot fetch (a stage the tab made for itself asks none)
-askVia(SERVED || window.name === TAB_STAGE ? null : reply);
+askVia(served() || window.name === TAB_STAGE ? null : reply);
 handSoundTo((m) => reply({ type: 'sound', ...('voices' in m ? { ...m, voices: m.voices.map((v) => ({ ...v, url: handedPath(v.url) })) } : m) }));
 addEventListener('message', (e) => {
   if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
