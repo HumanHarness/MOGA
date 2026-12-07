@@ -31,6 +31,7 @@ import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { holdWhile } from '../background';
+import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
@@ -558,6 +559,8 @@ scopeEffect(() => {
     }
     own.playAt = 0;
     own.playFrames = 0;
+    // what bake, then play baked is played once: pausing ends it, and baking alongside playing goes on next time
+    bakePlayed.set(false);
     // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
     if (own.lastT >= 0 && untracked(playhead) === own.headT) playhead.set(own.lastT);
     own.headT = own.lastT = -1;

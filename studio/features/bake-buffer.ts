@@ -5,7 +5,7 @@
 // play as video, the rest live, dropping frames where this computer cannot keep up (as an editor's preview does).
 import { WEB } from '../api';
 import { duration, playhead, playing } from '../store';
-import { bakeView, bakeFirst, ready } from './bake-status';
+import { bakeView, bakeFirst, bakePlayed, ready } from './bake-status';
 import { layerSpan } from './layer-focus';
 
 /** Bakes from the playhead (the start, at the stretch's end) to the end of the play bar's stretch, then plays. */
@@ -22,7 +22,10 @@ export function bakeThenPlay(name: string) {
   for (let s = Math.floor(at); s < Math.ceil(to); s++) if (!ready(v, s)) seconds.push(s);
   playing.set(false);
   playhead.set(at);
-  if (!seconds.length) return playing.set(true);
+  if (!seconds.length) {
+    bakePlayed.set(true);
+    return playing.set(true);
+  }
   bakeFirst.set({ composition: name, at, seconds });
 }
 
@@ -46,5 +49,10 @@ export function resume() {
   const v = bakeView();
   if (!b || !b.seconds.every((s) => ready(v, s))) return;
   bakeFirst.set(null);
+  bakePlayed.set(true);
   playing.set(true);
 }
+
+/** Playing what bake, then play baked: nothing else bakes meanwhile, so it plays at the film's rate. Ends once it
+ * stops playing (preview-stage.ts). */
+export const playingBaked = () => bakePlayed() && playing();

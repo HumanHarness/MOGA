@@ -19,6 +19,8 @@ export const bakeView = scoped<BakeView>({ key: '', baked: new Set(), live: new 
 /** Bake, then play: where it plays from, and the seconds that must be baked before it does. */
 export type BakeFirst = { composition: string; at: number; seconds: number[] };
 export const bakeFirst = scoped<BakeFirst | null>(null);
+/** Playing what bake, then play baked (bake-buffer.ts playingBaked). */
+export const bakePlayed = scoped(false);
 
 /** The baked stretches of a composition (seconds, joined where they meet), for the play bar. */
 export function bakedRanges(v: BakeView, name: string): { from: number; to: number }[] {

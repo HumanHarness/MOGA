@@ -17,10 +17,14 @@ import { later, rushWhile } from '../background';
 import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion } from './preview-quality';
 import { here, scopeEffect } from '../scope';
 import { baked, baking, startView } from './bake-status';
-import { resume, waiting } from './bake-buffer';
+import { playingBaked, resume, waiting } from './bake-buffer';
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 const generation = new Map<string, number>();
+
+/** How many of moga-capture's views a bake made while playing paints with (one per performance core otherwise): on a
+ * MacBook Air M3 every view cost live playing 7–15 fps and froze the preview at times (PR #645). */
+const ALONGSIDE_VIEWS = 1;
 
 /** How many seconds ahead of the playhead baking starts when the playhead has caught up with it: about what a second
  * takes to bake, so the one it bakes is not played before it is done. */
@@ -75,18 +79,35 @@ export function bakeAsShown() {
     const view = `${name}|${theme}|${motion}|${scale}|${gen}`;
     startView(view);
     const seconds = Math.ceil(tl.duration);
-    for (let s = 0; s < seconds; s++)
+    for (let s = 0; s < seconds; s++) {
+      /** How many capture views this second's bake paints with: 1 when it started while playing. */
+      let views: number | undefined;
+      let running = false;
       later({
         // one asked for before the latest edit goes first: it is dropped at once
         priority: () => (now() && !w.closed ? w.run(() => priority(name, s, playhead(), w.key)) : 1e9),
-        // baking ahead of the playhead goes on while it plays, so those seconds play as video when it gets there
-        alongside: () => bakeWhilePlaying() && now() && !w.closed && w.run(() => playing()),
+        // while playing, only the seconds ahead of the playhead bake, one capture view at a time (a bake started paused
+        // with every view stops), so they play as video when it gets there and playing keeps the cores it needs; not
+        // while bake, then play plays what it baked
+        alongside: () =>
+          bakeWhilePlaying() &&
+          now() &&
+          !w.closed &&
+          (!running || views === ALONGSIDE_VIEWS) &&
+          w.run(() => playing() && !playingBaked() && s > Math.floor(playhead())),
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (signal) => {
           if (!now() || w.closed) return;
+          views = w.run(() => playing()) ? ALONGSIDE_VIEWS : undefined;
+          running = true;
           w.run(() => baking(view, s));
           try {
-            const r = await op<{ skipped?: number }>('bake', { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s] }, w, signal);
+            const r = await op<{ skipped?: number }>(
+              'bake',
+              { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}) },
+              w,
+              signal,
+            );
             w.run(() => {
               baked(view, s, !!r.skipped);
               resume();
@@ -100,9 +121,11 @@ export function bakeAsShown() {
               });
             throw e;
           } finally {
+            running = false;
             w.run(() => baking(view, null));
           }
         },
       });
+    }
   });
 }

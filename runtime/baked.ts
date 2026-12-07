@@ -7,7 +7,9 @@
 // it touched play live until baked again. Seconds are decoded by the platform's video decoder in the page
 // (runtime/footage.ts, WebCodecs, the clip layers' own player): the second playing and the next, opened ahead, so the
 // next one's first frame is out when the playhead gets there. A frame not decoded in time keeps the one before it on
-// screen (never a live frame between two baked ones); a second whose video is not open yet plays live.
+// screen (never a live frame between two baked ones) for at most HOLD_MS; a second whose video is not open yet, or did
+// not open or decode (the decoder busy or out of room while seconds are baked alongside), plays live, so a stuck decoder
+// never holds the preview still.
 import { bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
 import { Footage } from './footage.ts';
@@ -23,6 +25,8 @@ export function setBakeScale(s: unknown) {
 }
 // how often the stage looks again for seconds baked since (the Studio bakes while the preview is open)
 const LOOK_MS = 1000;
+/** How long a late baked frame may keep the one before it on screen before the page paints instead. */
+const HOLD_MS = 120;
 
 export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) {
   let fps = 30;
@@ -37,6 +41,10 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
   let canvas: HTMLCanvasElement | null = null;
   let inRun = false;
   let on = false;
+  /** When a baked frame was last drawn. */
+  let drawnAt = 0;
+  /** Seconds whose video did not open or decode, for this document: they play live. */
+  const broken = new Set<number>();
 
   function close(s: number) {
     open.get(s)?.f?.close();
@@ -48,7 +56,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
   /** Opens second s's video (once), and asks for its frame k so it is decoded by the time it shows. */
   function want(s: number, k = 0) {
     const key = seconds[s];
-    if (!key) return null;
+    if (!key || broken.has(s)) return null;
     let o = open.get(s);
     if (o && o.key !== key) {
       close(s);
@@ -58,12 +66,18 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
       const g = gen;
       const entry = { key, f: null as Footage | null, ready: false };
       open.set(s, entry);
-      void Footage.open(`out/baked/${key}.mp4`, fps).then((f) => {
-        if (g !== gen || open.get(s) !== entry) return f?.close();
-        entry.f = f;
-        entry.ready = true;
-        f?.frame(k);
-      });
+      void Footage.open(`out/baked/${key}.mp4`, fps).then(
+        (f) => {
+          if (g !== gen || open.get(s) !== entry) return f?.close();
+          if (!f) return void broken.add(s);
+          entry.f = f;
+          entry.ready = true;
+          f.frame(k);
+        },
+        () => {
+          if (g === gen) broken.add(s);
+        },
+      );
       return null;
     }
     return o.ready ? o.f : null;
@@ -85,6 +99,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
     canvas.getContext('2d')!.drawImage(frame, 0, 0);
     canvas.style.display = '';
+    drawnAt = performance.now();
   }
   async function look() {
     looked = Date.now();
@@ -107,6 +122,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
       hide();
       gen++;
       closeAll();
+      broken.clear();
       seconds = [];
       on = live;
       compiled = live ? { c, theme } : null;
@@ -128,8 +144,8 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
       const f = want(s, n - s * fps);
       const got = f?.frame(n - s * fps);
       if (!got) {
-        // between two baked frames a late one keeps the last on screen; anywhere else the page paints
-        if (inRun && seconds[s]) return true;
+        // between two baked frames a late one keeps the last on screen, briefly; anywhere else the page paints
+        if (inRun && seconds[s] && !broken.has(s) && performance.now() - drawnAt < HOLD_MS) return true;
         hide();
         return false;
       }

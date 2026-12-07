@@ -100,7 +100,7 @@ async function bakeCaptured(
   c: Compiled,
   composition: string,
   theme: string,
-  how: { motion: string; scale: number },
+  how: { motion: string; scale: number; views?: number },
   from: number,
   to: number,
   out: string,
@@ -113,7 +113,7 @@ async function bakeCaptured(
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
   try {
     await encode(input, W * H, fps, out, ctx.signal, (write) =>
-      cap.frames(url, W, H, how.scale !== 1, frames, (n, w, h, px) => {
+      cap.frames(url, W, H, how.scale !== 1, frames, how.views, (n, w, h, px) => {
         if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
         return write(px);
       }),
@@ -187,6 +187,12 @@ export const BAKE_OPERATIONS: Operation[] = [
           enum: [1, 0.5],
           description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
+        views: {
+          type: 'integer',
+          minimum: 1,
+          description:
+            "Paint with at most this many of the Mac's WebKit capture views (one per performance core by default): fewer while the preview plays, so playing keeps the cores it needs.",
+        },
         keep: {
           type: 'number',
           minimum: 0.25,
@@ -228,7 +234,7 @@ export const BAKE_OPERATIONS: Operation[] = [
             to = Math.min(c.frames, from + fps);
           const tmp = `${file}.${process.pid}.part`;
           try {
-            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale }, from, to, tmp))) {
+            if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale, views: i.views }, from, to, tmp))) {
               // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
               // seconds live
               if (motion !== 'full' || scale !== 1) {
