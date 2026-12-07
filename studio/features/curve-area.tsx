@@ -71,6 +71,7 @@ import {
   type Plot as PlotFrame,
 } from './curve-maths';
 import { CurvePresets } from './curve-presets-pop';
+import { drawGhost, KeySmooth, type FitGhost } from './key-smooth-pop';
 
 /** The room above and under the curve inside the plot, whose height is the person's (params.tsx curveHeight). */
 const TOP = PLOT_PAD;
@@ -139,6 +140,7 @@ function CurvePanel() {
   const view = signal<CurveView>('value');
   /** The keyframes picked (their places in the value's list), for the value they were picked on. */
   const picks = signal<{ key: string; ids: number[] }>({ key: '', ids: [] });
+  const ghost = signal<FitGhost | null>(null); // the fit 平滑 would write, drawn over the curve while its popover is open
   /** A speed curve being dragged, drawn until the change it writes is back: the keyframes it goes into and the curve. */
   const draft = signal<{ ts: number[]; ease: Bez } | null>(null);
   /** The scale held while a handle is dragged, so the plot does not move under the pointer. */
@@ -466,6 +468,7 @@ function CurvePanel() {
           />
         </View>
         <ZoomTools zoomed={zoomed} onFit={fit} />
+        <KeySmooth cur={cur} stops={stops} picked={ids} sampler={sm} ghost={ghost.set} onApplied={() => picks.set({ key: '', ids: [] })} />
         <CurvePresets name={() => cur()?.x.name ?? null} stops={stops} active={active} tokens={tokens} />
       </View>
       <View
@@ -499,6 +502,7 @@ function CurvePanel() {
           ink={ink}
           active={active}
           picked={ids}
+          ghost={ghost}
           width={width}
         />
         <Overlay start={() => cur()?.p.start ?? 0} view={shownView} sampler={sm} pl={pl} win={win} box={box} />
@@ -551,6 +555,7 @@ function Plot(props: {
   ink: () => string;
   active: () => number[];
   picked: () => number[];
+  ghost: () => FitGhost | null;
   width: () => number;
 }) {
   return (
@@ -684,6 +689,7 @@ function Plot(props: {
             line(pts, 2);
           }
           for (const i of shownActive) line(sample(s[i - 1]!.t, s[i]!.t, y), 3.6);
+          drawGhost(cx, props.ghost(), pl, xa, xb, ink);
         } else {
           // each move's progress, 0 to 1; moves under 3 points wide are too dense to draw one by one: a band shows where
           // they are

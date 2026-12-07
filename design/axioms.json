@@ -44,6 +44,7 @@
         "core/props.ts",
         "core/params.ts",
         "core/sampler.ts",
+        "core/fit-keys.ts",
         "core/grade.ts",
         "core/i18n.ts",
         "ops/project.ts",

@@ -9,6 +9,7 @@
 // F10 writes the same element with a baked angle of 600 keyframes, one every 4 frames (params-sync.test.tsx), and F11
 // deletes that. F12 zooms the play bar in to its second quarter (time-zoom.test.tsx), Shift+F12 to its first half (curve-zoom.test.tsx). F9 writes a dense one: a minute of an angle keyframed every second frame and a size keyframed on
 // the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
+// F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
 import { op } from '../api';
 import { st } from '../features/preview-stage';
@@ -131,6 +132,21 @@ const BAKED = {
   ],
 };
 
+/** The angle hand-keyed along a swing: 20 keyframes 6 frames apart, each a little off the line (key-smooth.test.tsx). */
+const JITTER = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '手动关键帧' },
+  elements: [
+    {
+      ...DEMO.elements[0]!,
+      anim: Array.from({ length: 19 }, (_, i) => {
+        const v = (k: number) => Math.round(180 + 140 * Math.sin(k * 0.16 - 0.4) + ((k * 37) % 7) - 3);
+        return { prop: 'param:angle', from: v(i), to: v(i + 1), at: +(i * 0.2).toFixed(3), dur: 0.2, ease: 'linear' };
+      }),
+    },
+  ],
+};
+
 /** A minute at 30 fps: the angle keyframed on every even frame, the size on every odd one. */
 const dense = (name: string, every: number, from: number, v: (k: number) => number) =>
   Array.from({ length: Math.floor((1800 - from) / every) - 1 }, (_, k) => ({
@@ -164,6 +180,10 @@ keymap.bind(
       void op('put_composition', { name: 'params-dense', composition: DENSE })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-dense##spinner' })),
+    f3: () =>
+      void op('put_composition', { name: 'params-jitter', composition: JITTER })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-jitter##spinner' })),
     f6: () =>
       void op('put_composition', { name: 'params-demo', composition: DEMO })
         .then(() => loadProject())
@@ -171,7 +191,9 @@ keymap.bind(
         .then(watchStage),
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
-      void Promise.all(['params-demo', 'params-dense'].map((name) => op('delete_composition', { name }).catch(() => undefined))).then(() => loadProject()),
+      void Promise.all(['params-demo', 'params-dense', 'params-jitter'].map((name) => op('delete_composition', { name }).catch(() => undefined))).then(() =>
+        loadProject(),
+      ),
     // the play bar zoomed in to its second quarter and a half, as a wheel over it would (time-zoom.test.tsx)
     f12: () => {
       const full = viewRange();
