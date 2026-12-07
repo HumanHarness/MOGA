@@ -13,10 +13,16 @@ export const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWi
 /** Whether the page can ask a server for project files. The web version's preview is a sandboxed frame of no origin
  * (NSH's web view), which the tab's service worker never sees: its clips come inlined as data: URLs, and anything it
  * asks the site for (/footage, /baked/) is a 404 the browser also blocks across origins, an error in the console each
- * time it asks. Such a page asks for none of it. */
-export const SERVED = globalThis.origin !== 'null';
+ * time it asks. Such a page asks for none of it. A frame of no origin whose base is a stage server (NSH's web target
+ * on `moga serve`) can ask it all the same: it says so by fetching its document itself (runtime/host.ts load). */
+let reached = globalThis.origin !== 'null';
+export const served = () => reached;
+/** The page fetched its document from its server, so it asks that server for footage and baked seconds too. */
+export function reachedServer() {
+  reached = true;
+}
 /** A file the page reads: fetched itself where it can, else asked of the app (runtime/app-fetch.ts). */
-export const fetchFile = (url: string, init?: { headers?: Record<string, string>; cache?: RequestCache }) => (SERVED ? fetch(url, init) : askApp(url, init));
+export const fetchFile = (url: string, init?: { headers?: Record<string, string>; cache?: RequestCache }) => (reached ? fetch(url, init) : askApp(url, init));
 
 type Index = {
   codec: string;
@@ -67,7 +73,7 @@ export class Footage {
    * does `anyDecoder` (a baked second: one stream, the whole picture, still cheaper decoded in software than painted).
    */
   static async open(src: string, fps: number, o: { anyDecoder?: boolean } = {}): Promise<Footage | null> {
-    if (typeof VideoDecoder === 'undefined' || (!SERVED && !canAsk())) return null;
+    if (typeof VideoDecoder === 'undefined' || (!reached && !canAsk())) return null;
     const q = 'src=' + encodeURIComponent(src) + '&fps=' + fps;
     // a heavy clip plays from its proxy when it has one (ops/proxy.ts); stage.html?proxy=off plays the clip itself
     const proxy = new URLSearchParams(location.search).get('proxy') === 'off' ? '' : '&proxy';
