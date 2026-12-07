@@ -53,6 +53,62 @@ A copy that opens the project says which revision it has, if any:
 
 _Changed 2026-12-06, replacing "the room writes a snapshot to R2 every 200 changes": once the room applies changes per property (#room) it holds the whole project at every revision, so a separate snapshot would only be a second copy of it._
 
+<a id="layers"></a>
+
+## Three layers, one state machine across them
+
+A cloud project lives in three places at once, and each holds something different:
+
+| Layer                | Where                                                                         | Holds                                                                                                                                                               | Changes when                                            |
+| -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| **Copy**             | each device: the desktop app's folder, a browser's storage (OPFS)             | the project's files as this device has them (`disk`), what it last agreed with the room (`shadow`, kept in the MOGA home), the change on its way                    | an operation runs here, or the room sends a change      |
+| **Room**             | the project's Durable Object (`hub/room.ts`), its own SQLite storage          | the documents as they are now (every revision, the last 1,000 changes), the pointer `{ $bytes }` of each media file, who edits and who reads                        | a copy's change is applied, one message at a time       |
+| **R2 and the space** | R2 chunks by hash (`hub/projects.ts`), the owner's space (`hub/space.ts`), D1 | each media file's bytes in 32 MB chunks; which scopes hold them (a reservation, the room, a cloud save); the cloud saves; the project's life (live, deleting, gone) | an upload, the room linking a file, the sweep, a delete |
+
+The room never writes the documents to R2: it is where they live (_changed 2026-12-06_, [joining](#join)). R2 holds media bytes and the cloud saves a person makes. A copy opening a cloud project gets the documents from the room and then fetches the media the room names from R2 (all at once on the desktop, when needed in the browser). A media file goes the other way round: its chunks to R2 first, then the change naming it to the room, so no copy hears of bytes it cannot fetch.
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "Copy (each device)" as copy {
+    local --> joining: cloud save (A) / cloud_open (B)
+    joining --> live: room answers hello
+    live --> offline: socket drops
+    offline --> live: hello again: own changes on top
+    live --> local: told "deleted"
+    offline --> local: hello refused: "deleted"
+    state live {
+      edits --> reads: plan full / downgrade
+      reads --> edits: a place frees / upgrade
+    }
+  }
+  state "Room (Durable Object)" as room {
+    empty --> project: first copy's upload (its seed)
+    project --> project: change applied (rev + 1)
+    project --> purged: delete
+  }
+  state "R2 + space" as r2 {
+    none --> reserved: reserve size
+    reserved --> stored: chunks uploaded
+    stored --> linked: room names the file
+    reserved --> none: lapses (a day)
+    linked --> swept: nothing holds it
+  }
+```
+
+The first time a project goes to the cloud, its device saves it (a cloud save: its files in R2, a row in D1), joins its room and, finding it empty, sends its whole project as its first change (its seed). Another device opening it takes the room's project; if the room were still empty, it would start it from the same save. A copy that joins a room with a project before agreeing on one with it (just saved, just opened, or its first upload cut off) keeps what changed here since it started on top of the room's project (`base` in `ops/live-copy.ts`, kept with what it agreed while its first upload is not in the room). Before, it took the room's project whole, and an edit made between the save and the room's answer was lost.
+
+Each layer has its own model (`formal/sync`, `access`, `media`, `delete`, `presence`, `opfs`, `held`, `keys`); `formal/system/System.tla` (`pnpm verify:system`) checks where they meet, with a desktop that makes the project and a browser that opens it, edits online and offline, a media upload, the plan going up and down, the sweep and a delete:
+
+- never more devices edit than the plan allows (`WithinPlan`), however drops, rejoins and downgrades interleave;
+- nothing a reader sends lands, its change sent before it heard it was demoted included (`ReaderNoEffect`);
+- the room never names media R2 lacks, whatever a lapse, the sweep, a demotion or a delete did meanwhile (`NoDangling`);
+- a deleted project leaves an empty room nobody is in and nothing held (`DeletedEmpty`);
+- the first upload never loses the project (`ProjectKept`), and no edit is taken off a disk before the room had it (`NoLostEdit`);
+- copies with nothing to send have the room's documents (`Agree`).
+
+A config per guard shows each fails without it (upload first, the sweep's guard on reservations, the room's filter of readers, its recheck of the plan, its fence after a delete, a seed from the copy, the copy's `base`). One gap stays open (`DoubleSeed.cfg`): two copies whose hellos both found the room empty, within the moment before the first one's seed lands, both seed it, and the second's whole files go over the first's later edits. It needs a second device to open the project in the same instant the first saves it; a room that takes a seed only while it is still empty closes it (`SeedOnce.cfg`), not built.
+
 <a id="offline"></a>
 
 ## Offline: replay, never merge, never two copies
