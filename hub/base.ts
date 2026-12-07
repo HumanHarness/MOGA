@@ -72,13 +72,18 @@ export type Env = {
   WAFFO_TEST_PRODUCT_STUDIO_YEARLY?: string;
   /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
   WAFFO_TEST_ALLOW_USERS?: string;
+  /** Deployment environment marker ('uat' on moga-hub-uat; unset in production). */
+  MOGA_ENV?: string;
+  /** Commit SHA deployed to this Worker (set by UAT deploy workflow). */
+  MOGA_DEPLOY_SHA?: string;
 };
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 
 export const cors = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, content-type, x-moga-as, x-moga-project, range, if-range, x-moga-placeholders, x-moga-placeholder',
-  'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'access-control-allow-headers':
+    'authorization, content-type, x-moga-as, x-moga-project, x-moga-space, x-moga-visibility, x-moga-request, range, if-range, x-moga-placeholders, x-moga-placeholder',
+  'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag, retry-after',
 };
 export const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
