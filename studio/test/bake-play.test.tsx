@@ -40,21 +40,34 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(bake.x).toBeGreaterThan(play.x + play.width);
     expect(Math.abs(bake.y + bake.height / 2 - (play.y + play.height / 2))).toBeLessThan(2);
     const frame = app.layout('id:stage-frame')!;
+    const clock = app.layout('id:clock-chip')!;
 
     // pressed: it bakes first, with its ring, and the frame stays where it was (no note pushes it down)
     await app.press('id:bake-play');
     await app.waitFor('id:bake-play-ring', { timeout: 5000 });
     expect(app.accessibility('id:bake-play')?.label).toBe('停止烘焙');
     expect(app.layout('id:stage-frame')!.y).toBe(frame.y);
-    await app.wait(2500);
+    // how many seconds are baked, in words, where the row had room: the clock and the rest stay where they were
+    await app.waitFor('id:bake-count', { timeout: 5000 });
+    expect(app.texts().some((t) => /^\d+ \/ \d+ 秒$/.test(t))).toBe(true);
+    const now = app.layout('id:clock-chip')!;
+    expect([now.x, now.y]).toEqual([clock.x, clock.y]);
+    // what it has baked so far grows on the track in the accent colour, frame by frame
+    await app.waitFor('id:playbar-making', { timeout: 60000 });
+    const a = app.layout('id:playbar-making')!.width;
+    await app.waitUntil(() => (app.layout('id:playbar-making')?.width ?? 0) > a, { timeout: 20000 });
+    await app.wait(1000);
     await app.screenshot(out(`bake-play-waiting-${colorScheme}`));
 
     // pressed again it stops; pressed once more it goes on, and plays once every second is baked
     await app.press('id:bake-play');
     expect(app.shows('id:bake-play-ring')).toBe(false);
+    expect(app.shows('id:bake-count')).toBe(false);
     await app.press('id:bake-play');
     await app.waitFor('label:暂停', { timeout: 240000 });
     expect(app.shows('id:bake-play-ring')).toBe(false);
+    // playing, the accent goes back to the buffered tone
+    expect(app.shows('id:playbar-making')).toBe(false);
     // paused just after it starts: the baked seconds, on the track ahead of the playhead
     await app.press('id:play');
     await app.waitFor('id:playbar-buffered', { timeout: 5000 });

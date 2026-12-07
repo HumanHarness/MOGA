@@ -18,6 +18,7 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
+import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
@@ -151,6 +152,11 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
         downloadEvents.on('download', onDownload);
+        // and how far the second baking for the preview got (ops/registry/bake.ts)
+        const onBake = (bake: BakeProgress) => {
+          if (bake.project === mine) res.write(`data: ${JSON.stringify({ bake })}\n\n`);
+        };
+        bakeEvents.on('bake', onBake);
         // and who is on the project (ops/presence.ts): the whole list, whenever it changes, and once now
         const onPresence = (dir: string, presence: Participant[]) => {
           if (dir === mine) res.write(`data: ${JSON.stringify({ presence })}\n\n`);
@@ -169,6 +175,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
+          bakeEvents.off('bake', onBake);
           presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
           res.end();

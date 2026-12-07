@@ -5,7 +5,7 @@
 // play as video, the rest live, dropping frames where this computer cannot keep up (as an editor's preview does).
 import { WEB } from '../api';
 import { duration, playhead, playing } from '../store';
-import { bakeView, bakeFirst, bakePlayed, ready } from './bake-status';
+import { bakeView, bakeFirst, bakePlayed, bakeProgress, ready } from './bake-status';
 import { layerSpan } from './layer-focus';
 
 /** Bakes from the playhead (the start, at the stretch's end) to the end of the play bar's stretch, then plays. */
@@ -35,12 +35,55 @@ export function waiting() {
   return b && !playing() && Math.abs(playhead() - b.at) <= 0.5 && bakeView().key.startsWith(`${b.composition}|`) ? b : null;
 }
 
-/** How far it is: the share of its seconds baked, or null when nothing is waiting. */
+/** The least the ring shows once it waits, so pressing the button shows at once that it started. */
+const FIRST_ARC = 0.04;
+
+/** How far the second baking now is (0 to 1), if it is one waited for. */
+function partial(b: { composition: string; seconds: number[] }) {
+  const p = bakeProgress();
+  const v = bakeView();
+  return p && p.composition === b.composition && v.baking === p.second && b.seconds.includes(p.second) && !ready(v, p.second)
+    ? { second: p.second, share: p.share }
+    : null;
+}
+
+/** How far it is, frame by frame: the seconds waited for that are baked, and the part of the one baking now, as a
+ * share of them all (at least a first arc), or null when nothing is waiting. */
 export function bakedShare(): number | null {
   const b = waiting();
   if (!b) return null;
   const v = bakeView();
-  return b.seconds.filter((s) => ready(v, s)).length / Math.max(1, b.seconds.length);
+  const done = b.seconds.filter((s) => ready(v, s)).length + (partial(b)?.share ?? 0);
+  return Math.max(FIRST_ARC, done / Math.max(1, b.seconds.length));
+}
+
+/** Seconds done and seconds in all, for the words beside the button ("12 / 55 s"), or null when nothing is waiting. */
+export function bakeCount(): { done: number; total: number } | null {
+  const b = waiting();
+  if (!b) return null;
+  const v = bakeView();
+  return { done: b.seconds.filter((s) => ready(v, s)).length, total: b.seconds.length };
+}
+
+/** What this wait has baked so far, for the play bar to draw in the accent colour as it grows: its baked seconds,
+ * joined where they meet, and the part of the second baking now from its start. Empty when nothing is waiting. */
+export function bakingRanges(): { from: number; to: number }[] {
+  const b = waiting();
+  if (!b) return [];
+  const v = bakeView();
+  const p = partial(b);
+  const ends = b.seconds
+    .filter((s) => v.baked.has(s))
+    .map((s) => ({ from: s, to: s + 1 }))
+    .concat(p && p.share > 0 ? [{ from: p.second, to: p.second + p.share }] : [])
+    .sort((x, y) => x.from - y.from);
+  const out: { from: number; to: number }[] = [];
+  for (const r of ends) {
+    const prev = out[out.length - 1];
+    if (prev && prev.to >= r.from) prev.to = Math.max(prev.to, r.to);
+    else out.push({ ...r });
+  }
+  return out;
 }
 
 /** A second was baked (bake-preview.ts): plays once every second waited for is. */
