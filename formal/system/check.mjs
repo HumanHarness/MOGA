@@ -11,12 +11,11 @@ const EXPECT = {
   // offline, A adds a media file (reserved, uploaded, then named), the plan goes up and down, the sweep runs, the
   // project is deleted. Never more editors than the plan, nothing a reader sends lands, the room never names bytes R2
   // lacks, a deleted project leaves nothing, the first upload never loses the project, no edit is dropped before the
-  // room had it, and quiet copies agree
+  // room had it, a first upload never lands over a project, and quiet copies agree
   System: 'pass',
-  // the gap left: two copies that both found the room empty, the second's first upload over the first's later edits
+  // a room that takes any first upload: two copies that both found the room empty, the second's over the first's
+  // later edits (the code before the room refused a seed into a room with a project)
   DoubleSeed: 'SeedFirst violated',
-  // a room that takes a first upload only while it is still empty closes it
-  SeedOnce: 'pass',
   // the code before: a copy joining a room with no shadow took the room's project whole, dropping an edit made
   // between its save (or open) and the room's answer
   Before: 'NoLostEdit violated',
