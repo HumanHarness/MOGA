@@ -2,7 +2,7 @@
 // drift slowly. amount (keyframe it) fades it in and out; hue shifts it from the site's purple toward another colour.
 import { BASE, h, set, type Ctx } from './km.ts';
 
-type Props = { amount: number; color: string; color2: string; x: number; y: number };
+type Props = { amount: number; color: string; color2: string; x: number; y: number; spread: number };
 
 export default class KmGlow extends HTMLElement {
   private g?: HTMLElement;
@@ -11,12 +11,16 @@ export default class KmGlow extends HTMLElement {
       this.g = h('div', 'abs g');
       this.replaceChildren(h('style', '', BASE('km-glow') + 'km-glow .g { inset: 0; }'), this.g);
     }
-    const W = ctx.width,
-      H = ctx.height;
+    // spread: how many frames wide the box is, so a glow set far back in depth keeps the blobs a frame's size
+    const k = Math.max(1, p.spread || 1);
+    const W = ctx.width / k,
+      H = ctx.height / k;
+    const BW = ctx.width,
+      BH = ctx.height;
     const dx = Math.sin(t * 0.35) * W * 0.04;
     const dy = Math.cos(t * 0.27) * H * 0.03;
-    const cx = p.x * W + dx,
-      cy = p.y * H + dy;
+    const cx = p.x * BW + dx,
+      cy = p.y * BH + dy;
     const a = Math.max(0, p.amount);
     set(
       this.g,

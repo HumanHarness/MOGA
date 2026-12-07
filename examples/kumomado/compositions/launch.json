@@ -5,17 +5,2396 @@
     "width": 1920,
     "height": 1080,
     "fps": 60,
-    "duration": 43.0,
+    "duration": 44.4,
     "theme": "dark",
     "background": "{km.color.ground}"
   },
+  "camera": {
+    "props": {
+      "x": 960,
+      "y": 540,
+      "z": 420,
+      "focus": 420,
+      "zoom": 1,
+      "roll": 0,
+      "lens": 1400,
+      "aperture": 6,
+      "motionBlur": 120
+    },
+    "anim": [
+      {
+        "prop": "x",
+        "at": "0f",
+        "to": 924,
+        "dur": 3.75,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.75
+        },
+        "from": 960
+      },
+      {
+        "prop": "x",
+        "at": "225f",
+        "to": 1842,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "309f",
+        "to": 1878,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "513f",
+        "to": 4278,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "597f",
+        "to": 4242,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "x",
+        "at": "729f",
+        "to": 4642,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "813f",
+        "to": 4678,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1017f",
+        "to": 4478,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1101f",
+        "to": 4478,
+        "dur": 3.5,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.5
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1311f",
+        "to": 4448,
+        "dur": 1.15,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.15
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1380f",
+        "to": 4448,
+        "dur": 2.85,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.85
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1551f",
+        "to": 4438,
+        "dur": 1.15,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.15
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1620f",
+        "to": 4402,
+        "dur": 1.95,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 1.95
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1737f",
+        "to": 2242,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1821f",
+        "to": 2278,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "x",
+        "at": "1953f",
+        "to": 2678,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "2037f",
+        "to": 2642,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "2241f",
+        "to": 2442,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "x",
+        "at": "2325f",
+        "to": 2478,
+        "dur": 5.65,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 5.65
+        }
+      },
+      {
+        "prop": "y",
+        "at": "0f",
+        "to": 540,
+        "dur": 3.75,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.75
+        },
+        "from": 540
+      },
+      {
+        "prop": "y",
+        "at": "225f",
+        "to": 890,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "309f",
+        "to": 890,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "513f",
+        "to": 290,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "597f",
+        "to": 290,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "y",
+        "at": "729f",
+        "to": 790,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "813f",
+        "to": 790,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1017f",
+        "to": 2190,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1101f",
+        "to": 2190,
+        "dur": 3.5,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.5
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1311f",
+        "to": 2175,
+        "dur": 1.15,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.15
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1380f",
+        "to": 2175,
+        "dur": 2.85,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.85
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1551f",
+        "to": 2190,
+        "dur": 1.15,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.15
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1620f",
+        "to": 2190,
+        "dur": 1.95,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 1.95
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1737f",
+        "to": 2840,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1821f",
+        "to": 2840,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "y",
+        "at": "1953f",
+        "to": 3140,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "2037f",
+        "to": 3140,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "2241f",
+        "to": 3840,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "y",
+        "at": "2325f",
+        "to": 3840,
+        "dur": 5.65,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 5.65
+        }
+      },
+      {
+        "prop": "z",
+        "at": "0f",
+        "to": 60,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.45, 0, 0.15, 1],
+          "dur": 2.2
+        },
+        "from": 420
+      },
+      {
+        "prop": "z",
+        "at": "132f",
+        "to": -60,
+        "dur": 1.55,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 1.55
+        }
+      },
+      {
+        "prop": "z",
+        "at": "225f",
+        "to": -2160,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": "309f",
+        "to": -2280,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": "513f",
+        "to": -1380,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "z",
+        "at": "555f",
+        "to": -2660,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "z",
+        "at": "597f",
+        "to": -2780,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "z",
+        "at": "729f",
+        "to": -4960,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": "813f",
+        "to": -5080,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1017f",
+        "to": -4700,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1059f",
+        "to": -5460,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1101f",
+        "to": -5490,
+        "dur": 3.5,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.5
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1311f",
+        "to": -5520,
+        "dur": 1.15,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.15
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1380f",
+        "to": -5550,
+        "dur": 2.85,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.85
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1551f",
+        "to": -5550,
+        "dur": 1.15,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.15
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1620f",
+        "to": -5670,
+        "dur": 1.95,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 1.95
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1737f",
+        "to": -4770,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1779f",
+        "to": -6160,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1821f",
+        "to": -6280,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "z",
+        "at": "1953f",
+        "to": -8360,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": "2037f",
+        "to": -8480,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": "2241f",
+        "to": -10760,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": "2325f",
+        "to": -10880,
+        "dur": 5.65,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 5.65
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "0f",
+        "to": 60,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.45, 0, 0.15, 1],
+          "dur": 2.2
+        },
+        "from": 420
+      },
+      {
+        "prop": "focus",
+        "at": "132f",
+        "to": -60,
+        "dur": 1.55,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 1.55
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "225f",
+        "to": -2160,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "309f",
+        "to": -2280,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "513f",
+        "to": -1380,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "555f",
+        "to": -2660,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "597f",
+        "to": -2780,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "729f",
+        "to": -4960,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "813f",
+        "to": -5080,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1017f",
+        "to": -4700,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1059f",
+        "to": -5460,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1101f",
+        "to": -5490,
+        "dur": 3.5,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.5
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1311f",
+        "to": -5520,
+        "dur": 1.15,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.15
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1380f",
+        "to": -5550,
+        "dur": 2.85,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.85
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1551f",
+        "to": -5550,
+        "dur": 1.15,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.15
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1620f",
+        "to": -5670,
+        "dur": 1.95,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 1.95
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1737f",
+        "to": -4770,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1779f",
+        "to": -6160,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1821f",
+        "to": -6280,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "1953f",
+        "to": -8360,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "2037f",
+        "to": -8480,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "2241f",
+        "to": -10760,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "focus",
+        "at": "2325f",
+        "to": -10880,
+        "dur": 5.65,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 5.65
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "0f",
+        "to": 0,
+        "dur": 3.75,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.75
+        },
+        "from": 0
+      },
+      {
+        "prop": "roll",
+        "at": "225f",
+        "to": 0,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "309f",
+        "to": 0,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "513f",
+        "to": -3.0,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "555f",
+        "to": 0,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "597f",
+        "to": 0,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "729f",
+        "to": 0,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "813f",
+        "to": 0,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "1017f",
+        "to": 0,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "1101f",
+        "to": 0,
+        "dur": 10.6,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 10.6
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "1737f",
+        "to": 3.0,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "1779f",
+        "to": 0,
+        "dur": 0.7,
+        "ease": {
+          "bezier": [0.42, 0, 0.5, 1],
+          "dur": 0.7
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "1821f",
+        "to": 0,
+        "dur": 2.2,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 2.2
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "1953f",
+        "to": 0,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "2037f",
+        "to": 0,
+        "dur": 3.4,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "2241f",
+        "to": 0,
+        "dur": 1.4,
+        "ease": {
+          "bezier": [0.62, 0, 0.16, 1],
+          "dur": 1.4
+        }
+      },
+      {
+        "prop": "roll",
+        "at": "2325f",
+        "to": 0,
+        "dur": 5.65,
+        "ease": {
+          "bezier": [0.3, 0, 0.6, 1],
+          "dur": 5.65
+        }
+      }
+    ]
+  },
   "elements": [
+    {
+      "id": "dust0",
+      "type": "rect",
+      "props": {
+        "x": 1945,
+        "y": 2037,
+        "z": -5911,
+        "w": 8,
+        "h": 8,
+        "radius": 4.0,
+        "fill": "#9b82ff",
+        "opacity": 0.3
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust1",
+      "type": "rect",
+      "props": {
+        "x": 123,
+        "y": -195,
+        "z": -638,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#c9bbff",
+        "opacity": 0.21
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust2",
+      "type": "rect",
+      "props": {
+        "x": 3598,
+        "y": 2473,
+        "z": -9487,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#9b82ff",
+        "opacity": 0.36
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust3",
+      "type": "rect",
+      "props": {
+        "x": 4031,
+        "y": 2334,
+        "z": -8026,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#6d47fe",
+        "opacity": 0.31
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust4",
+      "type": "rect",
+      "props": {
+        "x": 1295,
+        "y": 1469,
+        "z": -3384,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#c9bbff",
+        "opacity": 0.3
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust5",
+      "type": "rect",
+      "props": {
+        "x": 573,
+        "y": 371,
+        "z": -2235,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.43
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust6",
+      "type": "rect",
+      "props": {
+        "x": 3678,
+        "y": 3601,
+        "z": -11829,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#c9bbff",
+        "opacity": 0.4
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust7",
+      "type": "rect",
+      "props": {
+        "x": 4866,
+        "y": 845,
+        "z": -4587,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.27
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust8",
+      "type": "rect",
+      "props": {
+        "x": 1885,
+        "y": 297,
+        "z": -3013,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.31
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust9",
+      "type": "rect",
+      "props": {
+        "x": 2018,
+        "y": 1420,
+        "z": -1918,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#6d47fe",
+        "opacity": 0.4
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust10",
+      "type": "rect",
+      "props": {
+        "x": 3311,
+        "y": 3074,
+        "z": -12185,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#6d47fe",
+        "opacity": 0.33
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust11",
+      "type": "rect",
+      "props": {
+        "x": 2520,
+        "y": 557,
+        "z": -2471,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.27
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust12",
+      "type": "rect",
+      "props": {
+        "x": 2206,
+        "y": 3943,
+        "z": -9182,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#9b82ff",
+        "opacity": 0.34
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust13",
+      "type": "rect",
+      "props": {
+        "x": 4034,
+        "y": 1229,
+        "z": -5685,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.21
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust14",
+      "type": "rect",
+      "props": {
+        "x": 2593,
+        "y": 4540,
+        "z": -10516,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#6d47fe",
+        "opacity": 0.41
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust15",
+      "type": "rect",
+      "props": {
+        "x": 3364,
+        "y": 3674,
+        "z": -7453,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#c9bbff",
+        "opacity": 0.23
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust16",
+      "type": "rect",
+      "props": {
+        "x": 4606,
+        "y": 960,
+        "z": -5996,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#9b82ff",
+        "opacity": 0.23
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust17",
+      "type": "rect",
+      "props": {
+        "x": 2442,
+        "y": 3666,
+        "z": -6212,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#9b82ff",
+        "opacity": 0.33
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust18",
+      "type": "rect",
+      "props": {
+        "x": 2357,
+        "y": 2436,
+        "z": -8541,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#9b82ff",
+        "opacity": 0.24
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust19",
+      "type": "rect",
+      "props": {
+        "x": 3671,
+        "y": 512,
+        "z": -6479,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#9b82ff",
+        "opacity": 0.36
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust20",
+      "type": "rect",
+      "props": {
+        "x": 2180,
+        "y": 127,
+        "z": -3322,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.23
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust21",
+      "type": "rect",
+      "props": {
+        "x": 4747,
+        "y": 2153,
+        "z": -6835,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.5
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust22",
+      "type": "rect",
+      "props": {
+        "x": 2403,
+        "y": 3105,
+        "z": -12165,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#6d47fe",
+        "opacity": 0.42
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust23",
+      "type": "rect",
+      "props": {
+        "x": 3007,
+        "y": 3879,
+        "z": -11928,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#6d47fe",
+        "opacity": 0.23
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust24",
+      "type": "rect",
+      "props": {
+        "x": 1032,
+        "y": 1411,
+        "z": 386,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#6d47fe",
+        "opacity": 0.35
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust25",
+      "type": "rect",
+      "props": {
+        "x": 5039,
+        "y": 359,
+        "z": -2508,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#6d47fe",
+        "opacity": 0.38
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust26",
+      "type": "rect",
+      "props": {
+        "x": 3894,
+        "y": 621,
+        "z": -4752,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#c9bbff",
+        "opacity": 0.35
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust27",
+      "type": "rect",
+      "props": {
+        "x": 884,
+        "y": 2000,
+        "z": -7157,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#6d47fe",
+        "opacity": 0.24
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust28",
+      "type": "rect",
+      "props": {
+        "x": 3145,
+        "y": 3252,
+        "z": -6996,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#6d47fe",
+        "opacity": 0.21
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust29",
+      "type": "rect",
+      "props": {
+        "x": 1763,
+        "y": 608,
+        "z": -2690,
+        "w": 8,
+        "h": 8,
+        "radius": 4.0,
+        "fill": "#9b82ff",
+        "opacity": 0.33
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust30",
+      "type": "rect",
+      "props": {
+        "x": 2665,
+        "y": 3452,
+        "z": -7524,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.43
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust31",
+      "type": "rect",
+      "props": {
+        "x": 5778,
+        "y": 681,
+        "z": -5138,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#9b82ff",
+        "opacity": 0.44
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust32",
+      "type": "rect",
+      "props": {
+        "x": 2364,
+        "y": 3954,
+        "z": -8333,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#c9bbff",
+        "opacity": 0.5
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust33",
+      "type": "rect",
+      "props": {
+        "x": 1213,
+        "y": 488,
+        "z": -92,
+        "w": 8,
+        "h": 8,
+        "radius": 4.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.39
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust34",
+      "type": "rect",
+      "props": {
+        "x": 2391,
+        "y": 2186,
+        "z": -7767,
+        "w": 8,
+        "h": 8,
+        "radius": 4.0,
+        "fill": "#9b82ff",
+        "opacity": 0.35
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust35",
+      "type": "rect",
+      "props": {
+        "x": 5661,
+        "y": -249,
+        "z": -2290,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#9b82ff",
+        "opacity": 0.26
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust36",
+      "type": "rect",
+      "props": {
+        "x": 3698,
+        "y": 2356,
+        "z": -6503,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.45
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust37",
+      "type": "rect",
+      "props": {
+        "x": 526,
+        "y": 475,
+        "z": -258,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.44
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust38",
+      "type": "rect",
+      "props": {
+        "x": 3240,
+        "y": 319,
+        "z": -2293,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#c9bbff",
+        "opacity": 0.37
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust39",
+      "type": "rect",
+      "props": {
+        "x": 3211,
+        "y": 514,
+        "z": -4023,
+        "w": 8,
+        "h": 8,
+        "radius": 4.0,
+        "fill": "#9b82ff",
+        "opacity": 0.28
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust40",
+      "type": "rect",
+      "props": {
+        "x": 3252,
+        "y": 4540,
+        "z": -12269,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#c9bbff",
+        "opacity": 0.27
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust41",
+      "type": "rect",
+      "props": {
+        "x": 1711,
+        "y": 50,
+        "z": -1744,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#9b82ff",
+        "opacity": 0.32
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust42",
+      "type": "rect",
+      "props": {
+        "x": 4004,
+        "y": 815,
+        "z": -4743,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#c9bbff",
+        "opacity": 0.4
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust43",
+      "type": "rect",
+      "props": {
+        "x": 5589,
+        "y": 1665,
+        "z": -6071,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.22
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust44",
+      "type": "rect",
+      "props": {
+        "x": 1210,
+        "y": 3383,
+        "z": -12232,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#6d47fe",
+        "opacity": 0.43
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust45",
+      "type": "rect",
+      "props": {
+        "x": 4666,
+        "y": 59,
+        "z": -3718,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#c9bbff",
+        "opacity": 0.49
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust46",
+      "type": "rect",
+      "props": {
+        "x": 5962,
+        "y": 617,
+        "z": -5479,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#c9bbff",
+        "opacity": 0.23
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust47",
+      "type": "rect",
+      "props": {
+        "x": 2371,
+        "y": 3008,
+        "z": -9180,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#9b82ff",
+        "opacity": 0.41
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust48",
+      "type": "rect",
+      "props": {
+        "x": 1107,
+        "y": 443,
+        "z": -1558,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#6d47fe",
+        "opacity": 0.35
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust49",
+      "type": "rect",
+      "props": {
+        "x": 5786,
+        "y": 1503,
+        "z": -4987,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#c9bbff",
+        "opacity": 0.49
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust50",
+      "type": "rect",
+      "props": {
+        "x": 1170,
+        "y": 71,
+        "z": -2008,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#6d47fe",
+        "opacity": 0.42
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust51",
+      "type": "rect",
+      "props": {
+        "x": 3843,
+        "y": 3724,
+        "z": -9405,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#c9bbff",
+        "opacity": 0.35
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust52",
+      "type": "rect",
+      "props": {
+        "x": 1948,
+        "y": 3452,
+        "z": -10561,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#c9bbff",
+        "opacity": 0.32
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust53",
+      "type": "rect",
+      "props": {
+        "x": 3121,
+        "y": 1142,
+        "z": -1956,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#9b82ff",
+        "opacity": 0.37
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust54",
+      "type": "rect",
+      "props": {
+        "x": 3967,
+        "y": 119,
+        "z": -6573,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.48
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust55",
+      "type": "rect",
+      "props": {
+        "x": 3375,
+        "y": 2248,
+        "z": -6552,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#9b82ff",
+        "opacity": 0.49
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust56",
+      "type": "rect",
+      "props": {
+        "x": 3525,
+        "y": 2978,
+        "z": -5654,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#c9bbff",
+        "opacity": 0.27
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust57",
+      "type": "rect",
+      "props": {
+        "x": 3806,
+        "y": -567,
+        "z": -3724,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#9b82ff",
+        "opacity": 0.19
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust58",
+      "type": "rect",
+      "props": {
+        "x": 4577,
+        "y": 1582,
+        "z": -6356,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#f5f5f7",
+        "opacity": 0.39
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust59",
+      "type": "rect",
+      "props": {
+        "x": 2093,
+        "y": 2637,
+        "z": -9472,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#c9bbff",
+        "opacity": 0.45
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust60",
+      "type": "rect",
+      "props": {
+        "x": 5669,
+        "y": 1167,
+        "z": -2375,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#9b82ff",
+        "opacity": 0.2
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust61",
+      "type": "rect",
+      "props": {
+        "x": 3473,
+        "y": 1452,
+        "z": -5165,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#6d47fe",
+        "opacity": 0.37
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust62",
+      "type": "rect",
+      "props": {
+        "x": 4332,
+        "y": 1584,
+        "z": -6075,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#6d47fe",
+        "opacity": 0.3
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust63",
+      "type": "rect",
+      "props": {
+        "x": 1738,
+        "y": 2012,
+        "z": -5771,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#c9bbff",
+        "opacity": 0.29
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust64",
+      "type": "rect",
+      "props": {
+        "x": 607,
+        "y": 504,
+        "z": -444,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#c9bbff",
+        "opacity": 0.26
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust65",
+      "type": "rect",
+      "props": {
+        "x": 266,
+        "y": -188,
+        "z": -681,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#9b82ff",
+        "opacity": 0.31
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust66",
+      "type": "rect",
+      "props": {
+        "x": 4826,
+        "y": 1452,
+        "z": -4897,
+        "w": 10,
+        "h": 10,
+        "radius": 5.0,
+        "fill": "#c9bbff",
+        "opacity": 0.39
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust67",
+      "type": "rect",
+      "props": {
+        "x": 2146,
+        "y": 4023,
+        "z": -9656,
+        "w": 30,
+        "h": 30,
+        "radius": 15.0,
+        "fill": "#c9bbff",
+        "opacity": 0.19
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust68",
+      "type": "rect",
+      "props": {
+        "x": 3233,
+        "y": 3160,
+        "z": -7907,
+        "w": 22,
+        "h": 22,
+        "radius": 11.0,
+        "fill": "#9b82ff",
+        "opacity": 0.44
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust69",
+      "type": "rect",
+      "props": {
+        "x": 3290,
+        "y": 140,
+        "z": -5770,
+        "w": 6,
+        "h": 6,
+        "radius": 3.0,
+        "fill": "#9b82ff",
+        "opacity": 0.3
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust70",
+      "type": "rect",
+      "props": {
+        "x": 1147,
+        "y": 2984,
+        "z": -11178,
+        "w": 16,
+        "h": 16,
+        "radius": 8.0,
+        "fill": "#c9bbff",
+        "opacity": 0.34
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
+    {
+      "id": "dust71",
+      "type": "rect",
+      "props": {
+        "x": 1813,
+        "y": 997,
+        "z": -443,
+        "w": 12,
+        "h": 12,
+        "radius": 6.0,
+        "fill": "#9b82ff",
+        "opacity": 0.39
+      },
+      "allow": {
+        "overlap": "a speck of light in the depth of the space",
+        "safe-area": "specks drift past the edges"
+      }
+    },
     {
       "id": "agents",
       "type": "composition",
+      "space": "shared",
       "start": "0f",
-      "end": "276f",
+      "end": "285f",
       "elements": [
+        {
+          "id": "a-glow",
+          "type": "component",
+          "props": {
+            "tag": "km-glow",
+            "x": 960,
+            "y": 540,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -1000,
+            "attrs": {
+              "amount": 0,
+              "color": "#6d47fe",
+              "color2": "#9b82ff",
+              "spread": 2.333,
+              "x": 0.5,
+              "y": 0.7657
+            }
+          },
+          "allow": {
+            "overlap": "the glow lies far behind everything"
+          },
+          "anim": [
+            {
+              "prop": "attr:amount",
+              "from": 0,
+              "to": 0.35,
+              "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            },
+            {
+              "prop": "attr:amount",
+              "to": 0.8,
+              "at": "144f",
+              "dur": 1.6,
+              "ease": {
+                "bezier": [0.4, 0, 0.2, 1],
+                "dur": 1.6
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "258f"
+            }
+          ]
+        },
         {
           "id": "a-line",
           "type": "component",
@@ -24,28 +2403,33 @@
             "x": 960,
             "y": 540,
             "w": 1800,
-            "h": 90,
+            "h": 96,
+            "z": 60,
             "attrs": {
               "text": "每个 Agent 都有自己的浏览器。",
-              "size": 60,
-              "at": 0.9,
-              "cps": 12,
+              "size": 64,
+              "at": 0.6,
+              "cps": 13,
               "accent": "自己的浏览器。"
             }
           },
           "anim": [
             {
               "prop": "y",
-              "to": 170,
               "at": "144f",
-              "dur": 0.9,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+              "to": 170,
+              "dur": 1.0,
+              "ease": {
+                "bezier": [0.5, 0, 0.1, 1],
+                "dur": 1.0
+              }
             }
           ],
+          "start": "0f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "258f"
             }
           ]
         },
@@ -58,20 +2442,22 @@
             "y": 640,
             "w": 1920,
             "h": 860,
+            "z": 0,
             "attrs": {
               "items": ["Claude Code|登录 GitHub", "Codex|登录 Stripe", "Muse|登录 X", "Grok|登录 Notion", "你的助手|登录 Google"],
               "at": 2.7,
-              "stagger": 0.18,
+              "stagger": 0.12,
               "scale": 1.15
             }
           },
           "allow": {
             "overlap": "the windows lie scattered over each other"
           },
+          "start": "0f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "258f"
             }
           ]
         }
@@ -80,36 +2466,49 @@
     {
       "id": "vnc",
       "type": "composition",
-      "start": "276f",
-      "end": "552f",
+      "space": "shared",
+      "start": "210f",
+      "end": "573f",
       "elements": [
         {
           "id": "v-glow",
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 1860,
+            "y": 890,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -3200,
             "attrs": {
               "amount": 0,
               "color": "#6d47fe",
               "color2": "#9b82ff",
+              "spread": 2.333,
               "x": 0.5,
-              "y": 1.08
+              "y": 0.7571
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
           "anim": [
             {
               "prop": "attr:amount",
+              "from": 0,
               "to": 1.0,
-              "at": "12f",
-              "dur": 1.2,
-              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+              "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "336f"
             }
           ]
         },
@@ -118,22 +2517,24 @@
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 960,
-            "y": 140,
+            "x": 1860,
+            "y": 490,
             "w": 1800,
             "h": 90,
+            "z": -2140,
             "attrs": {
               "text": "接管，却像远程桌面。",
               "size": 60,
-              "at": 0.3,
+              "at": 0.45,
               "cps": 12,
               "accent": "远程桌面。"
             }
           },
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "291f"
             }
           ]
         },
@@ -142,24 +2543,26 @@
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 960,
-            "y": 225,
+            "x": 1860,
+            "y": 578,
             "w": 1800,
             "h": 45,
+            "z": -2160,
             "attrs": {
               "text": "小小的光标、桌面页面、比指尖还小的按钮。",
               "size": 30,
-              "at": 1.5,
-              "cps": 24,
+              "at": 1.4,
+              "cps": 26,
               "caret": false,
               "weight": 500,
               "color": "#8e8e93"
             }
           },
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "291f"
             }
           ]
         },
@@ -168,68 +2571,102 @@
           "type": "component",
           "props": {
             "tag": "km-phone",
-            "x": 960,
-            "y": 823.5,
+            "x": 1860,
+            "y": 1173.5,
             "w": 500,
             "h": 1047,
+            "z": -2200,
             "attrs": {
               "screen": "vnc",
               "a": 2.3,
               "b": 3.0
-            }
+            },
+            "tiltX": 16
           },
           "bleed": true,
           "motion": [
             {
               "use": "rise",
-              "at": "9f",
+              "at": "6f",
               "by": 360
             },
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "291f"
             }
-          ]
+          ],
+          "anim": [
+            {
+              "prop": "tiltX",
+              "at": "6f",
+              "to": 0,
+              "dur": 1.2,
+              "ease": {
+                "bezier": [0.2, 0.8, 0.2, 1],
+                "dur": 1.2
+              }
+            }
+          ],
+          "start": "45f"
         }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.35
-      }
+      ]
     },
     {
       "id": "one",
       "type": "composition",
-      "start": "552f",
-      "end": "720f",
+      "space": "shared",
+      "start": "498f",
+      "end": "789f",
       "elements": [
         {
           "id": "o-glow",
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 4260,
+            "y": 290,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -3700,
             "attrs": {
-              "amount": 0.5,
+              "amount": 0,
               "color": "#6d47fe",
               "color2": "#9b82ff",
+              "spread": 2.333,
               "x": 0.5,
-              "y": 1.02
+              "y": 0.7229
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
           "anim": [
             {
               "prop": "attr:amount",
-              "to": 1.3,
+              "from": 0,
+              "to": 0.6,
               "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            },
+            {
+              "prop": "attr:amount",
+              "to": 1.3,
+              "at": "96f",
               "dur": 1.6,
-              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+              "ease": {
+                "bezier": [0.4, 0, 0.2, 1],
+                "dur": 1.6
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "264f"
             }
           ]
         },
@@ -238,92 +2675,104 @@
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 960,
-            "y": 520,
+            "x": 4260,
+            "y": 270,
             "w": 1800,
             "h": 138,
+            "z": -2610,
             "attrs": {
               "text": "一个浏览器，服务所有 Agent。",
               "size": 92,
-              "at": 0.35,
-              "cps": 11,
+              "at": 0.3,
+              "cps": 12,
               "accent": "所有 Agent。"
             }
           },
-          "anim": [
-            {
-              "prop": "y",
-              "to": 480,
-              "at": "60f",
-              "dur": 1.8,
-              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
-            }
-          ],
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "144f"
+              "at": "219f"
             }
           ]
         }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.35
-      }
+      ]
     },
     {
       "id": "home",
       "type": "composition",
-      "start": "720f",
-      "end": "996f",
+      "space": "shared",
+      "start": "714f",
+      "end": "1077f",
       "elements": [
         {
           "id": "h-glow",
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 4660,
+            "y": 790,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -6000,
             "attrs": {
-              "amount": 1.0,
+              "amount": 0,
               "color": "#6d47fe",
               "color2": "#9b82ff",
-              "x": 0.68,
-              "y": 1.08
+              "spread": 2.333,
+              "x": 0.5771,
+              "y": 0.7486
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
-          "anim": []
+          "anim": [
+            {
+              "prop": "attr:amount",
+              "from": 0,
+              "to": 1.0,
+              "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "336f"
+            }
+          ]
         },
         {
           "id": "h-kick",
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 560,
-            "y": 370,
+            "x": 4260,
+            "y": 620,
             "w": 860,
             "h": 48,
+            "z": -4930,
             "attrs": {
               "text": "所有 Agent 的浏览器，一处尽览",
               "size": 32,
               "at": 0.3,
-              "cps": 22,
+              "cps": 24,
               "caret": false,
               "weight": 600,
               "color": "#9b82ff",
               "align": "left"
             }
           },
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "291f"
             }
           ]
         },
@@ -332,23 +2781,25 @@
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 560,
-            "y": 480,
+            "x": 4260,
+            "y": 730,
             "w": 860,
             "h": 126,
+            "z": -4940,
             "attrs": {
               "text": "登录一次。",
               "size": 84,
-              "at": 1.4,
+              "at": 1.1,
               "cps": 10,
               "align": "left",
-              "caretTo": 1.95
+              "caretTo": 1.75
             }
           },
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "291f"
             }
           ]
         },
@@ -357,23 +2808,25 @@
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 560,
-            "y": 612,
+            "x": 4260,
+            "y": 862,
             "w": 860,
             "h": 126,
+            "z": -4940,
             "attrs": {
               "text": "处处登录。",
               "size": 84,
-              "at": 2.1,
+              "at": 1.75,
               "cps": 10,
               "accent": "处处登录。",
               "align": "left"
             }
           },
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "291f"
             }
           ]
         },
@@ -382,16 +2835,18 @@
           "type": "component",
           "props": {
             "tag": "km-phone",
-            "x": 1330,
-            "y": 693.5,
+            "x": 5030,
+            "y": 943.5,
             "w": 500,
             "h": 1047,
+            "z": -5000,
             "attrs": {
               "screen": "home",
               "a": 0.25,
               "b": -1,
-              "c": 2.6
-            }
+              "c": 2.4
+            },
+            "tiltX": 16
           },
           "bleed": true,
           "motion": [
@@ -402,49 +2857,81 @@
             },
             {
               "use": "fade-out",
-              "at": "252f"
+              "at": "291f"
             }
-          ]
+          ],
+          "anim": [
+            {
+              "prop": "tiltX",
+              "at": "0f",
+              "to": 0,
+              "dur": 1.2,
+              "ease": {
+                "bezier": [0.2, 0.8, 0.2, 1],
+                "dur": 1.2
+              }
+            }
+          ],
+          "start": "45f"
         }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.35
-      }
+      ]
     },
     {
       "id": "takeover",
       "type": "composition",
-      "start": "996f",
-      "end": "1764f",
+      "space": "shared",
+      "start": "1002f",
+      "end": "1797f",
       "elements": [
         {
           "id": "t-glow1",
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 4460,
+            "y": 2190,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -6500,
             "attrs": {
-              "amount": 1.0,
+              "amount": 0,
               "color": "#6d47fe",
               "color2": "#9b82ff",
-              "x": 0.68,
-              "y": 1.08
+              "spread": 2.333,
+              "x": 0.5771,
+              "y": 0.7486
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
           "anim": [
             {
               "prop": "attr:amount",
+              "from": 0,
+              "to": 1.0,
+              "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            },
+            {
+              "prop": "attr:amount",
               "to": 0,
-              "at": "258f",
+              "at": "318f",
               "dur": 0.6,
-              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+              "ease": {
+                "bezier": [0.4, 0, 0.2, 1],
+                "dur": 0.6
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "768f"
             }
           ]
         },
@@ -453,35 +2940,60 @@
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 4460,
+            "y": 2190,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -6500,
             "attrs": {
               "amount": 0,
               "color": "#b44bff",
               "color2": "#ff7ac8",
-              "x": 0.68,
-              "y": 1.08
+              "spread": 2.333,
+              "x": 0.5771,
+              "y": 0.7486
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
           "anim": [
             {
               "prop": "attr:amount",
+              "from": 0,
+              "to": 0,
+              "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            },
+            {
+              "prop": "attr:amount",
               "to": 1.0,
-              "at": "252f",
+              "at": "312f",
               "dur": 0.8,
-              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+              "ease": {
+                "bezier": [0.4, 0, 0.2, 1],
+                "dur": 0.8
+              }
             },
             {
               "prop": "attr:amount",
               "to": 0,
-              "at": "504f",
+              "at": "552f",
               "dur": 0.6,
-              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+              "ease": {
+                "bezier": [0.4, 0, 0.2, 1],
+                "dur": 0.6
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "768f"
             }
           ]
         },
@@ -490,28 +3002,50 @@
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 4460,
+            "y": 2190,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -6500,
             "attrs": {
               "amount": 0,
               "color": "#1f9e50",
               "color2": "#30d158",
-              "x": 0.68,
-              "y": 1.08
+              "spread": 2.333,
+              "x": 0.5771,
+              "y": 0.7486
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
           "anim": [
             {
               "prop": "attr:amount",
+              "from": 0,
+              "to": 0,
+              "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            },
+            {
+              "prop": "attr:amount",
               "to": 0.9,
-              "at": "498f",
+              "at": "546f",
               "dur": 0.8,
-              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+              "ease": {
+                "bezier": [0.4, 0, 0.2, 1],
+                "dur": 0.8
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "768f"
             }
           ]
         },
@@ -520,10 +3054,11 @@
           "type": "component",
           "props": {
             "tag": "km-features",
-            "x": 560,
-            "y": 520,
+            "x": 4060,
+            "y": 2170,
             "w": 860,
             "h": 520,
+            "z": -5440,
             "attrs": {
               "items": ["为指尖而生。", "从密码填充。", "使用我的网络。"],
               "active": 0,
@@ -539,45 +3074,54 @@
             },
             {
               "use": "fade-out",
-              "at": "744f"
+              "at": "723f"
             }
           ],
           "anim": [
             {
               "prop": "attr:active",
               "to": 1,
-              "at": "258f",
+              "at": "240f",
               "dur": 0.5,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
+              "ease": {
+                "bezier": [0.3, 0, 0.1, 1],
+                "dur": 0.5
+              }
             },
             {
               "prop": "attr:active",
               "to": 2,
-              "at": "510f",
+              "at": "480f",
               "dur": 0.5,
-              "ease": "{md.sys.motion.spring.expressive.effects.default}"
+              "ease": {
+                "bezier": [0.3, 0, 0.1, 1],
+                "dur": 0.5
+              }
             }
-          ]
+          ],
+          "start": "45f"
         },
         {
           "id": "t-phone",
           "type": "component",
           "props": {
             "tag": "km-phone",
-            "x": 1330,
-            "y": 673.5,
+            "x": 4830,
+            "y": 2323.5,
             "w": 500,
             "h": 1047,
+            "z": -5500,
             "attrs": {
               "screen": "login",
               "a": 0.9,
-              "b": 4.6,
-              "c": 5.7,
-              "d": 7.3
-            }
+              "b": 4.3,
+              "c": 5.3,
+              "d": 6.8
+            },
+            "tiltX": 16
           },
           "bleed": true,
-          "end": "534f",
+          "end": "543f",
           "motion": [
             {
               "use": "rise",
@@ -586,27 +3130,42 @@
             },
             {
               "use": "sink",
-              "at": "501f"
+              "at": "465f"
             }
-          ]
+          ],
+          "anim": [
+            {
+              "prop": "tiltX",
+              "at": "0f",
+              "to": 0,
+              "dur": 1.2,
+              "ease": {
+                "bezier": [0.2, 0.8, 0.2, 1],
+                "dur": 1.2
+              }
+            }
+          ],
+          "start": "45f"
         },
         {
           "id": "t-net",
           "type": "component",
           "props": {
             "tag": "km-toggle",
-            "x": 1330,
-            "y": 560,
+            "x": 4830,
+            "y": 2210,
             "w": 760,
             "h": 470,
+            "z": -5500,
             "attrs": {
               "title": "使用我的网络",
               "rows": ["Claude Code", "Codex", "云浏览器"],
               "at": 1.0,
               "gap": 0.5
-            }
+            },
+            "tiltY": -28
           },
-          "start": "516f",
+          "start": "525f",
           "motion": [
             {
               "use": "grow",
@@ -614,7 +3173,19 @@
             },
             {
               "use": "fade-out",
-              "at": "228f"
+              "at": "243f"
+            }
+          ],
+          "anim": [
+            {
+              "prop": "tiltY",
+              "at": "6f",
+              "to": 0,
+              "dur": 1.1,
+              "ease": {
+                "bezier": [0.2, 0.8, 0.2, 1],
+                "dur": 1.1
+              }
             }
           ]
         },
@@ -623,131 +3194,153 @@
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 560,
-            "y": 830,
+            "x": 4060,
+            "y": 2480,
             "w": 860,
             "h": 45,
+            "z": -5460,
             "attrs": {
               "text": "页面以手机布局呈现，用你自己的键盘，没有微小的光标。",
               "size": 30,
               "at": 0.1,
-              "cps": 30,
+              "cps": 34,
               "caret": false,
               "weight": 500,
               "color": "#8e8e93",
               "align": "left"
             }
           },
-          "start": "36f",
-          "end": "252f"
+          "start": "81f",
+          "end": "279f"
         },
         {
           "id": "t-sub1",
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 560,
-            "y": 830,
+            "x": 4060,
+            "y": 2480,
             "w": 860,
             "h": 45,
+            "z": -5460,
             "attrs": {
               "text": "Apple 密码或 1Password，由 Face ID 保护。",
               "size": 30,
               "at": 0.1,
-              "cps": 30,
+              "cps": 34,
               "caret": false,
               "weight": 500,
               "color": "#8e8e93",
               "align": "left"
             }
           },
-          "start": "270f",
-          "end": "504f"
+          "start": "297f",
+          "end": "519f"
         },
         {
           "id": "t-sub2",
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 560,
-            "y": 830,
+            "x": 4060,
+            "y": 2480,
             "w": 860,
             "h": 45,
+            "z": -5460,
             "attrs": {
               "text": "网站看到的是你自己的连接，而非数据中心。",
               "size": 30,
               "at": 0.1,
-              "cps": 30,
+              "cps": 34,
               "caret": false,
               "weight": 500,
               "color": "#8e8e93",
               "align": "left"
             }
           },
-          "start": "522f",
-          "end": "768f",
+          "start": "537f",
+          "end": "741f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "222f"
+              "at": "231f"
             }
           ]
         }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.35
-      }
+      ]
     },
     {
       "id": "need",
       "type": "composition",
-      "start": "1764f",
-      "end": "2004f",
+      "space": "shared",
+      "start": "1722f",
+      "end": "2013f",
       "elements": [
         {
           "id": "n-glow",
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 2260,
+            "y": 2840,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -7200,
             "attrs": {
-              "amount": 1.0,
+              "amount": 0,
               "color": "#6d47fe",
               "color2": "#9b82ff",
+              "spread": 2.333,
               "x": 0.5,
-              "y": 1.08
+              "y": 0.7486
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
-          "anim": []
+          "anim": [
+            {
+              "prop": "attr:amount",
+              "from": 0,
+              "to": 1.0,
+              "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "264f"
+            }
+          ]
         },
         {
           "id": "n-line",
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 960,
-            "y": 140,
+            "x": 2260,
+            "y": 2440,
             "w": 1800,
             "h": 90,
+            "z": -6140,
             "attrs": {
               "text": "Agent 需要你时，一切都在这里。",
               "size": 60,
-              "at": 0.2,
-              "cps": 13,
+              "at": 0.3,
+              "cps": 15,
               "accent": "一切都在这里。"
             }
           },
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "216f"
+              "at": "219f"
             }
           ]
         },
@@ -756,14 +3349,16 @@
           "type": "component",
           "props": {
             "tag": "km-phone",
-            "x": 960,
-            "y": 773.5,
+            "x": 2260,
+            "y": 3073.5,
             "w": 500,
             "h": 1047,
+            "z": -6200,
             "attrs": {
               "screen": "notify",
-              "a": 1.5
-            }
+              "a": 1.3
+            },
+            "tiltX": 16
           },
           "bleed": true,
           "motion": [
@@ -774,66 +3369,98 @@
             },
             {
               "use": "fade-out",
-              "at": "216f"
+              "at": "219f"
             }
-          ]
+          ],
+          "anim": [
+            {
+              "prop": "tiltX",
+              "at": "0f",
+              "to": 0,
+              "dur": 1.2,
+              "ease": {
+                "bezier": [0.2, 0.8, 0.2, 1],
+                "dur": 1.2
+              }
+            }
+          ],
+          "start": "45f"
         }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.35
-      }
+      ]
     },
     {
       "id": "setup",
       "type": "composition",
-      "start": "2004f",
-      "end": "2256f",
+      "space": "shared",
+      "start": "1938f",
+      "end": "2301f",
       "elements": [
         {
           "id": "s-glow",
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 2660,
+            "y": 3140,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -9400,
             "attrs": {
-              "amount": 0.6,
+              "amount": 0,
               "color": "#6d47fe",
               "color2": "#9b82ff",
+              "spread": 2.333,
               "x": 0.5,
-              "y": 1.1
+              "y": 0.7571
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
-          "anim": []
+          "anim": [
+            {
+              "prop": "attr:amount",
+              "from": 0,
+              "to": 0.6,
+              "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "336f"
+            }
+          ]
         },
         {
           "id": "s-head",
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 960,
-            "y": 390,
+            "x": 2660,
+            "y": 2990,
             "w": 1800,
             "h": 120,
+            "z": -8320,
             "attrs": {
               "text": "一句话，完成设置。",
               "size": 80,
-              "at": 0.2,
-              "cps": 11,
+              "at": 0.3,
+              "cps": 13,
               "accent": "完成设置。",
-              "caretTo": 1.2
+              "caretTo": 1.15
             }
           },
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "228f"
+              "at": "291f"
             }
           ]
         },
@@ -842,67 +3469,82 @@
           "type": "component",
           "props": {
             "tag": "km-type",
-            "x": 960,
-            "y": 600,
+            "x": 2660,
+            "y": 3200,
             "w": 1780,
             "h": 120,
+            "z": -8360,
             "attrs": {
               "text": "读一下 https://api.kumomado.com/install.md，帮我装好 Kumomado，然后给我开一个浏览器。",
               "size": 30,
-              "at": 1.3,
-              "cps": 28,
+              "at": 1.2,
+              "cps": 34,
               "pill": true,
               "pillAt": 1.0,
-              "sendAt": 3.75,
+              "sendAt": 3.3,
               "weight": 500
             }
           },
+          "start": "45f",
           "motion": [
             {
               "use": "fade-out",
-              "at": "228f"
+              "at": "291f"
             }
           ]
         }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.35
-      }
+      ]
     },
     {
       "id": "end",
       "type": "composition",
-      "start": "2256f",
-      "end": "2580f",
+      "space": "shared",
+      "start": "2226f",
+      "end": "2664f",
       "elements": [
         {
           "id": "e-glow",
           "type": "component",
           "props": {
             "tag": "km-glow",
-            "x": 960,
-            "y": 540,
-            "w": 1920,
-            "h": 1080,
+            "x": 2460,
+            "y": 3840,
+            "w": 7680.0,
+            "h": 4320.0,
+            "z": -11800,
             "attrs": {
-              "amount": 0.4,
+              "amount": 0,
               "color": "#6d47fe",
               "color2": "#9b82ff",
+              "spread": 2.333,
               "x": 0.5,
-              "y": 1.08
+              "y": 0.7486
             }
           },
           "allow": {
-            "overlap": "the glow lies under everything"
+            "overlap": "the glow lies far behind everything"
           },
           "anim": [
             {
               "prop": "attr:amount",
-              "to": 1.3,
+              "from": 0,
+              "to": 0.5,
               "at": "0f",
+              "dur": 1.7000000000000002,
+              "ease": {
+                "bezier": [0.3, 0, 0.4, 1],
+                "dur": 1.7
+              }
+            },
+            {
+              "prop": "attr:amount",
+              "to": 1.3,
+              "at": "78f",
               "dur": 2.0,
-              "ease": "{md.sys.motion.spring.expressive.effects.slow}"
+              "ease": {
+                "bezier": [0.4, 0, 0.2, 1],
+                "dur": 2.0
+              }
             }
           ]
         },
@@ -911,28 +3553,31 @@
           "type": "component",
           "props": {
             "tag": "km-logo",
-            "x": 960,
-            "y": 470,
+            "x": 2460,
+            "y": 3770,
             "w": 1400,
             "h": 420,
+            "z": -10760,
             "attrs": {
               "name": "Kumomado",
               "size": 150,
-              "at": 0.1,
-              "nameAt": 0.75,
+              "at": 0.35,
+              "nameAt": 1.0,
               "cps": 12,
               "sub": "今天在 App Store 上架了",
-              "subAt": 1.9
+              "subAt": 2.1
             }
-          }
+          },
+          "start": "45f"
         },
         {
           "id": "e-price",
           "type": "text",
           "props": {
             "text": "云窗免费试用三天，之后 9.99 美元买断，没有订阅。",
-            "x": 960,
-            "y": 800,
+            "x": 2460,
+            "y": 4100,
+            "z": -10770,
             "fontSize": 32,
             "fontWeight": 500,
             "color": "#8e8e93",
@@ -941,17 +3586,19 @@
           "motion": [
             {
               "use": "rise-soft",
-              "at": "156f"
+              "at": "168f"
             }
-          ]
+          ],
+          "start": "45f"
         },
         {
           "id": "e-url",
           "type": "text",
           "props": {
             "text": "kumomado.com",
-            "x": 960,
-            "y": 860,
+            "x": 2460,
+            "y": 4160,
+            "z": -10770,
             "fontSize": 32,
             "fontWeight": 600,
             "color": "#9b82ff",
@@ -960,14 +3607,23 @@
           "motion": [
             {
               "use": "rise-soft",
-              "at": "168f"
+              "at": "180f"
             }
-          ]
+          ],
+          "start": "45f"
         }
-      ],
-      "transition": {
-        "type": "fade",
-        "dur": 0.35
+      ]
+    },
+    {
+      "id": "bgm",
+      "type": "audio",
+      "start": "0f",
+      "end": "2664f",
+      "props": {
+        "src": "media:glassy-bell-break",
+        "volume": 0.9,
+        "fadeIn": 0.15,
+        "fadeOut": 1.6
       }
     }
   ]
