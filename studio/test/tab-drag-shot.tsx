@@ -21,6 +21,7 @@ async function hold(from: string, over?: string, side: 'top' | 'bottom' = 'top')
   const b = over ? s.get(over) : a;
   if (!a?.drag || !b) return;
   const [m, n] = await Promise.all([a.ref.measure(), b.ref.measure()]);
+  if (!m || !n) return;
   const x = m.pagePosition.x + m.bounds.size.width / 2;
   a.drag.grant(at(x, m.pagePosition.y + m.bounds.size.height / 2));
   const y = !over ? m.pagePosition.y + m.bounds.size.height / 2 : side === 'top' ? n.pagePosition.y + 8 : n.pagePosition.y + n.bounds.size.height - 8;

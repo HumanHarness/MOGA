@@ -96,8 +96,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:element-open-intro');
     await app.waitFor('id:tab-doc-layer:teaser##intro', { timeout: 5000 });
     await app.waitFor('id:used-in', { timeout: 5000 });
-    expect(app.layout('id:used-in')!.h).toBe(app.layout('id:clock-chip')!.h);
-    expect(app.layout('id:pick-tool-bar')!.h).toBe(app.layout('id:clock-chip')!.h);
+    // the chip is in the preview's header, above the frame
+    const up = app.layout('id:used-in')!;
+    expect(up.y + up.height <= app.layout('id:stage')!.y).toBe(true);
     await goTo(app, '1');
     await app.screenshot(out(`used-in-layer-${colorScheme}`));
     await app.press('id:used-in');

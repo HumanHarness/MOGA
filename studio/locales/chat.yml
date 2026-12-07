@@ -411,6 +411,16 @@ chat.media.image:
   de: 'Bild'
   fr: 'Image'
   pt: 'Imagem'
+chat.media.lut:
+  en: 'Look'
+  zh: '调色风格'
+  zh-Hant: '調色風格'
+  ja: 'ルック'
+  ko: '룩'
+  es: 'Look'
+  de: 'Look'
+  fr: 'Look'
+  pt: 'Look'
 chat.media.subtitle:
   en: 'Subtitles'
   zh: '字幕'

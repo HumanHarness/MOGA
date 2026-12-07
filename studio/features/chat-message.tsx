@@ -364,7 +364,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
                 <Press
                   onPress={() => pick(q, o.label)}
                   accessibilityLabel={o.label}
-                  accessibilityRole={q.multiSelect ? 'checkbox' : 'radio'}
+                  role={q.multiSelect ? 'checkbox' : 'radio'}
                   selected={on(q, o.label)}
                   class={`flex-row items-start gap-(--space-3) px-(--space-4) py-(--space-3) ${cornersOf(k, q.options.length + 1)} ${
                     on(q, o.label) ? 'bg-primary-container' : 'bg-surface-container-low hover:bg-surface-container-highest'

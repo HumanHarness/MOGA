@@ -39,8 +39,7 @@ export function BakeCount(props: { room: boolean }) {
     <If when={BAKES && props.room && bakeCount()}>
       <View class="absolute left-0 top-0 bottom-0 justify-center pl-(--space-1)" style={{ pointerEvents: 'none' }}>
         <Text
-          class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground"
-          numberOfLines={1}
+          class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground line-clamp-1"
           testID="bake-count"
         >
           {tr('preview.bake_count', { done: bakeCount()?.done ?? 0, total: bakeCount()?.total ?? 0 })}

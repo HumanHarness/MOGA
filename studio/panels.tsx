@@ -35,7 +35,8 @@ export type PanelDef = {
   source?: 'moga' | 'plugin';
   /** Rail only: pinned to the bottom (settings). */
   bottom?: boolean;
-  /** What sits at the right end of its header (counts, a button): drawn with the header, whichever tab is in front. */
+  /** What sits at the right end of its header (counts, a button, the library's grid/list switch): drawn with the header,
+   * whichever tab is in front. */
   actions?: () => JSX.Element;
   /** A figure on its rail switch (what waits in it), so it is seen while the panel is closed; 0 shows none. */
   badge?: () => number;
@@ -48,8 +49,6 @@ export type PanelDef = {
   note?: () => string;
   /** false: render draws its own Panel and header (the preview), so it has a place of its own, no tabs. */
   chrome?: boolean;
-  /** Controls at the right end of its header while it shows (the library's grid/list switch). */
-  actions?: () => JSX.Element;
 };
 
 /** The panels of a window: MOGA's own and its project's plugins. */

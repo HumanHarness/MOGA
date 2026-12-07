@@ -432,7 +432,7 @@ export function setKeys(id: string, keys: string): string | null {
   else {
     if (!shown(k)) return tr('shortcut.not_keys', { keys });
     const other = ACTIONS.find((x) => x.id !== id && keysOf(x) === k);
-    if (other) return tr('shortcut.taken', { keys: shown(k), action: other.label });
+    if (other) return tr('shortcut.taken', { keys: shown(k)!, action: other.label });
     next[id] = k;
   }
   custom.set(next);

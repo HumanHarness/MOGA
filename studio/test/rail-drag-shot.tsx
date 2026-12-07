@@ -11,8 +11,9 @@ let held: { id: string; x: number; y: number } | null = null;
 async function hold() {
   const last = railPanels().at(-1);
   const s = last && spots().get(`rail-${last.id}`);
-  if (!s?.drag) return;
+  if (!last || !s?.drag) return;
   const m = await s.ref.measure();
+  if (!m) return;
   const x = m.pagePosition.x + m.bounds.size.width / 2;
   const y = m.pagePosition.y + m.bounds.size.height / 2;
   s.drag.grant(at(x, y));

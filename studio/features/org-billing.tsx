@@ -37,9 +37,11 @@ export function OrgStateNote(props: { o: OrgPay }) {
             ? tr('orgs.state_suspended')
             : '';
   const bad = () => o().state === 'past_due' || o().state === 'suspended';
+  // only the states line() words have a chip
+  const chip = () => o().state as 'pending' | 'canceling' | 'past_due' | 'suspended';
   return line() ? (
     <View class="flex-row items-start gap-(--space-2)" testID={`org-state-${o().state}`}>
-      <Chip label={tr(`orgs.state_${o().state}_chip`)} icon={bad() ? 'circle-exclamation-point' : 'clock'} tone={bad() ? 'bad' : 'secondary'} size="sm" />
+      <Chip label={tr(`orgs.state_${chip()}_chip`)} icon={bad() ? 'circle-exclamation-point' : 'clock'} tone={bad() ? 'bad' : 'secondary'} size="sm" />
       <Text class={`flex-1 ${muted}`}>{line()}</Text>
     </View>
   ) : null;

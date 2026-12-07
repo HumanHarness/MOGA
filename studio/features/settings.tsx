@@ -319,7 +319,7 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
   },
 }));
 const CACHES = BAKE_CACHES.map((g) => ({ value: String(g), label: `${g} GB` }));
-const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
+const VARIANTS: { value: string; label: string }[] = (['tonal-spot', 'vibrant', 'fidelity'] as const).map((value) => ({
   value,
   get label() {
     return tr(`settings.variant.${value}`);

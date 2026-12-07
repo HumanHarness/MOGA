@@ -103,7 +103,7 @@ function PartRow(props: { part: Part | 'work' }) {
       class="flex-row items-start gap-(--space-3) rounded-(--radius-sm) p-(--space-2) hover:bg-accent disabled:hover:bg-transparent"
       disabled={fixed || busy()}
       onPress={flip}
-      accessibilityRole="checkbox"
+      role="checkbox"
       accessibilityState={{ checked: on(), disabled: fixed }}
       accessibilityLabel={tr(`public.part.${props.part}` as Key)}
       testID={`public-part-${props.part}`}

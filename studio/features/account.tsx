@@ -132,6 +132,8 @@ export function Avatar(props: {
   size?: number;
 }) {
   const size = () => props.size ?? 24;
+  // the user icon at half the circle, in the nearest size icons come in
+  const iconSize = () => ([24, 20, 18, 16, 14] as const).find((s) => s <= size() * 0.5) ?? 12;
   const initials = () => {
     const raw = props.user?.name?.trim() ?? '';
     if (raw === '?') return '?';
@@ -144,7 +146,7 @@ export function Avatar(props: {
       ) : initials() ? (
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-primary-container">{initials()}</Text>
       ) : (
-        <Icon name="user" size={Math.max(12, Math.round(size() * 0.5))} tone="on-primary-container" />
+        <Icon name="user" size={iconSize()} tone="on-primary-container" />
       )}
     </View>
   );
