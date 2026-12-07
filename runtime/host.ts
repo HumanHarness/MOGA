@@ -57,6 +57,8 @@ import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { setMotionLevel } from './depth.ts';
 import { setBakeScale } from './baked.ts';
+import { SERVED } from './footage.ts';
+import { answered, askVia } from './app-fetch.ts';
 
 type Msg = {
   type: string;
@@ -505,6 +507,7 @@ function playVideo(from: number) {
 async function handle(m: Msg) {
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'files') return takeFiles(m.files ?? {});
+  if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
   if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src, m.seq);
   if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
   if (video && m.type === 'pause') {
@@ -706,6 +709,8 @@ quietMenu(window);
 
 // a handed file's blob: URL is this frame's own (blob:null/…), which the app cannot fetch: it gets the file's path
 const handedPath = (u: string) => [...files].find(([, url]) => url === u)?.[0] ?? u;
+// the web version's preview asks the app for the files it cannot fetch (a stage the tab made for itself asks none)
+askVia(SERVED || window.name === TAB_STAGE ? null : reply);
 handSoundTo((m) => reply({ type: 'sound', ...('voices' in m ? { ...m, voices: m.voices.map((v) => ({ ...v, url: handedPath(v.url) })) } : m) }));
 addEventListener('message', (e) => {
   if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;

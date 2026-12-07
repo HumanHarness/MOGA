@@ -12,7 +12,8 @@
 // never holds the preview still.
 import { bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
-import { Footage, SERVED } from './footage.ts';
+import { Footage, fetchFile, SERVED } from './footage.ts';
+import { canAsk } from './app-fetch.ts';
 import { motionLevel } from './depth.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
@@ -66,7 +67,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
       const g = gen;
       const entry = { key, f: null as Footage | null, ready: false };
       open.set(s, entry);
-      void Footage.open(`out/baked/${key}.mp4`, fps).then(
+      void Footage.open(`out/baked/${key}.mp4`, fps, { anyDecoder: true }).then(
         (f) => {
           if (g !== gen || open.get(s) !== entry) return f?.close();
           if (!f) return void broken.add(s);
@@ -103,10 +104,10 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
   }
   async function look() {
     looked = Date.now();
-    // nothing is baked for a page that cannot ask for it (the web version bakes nothing)
-    if (!SERVED) return;
+    // the web version's preview asks the app (runtime/app-fetch.ts); a page that can do neither has nothing baked
+    if (!SERVED && !canAsk()) return;
     const mine = gen;
-    const ix = (await fetch(local('/baked/index.json'), { cache: 'no-store' })
+    const ix = (await fetchFile(local('/baked/index.json'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)) as Index | null;
     if (mine !== gen || !compiled) return;

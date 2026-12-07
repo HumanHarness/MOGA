@@ -13,6 +13,9 @@ export { inApp, inAppStage, viewable } from './in-app';
 type Page = { mogaInPage?: boolean; mogaServed?: boolean; location?: { origin: string }; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
 export const WEB = !!page.mogaInPage;
+/** Whether the preview bakes its seconds (bake-preview.ts): the desktop always, the web version where the browser
+ * encodes video (WebCodecs; ops/registry/bake.ts bakes there in the tab). */
+export const BAKES = !WEB || typeof VideoEncoder !== 'undefined';
 /** Opened from `moga serve` (the npm package, no desktop app around it). */
 export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
