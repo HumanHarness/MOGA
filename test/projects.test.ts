@@ -265,3 +265,56 @@ test('close: true from the window on the project itself; never from an agent wor
   assert.equal(gone.trashed, false);
   assert.ok(!fs.existsSync(q.dir));
 });
+
+test("the Home's folders: each project says which indexed folder it is in, how many compositions it has, and moves between folders", async () => {
+  const { startWorking, stopWorking } = await import('../agent/working.ts');
+  const { onClosed } = await import('../ops/projects.ts');
+  const clients = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-clients-'));
+  const mine = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-mine-'));
+  await run('index_folder', { dir: clients });
+  await run('index_folder', { dir: mine });
+  const a = await run('new_project', { name: '发布会', dir: path.join(clients, '发布会') });
+  let e = (await run('list_projects', {})).find((p: any) => p.id === a.id);
+  assert.equal(e.folder, clients);
+  assert.equal(e.compositions, 1);
+  assert.equal(e.cover, undefined);
+  // what MOGA keeps for it by its id (its cloud project, its live-sync room) follows it
+  const cloudDir = path.join(process.env.MOGA_HOME!, 'cloud');
+  fs.mkdirSync(cloudDir, { recursive: true });
+  fs.writeFileSync(path.join(cloudDir, `${a.id}.json`), JSON.stringify({ hub: 'h', dir: a.dir, project: 'c1', base: null, baseFiles: {}, cache: {} }));
+  const syncDir = path.join(process.env.MOGA_HOME!, 'sync');
+  fs.mkdirSync(syncDir, { recursive: true });
+  fs.writeFileSync(path.join(syncDir, 'rooms.json'), JSON.stringify({ [a.id]: 'room-1' }));
+  // moved whole into another folder; it keeps its place in the list and gets the id of its new folder
+  const before = (await run('list_projects', {})).map((p: any) => p.id);
+  const closed: string[] = [];
+  const hear = (id: string) => void closed.push(id);
+  onClosed.add(hear);
+  const m = await run('move_project', { id: a.id, folder: mine });
+  onClosed.delete(hear);
+  assert.deepEqual(closed, [a.id]); // what served it let go before its folder moved
+  assert.equal(m.was, a.id);
+  assert.equal(m.dir, path.join(mine, '发布会'));
+  assert.equal(m.folder, mine);
+  assert.ok(!fs.existsSync(a.dir));
+  assert.ok(fs.existsSync(path.join(m.dir, 'compositions', 'main.json')));
+  const after = (await run('list_projects', {})).map((p: any) => p.id);
+  assert.equal(after.indexOf(m.id), before.indexOf(a.id));
+  assert.ok(!after.includes(a.id));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cloudDir, `${m.id}.json`), 'utf8')).dir, m.dir);
+  assert.ok(!fs.existsSync(path.join(cloudDir, `${a.id}.json`)));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(syncDir, 'rooms.json'), 'utf8')), { [m.id]: 'room-1' });
+  // a name taken there: -2; into the folder it is in already: nothing moves
+  const b = await run('new_project', { name: '发布会', dir: path.join(clients, '发布会') });
+  const m2 = await run('move_project', { id: b.id, folder: mine });
+  assert.equal(m2.dir, path.join(mine, '发布会-2'));
+  assert.equal((await run('move_project', { id: m2.id, folder: mine })).dir, m2.dir);
+  // not into itself, not to a folder that is not there, not while the AI answers in it unless closed first
+  await assert.rejects(run('move_project', { id: m2.id, folder: path.join(m2.dir, 'media') }), /into its own folder/);
+  await assert.rejects(run('move_project', { id: m2.id, folder: path.join(mine, 'nope') }), /no folder at/);
+  const k = startWorking(m2.dir);
+  await assert.rejects(run('move_project', { id: m2.id, folder: clients }), /the AI is answering/);
+  stopWorking(k);
+  await run('index_folder', { dir: clients, remove: true });
+  await run('index_folder', { dir: mine, remove: true });
+});

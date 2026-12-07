@@ -13,7 +13,7 @@ import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
-import { PROJECT_OPERATIONS } from './registry/new-project.ts';
+import { PROJECT_OPERATIONS, project_cover } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
@@ -3808,7 +3808,7 @@ export const ANY_PROJECT = new Set([
   'list_projects',
   'working_projects',
   'open_project',
-  ...PROJECT_OPERATIONS.map((o) => o.name),
+  ...PROJECT_OPERATIONS.filter((o) => o !== project_cover).map((o) => o.name),
   'indexed_folders',
   'index_folder',
   // what MOGA keeps for the person (usage, the log, analytics, the beta), what it needs on the computer (doctor), and the account
