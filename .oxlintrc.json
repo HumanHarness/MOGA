@@ -20,6 +20,8 @@
     "out/**",
     "node_modules/**",
     "vendor/**",
+    "skills/extract-taste/measure.mjs",
+    "skills/extract-taste/canvas/**",
     "studio/.nsh/**",
     "studio/target/**"
   ],

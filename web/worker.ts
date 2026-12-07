@@ -126,7 +126,11 @@ export async function page(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 
 export const SHARED = /^\/s\/sh_[a-z2-7]{22}\/?$/;
 export async function shared(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 'MOGA_ENV' | 'MOGA_DEPLOY_SHA'>): Promise<Response> {
   const res = await page(new Request(new URL('/', req.url), req), assets, env);
-  const out = new Response(res.body, res);
+  // the page names its scripts relatively (nsh-start.<hash>.js), which under /s/<token>/ would be /s/nsh-start…: 404,
+  // "MOGA could not start". A <base> puts every relative address back at the root, where the page itself lives.
+  const html = (res.headers.get('content-type') ?? '').startsWith('text/html');
+  const out = new Response(html ? (await res.text()).replace(/<head[^>]*>/i, (h) => `${h}<base href="/">`) : res.body, res);
+  if (html) out.headers.delete('content-length');
   if (!out.headers.has('x-robots-tag')) out.headers.set('x-robots-tag', 'noindex');
   return out;
 }

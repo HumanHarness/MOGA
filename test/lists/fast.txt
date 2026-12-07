@@ -100,6 +100,7 @@ test/m3e-shape.test.ts
 test/market-preview.test.ts
 test/mcp.test.ts
 test/media-later.test.ts
+test/media-machine.test.ts
 test/media-packages.test.ts
 test/media-state.test.ts
 test/migrate.test.ts
@@ -120,6 +121,7 @@ test/path.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
+test/presence.test.ts
 test/preview-framing.test.ts
 test/product-ui.test.ts
 test/progress-follow.test.ts

@@ -12,7 +12,7 @@ import { RowSkeleton } from '../ui/skeleton';
 import { account } from './account';
 import { size } from './imports';
 import { kindIcon } from './package-kinds';
-import { myOrgs } from './orgs';
+import { myOrgs } from './org-data';
 import type { HubCard } from './online';
 
 const picked = signal('');

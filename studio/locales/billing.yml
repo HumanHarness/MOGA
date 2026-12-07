@@ -1,0 +1,43 @@
+# Settings › 方案与账单: one's plan and what one's organizations pay (features/billing-page.tsx).
+_version: 2
+
+billing.org_body:
+  en: 'What this organization pays: its seats, renewal and payment method. Only its owner sees this.'
+  zh: '这个组织的付费：席位、续费和付款方式。只有所有者能看到。'
+  zh-Hant: '這個組織的付費：席位、續費和付款方式。只有擁有者能看到。'
+  ja: 'この組織の支払い：席、更新、支払い方法。オーナーだけに表示されます。'
+  ko: '이 조직의 결제: 좌석, 갱신, 결제 수단. 소유자에게만 보입니다.'
+  es: 'Lo que paga esta organización: plazas, renovación y método de pago. Solo lo ve su propietario.'
+  de: 'Was diese Organisation zahlt: Plätze, Verlängerung und Zahlungsart. Nur der Inhaber sieht das.'
+  fr: 'Ce que paie cette organisation : places, renouvellement et moyen de paiement. Visible par son propriétaire seul.'
+  pt: 'O que esta organização paga: vagas, renovação e forma de pagamento. Só o dono vê.'
+billing.seats:
+  en: '%{seats} seats'
+  zh: '%{seats} 个席位'
+  zh-Hant: '%{seats} 個席位'
+  ja: '%{seats} 席'
+  ko: '%{seats}석'
+  es: '%{seats} plazas'
+  de: '%{seats} Plätze'
+  fr: '%{seats} places'
+  pt: '%{seats} vagas'
+billing.team_body:
+  en: 'A cloud space your team shares, paid by the seat.'
+  zh: '团队共用的云端空间，按席位付费。'
+  zh-Hant: '團隊共用的雲端空間，按席位付費。'
+  ja: 'チームで共有するクラウドスペース。席単位の料金です。'
+  ko: '팀이 함께 쓰는 클라우드 공간, 좌석 단위 요금.'
+  es: 'Un espacio en la nube compartido, por plaza.'
+  de: 'Ein geteilter Cloud-Bereich, bezahlt pro Platz.'
+  fr: 'Un espace cloud partagé, payé à la place.'
+  pt: 'Um espaço na nuvem compartilhado, pago por vaga.'
+billing.sign_in:
+  en: 'Sign in to see your plan and what you pay.'
+  zh: '登录后查看你的方案和付费。'
+  zh-Hant: '登入後查看你的方案和付費。'
+  ja: 'サインインするとプランと支払いが表示されます。'
+  ko: '로그인하면 요금제와 결제를 볼 수 있습니다.'
+  es: 'Inicia sesión para ver tu plan y lo que pagas.'
+  de: 'Melde dich an, um Tarif und Zahlungen zu sehen.'
+  fr: 'Connectez-vous pour voir votre forfait et vos paiements.'
+  pt: 'Entre para ver seu plano e o que paga.'

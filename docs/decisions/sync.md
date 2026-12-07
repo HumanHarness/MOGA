@@ -59,6 +59,10 @@ _Changed 2026-12-06, replacing "the room writes a snapshot to R2 every 200 chang
 
 A copy that loses the room keeps editing; its changes queue in order. On reconnect, however long it was away, it catches up and then sends its queue. Each queued change is applied against the room's document as it is now: a property someone else set since is overwritten by this later change, and a change to an element that no longer exists is dropped. The person sees "N 处修改没能应用" when any were dropped; they stay in this copy's history and can be brought back.
 
+**Nobody is overwritten without knowing it** (`ops/live-over.ts`). When a value this copy changed while away was also set by another copy meanwhile, this copy's change still wins (it comes later), but it says so: its change carries which values it set over newer ones and whose they were (`over`, passed on by the room), and both devices are told once, "离线时改的 N 处覆盖了 Desk 后来改的值" here and "Laptop 离线时的修改覆盖了你后来改的 N 处" there. Each side keeps the value it lost and can put it back with one press (改回对方的 / 改回我的, `live_sync_restore`), which is an edit like any other and syncs. Two copies online that change one value within the same moment are told the same way.
+
+Why not keep the newer value and ask: that would make a copy's edits depend on whether it was online when it made them, and hold changes back until someone answers; a later change winning per property is the rule everywhere else (#room), so it stays, and what is lost is said and recoverable instead.
+
 Why: replaying operations per property needs no merge of files, so there is never the auto-sync conflict that opens two copies side by side.
 
 <a id="reconnect"></a>
@@ -187,9 +191,9 @@ What was wrong before: the documents went ahead and the bytes stayed behind, ref
 - **A copy is dropped only when the cloud has it whole.** The browser's cache (least recently used, within half of `navigator.storage.estimate()`, after asking `persist()`) and a desktop's "free up space" drop a copy only while every chunk of the version the room names is in the cloud and linked. A file only here is never dropped; on the web it is listed as `只在这个浏览器里` until it is up.
 - **The web version reads media from browser storage, not memory.** Bytes stay in OPFS; the service worker answers `/media/` with byte ranges from the stored `File`; mediabunny reads a `BlobSource`; the preview names files by URL, never as data: URLs.
 
-Two machines, each a table (`ops/media-machine.ts`, on `core/machine.ts`): the cloud copy (`local`, `uploading`, `paused`, `over-quota`, `in-cloud`, `deleted`, `purged`) on the entry, and this device's copy (`none`, `downloading`, `paused`, `ready`, `proxy`, `stale`), its own. What a person sees is a function of the pair; `missing` is left for a file whose entry is gone.
+Two machines, each a table (`ops/media-machine.ts`, each a table run by `machine()` in `core/machine.ts`, which throws on a move with no row, as `LINK` in `ops/live-link.ts`): the cloud copy (`local`, `uploading`, `paused`, `over-quota`, `in-cloud`, `deleted`, `purged`) on the entry, and this device's copy (`none`, `downloading`, `paused`, `failed`, `ready`, `proxy`, `stale`), its own. What a person sees is one answer per pair (`shown`): bytes only on another device show as `elsewhere`, "only on A" with why; `missing` is left for a file nothing knows the bytes of.
 
-**Built so far**: the model. Then, in order: the Hub's reservation, sweep and room checks; the two tables and the refusal on the entry; the web version's media from browser storage; proxies.
+**Built so far**: the model; the reservation (`POST /v1/projects/<id>/reserve` before `uploadFile`, op `reserve` in `hub/space.ts` kept as scope `u:<project>:<sha256>`, `holds` letting its chunks in when the space is full, `settle` when the room links the file, lapsed by the daily cron after `RESERVE_MS`; a reserved chunk gets its D1 row at size 0 so the sweep leaves it and `chunks/missing` still lists it). Then, in order: the two tables and the refusal on the entry; the web version's media from browser storage; proxies.
 
 Checked: the space never keeps more than its quota (reservations included), the room never names bytes the cloud lacks, a refused upload always says why, the file can always be got back (A has it or the cloud has all of it), no export reads a proxy, and once there is room the file reaches the cloud and B. Each guard turned off breaks one of them (`formal/media/check.mjs`).
 

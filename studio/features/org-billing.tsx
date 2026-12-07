@@ -1,7 +1,7 @@
-// What an organization pays for, under its row in Settings → 账号 → 组织 (docs/decisions/hub.md#lifecycle): its state
-// said in words (waiting for payment, renewal cancelled, a failed charge, paused), and for its owner the one way to pay
-// that fits it now (hub_org_checkout): a subscription or a period paid once while it is unpaid or paused, its seats while
-// a subscription runs (hub_org_cancel stops it renewing), the next period or more seats while a prepaid one does.
+// What an organization pays for, in Settings › 方案与账单 (docs/decisions/hub.md#lifecycle): its state said in words
+// (waiting for payment, renewal cancelled, a failed charge, paused), and for its owner what fits it now: paying for it
+// in the Team dialog while it is unpaid or paused (team-flow.tsx), its seats while a subscription runs
+// (hub_org_checkout; hub_org_cancel stops it renewing), the next period or more seats while a prepaid one does.
 import { openUrl, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -9,29 +9,15 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { op } from '../api';
 import { mode, uiLocale } from '../store';
+import { openTeamFlow } from './team-flow';
+import type { OrgPay } from './org-data';
+import { TEAM_MONTH as MONTH } from './team-offer';
 
-export type OrgState = 'pending' | 'active' | 'canceling' | 'past_due' | 'suspended' | 'deleted';
-/** What org-billing reads of an organization (hub_org). */
-export type OrgPay = {
-  id: string;
-  state: OrgState;
-  seats: number;
-  taken: number;
-  billing: { pay: 'subscription' | 'prepaid'; interval: 'monthly' | 'yearly' | null; seats: number; status: string; period_end: string | null } | null;
-  expires?: string;
-  suspends?: string;
-};
 type Act = <T>(key: string, run: () => Promise<T>, done?: (r: T) => string) => Promise<T | undefined>;
 
-/** Team, a seat: hub/billing.ts TEAM_OFFER. */
-const MONTH = 12;
-const YEAR = 120;
-type Way = 'monthly' | 'yearly' | 1 | 3 | 12;
-const way = signal<Way>('monthly');
 const seatsText = signal('');
 const dateOf = (iso: string | null | undefined) => (iso ?? '').slice(0, 10);
 const cents = (n: number) => (Math.round(n * 100) / 100).toFixed(n % 1 ? 2 : 0);
-const priceOf = (w: Way, seats: number) => (w === 'monthly' ? MONTH : w === 'yearly' || w === 12 ? YEAR : MONTH * w) * seats;
 /** The days left of a period, as the Hub charges them (30-day months, at least half a month's half). */
 const prorate = (perMonth: number, until: string | null) => Math.max(0.5, (perMonth * Math.max(0, Date.parse(until ?? '') - Date.now())) / (30 * 86_400_000));
 
@@ -73,19 +59,19 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
     void props
       .act(
         'checkout',
-        () => op<{ checkout_url: string }>('hub_org_checkout', { id: o().id, ...body, dark_mode: mode() === 'dark', language: uiLocale() }),
+        () =>
+          op<{ checkout_url: string }>('hub_org_checkout', {
+            id: o().id,
+            ...body,
+            dark_mode: mode() === 'dark',
+            language: uiLocale(),
+          }),
         () => tr('orgs.checkout_opened'),
       )
       .then((r) => {
         if (r?.checkout_url) void openUrl(r.checkout_url).catch(() => {});
         seatsText.set('');
       });
-  const pay = () => {
-    const w = way();
-    checkout(typeof w === 'number' ? { pay: 'prepaid', months: w, seats: seats() } : { pay: 'subscription', interval: w, seats: seats() });
-  };
-  const ways: Way[] = ['monthly', 'yearly', 1, 3, 12];
-  const wayLabel = (w: Way) => (w === 'monthly' ? tr('orgs.pay_monthly') : w === 'yearly' ? tr('orgs.pay_yearly') : tr('orgs.pay_months', { months: w }));
   const seatsField = () => (
     <View class="flex-row items-center gap-(--space-2)">
       <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('orgs.seats_label')}</Text>
@@ -110,29 +96,28 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
                 interval: tr(b()!.interval === 'yearly' ? 'orgs.year' : 'orgs.month'),
                 date: dateOf(b()!.period_end),
               })
-            : tr('orgs.billing_prepaid', { seats: b()!.seats, date: dateOf(b()!.period_end) })}
+            : tr('orgs.billing_prepaid', {
+                seats: b()!.seats,
+                date: dateOf(b()!.period_end),
+              })}
         </Text>
       ) : null}
       {fresh() ? (
-        <>
-          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) text-foreground">{tr('orgs.pay_title')}</Text>
-          <View class="flex-row flex-wrap items-center gap-(--space-2)">
-            {ways.map((w) => (
-              <Chip label={wayLabel(w)} selected={way() === w} onPress={() => way.set(w)} size="sm" testID={`org-way-${w}`} />
-            ))}
-          </View>
-          <View class="flex-row items-center gap-(--space-2)">
-            {seatsField()}
-            <Button
-              label={tr('orgs.pay', { price: cents(priceOf(way(), seats())) })}
-              icon="external-link"
-              disabled={!!props.busy() || seats() < least()}
-              onPress={pay}
-              testID="org-pay"
-            />
-          </View>
-          <Text class={muted}>{tr('orgs.pay_note')}</Text>
-        </>
+        <View class="flex-row">
+          <Button
+            label={tr(o().state === 'pending' ? 'orgs.finish_buying' : 'orgs.pay_again')}
+            icon="credit-card"
+            disabled={!!props.busy()}
+            onPress={() =>
+              void openTeamFlow({
+                org: o().id,
+                step: 'pay',
+                closed: props.done,
+              })
+            }
+            testID="org-pay"
+          />
+        </View>
       ) : b()?.pay === 'subscription' && o().state !== 'canceling' ? (
         <>
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
@@ -152,7 +137,10 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
                 void props
                   .act(
                     'cancel',
-                    () => op<{ until: string | null }>('hub_org_cancel', { id: o().id }),
+                    () =>
+                      op<{ until: string | null }>('hub_org_cancel', {
+                        id: o().id,
+                      }),
                     (r) => tr('orgs.canceled_renewal', { date: dateOf(r.until) }),
                   )
                   .then(props.done)
@@ -177,7 +165,9 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
           ))}
           {seatsField()}
           <Button
-            label={tr('orgs.add_seats', { price: cents(prorate(MONTH * Math.max(0, seats() - b()!.seats), b()!.period_end)) })}
+            label={tr('orgs.add_seats', {
+              price: cents(prorate(MONTH * Math.max(0, seats() - b()!.seats), b()!.period_end)),
+            })}
             variant="text"
             size="sm"
             disabled={!!props.busy() || seats() <= b()!.seats}

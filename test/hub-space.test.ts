@@ -129,3 +129,32 @@ test('a space built from what D1 kept before counts what it holds, once', async 
   await ana({ op: 'reset', scopes: {} });
   assert.deepEqual([(await spaces(1)).spaces, (await spaces(2)).spaces], [0, 0]);
 });
+
+test('a reservation counts in the quota, is refused when it does not fit, and lapses a day after its last chunk', async () => {
+  const { DB, spaces } = await counted();
+  const ana = space('user_ana', { DB });
+  await ana({ op: 'reset', scopes: { 's:a': [item(H(1), 10)] } });
+  assert.equal((await ana({ op: 'reserve', scope: 'u:p:x', items: [item(H(2), 10)], limit: 15 })).ok, false, '10 + 10 > 15');
+  assert.equal((await ana({ op: 'used' })).used, 10);
+  assert.equal((await ana({ op: 'reserve', scope: 'u:p:x', items: [item(H(2), 10)], limit: 20 })).ok, true);
+  assert.equal((await ana({ op: 'used' })).used, 20, 'counted before a chunk came');
+  assert.equal((await spaces(2)).spaces, 1, 'held, so the sweep leaves it');
+  assert.equal((await ana({ op: 'holds', hash: H(2) })).ok, true);
+  // not a day yet: kept
+  await ana({ op: 'expire', before: new Date(0).toISOString(), reserved: new Date(Date.now() - 60_000).toISOString() });
+  assert.equal((await ana({ op: 'used' })).used, 20);
+  await ana({ op: 'expire', before: new Date(0).toISOString(), reserved: new Date(Date.now() + 60_000).toISOString() });
+  assert.equal((await ana({ op: 'used' })).used, 10, 'lapsed');
+  assert.equal((await spaces(2)).spaces, 0);
+});
+
+test('the room linking a reserved file lets the reservation go, and counts its bytes once', async () => {
+  const ana = space();
+  await ana({ op: 'reset', scopes: {} });
+  await ana({ op: 'reserve', scope: 'u:p:x', items: [item('c1', 10), item('c2', 5)], limit: 15 });
+  await ana({ op: 'link', scope: 'r:p', items: [item('c1', 10)] });
+  assert.equal((await ana({ op: 'settle', project: 'p' })).used, 15, 'half linked: still reserved');
+  await ana({ op: 'link', scope: 'r:p', items: [item('c2', 5)] });
+  assert.equal((await ana({ op: 'settle', project: 'p' })).used, 15, 'whole: the room holds it now');
+  assert.deepEqual((await ana({ op: 'export', scopes: ['u:p:x'] })).scopes, {});
+});

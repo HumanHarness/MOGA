@@ -1461,3 +1461,23 @@ settings.bake_cache_body:
   de: 'Die Vorschau rendert jede Sekunde vorab als Video auf diesem Computer, damit schwere Szenen flüssig laufen. Über dieser Größe werden die am längsten ungenutzten Sekunden gelöscht und bei Bedarf neu erstellt.'
   fr: "L'aperçu rend chaque seconde à l'avance en vidéo sur cet ordinateur, pour que les plans lourds soient fluides. Au-delà de cette taille, les secondes utilisées il y a le plus longtemps sont supprimées et refaites au besoin."
   pt: 'A prévia renderiza cada segundo antecipadamente como vídeo neste computador, para que cenas pesadas rodem com fluidez. Acima deste tamanho, os segundos usados há mais tempo são apagados e refeitos quando necessário.'
+settings.section.org:
+  en: 'Organization'
+  zh: '组织'
+  zh-Hant: '組織'
+  ja: '組織'
+  ko: '조직'
+  es: 'Organización'
+  de: 'Organisation'
+  fr: 'Organisation'
+  pt: 'Organização'
+settings.section.billing:
+  en: 'Plan & billing'
+  zh: '方案与账单'
+  zh-Hant: '方案與帳單'
+  ja: 'プランと請求'
+  ko: '요금제 및 결제'
+  es: 'Plan y facturación'
+  de: 'Tarif und Abrechnung'
+  fr: 'Forfait et paiement'
+  pt: 'Plano e cobrança'
