@@ -232,10 +232,13 @@ export async function sendAuthMail(env: Env, read: Read, event: string, id: stri
   const m = await mailFor(read, event, id);
   if (!m) return false;
   const from = env.AUTH_MAIL_FROM.match(/^\s*(.+?)\s*<([^>]+)>\s*$/);
-  await env.EMAIL.send({
+  const sent = await env.EMAIL.send({
     to: m.to,
     from: from ? { name: from[1]!, email: from[2]! } : env.AUTH_MAIL_FROM,
     ...m.mail,
   });
+  // Email Service answers with a message id even for mail it then drops (a suppressed address): the id is what its
+  // activity log is searched by, and the domain says whose it was without naming them
+  console.log(`auth mail ${event} ${id} → @${m.to.split('@')[1]} ${sent?.messageId ?? '(no id)'}`);
   return true;
 }
