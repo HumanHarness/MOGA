@@ -5,16 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { elementsNamed } from '../agent/claims.ts';
+import { clientName } from '../core/clients.ts';
 import type { Context } from './context.ts';
 import { BEAT_MS, reportHere, stamp, writeReport, type Report } from './presence.ts';
 
 /** This process serves the Studio (moga serve, the web version): it holds the participants. */
 let host = false;
 export const presenceHost = () => void (host = true);
-
-/** The program's name as a person reads it. */
-const CLIENTS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'codex-mcp-client': 'Codex', cursor: 'Cursor' };
-const clientName = (c: string) => CLIENTS[c] ?? CLIENTS[c.toLowerCase()] ?? c;
 
 function chatTitle(ctx: Context, chat: string): string | undefined {
   try {

@@ -24,6 +24,7 @@ import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
+import { landedPicks } from './presence-changed';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
@@ -388,7 +389,8 @@ export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/$
  * changing (presence.tsx), each once. */
 export const followList = (): ElementPick[] => {
   const mine = picksOf(selection());
-  return [...mine, ...othersPicks().filter((o) => !mine.some((m) => m.layer === o.layer))];
+  const more = [...othersPicks(), ...landedPicks()];
+  return [...mine, ...more.filter((o, i) => !mine.some((m) => m.layer === o.layer) && more.findIndex((x) => x.layer === o.layer) === i)];
 };
 scopeEffect(() => {
   const picks = followList();
