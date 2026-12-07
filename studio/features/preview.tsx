@@ -15,6 +15,7 @@ import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { op, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import { readerNow } from './cloud-sync';
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
@@ -722,7 +723,8 @@ export function PreviewPane() {
                       <BakePlayButton />
                       {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is; its hint names
                     its key (C, or what the person set in Settings); as tall as play, and in a narrow row its icon alone */}
-                      <If when={composition()}>
+                      {/* nothing to write on a project this device only views (a link's view, a reader) */}
+                      <If when={composition() && !info()?.view && !readerNow()}>
                         <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
                           <If
                             when={rowWidth() >= ROW_WORDS}
@@ -746,23 +748,26 @@ export function PreviewPane() {
                           </If>
                         </View>
                       </If>
-                      {/* undo and redo the project's last change, as their keys do; each names its keys on hover */}
-                      <View class="flex-row items-center gap-(--space-1)">
-                        <IconButton
-                          icon="undo-2"
-                          label={tr('shortcut.undo')}
-                          hint={withKeys(tr('shortcut.undo'), 'undo')}
-                          onPress={() => void step('undo')}
-                          testID="playbar-undo"
-                        />
-                        <IconButton
-                          icon="redo-2"
-                          label={tr('shortcut.redo')}
-                          hint={withKeys(tr('shortcut.redo'), 'redo')}
-                          onPress={() => void step('redo')}
-                          testID="playbar-redo"
-                        />
-                      </View>
+                      {/* undo and redo the project's last change, as their keys do; each names its keys on hover; none on a
+                      project this device only views */}
+                      <If when={!info()?.view && !readerNow()}>
+                        <View class="flex-row items-center gap-(--space-1)">
+                          <IconButton
+                            icon="undo-2"
+                            label={tr('shortcut.undo')}
+                            hint={withKeys(tr('shortcut.undo'), 'undo')}
+                            onPress={() => void step('undo')}
+                            testID="playbar-undo"
+                          />
+                          <IconButton
+                            icon="redo-2"
+                            label={tr('shortcut.redo')}
+                            hint={withKeys(tr('shortcut.redo'), 'redo')}
+                            onPress={() => void step('redo')}
+                            testID="playbar-redo"
+                          />
+                        </View>
+                      </If>
                     </View>
                     <View class="min-w-0 shrink grow flex-row items-center justify-end" testID="tool-row-rest">
                       {/* how many seconds bake, then play has baked, over the room left of the group, if there is enough

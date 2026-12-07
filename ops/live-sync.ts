@@ -185,7 +185,7 @@ function pinging(ws: WebSocket): Socket {
 
 /** Why nothing in a project may change now: its room turned this device away, or let it in as a reader (read), the
  * plan's devices all editing it. Edits made here meanwhile would be another version of the project; it edits again by
- * itself. null when it may. A reader still takes notes (agent/claims.ts NOTE_OPERATIONS). */
+ * itself. null when it may. A reader takes no notes either. */
 export function refusedHere(dir: string): { why: string; read: boolean } | null {
   const s = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.status();
   if (s?.read) return { why: s.read, read: true };
@@ -193,14 +193,14 @@ export function refusedHere(dir: string): { why: string; read: boolean } | null 
 }
 
 /** Why nothing in a project may change now, or null: the one answer the agent, the CLI and the Studio go by
- * (docs/decisions/sync.md#project-link). A public link's view changes nothing (notes: false); a device its room made a
- * reader (past the plan's devices, or an organization that may not edit now) takes notes only; a device turned away
- * changes nothing. A local, left or leaving folder may change: its edits stay on this computer. */
-export function readOnlyWhy(dir: string): { why: string; notes: boolean } | null {
+ * (docs/decisions/sync.md#project-link). A public link's view, a device its room made a reader (past the plan's devices,
+ * or an organization that may not edit now) and a device turned away change nothing, notes included. A local, left or
+ * leaving folder may change: its edits stay on this computer. */
+export function readOnlyWhy(dir: string): { why: string } | null {
   const v = viewOf(dir);
-  if (v) return { why: viewOnly(v)!, notes: false };
+  if (v) return { why: viewOnly(v)! };
   const r = refusedHere(dir);
-  return r ? { why: r.why, notes: r.read } : null;
+  return r ? { why: r.why } : null;
 }
 
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;

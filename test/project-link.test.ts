@@ -151,7 +151,6 @@ test('whether a project may change is said in one place: a link’s view changes
   const f = path.join(dir, 'moga.json');
   fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), view: { project: 'pjviewed1111', token: 'x' } }));
   const ro = readOnlyWhy(dir);
-  assert.equal(ro?.notes, false);
   assert.match(ro!.why, /view of a public link/);
   leftCloud(dir, 'pjviewed1111');
   assert.equal(readOnlyWhy(dir), null, 'left: a project of its own, its edits stay here');

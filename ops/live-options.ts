@@ -34,7 +34,7 @@ export type SyncStatus = {
   away?: Record<string, number>;
   full?: string;
   error?: string;
-  /** past the plan's limit: this copy views the project and takes notes, and changes nothing else (readOnly) */
+  /** past the plan's limit: this copy only views the project and changes nothing, notes included (readOnly) */
   read?: string;
   /** values overwritten (sync.md#offline): n of them, whose device names; mine: this device's values another copy
    * overwrote (else this copy's edits overwrote another's newer ones). Either may be put back (overBack). */

@@ -67,7 +67,7 @@ import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
 import { DELETED, lifeOf } from './project-life.ts';
 import { alive, deviceRoom, devicesOf, pastLimit } from './plans.ts';
-import { isNoteFile, readOnly } from '../core/sync-patch.ts';
+import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import type { SharePart } from '../ops/package-format.ts';
 
@@ -407,7 +407,7 @@ type Attachment = {
   joined?: number;
   seen?: number;
   checked?: number;
-  /** past the plan's limit: it views the project and takes notes, and changes nothing else (readOnly) */
+  /** past the plan's limit: it only views the project and changes nothing, notes included (readOnly) */
   read?: boolean;
 };
 /** How often a joined copy's plan is read again: a downgrade turns away the devices past the new limit. */
@@ -598,8 +598,8 @@ export class Room {
       const limit = a.who ? await this.limit() : null;
       // readers take no device's place
       const others = this.editing().filter((o) => o.ws !== ws && !o.read);
-      // one more device than the plan allows joins as a reader: it sees every change and takes notes, but changes
-      // nothing else, so the person reviewing in a browser while their agent edits elsewhere is never shut out
+      // one more device than the plan allows joins as a reader: it sees every change but changes
+      // nothing, notes included, so the person reviewing in a browser while their agent edits elsewhere is never shut out
       a.read = !deviceRoom(
         others.map((o) => o.device),
         a.device,
@@ -639,9 +639,10 @@ export class Room {
         ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
       }
     }
-    // a reader's change keeps only its notes; asks to a chat run edits on another device, so a reader sends none
-    if (a.read && m.t === 'change' && Array.isArray(m.changes)) m = { ...m, changes: m.changes.filter((c) => isNoteFile(c.file)) };
-    // a reader changes nothing but notes: never shown editing to the others (presence)
+    // a reader writes nothing, notes included (its change is answered, empty, so its copy does not wait on it); asks to
+    // a chat run edits on another device, so a reader sends none
+    if (a.read && m.t === 'change' && Array.isArray(m.changes)) m = { ...m, changes: [] };
+    // a reader changes nothing: never shown editing to the others (presence)
     if (a.read && m.t === 'presence' && Array.isArray(m.list))
       m = { ...m, list: m.list.map((p) => (p?.state === 'editing' ? { ...p, state: 'looking' as const } : p)) };
     if (a.read && m.t === 'ask') return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0), code: 'read' } satisfies FromRoom));
@@ -654,7 +655,7 @@ export class Room {
     } else if (m.t === 'hello') {
       a.copy = joinedAs(out) ?? null;
       ws.serializeAttachment(a);
-      // before its project: whether this copy only views and takes notes (and after a reconnect, whether it edits again)
+      // before its project: whether this copy only views (and after a reconnect, whether it edits again)
       out.unshift({ to: a.copy ?? a.id, msg: { t: 'read', limit: a.read ? ((await this.limit()) ?? 0) : null } });
     }
     for (const { to, msg, legacy } of out) {

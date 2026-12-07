@@ -20,7 +20,6 @@ import {
   diffFiles,
   formatFile,
   isBytes,
-  isNoteFile,
   parseFile,
   readOnly,
   same,
@@ -90,7 +89,7 @@ export class LiveSync {
   /** Whose commits a file's bytes held back from the last change come from: its own change says so too. */
   private later?: Origin;
   private full?: string;
-  /** The plan's limit while this copy only views and takes notes (the room said so: 'read'); null when it edits. */
+  /** The plan's limit while this copy only views (the room said so: 'read'); null when it edits. */
   private reading: number | null = null;
   /** Asks waiting for their home device, every copy's (and whether it is online); this copy's not yet sent. */
   private asks = new Map<string, { ask: Ask; online: boolean }>();
@@ -306,8 +305,9 @@ export class LiveSync {
   private async flush() {
     if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
-    // a reader sends its notes alone (the room takes nothing else from it); what else changed here waits
-    const ready = [...this.dirty].filter((f) => !this.o.holds?.(f) && (this.reading === null || isNoteFile(f)));
+    // a reader sends nothing (the room takes nothing from it); what changed here waits until it edits again
+    if (this.reading !== null) return;
+    const ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
     if (!ready.length) return;
     const out = await this.lock(() => {
       const local = this.read(ready);
