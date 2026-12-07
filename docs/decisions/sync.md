@@ -73,6 +73,20 @@ Now:
 
 Checked for every order in a small model (`formal/sync/Room.tla`): `Reconnect.cfg`, the code before, breaks `Once` (and `Kept`, checked alone). `Room.cfg`, the code, keeps `Agree`, `Kept`, `Once` and `Knows`. The real code is tested in `test/live-sync-order.test.ts`: a drop before the room applied the change, a drop after it applied it but before the answer arrived (with an undo, a later change from another copy, and a room restart), and a resend.
 
+<a id="keyframes"></a>
+
+## Keyframes: each value's keyframes are a property of their own
+
+An element's keyframes are its `anim`, an array of segments (`{ prop, from, to, at, ease }`) with no id of their own. Editing one value's keyframes (a keyframe set, moved, eased, split or removed, in the Studio's keyframe row and popover or with `set_param` from an agent) rewrites that value's segments and leaves the others as they are on that copy's disk. Changes used to say such an array as one value, so two devices keying different values of one element at once (or one keying while the other took a value's last keyframe away) kept only the later: it put the other value's keyframes back as its copy had last seen them, on every copy, with nothing to tell anyone. An undo of a keyframe edit did the same to another device's later keyframes, since undo takes a commit back with the same changes (`history.apply`).
+
+Now:
+
+- **An array whose items all have a `prop` and no `id` is addressed per prop** (`core/sync-patch.ts`): `@<prop>` names that prop's segments, in their order; a change sets or removes them together, and the props' order is a change of its own (`order` with `@<prop>` names), as with id-keyed items. An element's first keyframes make its `anim`; taking its last away removes the segments and then the array only when nothing is left in it (`del` with `empty`), so another device's keyframes added meanwhile stay. Segments of one prop not kept together are said as one value as before, so every copy still ends the same.
+- **Two edits of the same value's keyframes** are still decided by the room: the later wins, as with any property ([room](#room)).
+- **Mixed versions.** A copy says `keys` in its hello and the room says `keys` in its answer. A copy talks per prop only to a room that said so; to a room from before it says the whole array, as before. A copy from before (no `keys`) hears a change said per prop as the whole array as the room has it right after (`legacy` beside the message, `hub/room.ts` legacyChanges), and a catch-up holding one comes to it as the whole project. Deploy order does not matter.
+
+Checked for every order in a small model (`pnpm verify:keys`, `formal/keys/Keyframes.tla`: three copies editing and undoing two values' keyframes; `Before.cfg`, the code before, loses one; `Mixed.cfg`, a copy from before among new ones, agrees) and on the real code (`test/keyframe-sync.test.ts`, with seeded random edits on new copies and copies from before; `test/sync-patch.test.ts`).
+
 <a id="undo"></a>
 
 ## Undo is per copy
