@@ -80,6 +80,11 @@ export type Env = {
   WAFFO_TEST_PRODUCT_ONETIME_TEAM?: string;
   /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
   WAFFO_TEST_ALLOW_USERS?: string;
+  /** the public key trymoga.app signs invite passes with (base64url, raw Ed25519; GET /api/beta/key): who is a
+   * Marketplace creator (creators.ts). Unset: asked of BETA_URL once per isolate. */
+  BETA_PUBLIC_KEY?: string;
+  /** where the invite codes live (default https://trymoga.app) */
+  BETA_URL?: string;
   /** Deployment environment marker ('uat' on moga-hub-uat; unset in production). */
   MOGA_ENV?: string;
   /** Commit SHA deployed to this Worker (set by UAT deploy workflow). */

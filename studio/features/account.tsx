@@ -21,6 +21,7 @@ import { ask as cachedAsk } from '../query';
 import { mode, tell, tellError } from '../store';
 import { type HubPlan } from './plan';
 import { Identity } from './identity';
+import { Creator } from './creator';
 import { avatarInitials, safeDisplayName } from './home-account';
 
 export type HubUser = {
@@ -29,6 +30,8 @@ export type HubUser = {
   email?: string;
   avatar?: string;
   plan?: HubPlan;
+  /** may ask for a package to be listed on the Marketplace (an invite code from trymoga.app: hub_creator) */
+  creator?: boolean;
 };
 type SignIn = {
   device_code: string;
@@ -531,7 +534,7 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
               testID={`my-update-${c.name}`}
             />
           ) : null}
-          {hidden && state !== 'pending' ? (
+          {hidden && state !== 'pending' && account()?.creator ? (
             <IconButton
               icon="send"
               label={tr('account.visibility_request')}
@@ -642,6 +645,7 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
         )}
       </Row>
       {account() ? <Identity Row={Row} plan={() => account()?.plan} go={props.go} /> : null}
+      {account() ? <Creator Row={Row} Labeled={Labeled} creator={() => !!account()?.creator} reload={loadAccount} /> : null}
       {account() ? (
         <Row title={tr('account.manage_title')} body={tr('account.manage_body')}>
           {myError() ? (
