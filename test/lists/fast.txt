@@ -48,6 +48,7 @@ test/feedback-share.test.ts
 test/file-paths.test.ts
 test/files.test.ts
 test/follow-plan.test.ts
+test/footage-cache.test.ts
 test/footage-codec.test.ts
 test/footage.test.ts
 test/format.test.ts

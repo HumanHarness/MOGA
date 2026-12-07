@@ -59,6 +59,7 @@
         "ops/library.ts",
         "ops/feedback.ts",
         "ops/references.ts",
+        "ops/footage-cache.ts",
         "ops/ffmpeg.ts",
         "ops/codebases.ts",
         "ops/sites.ts",
