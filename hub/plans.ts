@@ -117,6 +117,27 @@ export async function devicesOf(env: Env, owner: string): Promise<number | null>
 export const deviceRoom = (others: (string | null)[], mine: string | null, limit: number | null) =>
   limit === null || new Set(others.filter((d) => d !== mine)).size < limit;
 
+/** How long a copy may say nothing (not even its ping, every 30 s) before the room takes it for gone: a tab that crashed
+ * or a laptop that slept leaves its socket open, and would keep its device's place for good. */
+export const SILENT_MS = 90_000;
+/** Whether a copy still holds its device's place: heard from (a message or a ping) within SILENT_MS. */
+export const alive = (seen: number, now = Date.now()) => now - seen <= SILENT_MS;
+
+/** The devices past a plan's limit, once it came down (a downgrade, an organization's seats cut): those that joined last
+ * go, the first `limit` devices to join stay. null: no limit. */
+export function pastLimit(editing: { device: string | null; joined: number }[], limit: number | null): Set<string | null> {
+  if (limit === null) return new Set();
+  // a device joined when its first copy did
+  const first = new Map<string | null, number>();
+  for (const e of editing) first.set(e.device, Math.min(first.get(e.device) ?? Infinity, e.joined));
+  return new Set(
+    [...first]
+      .sort((a, b) => a[1] - b[1])
+      .slice(limit)
+      .map(([d]) => d),
+  );
+}
+
 /** PUT /v1/admin/plans/<user id or org id> (MOGA and HUB_ADMINS only): a person's { plan, until, trial, grants } or an
  * organization's { plan, seats, grants }, as billing will set them; GET reads it as it stands. null for any other request. */
 export async function planRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
