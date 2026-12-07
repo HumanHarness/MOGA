@@ -3,6 +3,7 @@ import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
+import { heardVersions } from './landed';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
@@ -94,7 +95,7 @@ export const revision = scoped(0);
 export async function loadVersions() {
   const s = here();
   const v = await op<Commit[]>('history', { limit: 200 }, s).catch(() => [] as Commit[]);
-  s.run(() => versions.set(v));
+  s.run(() => (heardVersions(versions(), v), versions.set(v)));
 }
 /** Goes back to a version (before: to just before it); the restore is a commit of its own, so it can be undone. */
 export async function restoreTo(commit: string, before = false, message?: string) {

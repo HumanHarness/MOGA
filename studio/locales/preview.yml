@@ -361,6 +361,26 @@ preview.loading:
   de: 'Vorschau lädt…'
   fr: "Chargement de l'aperçu…"
   pt: 'Carregando a prévia…'
+preview.refreshing:
+  en: 'Updating the preview…'
+  zh: '正在更新预览…'
+  zh-Hant: '正在更新預覽…'
+  ja: 'プレビューを更新中…'
+  ko: '미리보기 업데이트 중…'
+  es: 'Actualizando la vista previa…'
+  de: 'Vorschau wird aktualisiert…'
+  fr: "Mise à jour de l'aperçu…"
+  pt: 'Atualizando a prévia…'
+preview.refresh_failed:
+  en: "The preview couldn't update while %{step}. Press to retry"
+  zh: '预览没能更新：%{step}时出错，点按重试'
+  zh-Hant: '預覽沒能更新：%{step}時出錯，點按重試'
+  ja: 'プレビューを更新できませんでした（%{step}）。押すと再試行'
+  ko: '미리보기를 업데이트하지 못했습니다(%{step}). 눌러서 다시 시도'
+  es: 'La vista previa no se pudo actualizar al %{step}. Pulsa para reintentar'
+  de: 'Die Vorschau konnte beim %{step} nicht aktualisiert werden. Zum Wiederholen drücken'
+  fr: "L'aperçu n'a pas pu se mettre à jour (%{step}). Appuyez pour réessayer"
+  pt: 'A prévia não pôde ser atualizada ao %{step}. Toque para tentar de novo'
 preview.new_composition:
   en: 'New composition…'
   zh: '新建合成…'

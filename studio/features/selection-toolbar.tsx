@@ -6,7 +6,7 @@
 // stretch's ends as wide as the row leaves them, hide, focus, quote and
 // close; then the words, send (to the agent, which queues it) and thumbs. With the stretch, that is how several elements
 // over a time range are picked. Moved by its own surface (any part no control takes: ui/floating.tsx surface), raised
-// while hovered or pressed, it stays inside the window and where it was left. On a touch screen
+// while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
 import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
@@ -41,7 +41,8 @@ import {
   writing,
 } from './feedback';
 import { RangeBar } from './preview-feedback';
-import { clearMentions, mentionField, mentioned, MentionList } from './say-mentions';
+import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor } from './toolbar-size';
+import { clearMentions, mentionField, mentioned } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { colorsOf } from './preview-stage';
@@ -100,6 +101,17 @@ export function SelectionToolbar() {
     start: (area, size) => ({ x: (area.w - size.w) / 2, b: BOTTOM }),
   });
   const { place } = float;
+  // its size, by its corners (toolbar-size.tsx); the height goes to rows of cards
+  const innerH = signal(0);
+  const wrapH = signal(0);
+  const rowH = signal(0);
+  const fixedH = () => Math.max(0, innerH() - wrapH());
+  const width = () => keptSize()?.w ?? defaultW(float.area().w);
+  const height = () => keptSize()?.h ?? null;
+  const rows = () => {
+    const h = height();
+    return h == null ? defaultRows(float.area().h) : rowsFor(h, fixedH(), rowH());
+  };
   // its own surface moves it: any part no control takes, raised while hovered, pressed or dragged
   const lift = surface(float);
   const toolbarSpot = spot('selection-toolbar');
@@ -116,8 +128,7 @@ export function SelectionToolbar() {
     !subject() && elementsOf(selection()).length ? levels().filter((l) => l.key !== 'layer' && l.key !== 'layers') : levels(),
   );
   let words: ViewRef | undefined;
-  // @ in the words: the list of what can be named while an @ is typed before the caret (say-mentions.tsx); the send
-  // key takes a row while it shows, else says it in the default mode
+  // @ in the words opens the palette to pick what it names (say-mentions.tsx); the send key says it in the default mode
   const m = mentionField(draft, () => void say(sendMode()));
   effect(() => {
     const w = wantWide();
@@ -140,10 +151,14 @@ export function SelectionToolbar() {
           }}
           testID="selection-toolbar"
         >
-          <View class={`w-120 max-w-full gap-(--space-3) rounded-(--radius-xl) ${ISLAND} p-(--space-5)`} style={PASS}>
+          <View
+            class={`max-w-full gap-(--space-3) rounded-(--radius-xl) ${ISLAND} p-(--space-5)`}
+            style={{ ...PASS, width: width(), minHeight: height() ?? undefined }}
+            onLayout={(e) => innerH.set(e.bounds.size.height)}
+          >
             {/* the empty surface: pressed and dragged, the toolbar follows, inside the window */}
             <Ground lift={lift} round="rounded-(--radius-xl)" testID="toolbar-ground" />
-            <View class="gap-(--space-3) px-(--space-2) pt-(--space-2)" style={PASS} testID="toolbar-picked">
+            <View class="flex-1 gap-(--space-3) px-(--space-2) pt-(--space-2)" style={PASS} testID="toolbar-picked">
               {/* what is picked: its path, and every element in it, on one line (each level cut short with …), so a pick
               that grows never changes the toolbar's size or moves the chips under it */}
               <View class="min-w-0 flex-row items-center gap-(--space-2) overflow-hidden" style={PASS} testID="toolbar-path">
@@ -186,7 +201,9 @@ export function SelectionToolbar() {
               {/* what is picked, and what sits next to it on the frame: one row of cards (批注's subject is one whole:
               none) */}
               <If when={!subject()}>
-                <PickRows />
+                <View class="flex-1" style={PASS} onLayout={(e) => wrapH.set(e.bounds.size.height)} testID="toolbar-cards-area">
+                  <PickRows rows={rows()} onRowH={rowH.set} />
+                </View>
               </If>
             </View>
             {/* where it is and how to look at it (stretch, hide, focus, quote, close); the words, send and the thumbs */}
@@ -253,11 +270,6 @@ export function SelectionToolbar() {
                   onLayout={(e) => !wide() && oneLine.set(e.bounds.size.width)}
                   tooltip={<Hint>{tr('toolbar.say_hint')}</Hint>}
                 >
-                  <If when={m.choices().length}>
-                    <View class="pb-(--space-2)">
-                      <MentionList m={m} />
-                    </View>
-                  </If>
                   <TextField
                     multiline
                     sendKey={sendKeyNow(sendKey())}
@@ -313,6 +325,7 @@ export function SelectionToolbar() {
               </View>
             </View>
           </View>
+          <ResizeCorners float={float} now={() => ({ w: size().w, h: innerH() })} fixed={fixedH} rowH={rowH} shown={lift.raised} />
         </View>
       </View>
     </If>

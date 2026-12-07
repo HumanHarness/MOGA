@@ -5,16 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { elementsNamed } from '../agent/claims.ts';
+import { clientName } from '../core/clients.ts';
 import type { Context } from './context.ts';
 import { BEAT_MS, reportHere, stamp, writeReport, type Report } from './presence.ts';
 
 /** This process serves the Studio (moga serve, the web version): it holds the participants. */
 let host = false;
 export const presenceHost = () => void (host = true);
-
-/** The program's name as a person reads it. */
-const CLIENTS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', 'codex-mcp-client': 'Codex', cursor: 'Cursor' };
-const clientName = (c: string) => CLIENTS[c] ?? CLIENTS[c.toLowerCase()] ?? c;
 
 function chatTitle(ctx: Context, chat: string): string | undefined {
   try {
@@ -80,13 +77,20 @@ function keep(dir: string, r: Report, stateAt: number) {
     });
 }
 
+/** The changes each participant has running now, by project: calls may run side by side (an agent's parallel tool
+ * calls), and while one of its changes runs it is editing, whatever its other calls do (formal/presence EditShown). */
+const changing = new Map<string, number>();
+
 /** A call starts: answers how to say it ended. Nothing for a person in the Studio. */
 export function callStarts(ctx: Context, name: string, input: unknown, edits: boolean): () => void {
   const me = who(ctx);
   const dir = ctx.project?.dir;
   if (!me || !dir) return () => {};
+  const key = `${dir}\0${me.id}`;
+  if (edits) changing.set(key, (changing.get(key) ?? 0) + 1);
+  const editing = () => (changing.get(key) ?? 0) > 0;
   const where = whereOf(name, input);
-  const r: Report = { ...me, state: edits ? 'editing' : 'looking', ...(where ? { where } : {}) };
+  const r: Report = { ...me, state: editing() ? 'editing' : 'looking', ...(where ? { where } : {}) };
   try {
     const at = stamp();
     send(dir, r, at);
@@ -95,7 +99,12 @@ export function callStarts(ctx: Context, name: string, input: unknown, edits: bo
     // where it is shown is a courtesy: a call never fails for it
   }
   return () => {
-    const after: Report = { ...r, state: 'looking' };
+    if (edits) {
+      const n = (changing.get(key) ?? 1) - 1;
+      if (n > 0) changing.set(key, n);
+      else changing.delete(key);
+    }
+    const after: Report = { ...r, state: editing() ? 'editing' : 'looking' };
     try {
       const at = stamp();
       send(dir, after, at);

@@ -350,51 +350,58 @@ export function KeyRow(props: { from: number; to: number }) {
 
   return (
     <If when={plan().moments.length > 0}>
-      <View
-        class="h-7 rounded-(--radius-sm) bg-surface-container"
-        style={{ cursor: cursor() }}
-        onLayout={(e) => width.set(e.bounds.size.width)}
-        onStartShouldSetResponder={(e) => grabs(e.locationX)}
-        onPress={(e) => tap(e.position.x)}
-        onResponderGrant={grant}
-        onResponderMove={move}
-        onResponderRelease={release}
-        onResponderTerminate={cancel}
-        onMouseMove={(e) => hover(e.position.x)}
-        onMouseLeave={() => {
-          hovered.set(-1);
-          cursor.set(undefined);
-        }}
-        tooltip={<Hint off={!hoverLabel()}>{hoverLabel()}</Hint>}
-        accessibilityLabel={tr('preview.keys_row')}
-        accessibilityValue={{ text: tr('preview.keys_count', { n: plan().moments.length }) }}
-        testID="playbar-keys"
-      >
-        <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx, size) => drawRow(cx, size.width)} testID="playbar-keys-canvas" />
-        <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx, size) => drawHere(cx, size.width)} />
-        {/* each diamond drawn, as an empty view over it: its words for screen readers, its testID for tests */}
-        <Each of={diamonds()} key={(k) => `${k.frame}:${k.name}:${k.mine}`}>
-          {(k) => (
+      {/* the row, and beside it rather than in it the hollow diamond: a press's locationX and position are the pressed
+          view's, so a press on the diamond heard by the row read as one at the row's left end, on its first keyframe */}
+      <View class="h-7">
+        <View
+          class="absolute inset-0 rounded-(--radius-sm) bg-surface-container"
+          style={{ cursor: cursor() }}
+          onLayout={(e) => width.set(e.bounds.size.width)}
+          onStartShouldSetResponder={(e) => grabs(e.locationX)}
+          onPress={(e) => tap(e.position.x)}
+          onResponderGrant={grant}
+          onResponderMove={move}
+          onResponderRelease={release}
+          onResponderTerminate={cancel}
+          onMouseMove={(e) => hover(e.position.x)}
+          onMouseLeave={() => {
+            hovered.set(-1);
+            cursor.set(undefined);
+          }}
+          tooltip={<Hint off={!hoverLabel()}>{hoverLabel()}</Hint>}
+          accessibilityLabel={tr('preview.keys_row')}
+          accessibilityValue={{ text: tr('preview.keys_count', { n: plan().moments.length }) }}
+          testID="playbar-keys"
+        >
+          <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx, size) => drawRow(cx, size.width)} testID="playbar-keys-canvas" />
+          <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx, size) => drawHere(cx, size.width)} />
+          {/* each diamond drawn, as an empty view over it: its words for screen readers, its testID for tests */}
+          <Each of={diamonds()} key={(k) => `${k.frame}:${k.name}:${k.mine}`}>
+            {(k) => (
+              <View
+                class="absolute"
+                style={{ left: x(at(k())) - HIT / 2, top: 2, width: HIT, height: HIT, pointerEvents: 'none' }}
+                accessibilityLabel={label(k())}
+                testID={`playbar-key-${k().frame}`}
+              >
+                <If when={k().mine}>
+                  <View class="absolute inset-0" testID={`playbar-key-${k().frame}-${k().name}`} />
+                </If>
+              </View>
+            )}
+          </Each>
+          {/* the moment at the playhead, however it is drawn */}
+          <If when={hereKey()}>
             <View
               class="absolute"
-              style={{ left: x(at(k())) - HIT / 2, top: 2, width: HIT, height: HIT, pointerEvents: 'none' }}
-              accessibilityLabel={label(k())}
-              testID={`playbar-key-${k().frame}`}
-            >
-              <If when={k().mine}>
-                <View class="absolute inset-0" testID={`playbar-key-${k().frame}-${k().name}`} />
-              </If>
-            </View>
-          )}
-        </Each>
-        {/* the moment at the playhead, however it is drawn */}
-        <If when={hereKey()}>
-          <View
-            class="absolute"
-            style={{ left: x(at(hereKey()!)) - HIT / 2, top: 2, width: HIT, height: HIT, pointerEvents: 'none' }}
-            testID={focusedKey() ? `playbar-key-${hereKey()!.frame}-focus` : `playbar-key-${hereKey()!.frame}-here`}
-          />
-        </If>
+              style={{ left: x(at(hereKey()!)) - HIT / 2, top: 2, width: HIT, height: HIT, pointerEvents: 'none' }}
+              testID={focusedKey() ? `playbar-key-${hereKey()!.frame}-focus` : `playbar-key-${hereKey()!.frame}-here`}
+            />
+          </If>
+          <If when={focusedKey()}>
+            <KeyPopover left={x(focusedKey()!.p.start + focusedKey()!.s.t) - HIT / 2} size={HIT} />
+          </If>
+        </View>
         {/* the picked value has no keyframe at the playhead: a hollow diamond there adds one (key-edit.ts) */}
         <If when={ghost() && playhead() >= props.from - 1e-3 && playhead() <= props.to + 1e-3}>
           <Press
@@ -407,9 +414,6 @@ export function KeyRow(props: { from: number; to: number }) {
           >
             <Icon name="diamond" size={16} tone={PARAM_LOOK[lookOf(ghost()!.p, ghost()!.x.name)].ink} />
           </Press>
-        </If>
-        <If when={focusedKey()}>
-          <KeyPopover left={x(focusedKey()!.p.start + focusedKey()!.s.t) - HIT / 2} size={HIT} />
         </If>
       </View>
     </If>

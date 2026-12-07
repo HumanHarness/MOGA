@@ -14,7 +14,10 @@ import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
 import { LiveSync, type MediaMover, type Socket } from '../ops/live-sync.ts';
-import { hubMedia } from '../ops/live-sync.ts';
+import { adopt, hubMedia } from '../ops/live-sync.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { keepWithinBudget } from '../web/src/budget.ts';
 import { uploadFile } from '../ops/cloud.ts';
 import { entryAt, idOf, setUpload } from '../ops/media-ids.ts';
 import { mediaStateOf } from '../ops/media-state.ts';
@@ -279,5 +282,59 @@ test('a lazy copy (the web version) leaves media in the cloud, never takes them 
   assert.ok(fs.readFileSync(path.join(tab.dir, 'media/late.mp4')).equals(late));
   assert.equal(tab.status().away?.['media/late.mp4'], undefined);
   assert.equal(commits.length, before, 'a file brought changes nothing in the project');
+  // short of storage, the tab lets the file go again: the cloud has these very bytes; a copy that keeps every file never does
+  assert.equal(await one.evict('media/late.mp4'), false);
+  fs.writeFileSync(path.join(tab.dir, 'media/late.mp4'), crypto.randomBytes(1000));
+  assert.equal(await tab.evict('media/late.mp4'), false, 'bytes the cloud does not have stay');
+  fs.writeFileSync(path.join(tab.dir, 'media/late.mp4'), late);
+  assert.equal(await tab.evict('media/late.mp4'), true);
+  assert.equal(has(tab, 'media/late.mp4'), false);
+  assert.equal(tab.status().away?.['media/late.mp4'], late.length);
+  fs.writeFileSync(path.join(tab.dir, 'moga.json'), '{"name":"R"}\n');
+  tab.noteWrite(path.join(tab.dir, 'moga.json'));
+  await until(() => fs.readFileSync(path.join(one.dir, 'moga.json'), 'utf8').includes('"R"'), 'the next edit arrives');
+  assert.ok(has(one, 'media/late.mp4'), 'letting it go here removes it nowhere');
+  assert.equal(await tab.bring('media/late.mp4'), true);
+  assert.ok(fs.readFileSync(path.join(tab.dir, 'media/late.mp4')).equals(late));
+  tab.stop();
+});
+
+test('short of storage, a lazy copy lets go of the media read least lately, which the library lists as in the cloud', async () => {
+  const old = crypto.randomBytes(1_200_000);
+  const recent = crypto.randomBytes(1_100_000);
+  write(one, 'media/old.wav', old);
+  write(one, 'media/recent.wav', recent);
+  write(one, 'media/small.wav', crypto.randomBytes(10_000));
+  await until(() => has(two, 'media/recent.wav') && has(two, 'media/old.wav'), 'every copy has them');
+  const tab: LiveSync = new LiveSync(project({}), ROOM, { token: () => 'x', connect, gather: 0, media: { ...mover(() => tab), lazy: true } }).start();
+  const forget = adopt(tab.dir, tab);
+  await until(() => tab.status().state === 'live' && has(tab, 'moga.json'), 'the tab joins');
+  for (const f of ['media/old.wav', 'media/recent.wav', 'media/small.wav']) assert.equal(await tab.bring(f), true);
+  const day = Date.now() / 1000 - 86400;
+  fs.utimesSync(path.join(tab.dir, 'media/old.wav'), day, day);
+  // 1.5 MB past the budget: the file read least lately (1.2 MB) is not enough, so the next goes too; a small one stays
+  const quota = 10_000_000;
+  const estimate = async () => ({ quota, usage: quota * 0.6 + 1_500_000 });
+  const gone = await keepWithinBudget({ estimate, recentMs: 0 });
+  assert.deepEqual(
+    gone.map((g) => path.relative(tab.dir, g)),
+    ['media/old.wav', 'media/recent.wav'],
+  );
+  assert.ok(has(tab, 'media/small.wav'));
+  assert.equal(has(tab, 'media/old.wav'), false);
+  const rows = (await registry.run('browse', { kind: ['media'] }, createContext(tab.dir))) as { items: { name: string; cloud?: true; missing?: unknown }[] };
+  const cloud = rows.items.filter((r) => r.cloud).map((r) => r.name);
+  assert.deepEqual(cloud.sort(), ['media/old.wav', 'media/recent.wav']);
+  assert.equal(
+    rows.items.some((r) => r.missing),
+    false,
+    'none is missing',
+  );
+  // within the budget nothing goes, nor a file read lately
+  assert.deepEqual(await keepWithinBudget({ estimate: async () => ({ quota, usage: 1000 }), recentMs: 0 }), []);
+  assert.equal(await tab.bring('media/old.wav'), true);
+  assert.ok(fs.readFileSync(path.join(tab.dir, 'media/old.wav')).equals(old));
+  assert.deepEqual(await keepWithinBudget({ estimate }), [], 'the files left were read lately');
+  forget();
   tab.stop();
 });
