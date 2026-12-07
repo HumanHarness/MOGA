@@ -902,7 +902,7 @@ type Theme = 'light' | 'dark';
     return lastT;
   }
 
-  const sounds = new Sounds(local);
+  const sounds = new Sounds(local, (src) => (/^\/?media\//.test(src) ? '../sound?src=' + encodeURIComponent(src) : null));
 
   // a clip handed in with the document plays in a video element (runtime/clip-video.ts)
   const paintClip = clipPainter((p) => pending.push(p));
