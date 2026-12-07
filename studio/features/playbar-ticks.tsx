@@ -121,12 +121,11 @@ const INK_TEXT: Partial<Record<Tone, string>> = {
   'bad-foreground': 'text-bad-foreground',
 };
 
-/** How an icon looks: the one open in the panel inverted, news the person has not read in the primary colour, what still
- * waits in its kind's colour, what is settled quiet. */
+/** How an icon looks: the one open in the panel inverted, what still waits (or has news the person has not read, which
+ * its red dot says) in its kind's colour, what is settled quiet. */
 function look(s: { picked: boolean; unread: boolean; open: boolean }, kind: Kind): { box: string; ink: Tone } {
   if (s.picked) return { box: 'bg-inverse-surface', ink: 'inverse-on-surface' };
-  if (s.unread) return { box: 'bg-primary', ink: 'primary-foreground' };
-  if (s.open) return { box: KIND[kind].box, ink: KIND[kind].ink };
+  if (s.open || s.unread) return { box: KIND[kind].box, ink: KIND[kind].ink };
   return { box: 'bg-muted', ink: 'muted-foreground' };
 }
 
@@ -263,11 +262,11 @@ function Mark(props: { it: Item; x: number; picked: boolean }) {
   );
 }
 
-/** News not read yet: a dot at an icon's top right. */
+/** News not read yet: a red dot at an icon's top right, as the rail's alerts. */
 function Unread(props: { testID?: string }) {
   return (
     <View
-      class="absolute right-(--space-0) top-(--space-0) h-2 w-2 rounded-(--radius-full) bg-tertiary"
+      class="absolute right-(--space-0) top-(--space-0) h-2 w-2 rounded-(--radius-full) bg-destructive"
       style={{ pointerEvents: 'none' }}
       testID={props.testID}
     />
