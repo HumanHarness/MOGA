@@ -13,7 +13,7 @@ const BUY = {
     enum: ['subscription', 'prepaid'],
     description: 'subscription: renews by card each period; prepaid: a period paid once (WeChat Pay too), renewed by hand',
   },
-  interval: { type: 'string', enum: ['monthly', 'yearly'], description: 'A subscription: $10 a seat a month, or $100 a year' },
+  interval: { type: 'string', enum: ['monthly', 'yearly'], description: 'A subscription: $12 a seat a month, or $120 a year' },
   months: { type: 'number', enum: [1, 3, 12], description: 'A prepaid period' },
   seats: { type: 'number', description: 'How many seats: at least 1 (yours) and those taken (members and open invitations)' },
   success_url: { type: 'string', description: 'Optional absolute https:// page to return to after paying' },
@@ -31,7 +31,7 @@ export const ORG_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'The MOGA Hub organizations you belong to: each { id, name, role (owner, admin or member), state, seats, members, used, quota }. An organization is a space several people share: the cloud projects and packages it owns are counted against its quota (Team: 50 GB a seat, pooled; members and open invitations take seats) and every member works on them (cloud_projects { space }, cloud_save { space }, hub_publish { space }). None is free: it opens once its owner pays for its seats (hub_org_checkout). state: pending (unpaid), active, canceling (ends with its period), past_due (a charge failed: usable, no new invitations), suspended (readable only), deleted. Needs hub_sign_in.',
+      'The MOGA Hub organizations you belong to: each { id, name, role (owner, admin or member), state, seats, members, used, quota }. An organization is a space several people share: the cloud projects and packages it owns are counted against its quota (Team: 100 GB a seat, pooled; members and open invitations take seats) and every member works on them (cloud_projects { space }, cloud_save { space }, hub_publish { space }). None is free: it opens once its owner pays for its seats (hub_org_checkout). state: pending (unpaid), active, canceling (ends with its period), past_due (a charge failed: usable, no new invitations), suspended (readable only), deleted. Needs hub_sign_in.',
     input: { type: 'object', properties: {} },
     run: () => orgs.orgs(),
   },

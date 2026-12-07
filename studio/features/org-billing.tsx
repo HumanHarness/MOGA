@@ -24,8 +24,8 @@ export type OrgPay = {
 type Act = <T>(key: string, run: () => Promise<T>, done?: (r: T) => string) => Promise<T | undefined>;
 
 /** Team, a seat: hub/billing.ts TEAM_OFFER. */
-const MONTH = 10;
-const YEAR = 100;
+const MONTH = 12;
+const YEAR = 120;
 type Way = 'monthly' | 'yearly' | 1 | 3 | 12;
 const way = signal<Way>('monthly');
 const seatsText = signal('');

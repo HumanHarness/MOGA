@@ -4,7 +4,7 @@
 //
 //   person    Free 1 GB, 1 device · Plus 10 GB, 3 · Pro 100 GB, 5 · Studio 500 GB, 10
 //             every new account tries Plus for 14 days (space.ts starts it at its first sign-in), then is on Free
-//   org       none free: Team 50 GB a seat (at least 1 seat, its owner's), Enterprise 200 GB a seat (at least 20);
+//   org       none free: Team 100 GB a seat (at least 1 seat, its owner's), Enterprise 200 GB a seat (at least 20);
 //             3 devices a seat; its storage is pooled. An organization is made pending and works only once its seats are
 //             paid for (org-life.ts); a person's own plan or trial never pays for one, and an organization's seat never
 //             adds to a person's own space.
@@ -28,7 +28,7 @@ export const PERSON_PLANS = {
   studio: { quota: 500 * GB, devices: 10 },
 } as const;
 export const ORG_PLANS = {
-  team: { seatQuota: 50 * GB, minSeats: 1 },
+  team: { seatQuota: 100 * GB, minSeats: 1 },
   enterprise: { seatQuota: 200 * GB, minSeats: 20 },
 } as const;
 export const DEVICES_PER_SEAT = 3;

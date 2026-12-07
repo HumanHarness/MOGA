@@ -33,7 +33,7 @@ test('a paid plan holds until it ends; storage bought for a while stacks on it, 
 test('an organization keeps its seats’ storage, pooled; none is free', () => {
   const o = { name: 'A', owner: 'u', created: '', quota: null };
   assert.equal(orgQuota({ ...o, seats: 0, plan: null }), 0);
-  assert.equal(orgQuota({ ...o, seats: 4, plan: 'team' }), 200 * GB);
+  assert.equal(orgQuota({ ...o, seats: 4, plan: 'team' }), 400 * GB);
   assert.equal(orgQuota({ ...o, seats: 20, plan: 'enterprise', grants: [{ bytes: 1024 * GB, until: at(90) }] }), (4000 + 1024) * GB);
   assert.equal(orgQuota({ ...o, seats: 4, plan: 'team', quota: 7 }), 7, "MOGA's own setting wins");
 });
