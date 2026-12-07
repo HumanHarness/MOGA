@@ -26,6 +26,7 @@ test/cover-still.test.ts
 test/crop-fit.test.ts
 test/curve-maths.test.ts
 test/curve-presets.test.ts
+test/curve-zoom.test.ts
 test/data-motion.test.ts
 test/depth.test.ts
 test/descriptions-travel.test.ts
@@ -162,6 +163,7 @@ test/sync-patch.test.ts
 test/tabs-gone.test.ts
 test/tags.test.ts
 test/test-lists.test.ts
+test/time-view.test.ts
 test/tokens.test.ts
 test/toolset.test.ts
 test/trail.test.ts

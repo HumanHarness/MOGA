@@ -6,7 +6,8 @@
 // - Something picked up and moved somewhere else (a panel by its header, tab or rail switch; a preview tab; the
 //   selection toolbar and a comment's card by their empty surface; a curve's point): the same hand (dragCursor).
 // - A number changed by dragging across it (a value field, a score chip): the sideways arrows (VALUE_DRAG).
-// - A line between two things moved sideways (the compare wipe): the column resize arrows (DIVIDER).
+// - A line between two things moved sideways (the compare wipe): the column resize arrows (DIVIDER); up and down (the
+//   curve area's foot): the row resize arrows (ROW_DIVIDER).
 // - A floating surface's corner, dragged to size it (the selection toolbar): the diagonal arrows (cornerCursor).
 // - A place a point is set on precisely (the easing curve's box): the crosshair (PRECISE).
 // - A button that takes no press right now: not-allowed (DISABLED).
@@ -14,7 +15,18 @@
 // Panel splitters and links take NSH's own (the resize arrows, the pointing hand), and the frame itself keeps the
 // arrow: a click picks, a drag boxes or circles.
 
-export type Cursor = 'grab' | 'grabbing' | 'ew-resize' | 'col-resize' | 'nwse-resize' | 'nesw-resize' | 'crosshair' | 'not-allowed' | 'pointer' | 'default';
+export type Cursor =
+  | 'grab'
+  | 'grabbing'
+  | 'ew-resize'
+  | 'col-resize'
+  | 'row-resize'
+  | 'nwse-resize'
+  | 'nesw-resize'
+  | 'crosshair'
+  | 'not-allowed'
+  | 'pointer'
+  | 'default';
 
 /** Over something whose sideways drag moves time: open while the pointer rests on it, closed while it is held. */
 export const scrubCursor = (held: boolean): Cursor => (held ? 'grabbing' : 'grab');
@@ -24,6 +36,8 @@ export const dragCursor = (held: boolean): Cursor => (held ? 'grabbing' : 'grab'
 export const VALUE_DRAG: Cursor = 'ew-resize';
 /** A divider dragged sideways. */
 export const DIVIDER: Cursor = 'col-resize';
+/** A divider dragged up and down. */
+export const ROW_DIVIDER: Cursor = 'row-resize';
 /** A corner dragged to size what it belongs to: top left and bottom right one way, the other two the other. */
 export const cornerCursor = (c: 'tl' | 'tr' | 'bl' | 'br'): Cursor => (c === 'tl' || c === 'br' ? 'nwse-resize' : 'nesw-resize');
 /** A box a point is set on precisely. */

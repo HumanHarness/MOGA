@@ -1,10 +1,13 @@
 // Moving time in the preview: the play bar under the frame (with the row of what was said over its track, and how
 // time moves in its hint), and on the empty space around the frame a sideways drag, or a tap that plays and pauses.
-import { signal, View, type GestureResponderEvent } from 'nsh';
+import { signal, Text, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Hint } from '../ui/button';
 import { Slider } from '../ui/scrub';
 import { inContent } from '../ui/zoom';
+import { dragCursor } from '../ui/cursors';
+import { bind } from '../scope';
+import { barWheel, isWhole, keep, panBy, pinchView, shownView, timeSpeed, type Span, type TimeZoom } from './time-view';
 import { TOUCH } from '../ui/touch';
 import { spot, type Drag } from '../ui/spot';
 import { composition, playhead, playing, stamp } from '../store';
@@ -37,25 +40,52 @@ export const trackBox = signal({ x: 0, w: 0, d: 1 });
 /** The stretch the bar runs over: a layer's tab its element's, else the whole composition (`d` seconds). */
 export const barFrom = () => layerSpan()?.from ?? 0;
 export const barEnd = (d: number) => Math.max((layerSpan()?.to ?? d) - 1 / 30, barFrom() + 0.01);
+/** The bar's whole stretch: a layer's tab its element's, else the composition's. */
+const fullRange = (d: number): Span => ({ from: barFrom(), to: barEnd(d) });
+/** The window the bar was zoomed to by hand (time-view.ts), or none: the whole stretch. What a person only looks at,
+ * so it stays on this device and in no project file. */
+export const timeZoom = signal<TimeZoom | null>(null);
 /** The window of time the preview's bar and what lines up with it (the keyframe row, the curve area) show, on the
- * composition's clock. Its widest is the bar's whole stretch, which is all it is for now: a zoom narrows it, and
- * everything drawn along the bar draws only what falls inside it (and a margin), so what is outside costs nothing. */
-export const viewRange = () => ({ from: barFrom(), to: barEnd(trackBox().d) });
+ * composition's clock: the whole stretch, or what a zoom narrowed it to (turning page by page after a playhead that
+ * moves on past it, time-view.ts shownView). Everything drawn along the bar draws only what falls inside it (and a
+ * margin), so what is outside costs nothing. */
+export const viewRange = () => shownView(timeZoom(), fullRange(trackBox().d), playhead());
+/** Sets the window by hand (the wheel, a pinch, the scroll bar under the bar). */
+const setView = (view: Span, d: number) => timeZoom.set(keep(view, fullRange(d), playhead()));
+/** The preview bar's whole stretch, and its window set from what lines up with it (the curve area's wheel and hand). */
+export const timeFull = () => fullRange(trackBox().d);
+export const setTimeView = (view: Span) => setView(view, trackBox().d);
 
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
   const width = signal(0);
-  // a layer's tab: the bar runs over its element's stretch only
-  const from = barFrom;
-  const end = () => barEnd(props.d);
+  // a layer's tab: the bar runs over its element's stretch only; zoomed in, over the window shown (time-view.ts)
+  const full = () => fullRange(props.d);
+  const view = () => shownView(timeZoom(), full(), playhead());
+  const from = () => view().from;
+  const end = () => view().to;
   const frame = (t: number) => Math.round(t * 30) / 30;
+  // the wheel and a pinch anywhere on the bar's column zoom it about the pointer, and move along it zoomed in; zoomed
+  // out a sideways swipe still scrubs (time-view.ts barWheel)
+  const wheel = bind((e: WheelEvent) => {
+    const r = barWheel(e, view(), full(), playhead(), e.position.x, width(), 30);
+    if (!r) return;
+    if ('view' in r) return setView(r.view, props.d);
+    playing.set(false);
+    playhead.set(frame(r.t));
+  });
+  const pinch = bind((e: PinchEvent) => {
+    if (e.phase !== 'end') setView(pinchView(view(), full(), e.delta, e.position.x, width()), props.d);
+  });
   return (
     // the bar is a column with the track at its foot: rows that mark moments on the track stack above it, nearest
     // first (the keyframes, then what was said), each only when it has something, as wide as the track so a moment
     // stands over its time: a row goes here, before the track's row, takes `from` and `to` and lays its marks out on
     // its own width, as KeyRow does
     <View
-      class="min-w-0 flex-1 justify-end gap-(--space-1)"
+      class="min-w-0 flex-1 justify-end gap-(--space-3)"
+      onWheel={wheel}
+      onPinch={pinch}
       onLayout={(e) => {
         height.set(e.bounds.size.height);
         // the preview's own bar says where it is, so the curve area under it lines its time up with the track
@@ -74,10 +104,12 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
         <Slider
-          value={Math.max(from(), Math.min(playhead(), end()))}
+          value={Math.max(full().from, Math.min(playhead(), full().to))}
           min={from()}
           max={end()}
           step={1 / 30}
+          // Alt drags time slowly, for an exact frame, Shift quickly (time-view.ts)
+          speed={timeSpeed}
           onStart={() => {
             props.onDown?.();
             playing.set(false);
@@ -103,6 +135,10 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         {/* where the others on this composition stopped their playheads (presence-stage.tsx) */}
         <OthersOnBar from={from()} to={end()} width={width()} />
       </View>
+      {/* zoomed in: where the window starts and ends, where that is not the stretch's own end, and a bar to move it */}
+      <If when={!isWhole(view(), full())}>
+        <ZoomRow view={view()} full={full()} onView={(v) => setView(v, props.d)} />
+      </If>
       {/* the preview's play bar: what this tab hides or shows alone, floating over its right end, above any row */}
       <If when={props.badge}>
         <VisibilityBadge height={height()} />
@@ -110,6 +146,69 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
     </View>
   );
 }
+
+/** Under the zoomed bar: the time at its left end and at its right (each only where the bar cuts the stretch there:
+ * not at its real start or end), and between them a scroll bar whose pill is the window, as long as the share of the
+ * stretch it shows. The pill dragged moves the window; a press on the bar beside it centres the window there. */
+function ZoomRow(props: { view: Span; full: Span; onView: (v: Span) => void }) {
+  const width = signal(0);
+  const whole = () => props.full.to - props.full.from || 1;
+  const span = () => props.view.to - props.view.from;
+  const pillW = () => Math.max(PILL_MIN, (span() / whole()) * width());
+  const pillX = () => ((props.view.from - props.full.from) / Math.max(1e-9, whole() - span())) * Math.max(0, width() - pillW());
+  // a drag moves the window by the pointer's travel, in the bar's scale; a press off the pill centres it there first
+  let x0 = 0,
+    from0 = 0;
+  const held = signal(false);
+  const placeAt = (x: number) => {
+    const t = props.full.from + (x / Math.max(1, width())) * whole();
+    props.onView(panBy(props.view, props.full, t - (props.view.from + props.view.to) / 2));
+  };
+  const timeChip = (t: number, testID: string) => (
+    <View class="rounded-(--radius-sm) bg-surface-container-high px-(--space-2)" testID={testID}>
+      <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{stamp(t)}</Text>
+    </View>
+  );
+  return (
+    <View class="h-5 flex-row items-center gap-(--space-2)" testID="playbar-zoom">
+      <View class="min-w-14 items-start">
+        <If when={props.view.from > props.full.from + 1e-3}>{timeChip(props.view.from, 'playbar-zoom-from')}</If>
+      </View>
+      <View
+        class="h-5 min-w-0 flex-1 justify-center"
+        onLayout={(e) => width.set(e.bounds.size.width)}
+        style={{ cursor: dragCursor(held()) }}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e: GestureResponderEvent) => {
+          held.set(true);
+          if (e.locationX < pillX() || e.locationX > pillX() + pillW()) placeAt(e.locationX);
+          x0 = inContent(e).pageX;
+          from0 = props.view.from;
+        }}
+        onResponderMove={(e: GestureResponderEvent) => {
+          const dt = ((inContent(e).pageX - x0) / Math.max(1, width() - pillW())) * (whole() - span());
+          props.onView(panBy({ from: from0, to: from0 + span() }, props.full, dt));
+        }}
+        onResponderRelease={() => held.set(false)}
+        onResponderTerminate={() => held.set(false)}
+        accessibilityLabel={tr('preview.time_zoom_bar')}
+        testID="playbar-zoom-bar"
+      >
+        <View class="h-1.5 rounded-(--radius-full) bg-surface-container-highest" />
+        <View
+          class={`absolute h-1.5 rounded-(--radius-full) ${held() ? 'bg-primary' : 'bg-outline'}`}
+          style={{ left: pillX(), width: pillW(), pointerEvents: 'none' }}
+          testID="playbar-zoom-pill"
+        />
+      </View>
+      <View class="min-w-14 items-end">
+        <If when={props.view.to < props.full.to - 1e-3}>{timeChip(props.view.to, 'playbar-zoom-to')}</If>
+      </View>
+    </View>
+  );
+}
+/** The pill's least length (points), so a window deep in a long film can still be taken hold of. */
+const PILL_MIN = 24;
 
 /** How far (points) and how long (ms) a press around the frame may go before it is a drag rather than a tap: a finger
  * wanders further than a mouse. */
@@ -127,6 +226,8 @@ export function dragTime(width: () => number, on: () => boolean, onDown?: () => 
     y0 = 0,
     t0 = 0,
     at = 0,
+    px = 0,
+    t = 0,
     scrubbing = false;
   const grant = (e: { pageX: number; pageY: number }) => {
     onDown?.();
@@ -136,12 +237,19 @@ export function dragTime(width: () => number, on: () => boolean, onDown?: () => 
     scrubbing = false;
     held.set(true);
   };
-  const move = (e: { pageX: number; pageY: number }) => {
+  const move = (e: { pageX: number; pageY: number; modifiers?: { shift?: boolean; alt?: boolean } }) => {
     const p = inContent(e);
     if (!scrubbing && Math.hypot(p.pageX - x0, p.pageY - y0) <= TAP_SLOP) return;
-    if (!scrubbing) time.play(false);
+    if (!scrubbing) {
+      time.play(false);
+      px = x0;
+      t = t0;
+    }
     scrubbing = true;
-    time.seek(onFrame(t0 + ((p.pageX - x0) / Math.max(1, width())) * time.length(), time.length(), time.fps()));
+    // the travel since the last move, at the speed the keys held give (Alt slow, Shift fast: time-view.ts)
+    t = Math.max(0, Math.min(time.length(), t + ((p.pageX - px) / Math.max(1, width())) * time.length() * timeSpeed(e.modifiers)));
+    px = p.pageX;
+    time.seek(onFrame(t, time.length(), time.fps()));
   };
   const release = () => {
     held.set(false);
