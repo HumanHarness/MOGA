@@ -65,6 +65,8 @@ export type Row = {
   value?: string;
   /** A file elements show that is not there (missing.tsx): how they name it, whether it can be downloaded again. */
   missing?: { src: string; refetch: boolean; uses: number };
+  /** A media file live sync left in the cloud (the web version): brought when played, not before. */
+  cloud?: true;
 };
 export type Listing = {
   folder: string;

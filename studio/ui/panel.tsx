@@ -27,6 +27,7 @@ import {
   placeOf,
   popOut,
   railPanels,
+  setOnRail,
   shownPlaces,
   type Drop,
   type Edge,
@@ -280,8 +281,12 @@ export function railMenu(id: string, shown: () => boolean = () => isOpen(id), on
     onSelect: m.run,
     testID: `rail-move-${m.key}-${id}`,
   }));
-  if (isFloating(id)) return [...guideItems(id, 'rail-'), toggle, dockItem(id), { type: 'separator' }, ...along];
-  return [...guideItems(id, 'rail-'), toggle, ...popItems(id), { type: 'separator' }, ...along, { type: 'separator' }, ...moveItems(id)];
+  // off the rail: the switch goes and its panel closes; the rail's blank space puts it back (pinned ones always stay)
+  const off: MenuEntry[] = railPanels().some((p) => p.id === id)
+    ? [{ label: tr('rail.hide_switch'), icon: 'eye-off', onSelect: () => setOnRail(id, false), testID: `rail-off-${id}` }]
+    : [];
+  if (isFloating(id)) return [...guideItems(id, 'rail-'), toggle, dockItem(id), { type: 'separator' }, ...along, ...off];
+  return [...guideItems(id, 'rail-'), toggle, ...popItems(id), { type: 'separator' }, ...along, ...off, { type: 'separator' }, ...moveItems(id)];
 }
 
 /** A rail switch's moves along the rail, a spot up or down: what a keyboard or a screen reader has where a hand drags. */

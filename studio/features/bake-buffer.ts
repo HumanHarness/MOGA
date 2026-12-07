@@ -3,14 +3,14 @@
 // them before all others), the button's ring fills as they are, and the film plays from there once every one is, at its
 // own rate. Pressing play, the button again, or moving the playhead ends it. Play alone plays at once: baked seconds
 // play as video, the rest live, dropping frames where this computer cannot keep up (as an editor's preview does).
-import { WEB } from '../api';
+import { BAKES } from '../api';
 import { duration, playhead, playing } from '../store';
 import { bakeView, bakeFirst, bakePlayed, bakeProgress, ready } from './bake-status';
 import { layerSpan } from './layer-focus';
 
 /** Bakes from the playhead (the start, at the stretch's end) to the end of the play bar's stretch, then plays. */
 export function bakeThenPlay(name: string) {
-  if (WEB || !name) return;
+  if (!BAKES || !name) return;
   if (waiting()) return bakeFirst.set(null);
   const span = layerSpan();
   const from = span?.from ?? 0;

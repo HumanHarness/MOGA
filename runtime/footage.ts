@@ -5,6 +5,8 @@
 // A frame not decoded in time is never guessed: the layer keeps the latest frame before it (the picture is late, and
 // the stage says so), never one decoded for another moment.
 
+import { askApp, canAsk } from './app-fetch.ts';
+
 const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
 /** A video layer's src as the stage server and the clip cache name it: a project file without its leading slash. */
 export const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
@@ -13,6 +15,8 @@ export const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWi
  * asks the site for (/footage, /baked/) is a 404 the browser also blocks across origins, an error in the console each
  * time it asks. Such a page asks for none of it. */
 export const SERVED = globalThis.origin !== 'null';
+/** A file the page reads: fetched itself where it can, else asked of the app (runtime/app-fetch.ts). */
+export const fetchFile = (url: string, init?: { headers?: Record<string, string>; cache?: RequestCache }) => (SERVED ? fetch(url, init) : askApp(url, init));
 
 type Index = {
   codec: string;
@@ -59,14 +63,15 @@ export class Footage {
   /**
    * The clip, or null where the page cannot decode it in hardware (another codec, no WebCodecs, or only a software
    * decoder, which costs more than the stills: measured on an M3, 9 tracks of 1080p30 or 2 of 2160p60 played worse):
-   * the layer keeps to stills. stage.html?decode=any allows a software decoder (the tests, on machines without one).
+   * the layer keeps to stills. stage.html?decode=any allows a software decoder (the tests, on machines without one), as
+   * does `anyDecoder` (a baked second: one stream, the whole picture, still cheaper decoded in software than painted).
    */
-  static async open(src: string, fps: number): Promise<Footage | null> {
-    if (typeof VideoDecoder === 'undefined' || !SERVED) return null;
+  static async open(src: string, fps: number, o: { anyDecoder?: boolean } = {}): Promise<Footage | null> {
+    if (typeof VideoDecoder === 'undefined' || (!SERVED && !canAsk())) return null;
     const q = 'src=' + encodeURIComponent(src) + '&fps=' + fps;
     // a heavy clip plays from its proxy when it has one (ops/proxy.ts); stage.html?proxy=off plays the clip itself
     const proxy = new URLSearchParams(location.search).get('proxy') === 'off' ? '' : '&proxy';
-    const ix = (await fetch('../footage?' + q + proxy + '&index').then((r) => (r.ok ? r.json() : null))) as Index | null;
+    const ix = (await fetchFile('../footage?' + q + proxy + '&index').then((r) => (r.ok ? r.json() : null))) as Index | null;
     if (!ix) return null;
     const config = {
       codec: ix.codec,
@@ -74,7 +79,7 @@ export class Footage {
       codedWidth: ix.width,
       codedHeight: ix.height,
     };
-    const any = new URLSearchParams(location.search).get('decode') === 'any';
+    const any = o.anyDecoder || new URLSearchParams(location.search).get('decode') === 'any';
     const want: VideoDecoderConfig = any ? config : { ...config, hardwareAcceleration: 'prefer-hardware' };
     if (!(await VideoDecoder.isConfigSupported(want).catch(() => ({ supported: false }))).supported) return null;
     return new Footage(ix, '../footage?' + q + (ix.proxy ? '&proxy' : '') + '&bytes', want);
@@ -223,7 +228,7 @@ export class Footage {
       hi = Math.max(hi, S[j].o + S[j].s);
       j++;
     }
-    const bytes = fetch(this.url, { headers: { range: `bytes=${lo}-${hi - 1}` } })
+    const bytes = fetchFile(this.url, { headers: { range: `bytes=${lo}-${hi - 1}` } })
       .then((r) => r.arrayBuffer())
       .then((buf) => ({ at: lo, buf }));
     this.runs.push({ from: i, to: j, bytes });

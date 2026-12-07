@@ -5,14 +5,46 @@
 // before. Writing, renaming or removing the file lets its handle go (store.ts closes it first, then writes to OPFS).
 import { Buffer } from 'buffer';
 import type { Volume } from 'memfs';
+import { Readable } from 'stream';
 
 /** The part of a FileSystemSyncAccessHandle the reads use. */
 export type ByteSource = { getSize(): number; read(into: Uint8Array, at: { at: number }): number; close(): void };
+/** Bytes read a range at a time from storage, asynchronously (a baked second: web/src/store.ts keepCold); no handle
+ * is held open. */
+export type ColdSource = (lo: number, hi: number) => Promise<Uint8Array>;
+const cold = new Map<string, ColdSource>();
+
+/** A file only read asynchronously, by range (readRange), its bytes left in storage: its size and time stay as they
+ * were; a synchronous read of it throws (nothing reads baked seconds that way). */
+export function backCold(vol: Volume, path: string, size: number, read: ColdSource) {
+  const unread = () => {
+    throw Object.assign(new Error(`${path} is read from storage asynchronously (readRange)`), { code: 'ENOTSUP' });
+  };
+  backWith(vol, path, { getSize: () => size, read: unread, close: () => void cold.delete(path) });
+  cold.set(path, read);
+}
+
+/** Bytes lo..hi (inclusive) of a file, wherever they are: storage for a cold file, its handle, or memory. */
+export async function readRange(fs: { readFileSync(p: string): unknown }, path: string, lo: number, hi: number): Promise<Uint8Array> {
+  const c = cold.get(path);
+  if (c) {
+    used(path);
+    return c(lo, hi);
+  }
+  const all = fs.readFileSync(path) as Uint8Array;
+  return all.subarray(lo, hi + 1);
+}
 
 const handles = new Map<string, { src: ByteSource; mtimeMs: number }>();
 /** Descriptors handed out for handle-backed files: well above memfs's own (which count up from a few). */
 const fds = new Map<number, { path: string; pos: number }>();
 let nextFd = 1 << 24;
+
+/** When each handle-backed file was last read (ms): the storage budget lets the longest unread go first (budget.ts). */
+const usedAt = new Map<string, number>();
+const used = (k: string) => usedAt.set(k, Date.now());
+/** When a file was last read through its handle, or undefined when it has not been since it was opened. */
+export const lastRead = (p: string) => usedAt.get(p);
 
 const norm = (p: unknown) => (typeof p === 'string' ? p : p instanceof URL ? p.pathname : Buffer.isBuffer(p) ? p.toString() : null);
 export const handleOf = (p: unknown) => {
@@ -29,7 +61,10 @@ export function backWith(vol: Volume, path: string, src: ByteSource) {
   if (!st.isFile()) throw new Error(`${path} is not a file`);
   forget(path);
   handles.set(path, { src, mtimeMs: st.mtimeMs });
-  vol.writeFileSync(path, '');
+  // a new empty file in its place, not the same one cut short: a read already open on it (a video streamed to the
+  // preview) goes on reading the bytes it opened
+  vol.unlinkSync(path);
+  vol.writeFileSync(path, '', { mode: st.mode });
   vol.utimesSync(path, st.atime, st.mtime);
 }
 
@@ -43,6 +78,17 @@ export function forget(path: unknown) {
       handles.delete(p);
     }
   }
+}
+
+/** A handle-backed file's bytes put back in memory, its handle let go. */
+function intoMemory(vol: Volume, p: string) {
+  const h = handles.get(p);
+  if (!h) return;
+  const b = readAll(h.src);
+  forget(p);
+  vol.writeFileSync(p, b);
+  const t = new Date(h.mtimeMs);
+  vol.utimesSync(p, t, t);
 }
 
 /** Every path with a handle, for closing them all (a project closed). */
@@ -68,6 +114,7 @@ export function routeReads(fs: any, vol: Volume) {
   fs.readFileSync = (p: unknown, o?: unknown) => {
     const h = handleOf(p);
     if (!h) return readFileSync(p, o);
+    used(norm(p)!);
     const b = readAll(h.src);
     const enc = typeof o === 'string' ? o : (o as { encoding?: string } | undefined)?.encoding;
     return enc ? b.toString(enc as BufferEncoding) : b;
@@ -106,6 +153,7 @@ export function routeReads(fs: any, vol: Volume) {
     const at = o.position === null || o.position === undefined || o.position < 0 ? f.pos : Number(o.position);
     const h = handles.get(f.path);
     if (!h) throw Object.assign(new Error(`EBADF: ${f.path} let go while open`), { code: 'EBADF' });
+    used(f.path);
     const n = h.src.read(new Uint8Array(buf.buffer, buf.byteOffset + offset, length), { at });
     if (o.position === null || o.position === undefined || o.position < 0) f.pos += n;
     return n;
@@ -133,21 +181,37 @@ export function routeReads(fs: any, vol: Volume) {
       b = norm(to)!;
     for (const p of backed()) if (p === a || p.startsWith(a + '/')) vol.writeFileSync(b + p.slice(a.length), readAll(handles.get(p)!.src));
   };
-  // a stand-in moved keeps its handle under its new name; anything written or removed lets it go
+  // a file moved takes its bytes into memory first: its stored copy (which the handle reads) is removed from storage
+  // when the move is mirrored, and storage refuses to remove a file a handle holds open
   const renameSync = orig('renameSync');
   fs.renameSync = (from: unknown, to: unknown) => {
-    const a = norm(from)!,
-      b = norm(to)!;
-    const moved = backed()
-      .filter((p) => p === a || p.startsWith(a + '/'))
-      .map((p) => [p, b + p.slice(a.length), handles.get(p)!] as const);
+    const a = norm(from)!;
+    for (const p of backed()) if (p === a || p.startsWith(a + '/')) intoMemory(vol, p);
     forget(to);
     renameSync(from, to);
-    for (const [p, q, h] of moved) {
-      handles.delete(p);
-      handles.set(q, h);
-    }
   };
+  // a whole file streamed (a video sent to the preview): read a piece at a time from the handle
+  const createReadStream = orig('createReadStream');
+  fs.createReadStream = (p: unknown, o?: { start?: number; end?: number; highWaterMark?: number } | string) => {
+    const h = handleOf(p);
+    if (!h) return createReadStream(p, o);
+    const opts = typeof o === 'object' && o ? o : {};
+    let at = opts.start ?? 0;
+    const end = Math.min(opts.end ?? Infinity, h.src.getSize() - 1);
+    const piece = opts.highWaterMark ?? 1 << 18;
+    return new Readable({
+      read() {
+        if (at > end) return void this.push(null);
+        used(norm(p)!);
+        const b = Buffer.alloc(Math.min(piece, end - at + 1));
+        const n = h.src.read(b, { at });
+        at += n;
+        this.push(n > 0 ? b.subarray(0, n) : null);
+      },
+    });
+  };
+  const readFileP = fs.promises.readFile.bind(fs.promises);
+  fs.promises.readFile = async (p: unknown, o?: unknown) => (handleOf(p) ? fs.readFileSync(p, o) : readFileP(p, o));
   for (const name of ['writeFileSync', 'appendFileSync', 'truncateSync']) {
     const f = orig(name);
     fs[name] = (p: unknown, ...rest: unknown[]) => {

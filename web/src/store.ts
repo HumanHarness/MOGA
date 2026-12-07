@@ -4,6 +4,8 @@
 // opened from the Marketplace like any project there (its components' builds come with the page: web/vite.config.ts).
 import { Buffer } from 'buffer';
 import fs, { touched, vol } from './node/fs.ts';
+import { backCold, backed, backWith, type ByteSource, type ColdSource } from './node/handles.ts';
+import { budgetSoon } from './budget.ts';
 import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
 import { addPrebuilt } from '../../ops/components.ts';
@@ -100,11 +102,58 @@ async function removeOpfs(root: FileSystemDirectoryHandle, rel: string) {
     await dir.removeEntry(name, { recursive: true });
   } catch {}
 }
-async function* walk(d: FileSystemDirectoryHandle, prefix = ''): AsyncGenerator<[string, File]> {
+async function* walk(d: FileSystemDirectoryHandle, prefix = ''): AsyncGenerator<[string, File, FileSystemFileHandle]> {
   for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
     if (h.kind === 'directory') yield* walk(h as FileSystemDirectoryHandle, `${prefix}${name}/`);
-    else yield [`${prefix}${name}`, await (h as FileSystemFileHandle).getFile()];
+    else yield [`${prefix}${name}`, await (h as FileSystemFileHandle).getFile(), h as FileSystemFileHandle];
   }
+}
+
+/** A media file this size or larger stays in browser storage and is read through its handle (node/handles.ts), where
+ * the engine runs in a worker: the only place a handle reads synchronously, as the operations read. */
+const IN_STORAGE = 1 << 20;
+const MEDIA = /\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|ogg|oga|flac|png|jpe?g|webp|gif|avif)$/i;
+const canBack = () =>
+  typeof document === 'undefined' && typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype;
+/** Opens a stored file's handle for reading, shared with other tabs where the browser can (mode read-only, Chrome 121+). */
+async function readHandle(h: FileSystemFileHandle): Promise<ByteSource | null> {
+  try {
+    return (await (h as unknown as { createSyncAccessHandle(o: object): Promise<ByteSource> }).createSyncAccessHandle({ mode: 'read-only' })) ?? null;
+  } catch {
+    return null; // another tab holds it, or this browser cannot: its bytes are read into memory
+  }
+}
+/** A baked second of the preview (ops/registry/bake.ts): only ever read by range, asynchronously, as the preview plays
+ * it (serve-baked.ts), so it stays in storage whatever its size, with no handle held open. */
+const BAKED = /\/out\/baked\/[^/]+\.mp4$/;
+const coldReader =
+  (h: FileSystemFileHandle): ColdSource =>
+  async (lo, hi) =>
+    new Uint8Array(await (await h.getFile()).slice(lo, hi + 1).arrayBuffer());
+/** Leaves a baked second's bytes in storage: in memory, an empty stand-in with its size and time. */
+function keepCold(abs: string, size: number, lastModified: number, h: FileSystemFileHandle) {
+  vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
+  vol.writeFileSync(abs, '');
+  const t = new Date(lastModified);
+  vol.utimesSync(abs, t, t);
+  backCold(vol, abs, size, coldReader(h));
+}
+
+/** Leaves a media file's bytes in storage: in memory it is an empty stand-in with the stored file's time. */
+async function keepInStorage(abs: string, file: { size: number; lastModified: number }, h: FileSystemFileHandle): Promise<boolean> {
+  if (!canBack() || file.size < IN_STORAGE || !MEDIA.test(abs)) return false;
+  const src = await readHandle(h);
+  if (!src) return false;
+  if (src.getSize() !== file.size) {
+    src.close();
+    return false;
+  }
+  vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
+  vol.writeFileSync(abs, '');
+  const t = new Date(file.lastModified);
+  vol.utimesSync(abs, t, t);
+  backWith(vol, abs, src);
+  return true;
 }
 
 function put(abs: string, data: string | Uint8Array) {
@@ -124,7 +173,7 @@ export async function boot(): Promise<{ fresh: boolean }> {
   // fails on every load
   let meta = false;
   unloaded.clear();
-  for await (const [rel, file] of walk(root)) {
+  for await (const [rel, file, handle] of walk(root)) {
     // a project's files wait in OPFS until it is opened (ensureProject); only its moga.json is read now, which is all
     // the start screen's list needs (its name, the package it came from)
     // a write the tab never finished is dropped now, a project's too: its folder may not be opened for a long time
@@ -138,7 +187,7 @@ export async function boot(): Promise<{ fresh: boolean }> {
       unloaded.set(`${ROOT}/${folder}`, null);
       continue;
     }
-    if (await take(root, rel, file)) {
+    if (await take(root, rel, file, handle)) {
       if (rel.startsWith('project/')) any = true;
       if (rel === 'project/moga.json') meta = true;
     }
@@ -152,7 +201,7 @@ export async function boot(): Promise<{ fresh: boolean }> {
 }
 
 /** Puts one OPFS file into memory; false when it is a write that never finished. */
-async function take(root: FileSystemDirectoryHandle, rel: string, file: File): Promise<boolean> {
+async function take(root: FileSystemDirectoryHandle, rel: string, file: File, handle?: FileSystemFileHandle): Promise<boolean> {
   // a write the tab never finished: the file beside the one it was to replace (opfs-writer.ts), which stays as it was
   if (rel.endsWith(TMP)) {
     await removeOpfs(root, rel);
@@ -162,6 +211,11 @@ async function take(root: FileSystemDirectoryHandle, rel: string, file: File): P
   // between leaves an empty one: no JSON file is empty, so one is a write that never finished, and is treated as never
   // written
   if (!file.size && rel.endsWith('.json')) return false;
+  if (handle && BAKED.test(`${ROOT}/${rel}`)) {
+    keepCold(`${ROOT}/${rel}`, file.size, file.lastModified, handle);
+    return true;
+  }
+  if (handle && (await keepInStorage(`${ROOT}/${rel}`, file, handle))) return true;
   const data = new Uint8Array(await file.arrayBuffer());
   put(`${ROOT}/${rel}`, data);
   remember(`${ROOT}/${rel}`, data);
@@ -213,9 +267,9 @@ async function loadFolder(abs: string) {
     return; // removed meanwhile
   }
   const t0 = performance.now();
-  for await (const [inner, file] of walk(dir, `${rel}/`)) {
+  for await (const [inner, file, handle] of walk(dir, `${rel}/`)) {
     if (fs.existsSync(`${ROOT}/${inner}`)) continue;
-    await take(root, inner, file);
+    await take(root, inner, file, handle);
   }
   log('info', 'web.project.read', { ms: Math.round(performance.now() - t0), data: { dir: rel } });
 }
@@ -307,6 +361,13 @@ async function mirror(): Promise<void> {
           }
         }
         await writeOpfs(root, f.slice(ROOT.length + 1), data);
+        // a media file now in storage leaves memory, unless it was written again meanwhile
+        if (!touched.has(f) && BAKED.test(f)) await coldNow(root, f, data.length);
+        else if (!touched.has(f) && data.length >= IN_STORAGE && MEDIA.test(f) && canBack()) {
+          await storedNow(root, f, data.length);
+          // storage grew: past its budget, the media read least lately go back to the cloud (budget.ts)
+          budgetSoon();
+        }
         // a merged file is agreed as this tab had it, until the merge is in memory too (below): a write made here
         // meanwhile then still merges onto storage's
         remember(f, mergedHere.has(f) ? new TextEncoder().encode(mergedHere.get(f)!.expect!) : data);
@@ -319,6 +380,39 @@ async function mirror(): Promise<void> {
   }
   tell(told);
   if (mergedHere.size) void intoMemory(mergedHere);
+}
+
+// for checks (test/web-opfs-media.test.ts): the files read from storage now
+(globalThis as { mogaInStorage?: () => string[] }).mogaInStorage = backed;
+
+/** A baked second the mirror just wrote: read from storage by range from now on, its bytes let go from memory. */
+async function coldNow(root: FileSystemDirectoryHandle, abs: string, size: number) {
+  try {
+    const { dir, name } = await dirFor(root, abs.slice(ROOT.length + 1), false);
+    const h = await dir.getFileHandle(name);
+    if ((await h.getFile()).size !== size) return;
+    // written again meanwhile: memory keeps the newer bytes
+    if (touched.has(abs) || !fs.existsSync(abs) || fs.statSync(abs).size !== size) return;
+    backCold(vol, abs, size, coldReader(h));
+  } catch {
+    // stays in memory
+  }
+}
+
+/** A media file the mirror just wrote: read from storage from now on, its bytes let go from memory. */
+async function storedNow(root: FileSystemDirectoryHandle, abs: string, size: number) {
+  try {
+    const { dir, name } = await dirFor(root, abs.slice(ROOT.length + 1), false);
+    const h = await dir.getFileHandle(name);
+    if (touched.has(abs) || !fs.existsSync(abs) || fs.statSync(abs).size !== size) return;
+    const src = await readHandle(h);
+    if (!src) return;
+    // written again while the handle opened: memory keeps the newer bytes
+    if (touched.has(abs) || src.getSize() !== size) return src.close();
+    backWith(vol, abs, src);
+  } catch {
+    // stays in memory
+  }
 }
 
 /** A file's text in browser storage, or null when it is not there. */

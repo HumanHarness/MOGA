@@ -41,6 +41,8 @@ export type ExportOptions = {
   crop?: Crop;
   /** Frames [fromFrame, toFrame) only; the whole composition by default. */
   range?: { fromFrame: number; toFrame: number };
+  /** No sound track (a baked second of the preview: its sound plays live). */
+  silent?: boolean;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
@@ -88,7 +90,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const first = o.range?.fromFrame ?? 0;
     const total = Math.max(1, (o.range?.toFrame ?? Math.round(duration * fps)) - first);
     // the sound track, mixed as the desktop mixes it (ops/render.ts mixSounds): every audio element over the range
-    const sounds = (project.compiled(tg).meta.sounds ?? []) as Sound[];
+    const sounds = o.silent ? [] : ((project.compiled(tg).meta.sounds ?? []) as Sound[]);
     const mix = sounds.length ? await mixSounds(project.dir, sounds, first / fps, total / fps) : null;
     const audioCodec =
       mix && (await getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus', 'vorbis'], { numberOfChannels: 2, sampleRate: mix.sampleRate }));

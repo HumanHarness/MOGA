@@ -451,6 +451,16 @@ library.gone:
   de: 'Das Original ist weg; so aufbewahrt, wie es damals aussah'
   fr: "L'original n'existe plus ; gardé tel qu'il était"
   pt: 'O original não existe mais; guardado como era na época'
+library.in_cloud:
+  en: 'In the cloud'
+  zh: '在云端'
+  zh-Hant: '在雲端'
+  ja: 'クラウドにあります'
+  ko: '클라우드에 있음'
+  es: 'En la nube'
+  de: 'In der Cloud'
+  fr: 'Dans le cloud'
+  pt: 'Na nuvem'
 library.grid:
   en: 'Grid'
   zh: '网格'

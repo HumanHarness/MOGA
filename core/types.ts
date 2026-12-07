@@ -394,6 +394,12 @@ export type Meta = {
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
   /**
+   * Rules the whole composition opts out of, each with the reason a reviewer reads (as a layer's `allow`). film: it is
+   * not a film but a sheet to look at, such as a storyboard of shots looping side by side, so the rules that judge a
+   * film's cut, pacing and reading at 1080p are left out (core/lint.ts FILM_ONLY); errors in what it draws stay.
+   */
+  allow?: { film?: string };
+  /**
    * The sound track, as the render mixes it: every audio element, placed on the composition's clock. Set when the
    * composition is compiled, never written (a document that still has it is read with it turned into audio elements).
    */

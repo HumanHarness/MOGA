@@ -24,6 +24,7 @@ import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
+import { landedPicks } from './presence-changed';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
@@ -49,6 +50,11 @@ export const st = perScope(() => ({
   loadAt: 0,
   /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
   loadSeq: 0,
+  /** What the last load asks the stage to show (`target()`), and what the stage has drawn: while they are the same, a
+   * new load is a refresh, drawn over the frame on screen with no cover. */
+  loadKey: '',
+  drawnKey: '',
+  refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   hitWaiter: null as ((r: Hit) => void) | null,
   pickWaiter: null as ((r: Picked) => void) | null,
   nearWaiter: null as ((r: Near[]) => void) | null,
@@ -207,6 +213,24 @@ function tuneForLoad(): Tuned | null {
 }
 
 export const ready = scoped(false);
+/** The stage has drawn what is shown and loads it again (an edit, a restore, an agent's change, another language or
+ * quality): the frame stays on screen meanwhile, and only a refresh slower than REFRESH_QUIET_MS says so, in the
+ * preview header (stage-refresh.tsx), never over the frame. */
+export const refreshing = scoped(false);
+/** A refresh has taken longer than REFRESH_QUIET_MS: the header shows a small indicator until it lands. */
+export const refreshSlow = scoped(false);
+export const REFRESH_QUIET_MS = 1000;
+/** What the preview asks its stage to show; the same target loaded again is a refresh. */
+const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? ''}`;
+/** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
+function forget() {
+  const own = st();
+  own.drawnKey = '';
+  clearTimeout(own.refreshTimer);
+  refreshing.set(false);
+  refreshSlow.set(false);
+  ready.set(false);
+}
 export const stageHtml = scoped('');
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
@@ -221,7 +245,7 @@ export function attachStage(web: WebViewRef | null) {
   own.web = web;
   own.helloAt = 0;
   own.startedAt = now();
-  ready.set(false);
+  forget();
 }
 /** The preview's web view went (unmounted): the preview no longer waits on its page. A newer one already attached
  * stays. */
@@ -230,7 +254,7 @@ export function releaseStage(web: WebViewRef | null) {
   if (!web || own.web !== web) return;
   own.web = null;
   own.helloAt = 0;
-  ready.set(false);
+  forget();
 }
 /** Releases the stage's WebView when a transient preview (such as the phone's) closes. */
 export function detachStage() {
@@ -240,7 +264,7 @@ export function detachStage() {
   clearTimeout(own.slowTimer);
   own.web = null;
   own.helloAt = 0;
-  ready.set(false);
+  forget();
 }
 
 /** How the last load went, step by step: the preview's own state (loading, slow, failed) and the diagnosis a person
@@ -274,6 +298,10 @@ export function fail(seq: number, step: 'document' | 'stage', message: string) {
   if (!t || t.seq !== seq) return;
   clearTimeout(st().slowTimer);
   slow.set(false);
+  // a refresh that failed leaves the frame drawn before on screen: the header says it failed, with its retry
+  clearTimeout(st().refreshTimer);
+  refreshing.set(false);
+  refreshSlow.set(false);
   // kept in the event log too (Settings › Diagnostics, export_logs), under a reference a person can quote
   const ref = noteError(step === 'stage' ? 'stage.load' : 'stage.document', new Error(message || 'the stage could not load'), {
     seq,
@@ -323,8 +351,16 @@ export function retry() {
     const html = untracked(stageHtml);
     stageHtml.set('');
     queueMicrotask(() => w.run(() => stageHtml.set(html)));
+    forget();
   }
-  ready.set(false);
+  reload();
+}
+/** Loads what is shown: over the frame on screen when the stage has drawn the same thing, else under the cover. */
+function reload() {
+  if (!(untracked(ready) && st().drawnKey === untracked(target))) {
+    st().drawnKey = '';
+    ready.set(false);
+  }
   load();
 }
 
@@ -347,7 +383,7 @@ export function owed(): 'hello' | 'load' | null {
   const own = st();
   if (!own.helloAt) return 'hello';
   const t = untracked(trace);
-  return t && own.sentSeq === t.seq && !untracked(ready) && !t.error ? 'load' : null;
+  return t && own.sentSeq === t.seq && (!untracked(ready) || untracked(refreshing)) && !t.error ? 'load' : null;
 }
 scopeEffect(() => {
   if (!stageHtml()) return;
@@ -373,7 +409,7 @@ scopeEffect(() => {
 });
 // background work (library covers) waits while the preview loads what it shows: the composition a person opened comes
 // first, and a cover's stage loads the same scripts and fonts at the same time
-holdWhile(() => !!st().web && !comparing() && !!trace() && !ready() && !failed());
+holdWhile(() => !!st().web && !comparing() && !!trace() && (!ready() || refreshing()) && !failed());
 export const hovered = scoped<{ layer: string; box: Region } | null>(null);
 /** Each element's main colours in the theme shown, as the stage reads them from its props after every load and theme
  * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
@@ -388,7 +424,8 @@ export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/$
  * changing (presence.tsx), each once. */
 export const followList = (): ElementPick[] => {
   const mine = picksOf(selection());
-  return [...mine, ...othersPicks().filter((o) => !mine.some((m) => m.layer === o.layer))];
+  const more = [...othersPicks(), ...landedPicks()];
+  return [...mine, ...more.filter((o, i) => !mine.some((m) => m.layer === o.layer) && more.findIndex((x) => x.layer === o.layer) === i)];
 };
 scopeEffect(() => {
   const picks = followList();
@@ -445,7 +482,7 @@ export function onMessage(data: string) {
     stopStageSound();
     // a page that says hello is a new one, with nothing drawn and nothing soloed or followed: the effects that tell it
     // so run again once it has loaded (a layer's tab whose stage came back after its source was shown drew everything)
-    ready.set(false);
+    forget();
     load();
   } else if (m.type === 'loaded') {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
@@ -455,6 +492,10 @@ export function onMessage(data: string) {
     mark(st().loadSeq, 'drawn');
     clearTimeout(st().slowTimer);
     slow.set(false);
+    st().drawnKey = st().loadKey;
+    clearTimeout(st().refreshTimer);
+    refreshing.set(false);
+    refreshSlow.set(false);
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
@@ -537,10 +578,17 @@ export function load() {
   const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : asset() ? `asset ${asset()}` : '';
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
+  own.loadKey = untracked(target);
   clearTimeout(own.slowTimer);
   slow.set(false);
   loadProgress.set(null);
-  if (named) own.slowTimer = setTimeout(() => w.run(() => seq === own.loadSeq && !untracked(ready) && !untracked(trace)?.error && slow.set(true)), SLOW_MS);
+  if (named) own.slowTimer = setTimeout(() => w.run(() => seq === own.loadSeq && !untracked(trace)?.error && slow.set(true)), SLOW_MS);
+  // a refresh: the frame drawn before stays; one that lands within REFRESH_QUIET_MS is never mentioned
+  clearTimeout(own.refreshTimer);
+  const over = !!named && untracked(ready);
+  refreshing.set(over);
+  refreshSlow.set(false);
+  if (over) own.refreshTimer = setTimeout(() => w.run(() => seq === own.loadSeq && untracked(refreshing) && refreshSlow.set(true)), REFRESH_QUIET_MS);
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
@@ -601,8 +649,7 @@ scopeEffect(() => {
   previewMotion();
   bakeScale();
   revision();
-  ready.set(false);
-  load();
+  reload();
 });
 scopeEffect(() => post({ type: 'theme', theme: mode() }));
 // how loud it is heard: the listening volume, told again to each new page once it has loaded

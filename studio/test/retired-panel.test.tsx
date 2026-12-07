@@ -32,3 +32,40 @@ for (const colorScheme of ['light', 'dark'] as const)
     const chat = app.layout('id:panel-chat')!;
     expect(app.layout('id:stage')!.x - (chat.x + chat.width)).toBeLessThan(40);
   }, 60000);
+
+// A layout saved while the projects panel still was (id "projects") kept its place under the Marketplace: closing the
+// Marketplace left that column standing, blank, and the preview did not take its room. The place goes with the panel.
+const withProjects = {
+  layout: {
+    t: 'split',
+    id: 'root',
+    axis: 'row',
+    kids: [{ t: 'split', id: 'left', axis: 'col', kids: [stack('m', 'market'), stack('p', 'projects')] }, stack('c', 'preview')],
+  },
+  sizes: { root: [1, 2], left: [3, 1] },
+};
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`closing the panel over the removed projects panel's place leaves no blank column (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(withProjects) },
+    });
+    await app.waitFor('id:stage', { timeout: 20000 });
+    await app.waitFor('id:panel-market', { timeout: 10000 });
+    await app.wait(1500);
+    // the Marketplace has the whole column: nothing under it
+    const market = app.layout('id:panel-market')!;
+    expect(market.height).toBeGreaterThan(900 - 80);
+    await app.rightClick('id:handle-market');
+    await app.press('id:close-market');
+    await app.wait(800);
+    expect(app.shows('id:panel-market')).toBe(false);
+    await app.screenshot(`../out/studio-nsh/retired-projects-closed-${colorScheme}.png`);
+    // the preview takes the room right of the rail
+    expect(app.layout('id:stage')!.x - market.x).toBeLessThan(80);
+  }, 60000);

@@ -289,6 +289,20 @@ const SIZE_FITS: [RegExp, RegExp][] = [
 
 // flight: false leaves out the rules that sample every frame (flightIssues), for a caller that runs them (runFlight).
 // packaged: the components that came as packages (moga.json packages), whose params their package's author groups.
+/**
+ * The rules that judge a composition as a film: its cuts and their handoffs, its timeline, holds and reading time, and
+ * text size, safe area and fill at 1080p. A composition with `meta.allow.film` (a storyboard, a contact sheet) is not
+ * one, so these are left out of its check; tokens, components, media, code and nested compositions are still checked.
+ */
+export const FILM_ONLY = (rule: string) =>
+  rule.startsWith('continuity/') ||
+  rule.startsWith('timeline/') ||
+  ['motion/dead-hold', 'text/reading-time', 'text/too-small', 'layout/safe-area', 'layout/frame-fill', 'layout/crowded'].includes(rule);
+
+/** The issues that count for this composition: all of them, or for one that says it is no film, the rest. */
+export const forComposition = <T extends { rule: string }>(issues: T[], meta: { allow?: { film?: string } }): T[] =>
+  meta.allow?.film ? issues.filter((x) => !FILM_ONLY(x.rule)) : issues;
+
 export function lintDoc(
   c: Compiled,
   opts: {
