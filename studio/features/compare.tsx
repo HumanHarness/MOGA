@@ -494,8 +494,8 @@ function Both(props: { width: number; height: number; stacked?: boolean; drag: (
 }
 
 /** How the two versions are looked at, one row over the play bar (the preview's, or the frames' own in History when
- * no preview is on screen), where the person watches them: the look (side by side, a wipe, the old one over the new,
- * one side alone; a wipe or onion skin dragged on its chip for where or how much), outlining the changes, the frames'
+ * no preview is on screen), where the person watches them: the look (side by side, a wipe, the old one over the new;
+ * a wipe or onion skin dragged on its chip for where or how much), outlining the changes, the frames'
  * corner tags, and only when they matter what the frames show, how a change that moved lines up in time and which
  * composition of a step that reached several. `start` goes first: the way out of compare mode;
  * `end` at the row's end: taking the version back. */
@@ -535,8 +535,6 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
         <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
         {lookChip('wipe')}
         {lookChip('onion')}
-        <Chip label={tr('compare.before')} selected={look() === 'before'} onPress={() => pickLook('before')} testID="look-before" />
-        <Chip label={tr('compare.after')} selected={look() === 'after'} onPress={() => pickLook('after')} testID="look-after" />
         <If when={look() === 'side'}>
           <Chip label={tr('compare.marks')} icon="scan" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
         </If>
