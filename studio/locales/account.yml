@@ -71,6 +71,16 @@ account.code_expired:
   de: 'Der Code ist abgelaufen. Melde dich erneut an.'
   fr: 'Le code a expiré. Reconnectez-vous.'
   pt: 'O código expirou. Entre de novo.'
+account.sign_in_failed:
+  en: 'Signing in did not finish: %{error}'
+  zh: '登录没有完成：%{error}'
+  zh-Hant: '登入沒有完成：%{error}'
+  ja: 'サインインが完了しませんでした：%{error}'
+  ko: '로그인을 마치지 못했습니다: %{error}'
+  es: 'No se completó el inicio de sesión: %{error}'
+  de: 'Die Anmeldung wurde nicht abgeschlossen: %{error}'
+  fr: "La connexion n'a pas abouti : %{error}"
+  pt: 'O login não foi concluído: %{error}'
 account.signed_in:
   en: 'Signed in as %{name}'
   zh: '已登录：%{name}'
