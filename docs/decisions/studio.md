@@ -50,7 +50,7 @@ While an agent's reply runs, the preview goes where it changes and looks, as a p
 - **What.** Edits and looks only. A lint, a search, a read of the document or a removal is not followed: they would move the preview without showing anything new.
 - **The end of the reply.** The preview stops on its last change, paused at its start. It does not loop (the person's decision).
 - **The person wins.** A pick, a scrub, a tab switch or a press of play while the agent works pauses following until their next message, a press of the toggle, or the 已暂停跟随 chip beside it. The setting itself stays on.
-- **No preview, no following.** Follow never opens the preview: a person who closed it (the 仅对话 layout) wanted the room, and a panel that keeps opening fights that. The toggle's hint says so.
+- **No preview, no following.** Follow never opens the preview: a person who closed it wanted the room, and a panel that keeps opening fights that. The toggle's hint says so.
 
 ## 4. Hidden and shown alone are a tab's way of looking, never an edit
 

@@ -1,4 +1,4 @@
-// The chat-only layout (仅对话): the conversation, with 反馈与历史 at its right and no preview. With no preview on screen, a change picked in 反馈与历史 is seen
+// The conversation with the preview closed (no longer a preset of its own): with 反馈与历史 at its right and no preview. With no preview on screen, a change picked in 反馈与历史 is seen
 // there, before and after, with a play button and bar of its own; once the preview shows, the frames are drawn there
 // and not twice. Dropping files is in chat-only-drop.test.tsx (drops run on the desktop targets).
 // nsh test --target web test/chat-only.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, on 8790).
@@ -21,13 +21,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:chat-pane', { timeout: 20000 });
-    // the 仅对话 preset, from Settings › 面板
-    await app.press('id:rail-settings');
-    await app.press('id:settings-nav-panels');
-    await app.screenshot(out(`chat-only-presets-${colorScheme}`));
-    await app.press('id:preset-chat');
-    await app.press('id:settings-close');
-    await app.waitUntil(() => !app.shows('id:panel-preview') && !app.shows('id:settings-screen'), { timeout: 5000 });
+    // the preview closed from its rail switch's menu: the conversation alone
+    await app.rightClick('id:rail-preview');
+    await app.press('id:rail-close-preview');
+    await app.waitUntil(() => !app.shows('id:panel-preview'), { timeout: 5000 });
     await app.wait(800);
     await app.screenshot(out(`chat-only-${colorScheme}`));
     // the history at the right: a step picked shows its frames in the panel

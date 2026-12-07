@@ -125,17 +125,16 @@ const stack = (...tabs: string[]): Stack => ({ t: 'stack', id: uid(), tabs });
 /** The conversation and the preview: every other panel is a switch on the rail away, and the history is the preview
  * header's (features/history-popover.tsx). */
 const SIMPLE = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] });
-/** The conversation alone: files dropped on it come into the project, and each change is looked at before and after
- * under its reply. The preview and every other panel are a switch on the rail away, for when the film itself is
- * wanted. */
-const CHAT = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat')] });
+/** The preview alone, for a person who makes the film from Claude Code or another MCP client and only watches it here.
+ * The conversation and every other panel are a switch on the rail away. */
+const PREVIEW_ONLY = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack(PREVIEW)] });
 const DEFAULT = SIMPLE;
 
-/** Ways to lay the window out to start from, asked the first time a project opens: all by talking (each change seen
- * before and after), or talking beside the preview (the other panels a switch on the rail away). Each is a place to
- * start; panels can still be moved and opened after. The third, the preview with 反馈与历史 beside it, went with the
- * History panel: a layout saved as it is read as the simple one. */
-export type Preset = 'chat' | 'simple';
+/** Ways to lay the window out to start from, asked the first time a project opens, one for each way MOGA is driven:
+ * talking to the built-in agent beside the preview, or the preview alone while Claude Code or another MCP client
+ * makes the changes. Each is a place to start; panels can still be moved and opened after. The chat-only layout (仅对话)
+ * gave way to the preview-only one: a layout saved as it is stays as it was. */
+export type Preset = 'simple' | 'preview';
 const PRESET = (id: Preset, title: () => string, body: () => string, make: () => Node) => ({
   id,
   get title() {
@@ -148,16 +147,16 @@ const PRESET = (id: Preset, title: () => string, body: () => string, make: () =>
 });
 export const PRESETS: { id: Preset; title: string; body: string; make: () => Node }[] = [
   PRESET(
-    'chat',
-    () => tr('preset.chat'),
-    () => tr('preset.chat_body'),
-    CHAT,
-  ),
-  PRESET(
     'simple',
     () => tr('preset.simple'),
     () => tr('preset.simple_body'),
     SIMPLE,
+  ),
+  PRESET(
+    'preview',
+    () => tr('preset.preview'),
+    () => tr('preset.preview_body'),
+    PREVIEW_ONLY,
   ),
 ];
 
