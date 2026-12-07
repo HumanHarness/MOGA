@@ -15,6 +15,7 @@ import { onFrame, previewTime, type TimeSource } from './time-source';
 import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
 import { KeyRow, SNAP_PX } from './param-keys';
+import { KeyChipLine } from './param-chips';
 import { snapTo } from './params';
 import { bakedRanges, bakeView } from './bake-status';
 import { bakingRanges } from './bake-buffer';
@@ -92,9 +93,11 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         if (props.badge) trackBox.set({ x: e.bounds.origin.x, w: e.bounds.size.width, d: props.d });
       }}
     >
-      {/* the rows over the track, top to bottom: what was said (playbar-ticks.tsx), then an element's tab's keyframes,
-      one diamond per moment (param-keys.tsx), then the track */}
+      {/* the rows over the track, top to bottom: what was said (playbar-ticks.tsx), then an element's tab's values with
+      keyframes as chips in a line that scrolls sideways and its keyframes, one diamond per moment (param-keys.tsx), then
+      the track */}
       <Ticks from={from()} to={end()} />
+      <KeyChipLine />
       <KeyRow from={from()} to={end()} />
       {/* how time moves in the preview, on a pause over the bar */}
       <View

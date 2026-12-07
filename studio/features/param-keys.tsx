@@ -17,7 +17,10 @@
 // before or after it, caught by the other keyframes and the playhead while snapping is on, the playhead following it and
 // the stage showing the keyframe's value there as it goes (tune).
 // With a value picked, its keyframes are edited here (key-edit.ts): a press picks one out, a second press opens its
-// value (key-popover.tsx), and a hollow diamond at the playhead adds one there. Each diamond drawn (a few dozen at most,
+// value (key-popover.tsx), and a hollow diamond at the playhead adds one there. With none picked, a press on the moment
+// the playhead already stands on picks its value (focusValue): the row then holds that value's keyframes, the one pressed
+// picked out. Over the row, the values' chips (param-chips.tsx: 全部 and one per value with keyframes) in a line that scrolls
+// sideways pick one without opening the column's list. Each diamond drawn (a few dozen at most,
 // whatever the keyframes) has an empty view over it with its words and testID, for tests and screen readers. The
 // magnet (SnapToggle) turns snapping on and off: dragging time on the play bar stops at a keyframe near the pointer
 // (snapTo).
@@ -36,6 +39,7 @@ import { layerFocus } from './layer-focus';
 import { samplerOf, tokenMap } from './curve-maths';
 import { addGhost, closeValue, focusMoved, focusedKey, ghost, pressKey } from './key-edit';
 import { KeyPopover } from './key-popover';
+import { focusValue } from './param-chips';
 import { cancelStop, dropStop, holdStop, type KeyDrag } from './held-keys';
 import { DRAG_PX, keyDrag, lookAt, momentOnFrame, momentsIn, pressedMoment, rowKey, type RowKey, type RowLook } from './param-looks';
 import { filtered, frameOf, lookOf, marks, params, rowFollowing, rowPlanned, setParamsView, shown as valueOf, snapping, snapTo } from './params';
@@ -137,6 +141,7 @@ export function KeyRow(props: { from: number; to: number }) {
    * followed's at all. */
   let draggable = false;
   let pressedMine = false;
+  let pressedHere = false;
   const grant = (e: GestureResponderEvent) => {
     const h = hitAt(e.locationX);
     if (!h) return;
@@ -147,6 +152,7 @@ export function KeyRow(props: { from: number; to: number }) {
     draggable = k.mine && h.look === 'diamond';
     playing.set(false);
     pressedMine = k.mine;
+    pressedHere = k.here;
     drag.set({ name: k.name, t: k.t, to: k.t });
   };
   /** Whether a press at x lands on a diamond of the value followed: held, the row takes the pointer to drag it. */
@@ -163,6 +169,7 @@ export function KeyRow(props: { from: number; to: number }) {
     const k = keyAt(h.i);
     playing.set(false);
     if (k.mine && filtered()) pressKey(k.name, k.t);
+    else if (!filtered() && k.here) focusValue(k.name, k.t);
     else seek(k.t);
   };
   const move = (e: GestureResponderEvent) => {
@@ -188,9 +195,13 @@ export function KeyRow(props: { from: number; to: number }) {
     const p = params();
     drag.set(null);
     if (!d || !p) return;
-    // a press: on the value followed with it picked, picks the keyframe out (or opens its value); else takes the
-    // playhead there
-    if (!moved) return pressedMine && filtered() ? pressKey(d.name, d.t) : seek(d.t);
+    // a press: on the value followed with it picked, picks the keyframe out (or opens its value); with none picked, on
+    // the moment at the playhead, picks its value; else takes the playhead there
+    if (!moved) {
+      if (pressedMine && filtered()) return pressKey(d.name, d.t);
+      if (!filtered() && pressedHere) return focusValue(d.name, d.t);
+      return seek(d.t);
+    }
     if (frameOf(d.to, p.fps) === frameOf(d.t, p.fps)) {
       cancelStop(keyOf(d, p), show);
       return seek(d.t);
@@ -216,7 +227,9 @@ export function KeyRow(props: { from: number; to: number }) {
     const i = hovered();
     if (i < 0 || i >= plan().moments.length) return '';
     const k = keyAt(i);
-    return filtered() && k.here ? tr('preview.key_press_again', { what: label(k) }) : label(k);
+    if (!k.here) return label(k);
+    if (filtered()) return tr('preview.key_press_again', { what: label(k) });
+    return tr('preview.key_press_focus', { what: label(k), name: params()?.params.find((x) => x.name === k.name)?.label ?? k.name });
   };
   const ghostLabel = () => {
     const g = ghost();
