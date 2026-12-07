@@ -212,6 +212,8 @@ export type Info = {
   from?: { package: string; version: string };
   /** The public link it is a view of: opened from it, nothing in it changes (ops/cloud-share.ts shareOpen). */
   view?: ShareView;
+  /** The cover picked by hand (set_cover): a composition at t, or a file kept with the project. */
+  cover?: { composition: string; t?: number | string } | { media: string; t?: number };
 };
 /** What a project opened from a public link remembers of it (ops/project.ts ShareView). */
 export type ShareView = {
