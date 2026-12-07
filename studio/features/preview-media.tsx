@@ -45,7 +45,9 @@ export function MediaNote() {
                 : tr('preview.media_failed', { n: w().failed.length })
               : w().coming.length
                 ? tr('preview.media_coming', { n: w().coming.length, pct: pct(w().progress) })
-                : tr('preview.media_elsewhere', { n: w().elsewhere.length })}
+                : w().elsewhere.length === 1
+                  ? `${w().elsewhere[0]!.path.split('/').pop()} · ${onlyOn(w().elsewhere[0]!)}`
+                  : tr('preview.media_elsewhere', { n: w().elsewhere.length })}
           </Text>
           {/* a file that is not there and not coming: relinked or downloaded again from the list of missing files */}
           <If when={w().failed.some((s) => s.phase === 'missing')}>

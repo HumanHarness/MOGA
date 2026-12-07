@@ -1,7 +1,7 @@
 // Media only on another device (ops/media-machine.ts elsewhere): the preview of a composition that uses one says so,
 // and the file's own tab (MediaWait) says where it is and why: the cloud space was full (with how much more it needs),
 // or it was kept off the cloud. Light and dark, 简体中文. Against `moga serve` on a copy of examples/sample whose media.json says
-// app.webm is only on "MacBook Pro" (over-quota, 700 MB short) and studio-take.webm kept there, both files gone here.
+// studio-take.webm is only on "MacBook Pro" (over-quota, 700 MB short) and app.webm kept there, both gone here.
 // nsh test --target web test/media-elsewhere-shots.test.tsx
 import { open, test } from 'nsh/test';
 
