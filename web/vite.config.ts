@@ -388,7 +388,8 @@ export default defineConfig({
     relayDev(),
     tabModules(),
     nodePolyfills({
-      include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],
+      // zlib: pngjs's sync read and write (ops/ink.ts trimStills, thumbs, placeholders) need it in the tab too
+      include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url', 'zlib'],
       globals: { Buffer: true, process: true, global: true },
     }),
     studioPage(),
