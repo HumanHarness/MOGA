@@ -42,6 +42,8 @@ import {
 } from './feedback';
 import { RangeBar } from './preview-feedback';
 import { clearMentions, mentionField, mentioned, MentionList } from './say-mentions';
+import { pickReq } from './palette';
+import { PickInline } from './proto-mention';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { colorsOf } from './preview-stage';
@@ -236,6 +238,10 @@ export function SelectionToolbar() {
                   testID="toolbar-close"
                 />
               </View>
+              {/* PROTOTYPE: B, @ through the search in place, the toolbar's whole width */}
+              <If when={pickReq()?.variant === 'B'}>
+                <PickInline />
+              </If>
               <View
                 ref={(r: ViewRef) => (words = r)}
                 class={wide() ? 'gap-(--space-2)' : 'flex-row items-end gap-(--space-2)'}

@@ -3,13 +3,17 @@
 // mentionOptions, the ones that name a thing); a row picked puts @name in the words, and the note keeps what it named
 // (`mentions`, kind:id), so an agent reading it over MCP knows which other element or stretch the person pointed at
 // ("like @s2-stage's entrance").
-import { cleanup, computed, keymap, signal, Text, untracked, View, type InputRef, type Signal } from 'nsh';
+import { cleanup, computed, effect, keymap, signal, Text, untracked, View, type InputRef, type Signal } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import type { Ref } from '../api';
 import { composition } from '../store';
 import { Icon } from '../ui/icon';
 import { POINTER } from '../ui/cursors';
 import { mentionOptions, type Option } from './chat-mentions';
+import { paletteOpen } from '../store';
+import { cancelPick, confirmPick, pickReq, refOfEntry, searchHi, searchItems, searchQuery } from './palette';
+import type { Entry } from './palette-results';
+import { protoVariant } from './proto-variant';
 
 /** A thing named as the note keeps it: kind:id (an element as element:<composition>/<id>); none for what a note cannot
  * point at. */
@@ -50,6 +54,19 @@ export function pickMention(text: string, caret: number, at: { from: number }, o
   return { text: text.slice(0, at.from) + put + text.slice(caret), caret: at.from + put.length };
 }
 
+/** PROTOTYPE: several things picked at once: the typed @query replaced by @name @name and a space. */
+export function insertMentions(text: string, caret: number, at: { from: number }, es: Entry[]): { text: string; caret: number } {
+  const names = es.map((e) => {
+    const name = e.title.replace(/\s+/g, '').slice(0, 24);
+    const ref = refOfEntry(e);
+    const mention = ref && mentionOf(ref);
+    if (mention) picked.update((all) => [...all.filter((p) => p.name !== name), { name, mention }]);
+    return name;
+  });
+  const put = names.map((n) => `@${n} `).join('');
+  return { text: text.slice(0, at.from) + put + text.slice(caret), caret: at.from + put.length };
+}
+
 /**
  * @ for a field whose words are `text`: where its caret is (`caret`, fed by the field), what the list offers there
  * (`choices`, the highlighted one `hi`), taking one (`pick`), the send key (`enter`: the highlighted row while the list
@@ -61,7 +78,41 @@ export function mentionField(text: Signal<string>, send: () => void) {
   const caret = signal(0);
   const at = computed(() => atQuery(text(), caret()));
   const dismissed = signal<number | null>(null);
-  const choices = computed(() => (at() && dismissed() !== at()!.from ? mentionChoices(at()!.query) : []));
+  const choices = computed(() => (protoVariant() === 'now' && at() && dismissed() !== at()!.from ? mentionChoices(at()!.query) : []));
+  // PROTOTYPE: an @ typed opens the search (A: the palette, C: beside the frame, B: in place, searching the words after
+  // @ as they are typed); what it gives back goes in as @name @name
+  effect(() => {
+    const v = protoVariant();
+    const a = at();
+    if (v === 'now' || !a || dismissed() === a.from || untracked(pickReq)) return;
+    const from = a.from;
+    untracked(() => {
+      searchQuery().set(v === 'B' ? a.query : '');
+      pickReq.set({
+        variant: v,
+        done: (es) => {
+          const now = untracked(at) ?? { from, query: '' };
+          if (!es.length) return dismissed.set(from);
+          const next = insertMentions(untracked(text), untracked(caret), now, es);
+          text.set(next.text);
+          caret.set(next.caret);
+          setTimeout(() => (field?.focus(), field?.setSelection(next.caret)), 60);
+        },
+        cancel: () => {
+          dismissed.set(from);
+          setTimeout(() => field?.focus(), 60);
+        },
+      });
+      if (v === 'A') paletteOpen.set(true);
+    });
+  });
+  // B searches what is typed after @; the @ gone (deleted, or a space typed), the search goes
+  effect(() => {
+    if (untracked(pickReq)?.variant !== 'B') return;
+    const a = at();
+    if (!a) return untracked(cancelPick);
+    untracked(() => searchQuery().set(a.query));
+  });
   // the highlighted row, in the list it was moved in: a new list starts at its best match
   const moved = signal<{ list: Option[]; i: number }>({ list: [], i: 0 });
   const hi = () => (moved().list === choices() ? moved().i : 0);
@@ -88,6 +139,7 @@ export function mentionField(text: Signal<string>, send: () => void) {
     dismiss: () => dismissed.set(untracked(at)?.from ?? null),
     ref: (r: InputRef) => (field = r),
     enter: () => {
+      if (untracked(pickReq)?.variant === 'B') return confirmPick(untracked(searchItems)[untracked(searchHi)]?.entry);
       if (untracked(choices).length) return pick();
       // the key that took a row may reach the field too: it does not send as well
       if (Date.now() - pickedAt > 250) send();
@@ -96,6 +148,8 @@ export function mentionField(text: Signal<string>, send: () => void) {
       const c = untracked(caret);
       const was = untracked(text);
       if (untracked(choices).length && v === `${was.slice(0, c)}\n${was.slice(c)}`) return pick();
+      if (untracked(pickReq)?.variant === 'B' && v === `${was.slice(0, c)}\n${was.slice(c)}`)
+        return confirmPick(untracked(searchItems)[untracked(searchHi)]?.entry);
       text.set(v);
     },
   };

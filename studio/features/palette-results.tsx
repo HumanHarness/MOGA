@@ -16,13 +16,14 @@ import { iconOf, inkOf, type Kind, type Row } from './assets-library';
 import { iconOfTrack } from './labels';
 import { CARD_IDLE, CARD_MIN, IconCover, TileCard } from './library-tile';
 import { Cover, Thumb } from './library-cover';
+import { ElCover } from './proto-el-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string };
+export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string; at?: number };
 /** What the chips narrow by: the library's kinds, and elements. */
 export type ChipKind = Kind | 'element';
 export type Entry = { key: string; chip: ChipKind; title: string; detail: string; fields: string[]; row?: Row; el?: El };
-export type Group = ChipKind | 'open' | 'recent';
+export type Group = ChipKind | 'open' | 'recent' | 'now';
 export type Item = { entry: Entry; group: Group };
 export type Layout = 'grid' | 'list';
 
@@ -81,6 +82,8 @@ export function Results(props: {
   onColumns: (n: number) => void;
   refs: ViewRef[];
   empty?: string;
+  /** PROTOTYPE: in a pick, what is checked. */
+  checked?: (key: string) => boolean;
 }) {
   const width = signal(0);
   const offset = signal(0);
@@ -135,6 +138,7 @@ export function Results(props: {
                   citable={props.citable}
                   menu={props.menu}
                   refs={props.refs}
+                  checked={props.checked}
                 />
               )
             }
@@ -168,6 +172,7 @@ function Found(props: {
   citable: (e: Entry) => boolean;
   menu: (i: number) => MenuEntries;
   refs: ViewRef[];
+  checked?: (key: string) => boolean;
 }) {
   const box = signal<{ y: number; h: number } | null>(null);
   const hovered = signal(false);
@@ -184,8 +189,13 @@ function Found(props: {
   const place = bind((ev: { bounds: { origin: { y: number }; size: { height: number } } }) => box.set({ y: ev.bounds.origin.y, h: ev.bounds.size.height }));
   // the quote button: a finger's size and always there on a touch screen, else small and shown while hovered or
   // highlighted (it stays in its place meanwhile, so the card never changes height)
+  const on = () => !!props.checked?.(e().key);
   const quote = () =>
-    props.citable(e()) ? (
+    props.checked ? (
+      <View class={`h-7 w-7 items-center justify-center rounded-(--radius-full) ${on() ? 'bg-primary' : ''}`} testID={`pick-check-${e().key}`}>
+        <Icon name={on() ? 'check' : 'circle'} size={on() ? 16 : 20} tone={on() ? 'primary-foreground' : 'muted-foreground'} />
+      </View>
+    ) : props.citable(e()) ? (
       <View class={TOUCH || hovered() || props.selected() ? '' : 'opacity-0'}>
         <IconButton
           icon="quote"
@@ -210,7 +220,7 @@ function Found(props: {
       <View ref={(r: ViewRef) => (props.refs[props.index()] = r)} onLayout={place} {...hover} style={{ width: props.width }}>
         {withMenu(
           <TileCard
-            fill={props.selected() ? 'bg-secondary-container' : CARD_IDLE}
+            fill={on() ? 'bg-primary-container' : props.selected() ? 'bg-secondary-container' : CARD_IDLE}
             width={props.width}
             testID={`palette-row-${e().key}`}
             onPress={() => props.onChoose(props.index())}
@@ -219,6 +229,8 @@ function Found(props: {
             cover={
               e().row ? (
                 <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
+              ) : e().el ? (
+                <ElCover el={e().el!} shown={shown()} icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
               ) : (
                 <IconCover icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
               )

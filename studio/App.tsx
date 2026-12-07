@@ -79,6 +79,7 @@ import './features/panel-guides';
 // the Marketplace: its own panel and rail switch
 import './features/market';
 import { Palette } from './features/palette';
+import { PickBeside, ProtoSwitcher } from './features/proto-mention';
 import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
@@ -529,6 +530,9 @@ function App() {
       <ExportDialog />
       {/* Ctrl/⌘+K: find an asset, a composition, a panel or a Settings page and open it */}
       <Palette />
+      {/* PROTOTYPE: @ through the search (proto-mention.tsx) */}
+      <PickBeside />
+      <ProtoSwitcher />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
       {/* the beta: an invite code and an email, or the waitlist, before anything else (released builds only), in every window */}

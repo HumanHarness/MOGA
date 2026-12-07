@@ -32,6 +32,61 @@ import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { REF_ICON } from './draft';
 import { Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
+import { composition, playhead, timeline } from '../store';
+import { Icon } from '../ui/icon';
+import { Button } from '../ui/button';
+import { Button as Press } from 'nsh/base';
+
+// ---- PROTOTYPE (throwaway, branch claude/project-thread-lqmmy9): @ in the feedback card through this search. A pick
+// asks the search for several things at once; variant A is this palette in a pick mode (cards check, a tray, 插入 N 个),
+// B and C draw the same results elsewhere (proto-mention.tsx).
+export type PickReq = { variant: 'A' | 'B' | 'C'; done: (es: Entry[]) => void; cancel: () => void };
+export const pickReq = scoped<PickReq | null>(null);
+export const checked = scoped<Entry[]>([]);
+export const isChecked = (key: string) => checked().some((e) => e.key === key);
+export function toggleChecked(e: Entry) {
+  checked.set(isChecked(e.key) ? checked().filter((x) => x.key !== e.key) : [...checked(), e]);
+}
+/** Ends a pick with what is checked, or the highlighted one when nothing is. */
+export function confirmPick(fallback?: Entry) {
+  const req = pickReq();
+  const got = checked().length ? checked() : fallback ? [fallback] : [];
+  pickReq.set(null);
+  checked.set([]);
+  query.set('');
+  if (paletteOpen()) paletteOpen.set(false);
+  req?.done(got);
+}
+export function cancelPick() {
+  const req = pickReq();
+  pickReq.set(null);
+  checked.set([]);
+  query.set('');
+  if (paletteOpen()) paletteOpen.set(false);
+  req?.cancel();
+}
+/** The search's state, for the variants drawn outside the palette. */
+export const searchQuery = () => query;
+export const searchItems = () => items();
+export const searchHi = () => hi();
+export function searchMove(key: 'up' | 'down' | 'left' | 'right', cols = 1) {
+  if (!items().length) return;
+  moved.set({ list: items(), i: step(items(), cols, hi(), key) });
+}
+export const searchSetHi = (i: number) => moved.set({ list: items(), i });
+/** What is drawn at the playhead in the composition in front, as elements (a pick's first group). */
+function onScreen(): El[] {
+  const tl = timeline();
+  const c = composition();
+  if (!tl || !c) return [];
+  const t = playhead();
+  return tl.tracks.flatMap((k) =>
+    k.parts
+      .filter((p) => t >= p.start && t < p.end)
+      .map((p) => ({ composition: c, id: p.layer, ...(p.name ? { name: p.name } : {}), type: k.type, in: p.scene, time: `${p.start.toFixed(1)}–${p.end.toFixed(1)} s`, at: t })),
+  );
+}
+const searching = () => paletteOpen() || !!pickReq();
 
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
 const PALETTE_WIDTH = 640;
@@ -174,6 +229,13 @@ const items = scopedComputed<Item[]>(() => {
   const on = kinds();
   const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
   const all = [...rows().map(ofRow), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
+  // PROTOTYPE: a pick starts with what is on screen now, matched like the rest
+  const now: Item[] = pickReq()
+    ? onScreen()
+        .map((el) => ({ ...ofElement(el), key: `now:${elementKey(el)}` }))
+        .filter((e) => !q || matchScore(e.fields, q) > 0)
+        .map((entry) => ({ entry, group: 'now' as Group }))
+    : [];
   const shown = all.filter((e) => (!on.length || on.includes(e.chip)) && assetKinds(e));
   const openKeys = tabs()
     .map(tabKey)
@@ -194,10 +256,13 @@ const items = scopedComputed<Item[]>(() => {
   if (q) {
     const scores = new Map(shown.map((e) => [e.key, matchScore(e.fields, q)]));
     const score = (e: Entry) => scores.get(e.key) ?? 0;
-    return byKind(
-      shown.filter((e) => score(e) > 0),
-      score,
-    );
+    return [
+      ...now,
+      ...byKind(
+        shown.filter((e) => score(e) > 0),
+        score,
+      ),
+    ];
   }
   // nothing typed: what is open, then what was opened lately (each once), then the library, compositions first
   const byKey = new Map(shown.map((e) => [e.key, e]));
@@ -213,6 +278,7 @@ const items = scopedComputed<Item[]>(() => {
   const lately = take(recent(), 'recent').slice(0, PER_GROUP);
   lately.forEach((x) => seen.add(x.entry.key));
   return [
+    ...now,
     ...opened,
     ...lately,
     ...byKind(
@@ -223,18 +289,19 @@ const items = scopedComputed<Item[]>(() => {
 });
 
 const groupTitle = (g: Group) =>
-  g === 'open' ? tr('palette.g.open') : g === 'recent' ? tr('palette.g.recent') : g === 'element' ? tr('palette.element') : KIND_TITLE(g);
+  g === 'now' ? '画面里' : g === 'open' ? tr('palette.g.open') : g === 'recent' ? tr('palette.g.recent') : g === 'element' ? tr('palette.element') : KIND_TITLE(g);
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
 function close() {
+  if (pickReq()) return cancelPick();
   paletteOpen.set(false);
   query.set('');
   kinds.set([]);
   media.set([]);
 }
 /** What a message can point at: an element, a skill as its /skill, any row a reference names. */
-const refOfEntry = (e: Entry): Ref | null =>
+export const refOfEntry = (e: Entry): Ref | null =>
   e.el ? { kind: 'layer', id: e.el.id, composition: e.el.composition, ...(e.el.in ? { scene: e.el.in } : {}), label: e.title } : e.row ? refOf(e.row) : null;
 const citable = (e: Entry) => e.row?.kind === 'skill' || !!refOfEntry(e);
 /** Whether Enter shows it in a preview tab (else, for what has no tab, it goes into the message). */
@@ -252,6 +319,7 @@ function cite(e: Entry) {
 function choose(withShift: boolean, i = hi()) {
   const it = items()[i];
   if (!it) return;
+  if (pickReq()) return withShift ? toggleChecked(it.entry) : confirmPick(it.entry);
   close();
   const e = it.entry;
   // an element opened is kept once it is picked, after its composition's tab
@@ -348,7 +416,7 @@ export function Palette() {
   });
   // the library as it is now, each time the palette opens
   effect(() => {
-    if (!paletteOpen()) return;
+    if (!searching()) return;
     const setRows = rows.set;
     const setCounts = counts.set;
     op<Listing>('browse', { deep: true, kind: LISTED }, here()).then(
@@ -366,7 +434,7 @@ export function Palette() {
     const q = query().trim();
     const on = kinds();
     const set = elements.set;
-    if (!paletteOpen() || !q || (on.length && !on.includes('element'))) return set([]);
+    if (!searching() || !q || (on.length && !on.includes('element'))) return set([]);
     const w = here();
     const wait = setTimeout(() => {
       asked = q;
@@ -394,6 +462,8 @@ export function Palette() {
         ...(layout() === 'grid' ? { left: () => move('left'), right: () => move('right') } : {}),
         enter: () => choose(false),
         'shift+enter': () => choose(true),
+        // PROTOTYPE: Tab checks the highlighted card in a pick
+        ...(pickReq() ? { tab: () => items()[hi()] && toggleChecked(items()[hi()]!.entry) } : {}),
         escape: close,
       },
       { when: 'always', overFocused: true },
@@ -418,6 +488,13 @@ export function Palette() {
       backdropTestID="palette-backdrop"
       testID="palette"
     >
+      {pickReq() ? (
+        <View class="flex-row items-center gap-(--space-2) px-(--space-2)" testID="pick-head">
+          <Icon name="at-sign" size={18} tone="primary" />
+          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">提及到批注</Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">点卡片或按 Tab 多选，回车插入</Text>
+        </View>
+      ) : null}
       {/* the field, and grid or list as the library's header switches them */}
       <View class="flex-row items-center gap-(--space-3)">
         <View class="flex-1">
@@ -476,16 +553,39 @@ export function Palette() {
         hi={hi()}
         layout={layout()}
         groupTitle={groupTitle}
-        onChoose={(i) => choose(false, i)}
+        onChoose={(i) => (pickReq() ? items()[i] && toggleChecked(items()[i]!.entry) : choose(false, i))}
         onCite={(i) => choose(true, i)}
-        citable={citable}
+        citable={(e) => !pickReq() && citable(e)}
+        checked={pickReq() ? isChecked : undefined}
         menu={menuAt}
         onColumns={columns.set}
         refs={refs}
         empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
       />
+      {/* PROTOTYPE: what is checked, and the one button that puts it all in */}
+      {pickReq() ? (
+        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-2) pl-(--space-4)" testID="pick-tray">
+          <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-(--space-2)">
+            {checked().length ? (
+              checked().map((e) => (
+                <Press
+                  onPress={() => toggleChecked(e)}
+                  class="h-8 flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container px-(--space-3)"
+                  accessibilityLabel={`取消 ${e.title}`}
+                >
+                  <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-on-secondary-container">@{e.title}</Text>
+                  <Icon name="x" size={14} tone="on-secondary-container" />
+                </Press>
+              ))
+            ) : (
+              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">还没选，回车插入高亮的那个</Text>
+            )}
+          </View>
+          <Button variant="filled" icon="at-sign" label={checked().length ? `插入 ${checked().length} 个` : '插入'} onPress={() => confirmPick(items()[hi()]?.entry)} testID="pick-confirm" />
+        </View>
+      ) : null}
       {/* what the keys do on the highlighted row; on a touch screen, what a finger does instead */}
-      {TOUCH ? (
+      {pickReq() ? null : TOUCH ? (
         <Text
           class="px-(--space-4) pt-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
           testID="palette-touch-hint"
