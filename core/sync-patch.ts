@@ -48,8 +48,9 @@ export type ToRoom =
       seq?: number;
       keys?: boolean;
     }
-  /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline) */
-  | { t: 'change'; seq: number; changes: Change[]; from?: Origin; over?: Over[] }
+  /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
+   * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
+  | { t: 'change'; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true }
   | { t: 'resync' }
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
@@ -118,6 +119,8 @@ export type FromRoom =
       files: Files;
       last?: number;
       keys?: true;
+      /** the copy's first upload refused: the room had a project by then, and this is it */
+      refused?: true;
     }
   | {
       t: 'catchup';

@@ -110,7 +110,6 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
-    // a copy that only started its room (its first upload) agreed on no project yet
     if (o.agreed && !o.agreed.rev && !Object.keys(o.agreed.files).length) this.base = o.agreed.base ?? null;
     else if (o.agreed) {
       this.shadow = o.agreed.files;
@@ -327,7 +326,8 @@ export class LiveSync {
     const send = () => {
       this.link = move(this.link, { s: 'sending', flight });
       const over = this.overs.take(out.changes, this.shadow!);
-      this.send({ t: 'change', seq: flight.seq, changes: out.changes, ...(out.from ? { from: out.from } : {}), ...(over.length ? { over } : {}) });
+      const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
+      this.send({ t: 'change', seq: flight.seq, changes: out.changes, ...seed, ...(out.from ? { from: out.from } : {}), ...(over.length ? { over } : {}) });
     };
     if (!out.changes.some((c) => 'value' in c && isBytes(c.value) && this.o.media)) return send();
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
@@ -448,8 +448,8 @@ export class LiveSync {
       // this copy's change: in this state when the room says it applied it; else still on its way on this socket (a
       // resync), kept on top; else never applied, and measured again from disk (so too with a room from before: no last)
       const flight = l.s === 'connecting' ? l.unsure : flightOf(l);
-      const inState = !!flight && typeof m.last === 'number' && m.last >= flight.seq;
-      const onWay = !!flight && !inState && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
+      const inState = !!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq;
+      const onWay = !!flight && !inState && !m.refused && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
       const sent = flight && (inState || onWay) ? flight.changes : [];
       let took = false;
       await this.lock(() => {

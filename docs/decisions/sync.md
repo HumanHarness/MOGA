@@ -105,9 +105,10 @@ Each layer has its own model (`formal/sync`, `access`, `media`, `delete`, `prese
 - the room never names media R2 lacks, whatever a lapse, the sweep, a demotion or a delete did meanwhile (`NoDangling`);
 - a deleted project leaves an empty room nobody is in and nothing held (`DeletedEmpty`);
 - the first upload never loses the project (`ProjectKept`), and no edit is taken off a disk before the room had it (`NoLostEdit`);
+- a first upload never lands over a project the room has meanwhile (`SeedFirst`);
 - copies with nothing to send have the room's documents (`Agree`).
 
-A config per guard shows each fails without it (upload first, the sweep's guard on reservations, the room's filter of readers, its recheck of the plan, its fence after a delete, a seed from the copy, the copy's `base`). One gap stays open (`DoubleSeed.cfg`): two copies whose hellos both found the room empty, within the moment before the first one's seed lands, both seed it, and the second's whole files go over the first's later edits. It needs a second device to open the project in the same instant the first saves it; a room that takes a seed only while it is still empty closes it (`SeedOnce.cfg`), not built.
+A config per guard shows each fails without it (upload first, the sweep's guard on reservations, the room's filter of readers, its recheck of the plan, its fence after a delete, a seed from the copy, the copy's `base`, the room's refusal of a late seed). Two copies whose hellos both found the room empty, within the moment before the first one's seed lands, would both seed it, the second's whole files over the first's later edits (`DoubleSeed.cfg`). So a copy's first upload says so (`seed`), and the room takes it only while it is still empty; otherwise it answers with its project (`state`, `refused`) and fences the upload's number, and the copy takes that project with what changed here on top, as a join does (`SeedFirst`).
 
 <a id="offline"></a>
 

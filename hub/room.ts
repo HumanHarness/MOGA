@@ -12,7 +12,8 @@
 //   copy → room   { t: 'hello', token, rev?, copy?, seq?, keys? }   join, signed in as the project's owner; rev: what
 //                                                     it has; copy: its id while it runs; seq: the last number it
 //                                                     gave; keys: it reads a prop's keyframes changed alone (`@<prop>`)
-//                 { t: 'change', seq, changes }       what this copy changed, numbered by it
+//                 { t: 'change', seq, changes, seed? }   what this copy changed, numbered by it; seed: its first
+//                                                     upload into a room it found empty
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
 //                 { t: 'progress', file, done, total, name? }   a file's bytes on their way to the Hub from device name (passed on, not kept)
 //                 { t: 'ask', ask }                   a message to a chat, for its home device to run (kept until done)
@@ -21,7 +22,8 @@
 //                 { t: 'stop', chat }                 stop the turn running in a chat (passed on to every copy)
 //                 { t: 'presence', list, device?, fresh? }   who is on the project on this copy's device (passed on,
 //                                                     not kept); fresh: it just joined, the others tell theirs back
-//   room → copy   { t: 'state', you, rev, files, last?, keys }   the whole project (on hello and resync)
+//   room → copy   { t: 'state', you, rev, files, last?, keys, refused? }   the whole project (on hello and resync,
+//                                                     and refused: instead of a seed that came too late)
 //                 { t: 'catchup', you, rev, applied, last?, keys }   what changed since the rev a copy said it has (on
 //                                                     hello); last: the last of this copy's numbers the room applied;
 //                                                     keys: the room takes a prop's keyframes changed alone
@@ -236,6 +238,14 @@ export class RoomCore {
       // a copy with an id: a number applied already, or given up at its hello, is not applied (again)
       const had = this.seen.get(copy);
       if (had && !(Number.isSafeInteger(m.seq) && m.seq > had.seq)) return [];
+      // a first upload into a room another copy filled since it was found empty (sync.md#layers): not over that project;
+      // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later
+      if (m.seed === true && (this.rev > 0 || Object.keys(this.files).length)) {
+        const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
+        if (seen) this.seen.set(copy, seen);
+        if (seen) await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
+        return back({ ...this.state(copy, seen?.seq), refused: true });
+      }
       const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
       const chunks = media ? chunksOf(this.files) : null;
       const applied = applyAll(this.files, m.changes);
@@ -284,7 +294,7 @@ export class RoomCore {
   }
 
   /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
-  private state(copy: string, last: number | undefined): FromRoom {
+  private state(copy: string, last: number | undefined): Extract<FromRoom, { t: 'state' }> {
     return { t: 'state', you: copy, rev: this.rev, files: this.files, ...(last === undefined ? {} : { last }), keys: true };
   }
 }
