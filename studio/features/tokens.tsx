@@ -19,6 +19,7 @@ import { NumberField } from '../ui/scrub';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { colorOf, fontItems, reloadTokens, tokenList, tokenTitle, type Token } from './choices';
+import { drafts, holdToken, putToken } from './held-token';
 
 type TokenKind = 'color' | 'size' | 'font' | 'motion';
 /** The token types each tab holds, the first the one a new token takes. */
@@ -53,32 +54,10 @@ export function sayValue(t: Pick<Token, 'type' | 'value'>) {
 }
 const ms = (v: unknown) => (typeof v === 'number' ? v : Number.parseFloat(String(v)) || 0);
 
-// a value set by a drag or a picker shows at once (held) and is sent once, as one step of the history, when the drag
-// or the picker is let go (put)
-const drafts = scoped<Record<string, Partial<Token>>>({});
-/** A token's value on its way (a number dragged, a colour dragged): shown at once, nothing written. */
-function hold(t: Token, change: Partial<Pick<Token, 'value' | 'dark'>>) {
-  drafts.update((d) => ({ ...d, [t.ref]: { ...d[t.ref], ...change } }));
-}
-/** Writes a token's value, once, with what was held on it. */
-function put(t: Token, change: Partial<Pick<Token, 'value' | 'dark'>>) {
-  const w = here();
-  hold(t, change);
-  const d = drafts()[t.ref] ?? {};
-  // a colour is sent light and dark together, so setting a kit colour keeps its dark one
-  const input: Record<string, unknown> = { ref: t.ref, value: d.value ?? t.light ?? t.value };
-  if (t.type === 'color' && (d.dark ?? t.dark) !== undefined) input.dark = d.dark ?? t.dark;
-  void op('put_token', input)
-    .then(() => reloadTokens())
-    .finally(() =>
-      w.run(() =>
-        drafts.update((x) => {
-          const { [t.ref]: _, ...rest } = x;
-          return rest;
-        }),
-      ),
-    );
-}
+// a value set by a drag or a picker shows at once (holdToken) and is sent once, as one step of the history, when the
+// drag or the picker is let go (putToken, held-token.ts)
+const hold = (t: Token, change: Partial<Pick<Token, 'value' | 'dark'>>) => holdToken(t, change);
+const put = (t: Token, change: Partial<Pick<Token, 'value' | 'dark'>>) => void putToken(t, change);
 
 /** The tokens of the composition open (its scheme and theme), with what is being set shown at once. */
 function useTokens() {
@@ -86,7 +65,7 @@ function useTokens() {
     (tokenList(composition()) ?? []).map((t) => {
       const d = drafts()[t.ref];
       if (!d) return t;
-      const light = d.value ?? t.light ?? t.value;
+      const light = d.value;
       return { ...t, light, value: light, ...(d.dark !== undefined ? { dark: d.dark } : {}) };
     }),
   );
