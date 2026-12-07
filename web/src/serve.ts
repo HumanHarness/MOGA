@@ -9,6 +9,7 @@ import { createHandler } from '../../server/http.ts';
 import { onClosed, projectById } from '../../ops/projects.ts';
 import { footage, ready } from './media.ts';
 import { dataUrl, inlineMedia, mediaPaths } from './inline.ts';
+import { inlineCode } from './stage.ts';
 import fs, { written } from './node/fs.ts';
 import { ensureProject, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
@@ -229,13 +230,32 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
         // what live sync left in the cloud comes first (sent inline, the frame cannot ask for it later)
         void Promise.all(mediaPaths(doc).map((rel) => liveBring(o.projectDir, rel))).finally(() => {
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
+          // refs: the media named, each with its stamp, for the app to hand the frame as files (blob: URLs there, read
+          // from storage as they play); 1: the media inlined as data: URLs (whole files in the message, kept for the compare)
+          if (u.searchParams.get('inline') === 'refs') {
+            const shown = inlineCode(doc, o.projectDir);
+            const media = Object.fromEntries(
+              mediaPaths(shown).flatMap((rel) => {
+                const st = fs.statSync(path.join(o.projectDir, rel), { throwIfNoEntry: false });
+                return st?.isFile() ? [[rel, `${st.size}-${Math.round(st.mtimeMs)}`]] : [];
+              }),
+            );
+            res.end(JSON.stringify({ doc: shown, tokens: p.tokens(), media }));
+          } else res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
         });
       } catch (e) {
         // an answer, not a hang: the preview says it cannot open
         res.writeHead(404, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: (e as Error).message }));
       }
+      return;
+    }
+    if (u.pathname === '/api/media-stamp') {
+      // a file's stamp (size and time), so the app hands the stage's frame its bytes only when they changed
+      const f = path.resolve(o.projectDir, u.searchParams.get('path') || '');
+      const st = f.startsWith(o.projectDir + path.sep) ? fs.statSync(f, { throwIfNoEntry: false }) : undefined;
+      res.writeHead(st?.isFile() ? 200 : 404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(st?.isFile() ? { stamp: `${st.size}-${Math.round(st.mtimeMs)}` } : { error: 'no such file' }));
       return;
     }
     if (u.pathname === '/reference' && u.searchParams.get('inline')) {

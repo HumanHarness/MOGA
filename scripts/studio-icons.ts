@@ -25,6 +25,8 @@ export const ICONS = [
   'pin-off',
   'folder-plus',
   'folder-input',
+  'hard-drive',
+  'user-plus',
   'folder-code',
   'layout-grid',
   'list',
