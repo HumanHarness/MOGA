@@ -381,7 +381,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in); as: moga publishes as MOGA (a person who runs the Hub), as a name under @moga/ does.",
+      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later; only a Marketplace creator asks: hub_creator); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in); as: moga publishes as MOGA (a person who runs the Hub), as a name under @moga/ does.",
     input: {
       type: 'object',
       required: ['version'],
@@ -410,7 +410,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
         tags: PACKAGE_TAGS,
-        request_public: { type: 'boolean', description: 'Ask MOGA to list it on the Marketplace (hub_request_public)' },
+        request_public: { type: 'boolean', description: 'Ask MOGA to list it on the Marketplace (hub_request_public; a Marketplace creator only)' },
         private: { type: 'boolean', description: 'Keep it private even if you are a trusted publisher' },
         space: { type: 'string', description: 'A new package: an organization of yours (org_…, hub_orgs) to own it, counted in its space' },
         preview: { type: 'boolean', default: true },
@@ -525,7 +525,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
   {
     name: 'hub_me',
     fr: 'FR1',
-    description: 'Who is signed in to MOGA Hub: { user } (staff: runs the Hub), or { user: null }; as: "moga" when calls go as MOGA.',
+    description:
+      'Who is signed in to MOGA Hub: { user } (staff: runs the Hub; creator: may ask for packages to be listed on the Marketplace, hub_creator), or { user: null }; as: "moga" when calls go as MOGA.',
     input: { type: 'object', properties: {} },
     run: async () => ({ user: await hub.me(), ...(hub.actingAsMoga() ? { as: 'moga' as const } : {}) }),
   },

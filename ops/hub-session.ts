@@ -20,7 +20,8 @@ export function setHubUrl(url: string | undefined) {
 export const hubUrl = () => (hubOverride ?? env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
 
 export type Session = { hub: string; token: string; user: HubUser };
-export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan; staff?: boolean };
+/** creator: may ask for a package to be listed on the Marketplace (an invite code from trymoga.app, hub_creator) */
+export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan; staff?: boolean; creator?: boolean };
 
 const sessionFile = () => path.join(home(), 'hub.json');
 /** The session signed in on this computer, for the Hub in use. */

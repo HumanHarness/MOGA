@@ -53,6 +53,7 @@
 //   POST /v1/auth/logout                     end this session                               (signed in)
 //   GET  /v1/me                              who is signed in                               (signed in)
 //   POST /v1/me  { name?, avatar? }          their name and picture (a PNG/JPEG, base64)    (signed in)
+//   POST /v1/me/creator { pass }            become a Marketplace creator with an invite (creators.ts) (signed in)
 //   GET  /v1/me/packages                     what they published, with how often it was imported
 //   GET  /v1/me/favorites                    the packages they keep, newest first; one taken off the Hub stays, marked
 //   PUT  /v1/me/favorites/<name>             keep a package (it must be on the Hub)              (signed in)
@@ -98,6 +99,7 @@ import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
+import { becomeCreator, creatorOf } from './creators.ts';
 import { applyPublish, planPublish, PRIVATE, reviewFor, reviewRoute } from './review.ts';
 import { compareVersions, refreshLatest } from './versions.ts';
 
@@ -483,10 +485,11 @@ async function token(env: Env, req: Request): Promise<Response> {
 }
 
 async function me(env: Env, u: URL, id: string, staff = false) {
-  const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at FROM users WHERE id = ?`).bind(id).first();
-  if (!r) return id === 'moga' ? { id, name: 'MOGA', admin: true } : null;
+  const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at, trusted, creator FROM users WHERE id = ?`).bind(id).first();
+  if (!r) return id === 'moga' ? { id, name: 'MOGA', admin: true, creator: true } : null;
   const avatar = avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin);
-  return { id: r.id, name: r.name, email: r.email, avatar, plan: await planOf(env, String(r.id)), ...(staff ? { staff } : {}) };
+  // creator: may ask for a package to be listed on the Marketplace (creators.ts)
+  return { id: r.id, name: r.name, email: r.email, avatar, plan: await planOf(env, String(r.id)), creator: staff || creatorOf(r), ...(staff ? { staff } : {}) };
 }
 
 const MAX_AVATAR = 512 * 1024;
@@ -729,6 +732,7 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       if (!who) return fail(401, 'sign in first (hub_sign_in)');
       if (u.pathname === '/v1/auth/logout') return await logout(env, req);
       if (u.pathname === '/v1/me') return await setMe(env, req, u, who);
+      if (u.pathname === '/v1/me/creator') return await becomeCreator(env, req, who);
       if (u.pathname === '/v1/packages') return await publish(env, req, who);
       const mip = mediaInfoPath(u.pathname);
       if (mip) return await setItemInfo(env, req, who, mip);

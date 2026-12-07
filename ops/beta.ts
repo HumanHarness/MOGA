@@ -68,7 +68,7 @@ export class BetaError extends Error {
   }
 }
 
-async function call<T>(method: 'GET' | 'POST', route: string, body?: object, token?: string): Promise<T> {
+export async function call<T>(method: 'GET' | 'POST', route: string, body?: object, token?: string): Promise<T> {
   let r: Response;
   try {
     r = await fetch(`${betaServer()}${route}`, {
@@ -96,6 +96,9 @@ async function keep(a: Answer, key?: string): Promise<BetaStatus> {
   save({ token: a.token, key: k, checked: Date.now() });
   return { unlocked: true, member: a.member, server: betaServer() };
 }
+
+/** The pass this computer keeps, as trymoga.app signed it (hub_creator shows it to the Hub), or null. */
+export const keptToken = () => load()?.token ?? null;
 
 /** Whether this computer may use the beta: a pass signed by the beta key is kept here. Checked on this computer only. */
 export async function betaStatus(): Promise<BetaStatus> {

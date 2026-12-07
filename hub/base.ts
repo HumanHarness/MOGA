@@ -80,6 +80,11 @@ export type Env = {
   WAFFO_TEST_PRODUCT_ONETIME_TEAM?: string;
   /** Optional comma-separated list of Hub user ids permitted to use Test Mode billing. */
   WAFFO_TEST_ALLOW_USERS?: string;
+  /** the public key trymoga.app signs invite passes with (base64url, raw Ed25519; GET /api/beta/key): who is a
+   * Marketplace creator (creators.ts). Unset: asked of BETA_URL once per isolate. */
+  BETA_PUBLIC_KEY?: string;
+  /** where the invite codes live (default https://trymoga.app) */
+  BETA_URL?: string;
   /** Waffo Pancake live personal billing (billing-live.ts, docs/decisions/hub.md#billing-live): off until its config is
    * complete. Which Waffo environment it points at: prod (default), or test on UAT, rehearsing the live flow against
    * Waffo Test Mode with test keys. */
