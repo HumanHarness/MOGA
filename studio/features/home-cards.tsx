@@ -17,6 +17,7 @@ import { here } from '../scope';
 import { account } from './account';
 import { bytes, mine } from './cloud';
 import { openCloud } from './cloud-link';
+import { cloudJob, fraction, openFromHub, status } from './imports';
 import { myOrgs } from './org-data';
 import { cloudMenu, launchNote, projectMenu } from './launch-menus';
 import { doneIds, enter, fetchingCloud, reload, reloadCloud, workingIds } from './home-data';
@@ -146,10 +147,12 @@ function CloudCard(props: { p: Extract<Row<ProjectEntry>, { remote: object }>; w
     const w = here();
     fetchingCloud.set(c.id);
     try {
-      const e = await openCloud(c.id);
+      // a job of the import module, as a Hub package's download: its bar follows the server's download of the whole
+      // project (cloud:<id>), its bytes against the size the cloud lists
+      const e = await openFromHub({ id: c.id, title: c.name, size: c.latestSize }, () => openCloud(c.id));
       await w.run(() => enter(e.id));
     } catch (e) {
-      w.run(() => launchNote.set({ text: (e as Error).message, error: true }));
+      if (!(e as { cancelled?: boolean }).cancelled) w.run(() => launchNote.set({ text: (e as Error).message, error: true }));
     } finally {
       fetchingCloud.set('');
     }
@@ -173,14 +176,20 @@ function CloudCard(props: { p: Extract<Row<ProjectEntry>, { remote: object }>; w
           <CoverBox src={c.cover ?? ''} icon="cloud" testID="launch-cloud-cover">
             {fetchingCloud() === c.id ? (
               <View class="absolute bottom-(--space-3) left-(--space-3) right-(--space-3)" testID={`launch-cloud-opening-${c.id}`}>
-                <LinearProgress />
+                <LinearProgress value={() => (cloudJob(c.id) ? fraction(cloudJob(c.id)!) : null)} testID={`launch-cloud-bar-${c.id}`} />
               </View>
             ) : null}
           </CoverBox>
           <View class="gap-(--space-0) px-(--space-1)">
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{c.name}</Text>
-            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
-              {[org() ?? tr('launcher.cloud_only'), bytes(c.latestSize), ago(c.updated)].join(' · ')}
+            {/* while it comes: how far, in bytes (the import module's words, as a package's bar says them) */}
+            <Text
+              class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1"
+              testID={`launch-cloud-detail-${c.id}`}
+            >
+              {fetchingCloud() === c.id && cloudJob(c.id)
+                ? status(cloudJob(c.id)!)
+                : [org() ?? tr('launcher.cloud_only'), bytes(c.latestSize), ago(c.updated)].join(' · ')}
             </Text>
           </View>
         </View>

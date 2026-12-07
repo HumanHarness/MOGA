@@ -15,22 +15,16 @@ import { LOOK, kindLabel, labelOf } from '../ui/labels';
 import { bind } from '../scope';
 import { iconOf, inkOf, type Kind, type Row } from './assets-library';
 import { iconOfTrack } from './labels';
-import { CARD_IDLE, CARD_MIN, IconCover, TileCard } from './library-tile';
+import { CARD_IDLE, CARD_MIN, IconCover, PICTURE_RADIUS, TileCard } from './library-tile';
+import { Picture } from '../ui/surface';
+import type { Ref } from '../api';
 import { Cover, frameKey, Thumb, wantSoon } from './library-cover';
 import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = {
-  composition: string;
-  id: string;
-  name?: string;
-  type?: string;
-  in?: string;
-  time?: string;
-  text?: string;
-};
+export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string; at?: number };
 /** What the chips narrow by: the library's kinds, and elements. */
-export type ChipKind = Kind | 'element';
+export type ChipKind = Kind | 'element' | 'feedback';
 export type Entry = {
   key: string;
   chip: ChipKind;
@@ -39,14 +33,20 @@ export type Entry = {
   fields: string[];
   row?: Row;
   el?: El;
+  /** Feedback already given (a comment, a good or bad example), as @ in the chat offers it: what it names, its icon and
+   * colour, and the frame saved with it. */
+  ref?: Ref;
+  icon?: IconName;
+  ink?: Tone;
+  thumb?: string;
 };
-export type Group = ChipKind | 'open' | 'recent';
+export type Group = ChipKind | 'open' | 'recent' | 'now';
 export type Item = { entry: Entry; group: Group };
 export type Layout = 'grid' | 'list';
 
 /** An entry's icon and its colour: a library row's as the library draws it, an element's as the timeline draws its track. */
-export const iconOfEntry = (e: Entry): IconName => (e.row ? iconOf(e.row) : iconOfTrack({ type: e.el?.type ?? '' }));
-export const inkOfEntry = (e: Entry): Tone => (e.row ? inkOf(e.row) : LOOK[(e.el?.type && kindLabel(e.el.type)) || labelOf(undefined)].ink);
+export const iconOfEntry = (e: Entry): IconName => (e.icon ? e.icon : e.row ? iconOf(e.row) : iconOfTrack({ type: e.el?.type ?? '' }));
+export const inkOfEntry = (e: Entry): Tone => (e.ink ? e.ink : e.row ? inkOf(e.row) : LOOK[(e.el?.type && kindLabel(e.el.type)) || labelOf(undefined)].ink);
 
 /** The key an entry's picture is kept under while it is made: none for what has no picture to make, or one in another
  * project. */
@@ -103,6 +103,8 @@ export function Results(props: {
   onColumns: (n: number) => void;
   refs: ViewRef[];
   empty?: string;
+  /** Picking several (@ in a note): whether each is checked, drawn as a check in place of the quote button. */
+  checked?: (key: string) => boolean;
 }) {
   const width = signal(0);
   const offset = signal(0);
@@ -157,6 +159,7 @@ export function Results(props: {
                   citable={props.citable}
                   menu={props.menu}
                   refs={props.refs}
+                  checked={props.checked}
                 />
               )
             }
@@ -174,6 +177,7 @@ const sameEntry = (a: Entry, b: Entry) =>
   a.title === b.title &&
   a.detail === b.detail &&
   a.row === b.row &&
+  a.thumb === b.thumb &&
   (a.el === b.el || (!!a.el && !!b.el && a.el.type === b.el.type && a.el.in === b.el.in && a.el.time === b.el.time && a.el.text === b.el.text));
 
 /** One thing found: a card in the grid, a row in the list. Its picture is drawn once it has come near the screen, and
@@ -190,6 +194,7 @@ function Found(props: {
   citable: (e: Entry) => boolean;
   menu: (i: number) => MenuEntries;
   refs: ViewRef[];
+  checked?: (key: string) => boolean;
 }) {
   const box = signal<{ y: number; h: number } | null>(null);
   const hovered = signal(false);
@@ -212,8 +217,13 @@ function Found(props: {
   const place = bind((ev: { bounds: { origin: { y: number }; size: { height: number } } }) => box.set({ y: ev.bounds.origin.y, h: ev.bounds.size.height }));
   // the quote button: a finger's size and always there on a touch screen, else small and shown while hovered or
   // highlighted (it stays in its place meanwhile, so the card never changes height)
+  const on = () => !!props.checked?.(e().key);
   const quote = () =>
-    props.citable(e()) ? (
+    props.checked ? (
+      <View class={`h-7 w-7 items-center justify-center rounded-(--radius-full) ${on() ? 'bg-primary' : ''}`} testID={`pick-check-${e().key}`}>
+        <Icon name={on() ? 'check' : 'circle'} size={on() ? 16 : 20} tone={on() ? 'primary-foreground' : 'muted-foreground'} />
+      </View>
+    ) : props.citable(e()) ? (
       <View class={TOUCH || hovered() || props.selected() ? '' : 'opacity-0'}>
         <IconButton
           icon="quote"
@@ -241,7 +251,7 @@ function Found(props: {
       <View ref={(r: ViewRef) => (props.refs[props.index()] = r)} onLayout={place} {...hover} style={{ width: props.width }}>
         {withMenu(
           <TileCard
-            fill={props.selected() ? 'bg-secondary-container' : CARD_IDLE}
+            fill={on() ? 'bg-primary-container' : props.selected() ? 'bg-secondary-container' : CARD_IDLE}
             width={props.width}
             testID={`palette-row-${e().key}`}
             onPress={() => props.onChoose(props.index())}
@@ -250,6 +260,10 @@ function Found(props: {
             cover={
               e().row ? (
                 <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
+              ) : e().thumb ? (
+                <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
+                  <Picture src={e().thumb!} class="absolute inset-0 h-full w-full object-cover" />
+                </View>
               ) : e().el ? (
                 <ElementCover
                   el={e().el!}

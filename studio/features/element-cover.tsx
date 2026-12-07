@@ -1,5 +1,6 @@
 // What an element found by the palette looks like as a picture: cut from a frame of its composition, as the selection
-// toolbar's cards cut it (nearby.tsx), at the moment it opens on (half a second into its stretch), fitted into the
+// toolbar's cards cut it (nearby.tsx), at the moment it opens on (half a second into its stretch, or the playhead's
+// time for one on screen now), fitted into the
 // card's picture box with what is around it showing. The frame, the element's box on it and the composition's size are
 // asked for once per element and theme and kept; until they are in, or when the element is not drawn then, the card
 // shows its kind's icon (or the whole frame when only its box is missing).
@@ -11,12 +12,14 @@ import { ask, CutPicture } from './library-cover';
 import { PICTURE_RADIUS } from './library-tile';
 
 /** An element as the search operation finds it: its composition, its id, the nested composition it is in, and its
- * stretch on the composition's clock ("5.333–8s"). */
+ * stretch on the composition's clock ("5.333–8s"); `at`, the playhead's time for one on screen now. */
 export type FoundElement = {
   composition: string;
   id: string;
   in?: string;
   time?: string;
+  /** The playhead's time, for one on screen now. */
+  at?: number;
 };
 type Shot = { url: string; box?: Region; w: number; h: number };
 
@@ -30,8 +33,11 @@ export function momentOf(time?: string): number {
   return +Math.min(a + LAND_S, (a + b) / 2).toFixed(3);
 }
 
+/** When to draw it: the playhead's time for one on screen now, else momentOf its stretch. */
+export const whenOf = (e: FoundElement) => e.at ?? momentOf(e.time);
+
 /** The key an element's picture is kept under (wantSoon takes it). */
-export const elementFrameKey = (e: FoundElement) => `element:${e.composition}#${e.in ?? ''}#${e.id}@${momentOf(e.time)}:${mode()}`;
+export const elementFrameKey = (e: FoundElement) => `element:${e.composition}#${e.in ?? ''}#${e.id}@${whenOf(e)}:${mode()}`;
 const shots = scoped<Record<string, Shot | null>>({});
 const asked = perScope(() => new Set<string>());
 
@@ -43,7 +49,7 @@ export function shotOf(e: FoundElement): Shot | null | undefined {
   asked().add(k);
   const w = here();
   const theme = mode();
-  const t = momentOf(e.time);
+  const t = whenOf(e);
   const keep = (s: Shot | null) => w.run(() => shots.set({ ...shots(), [k]: s }));
   ask(k, () =>
     Promise.all([
