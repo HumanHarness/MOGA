@@ -35,6 +35,8 @@ CONSTANTS
     Stalls,      \* how many stage pages may stall or stop for good, in a whole run
     Mounts,      \* how many times the preview's web view may go and come back (a text, a picture or a compare shown)
     Edits,       \* how many times the document may change (revision): a new load
+    KeepFrame,   \* TRUE: an edit loads again over the frame drawn (reload(): ready stays, refreshing); FALSE: it covers
+                 \* the frame again (ready.set(false), the code before it)
     Covers       \* covers asked for
 
 VARIABLES
@@ -45,8 +47,8 @@ VARIABLES
     timer,     \* a hello timer is armed (the setTimeout in the hello effect)
     restarts,  \* st().restarts, as far as it matters: the wait grows for 2 restarts, then stays (helloWait), so 3 stands for more
     hello,     \* st().helloAt # 0
-    ready,     \* ready()
-    pending,   \* a load was asked for and not answered
+    ready,     \* ready(): the stage has drawn what is shown, at least as it was before the newest load
+    pending,   \* a load was asked for and not answered (with ready: refreshing())
     stalls, mounts, edits, \* what is left of each bound
     covers,    \* covers still to draw
     chore,     \* "idle" | "running": the background queue's piece
@@ -54,8 +56,9 @@ VARIABLES
 
 vars == <<html, view, mounted, page, timer, restarts, hello, ready, pending, stalls, mounts, edits, covers, chore, bad>>
 
-(* The preview is loading: it has its page's HTML and a web view, and what it shows is not drawn yet. *)
-Loading == mounted /\ html /\ ~ready
+(* The preview is loading: it has its page's HTML and a web view, and what it shows is not drawn yet, or is drawn again
+   (holdWhile: !ready() || refreshing()). *)
+Loading == mounted /\ html /\ (~ready \/ pending)
 
 Init ==
     /\ html = FALSE /\ view = FALSE /\ mounted = FALSE /\ page = "none" /\ timer = FALSE
@@ -120,10 +123,11 @@ Answer ==
     /\ pending' = FALSE /\ ready' = TRUE /\ restarts' = 0
     /\ UNCHANGED <<html, view, mounted, page, timer, hello, stalls, mounts, edits, covers, chore, bad>>
 
-(* revision() changes: ready.set(false); load(). *)
+(* revision() changes: reload(). The same composition drawn already stays on screen while it loads again (refreshing);
+   before, ready.set(false) covered it. *)
 Edit ==
     /\ edits > 0
-    /\ edits' = edits - 1 /\ ready' = FALSE /\ pending' = TRUE
+    /\ edits' = edits - 1 /\ ready' = (KeepFrame /\ ready) /\ pending' = TRUE
     /\ UNCHANGED <<html, view, mounted, page, timer, restarts, hello, stalls, mounts, covers, chore, bad>>
 
 (* The hello timer fires: a silent page is started again (retry() sets stageHtml again, so the effect arms a new
@@ -189,7 +193,7 @@ TypeOK ==
 CoverWaits == ~bad
 
 (* 1: in the end the preview, while it is there, shows what it is asked to show. *)
-EventuallyReady == <>[](view => ready)
+EventuallyReady == <>[](view => ready /\ ~pending)
 
 (* 3: every cover asked for is drawn in the end. *)
 CoversDrawn == <>(covers = 0)
