@@ -711,7 +711,7 @@ export function PreviewPane() {
                   <CurveArea />
                   {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
                   heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
-                  <View class="flex-row flex-wrap items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
+                  <View class="flex-row flex-wrap items-center gap-(--space-3) pt-(--space-2)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
                     <View class="flex-row items-center gap-(--space-3)" testID="tool-row-start">
                       <IconButton
                         icon={playing() ? 'pause' : 'play'}
