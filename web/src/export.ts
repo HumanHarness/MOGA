@@ -2,16 +2,18 @@
 // encoded with WebCodecs through Mediabunny into an MP4 (H.264) or, where the browser cannot encode H.264, a WebM, with
 // the audio elements (compiled into meta.sounds) mixed in Web Audio as the desktop mixes them with ffmpeg.
 // Frame-exact like the desktop render: frame n is painted at n / fps, never at an accumulated time. The approach
-// follows ClipCombo's export (Mediabunny CanvasSource, keyframes every 2 s, backpressure on add).
+// follows ClipCombo's export (Mediabunny, keyframes every 2 s, backpressure on add); each frame is the stage's RGBA pixels,
+// encoded as they came (VideoSampleSource), with no canvas between.
 import {
   AudioSample,
   AudioSampleSource,
   BufferTarget,
-  CanvasSource,
   Mp4OutputFormat,
   Output,
   QUALITY_HIGH,
   QUALITY_MEDIUM,
+  VideoSample,
+  VideoSampleSource,
   WebMOutputFormat,
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
@@ -22,6 +24,7 @@ import type { Sound } from '../../core/types.ts';
 import { ENCODE_DEFAULTS, scaleCrop, type Crop, type Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Theme } from './stage.ts';
+import type { Pixels } from './stage-doc.ts';
 import { say } from './words.ts';
 import { hasPage, page } from './page-link.ts';
 import { mixParts, type Mix, type Part } from './audio-mix.ts';
@@ -75,11 +78,8 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const mp4 = o.alpha ? null : await getFirstEncodableVideoCodec(e.codec === 'h265' ? ['hevc', 'avc'] : ['avc'], { width: W, height: H });
     const codec = mp4 ?? (await getFirstEncodableVideoCodec(o.alpha ? ['vp9'] : ['vp9', 'vp8', 'av1'], { width: W, height: H }));
     if (!codec) throw new Error(say('web.export_no_codec'));
-    // the engine worker has no document: its frames are drawn on a canvas of its own
-    const canvas = typeof document === 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
-    const g = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
     const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target: new BufferTarget() });
-    const video = new CanvasSource(canvas, {
+    const video = new VideoSampleSource({
       codec,
       bitrate: bitrateOf(e, W * H, fps, !!o.draft),
       keyFrameInterval: e.keyframe ?? ENCODE_DEFAULTS.final.keyframe,
@@ -98,26 +98,32 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
       mix && audioCodec ? new AudioSampleSource({ codec: audioCodec, bitrate: (e.audio ?? ENCODE_DEFAULTS[o.draft ? 'draft' : 'final'].audio) * 1000 }) : null;
     if (audio) output.addAudioTrack(audio);
     await output.start();
-    // the stage paints the next frame while this one goes to the encoder: the stage is a page of its own process and the
-    // picture crosses to this worker, so waiting for each before asking for the next left both idle half the time. One
-    // is asked for at a time, so the stage never paints two frames at once.
+    // the stage paints ahead while a frame goes to the encoder: the stage is a page of its own process and a picture
+    // crosses the page to this worker, so with one asked for at a time the stage sat idle for each crossing (30 ms of
+    // 80 a 1080p frame). Two are asked ahead; the stage paints them one after the other (stage-bridge.ts).
     const ask = (n: number) => {
-      const p = page.capture(n, scale, o.alpha);
+      const p = page.pixels(n, scale, o.alpha);
       p.catch(() => {}); // awaited below; one asked for ahead and left when the export fails is no unhandled rejection
       return p;
     };
-    let coming: ReturnType<typeof ask> | null = ask(first);
+    const AHEAD = 2;
+    const coming: ReturnType<typeof ask>[] = [];
+    for (let k = 0; k < Math.min(AHEAD, total); k++) coming.push(ask(first + k));
     for (let k = 0; k < total; k++) {
       const n = first + k;
       if (o.signal?.aborted) {
         await output.cancel();
         throw new Error(say('web.export_cancelled'));
       }
-      const shot = await coming!;
-      coming = k + 1 < total ? ask(n + 1) : null;
-      g.clearRect(0, 0, W, H);
-      g.drawImage(shot, cut.x, cut.y, W, H, 0, 0, W, H);
-      await video.add(k / fps, 1 / fps);
+      const shot = await coming.shift()!;
+      if (k + AHEAD < total) coming.push(ask(n + AHEAD));
+      // the stage's pixels are the frame: no canvas between, which drew them onto the GPU and read them back again
+      const sample = new VideoSample(fitted(shot, cut), { timestamp: k / fps, duration: 1 / fps });
+      try {
+        await video.add(sample);
+      } finally {
+        sample.close();
+      }
       o.onProgress?.(k + 1, total);
     }
     video.close();
@@ -135,6 +141,27 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
   } finally {
     await page.close();
   }
+}
+
+/** The part `cut` of a picture as a frame. A picture a pixel short of the cut (a scale that rounds down) is padded
+ * with see-through pixels, as drawing it on a canvas of the cut's size left them. */
+export function fitted(p: Pixels, cut: { x: number; y: number; w: number; h: number }): VideoFrame {
+  const init = { format: 'RGBA' as const, timestamp: 0 };
+  if (cut.x + cut.w <= p.width && cut.y + cut.h <= p.height)
+    return new VideoFrame(new Uint8Array(p.data), {
+      ...init,
+      codedWidth: p.width,
+      codedHeight: p.height,
+      visibleRect: { x: cut.x, y: cut.y, width: cut.w, height: cut.h },
+    });
+  const out = new Uint8Array(cut.w * cut.h * 4);
+  const src = new Uint8Array(p.data);
+  const w = Math.max(0, Math.min(cut.w, p.width - cut.x));
+  for (let y = 0; y < Math.min(cut.h, p.height - cut.y); y++) {
+    const at = ((cut.y + y) * p.width + cut.x) * 4;
+    out.set(src.subarray(at, at + w * 4), y * cut.w * 4);
+  }
+  return new VideoFrame(out, { ...init, codedWidth: cut.w, codedHeight: cut.h });
 }
 
 /** The sound track (compiled meta.sounds) over [from, from + len) seconds as one stereo buffer: each sound trimmed (in, dur), faded, at its

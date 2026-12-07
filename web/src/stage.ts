@@ -3,7 +3,7 @@
 // the page, wait for one to be true, and take a picture of a frame. An iframe needs the page's document: in the engine
 // worker a stage is the page's, driven over calls (stage-remote.ts, stage-host.ts).
 import type { Project, Target } from '../../ops/project.ts';
-import { stagePayload, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
+import { stagePayload, type Pixels, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
 import { RemoteStage } from './stage-remote.ts';
 export { inlineCode, stagePayload, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
 
@@ -138,8 +138,14 @@ export class StagePage implements Stage {
 
   /** Paints frame n and pictures it at the page's size (with alpha: what is see-through stays so), as a bitmap. */
   async captureBitmap(n: number, scale = this.scale, alpha = false): Promise<ImageBitmap> {
+    const p = await this.pixels(n, scale, alpha);
+    return createImageBitmap(new ImageData(new Uint8ClampedArray(p.data), p.width, p.height));
+  }
+
+  /** Paints frame n and pictures it as its RGBA pixels, as the stage page read them. */
+  async pixels(n: number, scale = this.scale, alpha = false): Promise<Pixels> {
     const r = await this.ask({ moga: 'capture', n, scale, alpha });
-    return createImageBitmap(new ImageData(new Uint8ClampedArray(r.pixels!), r.width!, r.height!));
+    return { width: r.width!, height: r.height!, data: r.pixels! };
   }
 
   /** Paints frame n and takes a picture of it at the page's size (with alpha: what is see-through stays so). */

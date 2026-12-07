@@ -5,6 +5,8 @@ import { inlineMedia, mediaPaths } from './inline.ts';
 
 export type Theme = 'light' | 'dark';
 export type StageMeta = { duration: number; fps: number; width: number; height: number };
+/** A picture as its RGBA pixels, row after row (ImageData's layout). */
+export type Pixels = { width: number; height: number; data: ArrayBuffer };
 
 /** What a stage is loaded with: the document and tokens, where its project is served in the tab (`/p/<id>`, or '' for
  * the one the tab started with) and the media/… files it names, which the page hands to its sandboxed stage. */
@@ -24,6 +26,8 @@ export type Stage = {
   waitForFunction(fn: () => unknown, o?: { timeout?: number }): Promise<void>;
   addScriptTag(o: unknown): Promise<void>;
   capture(n: number, scale?: number, alpha?: boolean): Promise<HTMLCanvasElement | OffscreenCanvas>;
+  /** Frame n's picture as RGBA pixels: what an export encodes, with no canvas between (export.ts). */
+  pixels(n: number, scale?: number, alpha?: boolean): Promise<Pixels>;
   close(): Promise<void>;
 };
 

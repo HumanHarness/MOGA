@@ -94,3 +94,58 @@ test('a busy render stage does not hold up the Studio: the stage runs in a proce
     await chrome.close();
   }
 });
+
+test("a render's video is the stage's pixels, whole and one element alone", { timeout: 120_000 }, async () => {
+  const chrome = await chromium.launch({
+    ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
+    args: ['--site-per-process'],
+    ignoreDefaultArgs: ['--disable-site-isolation-trials'],
+  });
+  try {
+    const page = await chrome.newPage();
+    await page.goto(base);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    const r = await page.evaluate(async () => {
+      const op = async (name: string, input: unknown) =>
+        (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+      // a frame of the video, decoded by the tab (/footage), as its size and the colour at a point
+      const at = async (out: string, x: number, y: number) => {
+        const pic = await createImageBitmap(await (await fetch(`/footage?src=${encodeURIComponent(out)}&fps=30&n=10`)).blob());
+        const c = new OffscreenCanvas(pic.width, pic.height);
+        const g = c.getContext('2d')!;
+        g.drawImage(pic, 0, 0);
+        return {
+          width: pic.width,
+          height: pic.height,
+          rgb: Array.from(g.getImageData(Math.round(x * pic.width), Math.round(y * pic.height), 1, 1).data.slice(0, 3)),
+        };
+      };
+      await op('put_composition', {
+        name: 'pixels',
+        composition: {
+          version: 2,
+          meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#ff0000' },
+          elements: [{ id: 'box', type: 'shape', start: 0, end: 1, props: { x: 200, y: 40, w: 80, h: 60, fill: '#0000ff' } }],
+        },
+      });
+      const whole = await op('render', { composition: 'pixels', quality: 'draft' });
+      const alone = await op('render', { composition: 'pixels', element: 'box', alone: true, quality: 'draft' });
+      return {
+        whole,
+        alone,
+        corner: whole.ok ? await at(whole.result.out, 0.02, 0.95) : null,
+        box: alone.ok ? await at(alone.result.out, 0.5, 0.5) : null,
+      };
+    });
+    assert.ok(r.whole.ok, r.whole.error);
+    assert.ok(r.alone.ok, r.alone.error);
+    const near = (rgb: number[], want: number[]) => rgb.every((v, i) => Math.abs(v - want[i]) < 40);
+    assert.equal(r.corner!.width, 320);
+    assert.equal(r.corner!.height, 180);
+    assert.ok(near(r.corner!.rgb, [255, 0, 0]), `the ground came out ${r.corner!.rgb}`);
+    assert.ok(r.box!.width < 320 && r.box!.height < 180, `the element alone came out ${r.box!.width}×${r.box!.height}`);
+    assert.ok(near(r.box!.rgb, [0, 0, 255]), `the element alone came out ${r.box!.rgb}`);
+  } finally {
+    await chrome.close();
+  }
+});
