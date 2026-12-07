@@ -27,7 +27,7 @@ const SHAPES: [number, number, number][][] = [
 ];
 
 const path = (bumps: [number, number, number][]) =>
-  bumps.map(([cx, cy, r]) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`).join('') +
+  bumps.map(([cx, cy, r]) => `M${cx - r} ${cy}a${r} ${r} 0 1 1 ${2 * r} 0a${r} ${r} 0 1 1 ${-2 * r} 0Z`).join('') +
   'M28 56H172a18 18 0 0 1 0 36H28a18 18 0 0 1 0 -36Z';
 
 export default class KmCloud extends HTMLElement {
