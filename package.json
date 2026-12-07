@@ -42,6 +42,7 @@
     "verify:project-link": "node formal/project-link/check.mjs",
     "verify:presence": "node formal/presence/check.mjs",
     "verify:access": "node formal/access/check.mjs",
+    "verify:system": "node formal/system/check.mjs",
     "studio:release": "node scripts/studio-release.ts",
     "studio:web": "node scripts/studio-web.ts",
     "npm:package": "node scripts/npm-package.ts",

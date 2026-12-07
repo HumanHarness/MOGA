@@ -50,8 +50,9 @@ export type MediaMover = {
    * exports it, and meanwhile leaves it in the cloud. */
   lazy?: boolean;
 };
-/** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here. */
-export type Agreed = { rev: number; files: Files; fetching?: Record<string, Bytes> };
+/** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here; base: the
+ * documents as this copy started, while its first upload is not in the room yet. */
+export type Agreed = { rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
 
 export type LiveSyncOptions = {
   token: () => string | undefined;

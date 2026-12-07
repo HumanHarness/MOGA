@@ -52,20 +52,18 @@ export class LiveSync {
   private o: LiveSyncOptions;
   /** The project as the room has it, at `rev`; null until the room first answered. */
   private shadow: Files | null = null;
+  /** The documents as this copy started, until it agreed on a project with the room: kept under what changes here. */
+  private base: Files | null = null;
   private rev = 0;
   /** This copy's id while it runs, said on hello: the room names it by it and keeps the last of its numbers applied. */
   private readonly id = crypto.randomUUID();
-  /** The last number this copy gave a change. */
-  private seq = 0;
+  /** The last number this copy gave a change. */ private seq = 0;
   /** The link to the room: one change on its way at a time, so a change never lands after another copy's later one. */
   private link: Link = { s: 'connecting' };
-  /** This copy's name in the room. */
-  private you = '';
+  /** This copy's name in the room. */ private you = '';
   /** The room takes keyframes per prop (`@<prop>`, sync.md#keyframes), as its hello's answer said. */ private keys = false;
-  /** Files written here since the room last agreed with them. */
-  private dirty = new Set<string>();
-  /** True while this copy writes what the room sent, so those writes are not sent back. */
-  private writing = false;
+  /** Files written here since the room last agreed with them. */ private dirty = new Set<string>();
+  /** True while this copy writes what the room sent, so those writes are not sent back. */ private writing = false;
   /** Everything this copy does with the files, one after another: what the room says, what is sent. */
   private chain: Promise<void> = Promise.resolve();
   private socket: Socket | null = null;
@@ -73,8 +71,7 @@ export class LiveSync {
   private retry = 0;
   private stopped = false;
   private dropped = 0;
-  /** values overwritten one way or the other (sync.md#offline) */
-  private overs = new Overs();
+  /** values overwritten one way or the other (sync.md#offline) */ private overs = new Overs();
   /** Bytes files on their way here: the room's pointer for each, which reading the file answers meanwhile (so a file
    * not yet here is never taken for one removed here). */
   private fetching = new Map<string, Bytes>();
@@ -113,16 +110,18 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
-    if (o.agreed) {
+    // a copy that only started its room (its first upload) agreed on no project yet
+    if (o.agreed && !o.agreed.rev && !Object.keys(o.agreed.files).length) this.base = o.agreed.base ?? null;
+    else if (o.agreed) {
       this.shadow = o.agreed.files;
       this.rev = o.agreed.rev;
-      // what changed here while this copy was away is found by comparing every file; a file still on its way is not
-      // a change here
+      // what changed here while away: every file compared; a file still on its way is not a change here
       for (const [f, b] of Object.entries(o.agreed.fetching ?? {})) this.fetching.set(f, b);
       if (o.media?.lazy)
         for (const [f, v] of Object.entries(this.shadow)) if (isBytes(v) && !this.fetching.has(f) && !fs.existsSync(path.join(dir, f))) this.away.set(f, v);
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     }
+    if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => !syncedBytes(f)));
   }
 
   start() {
@@ -416,7 +415,9 @@ export class LiveSync {
     this.o.onState?.(this.status());
   }
   private agreed() {
-    if (this.shadow) this.o.onAgreed?.({ rev: this.rev, files: this.shadow, ...(this.fetching.size ? { fetching: Object.fromEntries(this.fetching) } : {}) });
+    const base = this.base && !Object.keys(this.shadow ?? {}).length ? { base: this.base } : {};
+    if (this.shadow)
+      this.o.onAgreed?.({ rev: this.rev, files: this.shadow, ...base, ...(this.fetching.size ? { fetching: Object.fromEntries(this.fetching) } : {}) });
   }
 
   /** What the room said. */
@@ -455,16 +456,16 @@ export class LiveSync {
         if (this.link !== l) return;
         took = true;
         this.you = m.you;
+        // joining a room with a project before agreeing on one (or with this copy's first upload not applied): the
+        // room's project, with what changed here since this copy started on top (formal/system, KeepBase)
+        if (this.base && (m.rev > 0 || Object.keys(m.files).length) && !Object.keys(this.shadow ?? {}).length) {
+          this.shadow = this.base;
+          for (const f of this.localPaths()) this.dirty.add(f);
+        }
         if (!this.shadow) {
-          if (m.rev === 0 && !Object.keys(m.files).length) {
-            // a new room: this copy's project starts it
-            this.shadow = {};
-            for (const f of this.localPaths()) this.dirty.add(f);
-          } else {
-            // joining a room: this copy becomes the room's project
-            this.shadow = m.files;
-            this.writeLocal(new Set([...this.localPaths(), ...Object.keys(m.files)]), m.files, true);
-          }
+          // a new room: this copy's project starts it
+          this.shadow = {};
+          for (const f of this.localPaths()) this.dirty.add(f);
         } else {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
