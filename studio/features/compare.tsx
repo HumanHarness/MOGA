@@ -15,6 +15,7 @@ import { Box } from '../ui/pick-box';
 import { compareLength, duration, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
+import { Segmented } from '../ui/tabs';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { changedSpan, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
@@ -493,19 +494,35 @@ function Both(props: { width: number; height: number; stacked?: boolean; drag: (
   );
 }
 
+const SCOPE_ICON = { frame: 'rectangle-horizontal', solo: 'focus', alone: 'shapes' } as const;
+const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'compare.alone' } as const;
+/** What the frames can show of the change looked at: the whole frame, the element alone in its frame, an asset alone. */
+const scopes = () =>
+  (['frame', 'solo', 'alone'] as const).filter(
+    (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset),
+  );
+/** What the frames show, as icons in the preview's header where the pick tools sit outside compare mode: set now and
+ * then, not every minute, so no words (said on hover). Only when there is more than the whole frame to choose. */
+export function CompareScope() {
+  return (
+    <If when={comparing() && target() && scopes().length > 1}>
+      <Segmented
+        value={scope()}
+        items={scopes().map((x) => ({ value: x, label: tr(SCOPE_WORDS[x]), icon: SCOPE_ICON[x] }))}
+        onChange={(x) => scope.set(x)}
+        testID="compare-scope"
+      />
+    </If>
+  );
+}
+
 /** How the two versions are looked at, one row over the play bar (the preview's, or the frames' own in History when
  * no preview is on screen), where the person watches them: the look (side by side, a wipe, the old one over the new;
- * a wipe or onion skin dragged on its chip for where or how much), outlining the changes, the frames'
- * corner tags, and only when they matter what the frames show, how a change that moved lines up in time and which
- * composition of a step that reached several. `start` goes first: the way out of compare mode;
+ * a wipe or onion skin dragged on its chip for where or how much), outlining the changes, the frames' corner tags,
+ * and only when they matter how a change that moved lines up in time and which composition of a step that reached
+ * several. What the frames show is in the preview's header (CompareScope), here only with no preview on screen. `start` goes first: the way out of compare mode;
  * `end` at the row's end: taking the version back. */
 export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
-  const SCOPE_ICON = { frame: 'scan', solo: 'focus', alone: 'shapes' } as const;
-  const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'compare.alone' } as const;
-  const scopes = () =>
-    (['frame', 'solo', 'alone'] as const).filter(
-      (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset),
-    );
   const lookChip = (l: 'wipe' | 'onion') => (
     <Chip
       label={tr(`compare.${l}`)}
@@ -536,7 +553,7 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
         {lookChip('wipe')}
         {lookChip('onion')}
         <If when={look() === 'side'}>
-          <Chip label={tr('compare.marks')} icon="scan" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
+          <Chip label={tr('compare.marks')} icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
         </If>
         <IconButton
           icon={labels() ? 'captions' : 'captions-off'}
@@ -546,10 +563,9 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
           onPress={toggleLabels}
           testID="compare-labels"
         />
-        <If when={scopes().length > 1}>
-          {scopes().map((x) => (
-            <Chip label={tr(SCOPE_WORDS[x])} icon={SCOPE_ICON[x]} selected={scope() === x} onPress={() => scope.set(x)} testID={`compare-scope-${x}`} />
-          ))}
+        {/* with no preview on screen (History's own frames) there is no header: what the frames show stays in the bar */}
+        <If when={inline()}>
+          <CompareScope />
         </If>
         <If when={moved(unit())}>
           <Chip
