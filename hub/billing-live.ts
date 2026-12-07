@@ -54,15 +54,17 @@ export type LiveConfig = {
 export function liveConfig(env: Env): LiveConfig | null {
   const which = (env.WAFFO_LIVE_ENV ?? 'prod').trim();
   if (which !== 'prod' && which !== 'test') return null;
-  const storeId = env.WAFFO_LIVE_STORE_ID?.trim() ?? '';
-  const merchantId = env.WAFFO_LIVE_MERCHANT_ID?.trim() ?? '';
-  const privateKey = normalizePem(env.WAFFO_LIVE_PRIVATE_KEY);
-  const webhookPublicKey = normalizePem(env.WAFFO_LIVE_WEBHOOK_PUBLIC_KEY);
+  // a test Hub (UAT) rehearses with the Test Mode credentials it already has, unless it is given its own
+  const or = (live: string | undefined, test: string | undefined) => (live?.trim() ? live : which === 'test' ? test : undefined);
+  const storeId = or(env.WAFFO_LIVE_STORE_ID, env.WAFFO_TEST_STORE_ID)?.trim() ?? '';
+  const merchantId = or(env.WAFFO_LIVE_MERCHANT_ID, env.WAFFO_TEST_MERCHANT_ID)?.trim() ?? '';
+  const privateKey = normalizePem(or(env.WAFFO_LIVE_PRIVATE_KEY, env.WAFFO_TEST_PRIVATE_KEY));
+  const webhookPublicKey = normalizePem(or(env.WAFFO_LIVE_WEBHOOK_PUBLIC_KEY, env.WAFFO_TEST_WEBHOOK_PUBLIC_KEY));
   if (!STORE_ID.test(storeId) || !MERCHANT_ID.test(merchantId)) return null;
   if (!privateKey.includes('PRIVATE KEY') || !webhookPublicKey.includes('BEGIN PUBLIC KEY')) return null;
   let parsed: Record<string, unknown>;
   try {
-    parsed = JSON.parse(env.WAFFO_LIVE_PRODUCTS ?? '') as Record<string, unknown>;
+    parsed = JSON.parse(or(env.WAFFO_LIVE_PRODUCTS, env.WAFFO_TEST_PRODUCTS) ?? '') as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -74,7 +76,16 @@ export function liveConfig(env: Env): LiveConfig | null {
     bySku[k] = id;
     byProductId.set(id, skuParts(k));
   }
-  return { env: which, apiBase: (env.WAFFO_LIVE_API ?? DEFAULT_API).replace(/\/$/, ''), merchantId, privateKey, storeId, webhookPublicKey, bySku, byProductId };
+  return {
+    env: which,
+    apiBase: (or(env.WAFFO_LIVE_API, env.WAFFO_TEST_API) ?? DEFAULT_API).replace(/\/$/, ''),
+    merchantId,
+    privateKey,
+    storeId,
+    webhookPublicKey,
+    bySku,
+    byProductId,
+  };
 }
 
 const on = (v: string | undefined) => v === 'on' || v === '1' || v === 'true';

@@ -297,6 +297,34 @@ test('closing sales keeps what was sold working; a test Hub rehearses with mode 
   assert.equal((await alice('/v1/billing/checkout', { body: { plan: 'plus', interval: 'monthly' } })).status, 403);
 });
 
+test('a test Hub borrows its Test Mode credentials; a prod Hub never does', async () => {
+  const test_ = {
+    WAFFO_TEST_API: waffoUrl,
+    WAFFO_TEST_MERCHANT_ID: MERCHANT,
+    WAFFO_TEST_PRIVATE_KEY: merchantKeys.privateKey,
+    WAFFO_TEST_STORE_ID: STORE,
+    WAFFO_TEST_WEBHOOK_PUBLIC_KEY: webhookKeys.publicKey,
+    WAFFO_TEST_PRODUCTS: JSON.stringify(PRODUCTS),
+    WAFFO_LIVE_CHECKOUT: 'on',
+  };
+  const uat = await makeHub({ ...test_, WAFFO_LIVE_ENV: 'test' });
+  const a = await uat.addUser('user_borrow1');
+  const chk = await a('/v1/billing/checkout', { body: { plan: 'plus', interval: 'monthly' } });
+  assert.equal(chk.status, 201);
+  assert.match(chk.body.checkout_id, /^moga_live_/);
+  const on = await uat.send('subscription.activated', {
+    mode: 'test',
+    orderId: 'ORD_b1',
+    externalId: chk.body.checkout_id,
+    orderStatus: 'active',
+    currentPeriodEnd: '2099-04-10',
+  });
+  assert.equal(on.body.outcome, 'applied');
+  assert.equal((await plan(a)).billing.mode, 'live');
+  const prod = await makeHub(test_);
+  assert.equal((await (await prod.addUser('user_borrow2'))('/v1/billing/checkout', { body: { plan: 'plus', interval: 'monthly' } })).status, 503);
+});
+
 test('the higher of a plan set by hand and a live subscription counts; Test Mode never touches either', async () => {
   const { env, addUser, send } = await makeHub({ ...LIVE, WAFFO_TEST_MODE: '1' });
   const alice = await addUser('user_mix1');
