@@ -7,6 +7,7 @@ import * as sync from '../cloud-sync.ts';
 import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
 import { ORG_OPERATIONS } from './orgs.ts';
+import { SHARE_OPERATIONS } from './shares.ts';
 
 export const CLOUD_OPERATIONS: Operation[] = [
   {
@@ -130,4 +131,5 @@ export const CLOUD_OPERATIONS: Operation[] = [
     run: (_ctx, i) => cloud.deleteCloudProject(i.id),
   },
   ...ORG_OPERATIONS,
+  ...SHARE_OPERATIONS,
 ];

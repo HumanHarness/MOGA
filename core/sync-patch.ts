@@ -38,6 +38,8 @@ export type ToRoom =
   | {
       t: 'hello';
       token?: string;
+      /** a public link's token (hub/shares.ts): follow the project read-only, as anyone holding the link may */
+      share?: string;
       rev?: number;
       device?: Device;
       copy?: string;

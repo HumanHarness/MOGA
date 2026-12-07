@@ -142,6 +142,10 @@ _Avoid_: host, runner, executor
 MOGA's own short film with its footage, pictures and music, to try things on and where the onboarding tour runs: the official project package @moga/sample (or @moga/sample-en), opened from the Marketplace as a copy of one's own; MOGA does not ship it.
 _Avoid_: demo project, template, starter
 
+**Public link**:
+A read-only link to a cloud project (app.trymoga.app/s/<token>) that anyone opens in the browser without an account, showing the project as it is now: its work always, and its chats, version history, documents and feedback only when its owner ticked them. Paid plans only; an organization's policy decides whether its members may make one.
+_Avoid_: public project (the older way), share link (say which: a project link opens only for members), embed
+
 **Public project**:
 A cloud save its owner made public before projects were packages. The ones under an open license moved into the Marketplace as project packages; the others can still be opened by their id, and no new one is made.
 _Avoid_: for anything new (a project is shared as a project package), shared project, fork (an opened copy is the opener's own)
