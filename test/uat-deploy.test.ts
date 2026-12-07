@@ -1,0 +1,334 @@
+// UAT deployment isolation, config guards, Hub/Web UAT headers, CORS, and workflow invariants.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { configureWebHub, isProdHubUrl, isUatRuntime, PROD_HUB_URL, resolveWebHubUrl, UAT_HUB_URL, UAT_WEB_HOST } from '../web/src/hub-config.ts';
+import { hubUrl, setHubUrl } from '../ops/hub-session.ts';
+import { roomUrl } from '../ops/live-sync.ts';
+import hubWorker from '../hub/worker.ts';
+import webWorker from '../web/worker.ts';
+import {
+  ACCOUNT_ID,
+  assertUatUrl,
+  decideDeployOrder,
+  parseJsonc,
+  PLACEHOLDER_D1_DATABASE_ID,
+  PROD_D1_DATABASE_ID,
+  PROD_HUB_ADMIN_ORG,
+  PROD_WORKOS_CLIENT_ID,
+  renderHubUatConfig,
+  renderWebUatConfig,
+  UAT_HUB_DOMAIN,
+  UAT_HUB_WORKER,
+  UAT_WEB_DOMAIN,
+  UAT_WEB_URL,
+  UAT_WEB_WORKER,
+  verifyUatWebDist,
+  type HubConfig,
+  type WebConfig,
+} from '../scripts/uat-config.ts';
+
+const REPO = path.resolve(import.meta.dirname, '..');
+const SAMPLE_D1_ID = '11111111-2222-3333-4444-555555555555';
+const SAMPLE_STAGING_CLIENT_ID = 'client_01STAGINGTEST000000000000';
+const SAMPLE_STAGING_ORG = 'org_01STAGINGADMIN0000000000';
+const SHA_A = 'a'.repeat(40);
+const SHA_B = 'b'.repeat(40);
+
+test('web hub config defaults to prod outside UAT and refuses any prod fallback on UAT build or host', () => {
+  assert.equal(UAT_HUB_URL, 'https://uat-hub.trymoga.app');
+  assert.equal(UAT_WEB_HOST, 'uat-app.trymoga.app');
+  assert.equal(resolveWebHubUrl({ hostname: 'app.trymoga.app' }), PROD_HUB_URL);
+  assert.equal(resolveWebHubUrl({ configuredHubUrl: `${UAT_HUB_URL}/`, appEnv: 'uat', hostname: UAT_WEB_HOST }), UAT_HUB_URL);
+  assert.equal(isProdHubUrl(PROD_HUB_URL), true);
+  assert.equal(isProdHubUrl(UAT_HUB_URL), false);
+  assert.equal(isUatRuntime({ appEnv: 'uat' }), true);
+  assert.equal(isUatRuntime({ hostname: UAT_WEB_HOST }), true);
+  assert.equal(isUatRuntime({ hostname: 'uat-preview.trymoga.app' }), true);
+  assert.equal(isUatRuntime({ hostname: 'app.trymoga.app' }), false);
+
+  assert.throws(() => resolveWebHubUrl({ appEnv: 'uat' }), /refusing to fall back to production Hub/);
+  assert.throws(() => resolveWebHubUrl({ appEnv: 'uat', configuredHubUrl: PROD_HUB_URL }), /may not target production Hub/);
+  assert.throws(() => resolveWebHubUrl({ hostname: UAT_WEB_HOST }), /refusing to fall back to production Hub/);
+  assert.throws(() => resolveWebHubUrl({ hostname: UAT_WEB_HOST, configuredHubUrl: 'https://hub.trymoga.app/' }), /may not target production Hub/);
+  assert.throws(() => resolveWebHubUrl({ configuredHubUrl: 'not-a-url' }), /Invalid VITE_MOGA_HUB_URL/);
+  assert.throws(() => resolveWebHubUrl({ configuredHubUrl: 'javascript:alert(1)' }), /Invalid VITE_MOGA_HUB_URL protocol/);
+});
+
+test('setHubUrl + configureWebHub wires ops/hub-session and ops/live-sync to UAT Hub', () => {
+  const prevHub = process.env.MOGA_HUB_URL;
+  const prevPh = process.env.MOGA_POSTHOG_KEY;
+  const prevGlobal = (globalThis as { mogaHubUrl?: string }).mogaHubUrl;
+  delete process.env.MOGA_POSTHOG_KEY;
+  try {
+    const url = configureWebHub({ configuredHubUrl: UAT_HUB_URL, appEnv: 'uat', hostname: UAT_WEB_HOST });
+    setHubUrl(url);
+    assert.equal(url, UAT_HUB_URL);
+    assert.equal(hubUrl(), UAT_HUB_URL);
+    assert.equal(roomUrl('room12345678'), `${UAT_HUB_URL.replace(/^https/, 'wss')}/v1/rooms/room12345678`);
+    assert.equal((globalThis as { mogaHubUrl?: string }).mogaHubUrl, UAT_HUB_URL);
+    assert.equal(process.env.MOGA_POSTHOG_KEY, '');
+  } finally {
+    setHubUrl(undefined);
+    if (prevHub === undefined) delete process.env.MOGA_HUB_URL;
+    else process.env.MOGA_HUB_URL = prevHub;
+    if (prevPh === undefined) delete process.env.MOGA_POSTHOG_KEY;
+    else process.env.MOGA_POSTHOG_KEY = prevPh;
+    if (prevGlobal === undefined) delete (globalThis as { mogaHubUrl?: string }).mogaHubUrl;
+    else (globalThis as { mogaHubUrl?: string }).mogaHubUrl = prevGlobal;
+  }
+});
+
+test('hub/wrangler.uat.jsonc uses uat-hub.trymoga.app with workers_dev/preview_urls disabled and explicit bindings', () => {
+  const rawText = fs.readFileSync(path.join(REPO, 'hub/wrangler.uat.jsonc'), 'utf8');
+  assert.ok(!rawText.includes(PROD_D1_DATABASE_ID), 'must not contain production D1 id');
+  assert.ok(!rawText.includes(PROD_WORKOS_CLIENT_ID), 'must not contain production WorkOS client id');
+  assert.ok(!rawText.includes(PROD_HUB_ADMIN_ORG), 'must not contain production WorkOS admin org');
+  assert.ok(!rawText.includes('https://hub.trymoga.app'), 'must not reference production Hub domain');
+  assert.ok(!rawText.includes('"hub.trymoga.app"'), 'must not bind production Hub custom domain');
+
+  const raw = parseJsonc<HubConfig>(rawText);
+  assert.equal(raw.name, UAT_HUB_WORKER);
+  assert.equal(raw.account_id, ACCOUNT_ID);
+  assert.equal(raw.workers_dev, false);
+  assert.equal(raw.preview_urls, false);
+  assert.equal(raw.keep_vars, true);
+  assert.deepEqual(raw.routes, [{ pattern: UAT_HUB_DOMAIN, custom_domain: true }]);
+
+  // dry-run allows placeholder D1 id and omitted WorkOS client id
+  const dry = renderHubUatConfig(raw, { mode: 'dry-run', deploySha: SHA_A });
+  assert.equal(dry.d1_databases![0]!.database_id, PLACEHOLDER_D1_DATABASE_ID);
+  assert.equal(dry.vars!.MOGA_ENV, 'uat');
+  assert.equal(dry.vars!.MOGA_DEPLOY_SHA, SHA_A);
+
+  // rejects workers_dev / preview_urls re-enabled or production route
+  assert.throws(() => renderHubUatConfig({ ...raw, workers_dev: true }, { mode: 'dry-run' }), /disable workers_dev/);
+  assert.throws(() => renderHubUatConfig({ ...raw, preview_urls: true }, { mode: 'dry-run' }), /disable preview_urls/);
+  assert.throws(
+    () => renderHubUatConfig({ ...raw, routes: [{ pattern: 'hub.trymoga.app', custom_domain: true }] }, { mode: 'dry-run' }),
+    /uat-hub\.trymoga\.app/,
+  );
+
+  // real migrate/deploy require explicit non-placeholder UAT D1 id
+  assert.throws(() => renderHubUatConfig(raw, { mode: 'migrate' }), /MOGA_UAT_D1_DATABASE_ID is required/);
+  assert.throws(() => renderHubUatConfig(raw, { mode: 'migrate', d1DatabaseId: PLACEHOLDER_D1_DATABASE_ID }), /placeholder/);
+  assert.throws(() => renderHubUatConfig(raw, { mode: 'migrate', d1DatabaseId: PROD_D1_DATABASE_ID }), /production D1/);
+  assert.throws(() => renderHubUatConfig(raw, { mode: 'dry-run', d1DatabaseId: PROD_D1_DATABASE_ID }), /production D1/);
+
+  // real deploy requires WorkOS Staging client id and rejects production WorkOS ids
+  assert.throws(() => renderHubUatConfig(raw, { mode: 'deploy', d1DatabaseId: SAMPLE_D1_ID }), /WORKOS_STAGING_CLIENT_ID is required/);
+  assert.throws(
+    () => renderHubUatConfig(raw, { mode: 'deploy', d1DatabaseId: SAMPLE_D1_ID, workosStagingClientId: PROD_WORKOS_CLIENT_ID }),
+    /production WORKOS_CLIENT_ID/,
+  );
+  assert.throws(
+    () =>
+      renderHubUatConfig(raw, {
+        mode: 'deploy',
+        d1DatabaseId: SAMPLE_D1_ID,
+        workosStagingClientId: SAMPLE_STAGING_CLIENT_ID,
+        hubAdminOrg: PROD_HUB_ADMIN_ORG,
+      }),
+    /production HUB_ADMIN_ORG/,
+  );
+
+  const rendered = renderHubUatConfig(raw, {
+    mode: 'deploy',
+    d1DatabaseId: SAMPLE_D1_ID,
+    workosStagingClientId: SAMPLE_STAGING_CLIENT_ID,
+    hubAdminOrg: SAMPLE_STAGING_ORG,
+    deploySha: SHA_B,
+  });
+  assert.equal(rendered.d1_databases![0]!.database_name, 'moga-hub-uat');
+  assert.equal(rendered.d1_databases![0]!.database_id, SAMPLE_D1_ID);
+  assert.equal(rendered.r2_buckets![0]!.bucket_name, 'moga-hub-uat');
+  assert.equal(rendered.vars!.WORKOS_CLIENT_ID, SAMPLE_STAGING_CLIENT_ID);
+  assert.equal(rendered.vars!.HUB_ADMIN_ORG, SAMPLE_STAGING_ORG);
+  assert.equal(rendered.vars!.MOGA_DEPLOY_SHA, SHA_B);
+});
+
+test('web/wrangler.uat.jsonc uses uat-app.trymoga.app with workers_dev/preview_urls disabled and verifyUatWebDist catches miswired bundles', () => {
+  const rawText = fs.readFileSync(path.join(REPO, 'web/wrangler.uat.jsonc'), 'utf8');
+  assert.ok(!rawText.includes('"app.trymoga.app"'), 'must not bind production web domain');
+  assert.ok(!rawText.includes('https://hub.trymoga.app'), 'must not reference production Hub domain');
+
+  const raw = parseJsonc<WebConfig>(rawText);
+  assert.equal(raw.name, UAT_WEB_WORKER);
+  assert.equal(raw.account_id, ACCOUNT_ID);
+  assert.equal(raw.workers_dev, false);
+  assert.equal(raw.preview_urls, false);
+  assert.equal(raw.keep_vars, true);
+  assert.deepEqual(raw.routes, [{ pattern: UAT_WEB_DOMAIN, custom_domain: true }]);
+
+  assert.throws(() => renderWebUatConfig({ ...raw, workers_dev: true }), /disable workers_dev/);
+  assert.throws(() => renderWebUatConfig({ ...raw, preview_urls: true }), /disable preview_urls/);
+  assert.throws(() => renderWebUatConfig({ ...raw, routes: [{ pattern: 'app.trymoga.app', custom_domain: true }] }), /uat-app\.trymoga\.app/);
+
+  const rendered = renderWebUatConfig(raw, { deploySha: SHA_A });
+  assert.equal(rendered.vars!.MOGA_ENV, 'uat');
+  assert.equal(rendered.vars!.MOGA_HUB_URL, UAT_HUB_URL);
+  assert.equal(rendered.vars!.MOGA_DEPLOY_SHA, SHA_A);
+
+  assert.throws(() => renderWebUatConfig(raw, { hubUrl: PROD_HUB_URL }), /production host/);
+  assert.throws(() => assertUatUrl('https://app.trymoga.app', 'web-url'), /production host/);
+  assert.throws(() => assertUatUrl('http://uat-hub.trymoga.app', 'hub-url'), /must use https/);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-uat-dist-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'index.html'), '<script type="module" src="/assets/boot-abc123.js"></script>');
+    fs.writeFileSync(path.join(tmp, 'stage.html'), '<!doctype html>');
+    fs.writeFileSync(path.join(tmp, 'engine.html'), '<!doctype html>');
+    fs.writeFileSync(path.join(tmp, 'sw.js'), '// sw');
+
+    fs.writeFileSync(path.join(tmp, 'assets/boot-abc123.js'), 'console.log("no hub here");');
+    assert.throws(() => verifyUatWebDist(tmp, UAT_HUB_URL), /does not embed UAT Hub URL/);
+
+    fs.writeFileSync(path.join(tmp, 'assets/boot-abc123.js'), `const u="${UAT_HUB_URL}";`);
+    assert.throws(() => verifyUatWebDist(tmp, UAT_HUB_URL), /missing the production-fallback guard/);
+
+    fs.writeFileSync(path.join(tmp, 'assets/boot-abc123.js'), `const u="${UAT_HUB_URL}"; throw "refusing to fall back to production Hub";`);
+    const ok = verifyUatWebDist(tmp, UAT_HUB_URL);
+    assert.equal(ok.bootScript, '/assets/boot-abc123.js');
+    assert.equal(ok.checkedFiles, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('decideDeployOrder prevents delayed stale workflow_run from rolling back a newer UAT deployment', () => {
+  assert.equal(decideDeployOrder({ liveSha: null, targetSha: SHA_A, isTargetAncestorOfLive: false, trigger: 'workflow_run', allowRollback: false }), 'deploy');
+  assert.equal(
+    decideDeployOrder({ liveSha: SHA_B, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_run', allowRollback: false }),
+    'skip-stale',
+  );
+  assert.equal(
+    decideDeployOrder({ liveSha: SHA_A, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_run', allowRollback: false }),
+    'skip-duplicate',
+  );
+  assert.equal(decideDeployOrder({ liveSha: SHA_A, targetSha: SHA_B, isTargetAncestorOfLive: false, trigger: 'workflow_run', allowRollback: false }), 'deploy');
+  assert.equal(
+    decideDeployOrder({ liveSha: SHA_B, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_dispatch', allowRollback: false }),
+    'refuse-rollback',
+  );
+  assert.equal(
+    decideDeployOrder({ liveSha: SHA_B, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_dispatch', allowRollback: true }),
+    'deploy',
+  );
+  assert.equal(
+    decideDeployOrder({ liveSha: SHA_A, targetSha: SHA_A, isTargetAncestorOfLive: true, trigger: 'workflow_dispatch', allowRollback: false }),
+    'deploy',
+  );
+});
+
+test('Hub and Web Workers add UAT noindex/SHA headers and browser org CORS without changing production behavior', async () => {
+  const dummyEnv = { DB: {} as never, BLOBS: {} as never };
+  const dummyCtx = { waitUntil: () => {} };
+
+  // Hub production response stays unchanged
+  const prodHub = await hubWorker.fetch(new Request('https://hub.trymoga.app/'), dummyEnv, dummyCtx);
+  assert.equal(prodHub.status, 200);
+  assert.equal(prodHub.headers.get('x-robots-tag'), null);
+  assert.deepEqual(await prodHub.json(), { name: 'MOGA Hub', api: '/v1/packages' });
+
+  // Hub UAT response includes env, sha, no-store, and noindex
+  const uatHub = await hubWorker.fetch(new Request(`${UAT_HUB_URL}/`), { ...dummyEnv, MOGA_ENV: 'uat', MOGA_DEPLOY_SHA: SHA_A }, dummyCtx);
+  assert.equal(uatHub.status, 200);
+  assert.equal(uatHub.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal(uatHub.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await uatHub.json(), { name: 'MOGA Hub', api: '/v1/packages', env: 'uat', sha: SHA_A });
+
+  // Hub CORS preflight allows PATCH (org rename) and x-moga-space / x-moga-visibility / x-moga-request
+  const preflight = await hubWorker.fetch(
+    new Request(`${UAT_HUB_URL}/v1/orgs/org_1`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: UAT_WEB_URL,
+        'access-control-request-method': 'PATCH',
+        'access-control-request-headers': 'authorization, content-type, x-moga-space, x-moga-visibility, x-moga-request',
+      },
+    }),
+    { ...dummyEnv, MOGA_ENV: 'uat' },
+    dummyCtx,
+  );
+  assert.equal(preflight.status, 204);
+  assert.match(preflight.headers.get('access-control-allow-methods') ?? '', /\bPATCH\b/);
+  for (const h of ['x-moga-space', 'x-moga-visibility', 'x-moga-request']) {
+    assert.match(preflight.headers.get('access-control-allow-headers') ?? '', new RegExp(`\\b${h}\\b`));
+  }
+
+  // Web production response stays unchanged; UAT adds noindex and deploy SHA
+  const assets = { fetch: async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html', 'cache-control': 'public, max-age=0' } }) };
+  const prodWeb = await webWorker.fetch(new Request('https://app.trymoga.app/'), { ASSETS: assets, BROWSER: {} as never });
+  assert.equal(prodWeb.headers.get('x-robots-tag'), null);
+  assert.equal(prodWeb.headers.get('x-moga-deploy-sha'), null);
+
+  const uatWeb = await webWorker.fetch(new Request(`${UAT_WEB_URL}/`), {
+    ASSETS: assets,
+    BROWSER: {} as never,
+    MOGA_ENV: 'uat',
+    MOGA_HUB_URL: UAT_HUB_URL,
+    MOGA_DEPLOY_SHA: SHA_B,
+  });
+  assert.equal(uatWeb.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal(uatWeb.headers.get('x-moga-deploy-sha'), SHA_B);
+});
+
+test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, uses custom domains and WORKOS_STAGING_ADMIN_ORG', () => {
+  const ymlPath = path.join(REPO, '.github/workflows/deploy-uat.yml');
+  const raw = fs.readFileSync(ymlPath, 'utf8');
+  const doc = parseYaml(raw) as {
+    on: Record<string, unknown>;
+    permissions: Record<string, string>;
+    jobs: Record<
+      string,
+      {
+        if?: string;
+        concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
+        environment?: { name?: string; url?: string };
+      }
+    >;
+  };
+
+  // Never triggered by pull requests
+  assert.equal(doc.on.pull_request, undefined);
+  assert.equal(doc.on.pull_request_target, undefined);
+  assert.ok(doc.on.workflow_run);
+  assert.ok(doc.on.workflow_dispatch);
+
+  // Least-privilege permissions
+  assert.deepEqual(doc.permissions, { contents: 'read' });
+
+  // Plan gate trusts only successful push on main from same repo, or workflow_dispatch on main
+  const planIf = doc.jobs.plan?.if ?? '';
+  assert.match(planIf, /workflow_run\.event == 'push'/);
+  assert.match(planIf, /workflow_run\.conclusion == 'success'/);
+  assert.match(planIf, /workflow_run\.head_branch == 'main'/);
+  assert.match(planIf, /workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(planIf, /github\.ref == 'refs\/heads\/main'/);
+  assert.equal(doc.jobs.plan?.environment, undefined, 'plan job must not load uat environment credentials');
+
+  // Deploy job is serialized, scoped to uat environment, uses fixed custom domains and WORKOS_STAGING_ADMIN_ORG
+  assert.equal(doc.jobs.deploy?.concurrency?.group, 'deploy-uat');
+  assert.equal(doc.jobs.deploy?.concurrency?.['cancel-in-progress'], false);
+  assert.equal(doc.jobs.deploy?.environment?.name, 'uat');
+  assert.match(raw, /https:\/\/uat-hub\.trymoga\.app/);
+  assert.match(raw, /https:\/\/uat-app\.trymoga\.app/);
+  assert.match(raw, /WORKOS_STAGING_ADMIN_ORG/);
+  assert.ok(!raw.includes('workers.dev'), 'deploy-uat.yml must use fixed custom domains, not workers.dev');
+
+  // Never references production hosts or Worker-only secrets
+  for (const forbidden of [
+    'https://hub.trymoga.app',
+    'https://app.trymoga.app',
+    'WORKOS_API_KEY',
+    'WORKOS_WEBHOOK_SECRET',
+    'HUB_ADMIN_TOKEN',
+    'WAFFO_TEST_PRIVATE_KEY',
+  ]) {
+    assert.ok(!raw.includes(forbidden), `deploy-uat.yml must not reference ${forbidden}`);
+  }
+});

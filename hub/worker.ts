@@ -602,109 +602,126 @@ function packagePath(rest: string): { name: string; version?: string; action?: s
 /** The client's IP as Cloudflare saw it (the rate limits' key; a download counts once per IP a day). */
 const ipOf = (req: Request) => req.headers.get('cf-connecting-ip') ?? 'local';
 
+/** On UAT Hub, mark HTTP responses noindex so search engines never index staging; production responses stay untouched. */
+function withUatHeaders(env: Env, res: Response): Response {
+  if (env.MOGA_ENV !== 'uat' || res.status === 101) return res;
+  if (res.headers.has('x-robots-tag')) return res;
+  const out = new Response(res.body, res);
+  out.headers.set('x-robots-tag', 'noindex, nofollow');
+  return out;
+}
+
 const hub = {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
-    const u = new URL(req.url);
-    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    if (u.pathname === '/' || u.pathname === '/v1') return json({ name: 'MOGA Hub', api: '/v1/packages' });
-    // live sync: a copy's WebSocket goes to its project's room, which checks who it is (room.ts)
-    const room = /^\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(u.pathname);
-    if (room) {
-      if (!env.ROOMS) return fail(503, 'live sync is not available on this Hub');
-      if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return fail(426, 'open a WebSocket to a room');
-      return env.ROOMS.get(env.ROOMS.idFromName(room[1]!)).fetch(req);
-    }
-    // a chunk or a blob is read by its hash, so opening or pulling a project reads one per file and saving one sends one
-    // per changed file: those count against READS, which allows a whole project at once, and everything else against RATE
-    const limiter = /^\/v1\/(chunks|blobs)\//.test(u.pathname) && req.method !== 'POST' ? env.READS : env.RATE;
-    if (limiter) {
-      if (!(await limiter.limit({ key: ipOf(req) })).success) {
-        const r = fail(429, 'too many requests; try again in a minute');
-        r.headers.set('retry-after', '60');
-        return r;
-      }
-    }
-    try {
-      const pr =
-        // acting as MOGA (x-moga-as: moga) is for the admin token and staff: anyone else is refused before any route
-        (await asMogaRefused(req, env)) ??
-        (await auditRoute(req, env, u)) ??
-        (await feedbackRoute(req, env, u)) ??
-        (await curvePresetRoute(req, env, u)) ??
-        (await coverRoute(req, env, u)) ??
-        (await orgRoute(req, env, u)) ??
-        (await reviewRoute(req, env, u)) ??
-        (await projectRoute(req, env, ctx, u)) ??
-        (await moveRoute(req, env, u)) ??
-        (await tagRoute(req, env, u)) ??
-        (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
-        // the agent routes answer from the public ones above, as a request from outside would
-        (await agentRoute(req, u, (p) => hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': ipOf(req) } }), env, ctx)));
-      if (pr) return pr;
-      if (req.method === 'GET') {
-        if (u.pathname === '/v1/packages') return await search(env, u);
-        if (u.pathname === '/v1/items') return await items(env, u);
-        const ip = itemPreviewPath(u.pathname);
-        if (ip) return await itemPreview(env, req, ip);
-        const mf = mediaFilePath(u.pathname);
-        if (mf) return await mediaFile(env, req, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
-        const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
-        if (b) return await blob(env, ctx, req, b[1]);
-        const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);
-        if (st) return await stage(env, st[1]);
-        const av = /^\/v1\/avatars\/([^/]+)$/.exec(u.pathname);
-        if (av) return await avatar(env, decodeURIComponent(av[1]));
-        if (u.pathname.startsWith('/v1/packages/')) {
-          const p = packagePath(u.pathname.slice('/v1/packages/'.length));
-          if (!p || p.action) return fail(404, 'not found');
-          return p.version ? await manifest(env, p.name, p.version) : await info(env, req, u, p.name);
-        }
-        if (u.pathname === '/v1/me' || u.pathname === '/v1/me/packages' || u.pathname === '/v1/me/favorites') {
-          const who = await whoIs(req, env);
-          if (!who) return fail(401, 'not signed in');
-          if (u.pathname === '/v1/me/favorites') return await favorites(env, u, who);
-          return u.pathname === '/v1/me' ? json(await me(env, u, who.id, who.staff), 200, 'no-store') : await myPackages(env, u, who);
-        }
-        return fail(404, 'not found');
-      }
-      if (req.method === 'POST') {
-        if (u.pathname === '/v1/auth/device') return await device(env);
-        if (u.pathname === '/v1/auth/token') return await token(env, req);
-        const who = await whoIs(req, env);
-        if (!who) return fail(401, 'sign in first (hub_sign_in)');
-        if (u.pathname === '/v1/auth/logout') return await logout(env, req);
-        if (u.pathname === '/v1/me') return await setMe(env, req, u, who);
-        if (u.pathname === '/v1/packages') return await publish(env, req, who);
-        const mip = mediaInfoPath(u.pathname);
-        if (mip) return await setItemInfo(env, req, who, mip);
-        const ipp = itemPreviewPath(u.pathname);
-        if (ipp) return await setItemPreview(env, req, who, ipp);
-        if (u.pathname.startsWith('/v1/packages/')) {
-          const p = packagePath(u.pathname.slice('/v1/packages/'.length));
-          if (p?.version && p.action === 'yank') return await yank(env, req, who, p.name, p.version);
-          if (p && !p.version && p.action === 'cover') return await setCover(env, req, u, who, p.name, false);
-          if (p && !p.version && p.action) return await setListed(env, who, p.name, p.action === 'relist');
-        }
-        return fail(404, 'not found');
-      }
-      const fav = favoritePath(u.pathname);
-      if (fav && (req.method === 'PUT' || req.method === 'DELETE')) {
-        const who = await whoIs(req, env);
-        if (!who) return fail(401, 'sign in first');
-        return await favorite(env, who, fav, req.method === 'PUT');
-      }
-      if (req.method === 'DELETE') {
-        const p = u.pathname.startsWith('/v1/packages/') ? packagePath(u.pathname.slice('/v1/packages/'.length)) : null;
-        if (!p || p.version || (p.action && p.action !== 'cover')) return fail(404, 'not found');
-        const who = await whoIs(req, env);
-        if (!who) return fail(401, 'sign in first');
-        return p.action === 'cover' ? await setCover(env, req, u, who, p.name, true) : await remove(env, who, p.name);
-      }
-      return fail(405, 'method not allowed');
-    } catch (e) {
-      console.error(e);
-      return fail(500, 'the hub failed; try again');
-    }
+    return withUatHeaders(env, await handle(req, env, ctx));
   },
 };
+
+async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
+  const u = new URL(req.url);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (u.pathname === '/' || u.pathname === '/v1') {
+    if (env.MOGA_ENV === 'uat')
+      return json({ name: 'MOGA Hub', api: '/v1/packages', env: 'uat', ...(env.MOGA_DEPLOY_SHA ? { sha: env.MOGA_DEPLOY_SHA } : {}) }, 200, 'no-store');
+    return json({ name: 'MOGA Hub', api: '/v1/packages' });
+  }
+  // live sync: a copy's WebSocket goes to its project's room, which checks who it is (room.ts)
+  const room = /^\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(u.pathname);
+  if (room) {
+    if (!env.ROOMS) return fail(503, 'live sync is not available on this Hub');
+    if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return fail(426, 'open a WebSocket to a room');
+    return env.ROOMS.get(env.ROOMS.idFromName(room[1]!)).fetch(req);
+  }
+  // a chunk or a blob is read by its hash, so opening or pulling a project reads one per file and saving one sends one
+  // per changed file: those count against READS, which allows a whole project at once, and everything else against RATE
+  const limiter = /^\/v1\/(chunks|blobs)\//.test(u.pathname) && req.method !== 'POST' ? env.READS : env.RATE;
+  if (limiter) {
+    if (!(await limiter.limit({ key: ipOf(req) })).success) {
+      const r = fail(429, 'too many requests; try again in a minute');
+      r.headers.set('retry-after', '60');
+      return r;
+    }
+  }
+  try {
+    const pr =
+      // acting as MOGA (x-moga-as: moga) is for the admin token and staff: anyone else is refused before any route
+      (await asMogaRefused(req, env)) ??
+      (await auditRoute(req, env, u)) ??
+      (await feedbackRoute(req, env, u)) ??
+      (await curvePresetRoute(req, env, u)) ??
+      (await coverRoute(req, env, u)) ??
+      (await orgRoute(req, env, u)) ??
+      (await reviewRoute(req, env, u)) ??
+      (await projectRoute(req, env, ctx, u)) ??
+      (await moveRoute(req, env, u)) ??
+      (await tagRoute(req, env, u)) ??
+      (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
+      // the agent routes answer from the public ones above, as a request from outside would
+      (await agentRoute(req, u, (p) => hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': ipOf(req) } }), env, ctx)));
+    if (pr) return pr;
+    if (req.method === 'GET') {
+      if (u.pathname === '/v1/packages') return await search(env, u);
+      if (u.pathname === '/v1/items') return await items(env, u);
+      const ip = itemPreviewPath(u.pathname);
+      if (ip) return await itemPreview(env, req, ip);
+      const mf = mediaFilePath(u.pathname);
+      if (mf) return await mediaFile(env, req, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
+      const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
+      if (b) return await blob(env, ctx, req, b[1]);
+      const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);
+      if (st) return await stage(env, st[1]);
+      const av = /^\/v1\/avatars\/([^/]+)$/.exec(u.pathname);
+      if (av) return await avatar(env, decodeURIComponent(av[1]));
+      if (u.pathname.startsWith('/v1/packages/')) {
+        const p = packagePath(u.pathname.slice('/v1/packages/'.length));
+        if (!p || p.action) return fail(404, 'not found');
+        return p.version ? await manifest(env, p.name, p.version) : await info(env, req, u, p.name);
+      }
+      if (u.pathname === '/v1/me' || u.pathname === '/v1/me/packages' || u.pathname === '/v1/me/favorites') {
+        const who = await whoIs(req, env);
+        if (!who) return fail(401, 'not signed in');
+        if (u.pathname === '/v1/me/favorites') return await favorites(env, u, who);
+        return u.pathname === '/v1/me' ? json(await me(env, u, who.id, who.staff), 200, 'no-store') : await myPackages(env, u, who);
+      }
+      return fail(404, 'not found');
+    }
+    if (req.method === 'POST') {
+      if (u.pathname === '/v1/auth/device') return await device(env);
+      if (u.pathname === '/v1/auth/token') return await token(env, req);
+      const who = await whoIs(req, env);
+      if (!who) return fail(401, 'sign in first (hub_sign_in)');
+      if (u.pathname === '/v1/auth/logout') return await logout(env, req);
+      if (u.pathname === '/v1/me') return await setMe(env, req, u, who);
+      if (u.pathname === '/v1/packages') return await publish(env, req, who);
+      const mip = mediaInfoPath(u.pathname);
+      if (mip) return await setItemInfo(env, req, who, mip);
+      const ipp = itemPreviewPath(u.pathname);
+      if (ipp) return await setItemPreview(env, req, who, ipp);
+      if (u.pathname.startsWith('/v1/packages/')) {
+        const p = packagePath(u.pathname.slice('/v1/packages/'.length));
+        if (p?.version && p.action === 'yank') return await yank(env, req, who, p.name, p.version);
+        if (p && !p.version && p.action === 'cover') return await setCover(env, req, u, who, p.name, false);
+        if (p && !p.version && p.action) return await setListed(env, who, p.name, p.action === 'relist');
+      }
+      return fail(404, 'not found');
+    }
+    const fav = favoritePath(u.pathname);
+    if (fav && (req.method === 'PUT' || req.method === 'DELETE')) {
+      const who = await whoIs(req, env);
+      if (!who) return fail(401, 'sign in first');
+      return await favorite(env, who, fav, req.method === 'PUT');
+    }
+    if (req.method === 'DELETE') {
+      const p = u.pathname.startsWith('/v1/packages/') ? packagePath(u.pathname.slice('/v1/packages/'.length)) : null;
+      if (!p || p.version || (p.action && p.action !== 'cover')) return fail(404, 'not found');
+      const who = await whoIs(req, env);
+      if (!who) return fail(401, 'sign in first');
+      return p.action === 'cover' ? await setCover(env, req, u, who, p.name, true) : await remove(env, who, p.name);
+    }
+    return fail(405, 'method not allowed');
+  } catch (e) {
+    console.error(e);
+    return fail(500, 'the hub failed; try again');
+  }
+}
 export default hub;

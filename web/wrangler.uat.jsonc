@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "moga-web-uat",
+  // the same Cloudflare account as moga-web and moga-hub
+  "account_id": "332e72d480d7cb3e60ee671d3ca0cad0",
+  "compatibility_date": "2026-10-01",
+  "main": "worker.ts",
+  // UAT Studio Web is served solely on its fixed custom domain (uat-app.trymoga.app); workers.dev and preview URLs are disabled
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "uat-app.trymoga.app", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": true,
+  },
+  "browser": { "binding": "BROWSER" },
+  // readSiteStyle is sent to the page as source: no name helpers in it
+  "keep_names": false,
+  "keep_vars": true,
+  "vars": {
+    "MOGA_ENV": "uat",
+    "MOGA_HUB_URL": "https://uat-hub.trymoga.app",
+  },
+}

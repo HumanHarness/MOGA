@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { build, defineConfig, type Connect, type Plugin } from 'vite';
 import { relay } from './worker.ts';
+import { resolveWebHubUrl } from './src/hub-config.ts';
 import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
@@ -347,6 +348,21 @@ function relayDev(): Plugin {
   };
 }
 
+/** Fails a UAT Vite build immediately if VITE_MOGA_HUB_URL is missing or points to production Hub. */
+function uatHubGuard(): Plugin {
+  return {
+    name: 'moga-uat-hub-guard',
+    buildStart() {
+      if (process.env.VITE_MOGA_ENV || process.env.VITE_MOGA_HUB_URL) {
+        resolveWebHubUrl({
+          configuredHubUrl: process.env.VITE_MOGA_HUB_URL,
+          appEnv: process.env.VITE_MOGA_ENV,
+        });
+      }
+    },
+  };
+}
+
 export default defineConfig({
   root: web,
   tsconfig: TSCONFIG,
@@ -366,6 +382,7 @@ export default defineConfig({
     ],
   },
   plugins: [
+    uatHubGuard(),
     stagePage(),
     prebuiltComponents(),
     relayDev(),

@@ -509,3 +509,104 @@ test('a model that calls look in the tab is shown the picture, as MCP shows it o
   );
   await context.close();
 });
+
+test('a UAT web build routes sign-in and Hub operations to the UAT Hub and never falls back to production', { timeout: 120_000 }, async () => {
+  if (real) return;
+  const http = await import('node:http');
+  const seen: { method: string; url: string }[] = [];
+  const uatHub = http.createServer((req, res) => {
+    seen.push({ method: req.method ?? 'GET', url: req.url ?? '/' });
+    res.setHeader('access-control-allow-origin', '*');
+    res.setHeader('access-control-allow-headers', 'authorization, content-type, x-moga-as, x-moga-project, x-moga-space');
+    res.setHeader('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    if (req.url === '/v1/auth/device' && req.method === 'POST') {
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          device_code: 'dev_uat_1',
+          user_code: 'UAT-1234',
+          verification_uri: 'https://staging.authkit.test/device',
+          verification_uri_complete: 'https://staging.authkit.test/device?user_code=UAT-1234',
+          interval: 5,
+          expires_in: 300,
+        }),
+      );
+    }
+    if (req.url?.startsWith('/v1/packages') && req.method === 'GET') {
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ packages: [] }));
+    }
+    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'not found' }));
+  });
+  await new Promise<void>((ok) => uatHub.listen(0, '127.0.0.1', ok));
+  const addr = uatHub.address() as { port: number };
+  const uatHubUrl = `http://127.0.0.1:${addr.port}`;
+
+  const uatDist = path.join(tmp, 'dist-uat');
+  const prevEnv = process.env.VITE_MOGA_ENV;
+  const prevHub = process.env.VITE_MOGA_HUB_URL;
+  let uatServer: Awaited<ReturnType<typeof preview>> | null = null;
+  try {
+    // Guard: UAT build without VITE_MOGA_HUB_URL or targeting production Hub must fail before emitting a bundle
+    process.env.VITE_MOGA_ENV = 'uat';
+    delete process.env.VITE_MOGA_HUB_URL;
+    await assert.rejects(
+      build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'silent', build: { outDir: path.join(tmp, 'dist-bad-missing') } }),
+      /refusing to fall back to production Hub/,
+    );
+    process.env.VITE_MOGA_HUB_URL = 'https://hub.trymoga.app';
+    await assert.rejects(
+      build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'silent', build: { outDir: path.join(tmp, 'dist-bad-prod') } }),
+      /may not target production Hub/,
+    );
+
+    // Valid UAT build
+    process.env.VITE_MOGA_HUB_URL = uatHubUrl;
+    await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: uatDist } });
+    uatServer = await preview({
+      configFile: path.join(repo, 'web/vite.config.ts'),
+      logLevel: 'error',
+      build: { outDir: uatDist },
+      preview: { port: 0, host: '127.0.0.1' },
+    });
+    const uatBase = uatServer.resolvedUrls!.local[0]!;
+    const context = await browser.newContext();
+    const prodHits: string[] = [];
+    await context.route(/hub\.trymoga\.app/, (route) => {
+      prodHits.push(route.request().url());
+      return route.abort();
+    });
+    const page = await context.newPage();
+    await page.goto(uatBase);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    const out = (await page.evaluate(async () => {
+      const op = async (name: string, input: unknown) =>
+        (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+      return {
+        hub: (globalThis as { mogaHubUrl?: string }).mogaHubUrl,
+        signIn: await op('hub_sign_in', {}),
+        search: await op('hub_search', {}),
+      };
+    })) as { hub?: string; signIn: { ok: boolean; result?: { user_code: string }; error?: string }; search: { ok: boolean; error?: string } };
+    assert.equal(out.hub, uatHubUrl);
+    assert.ok(out.signIn.ok, out.signIn.error);
+    assert.equal(out.signIn.result?.user_code, 'UAT-1234');
+    assert.ok(out.search.ok, out.search.error);
+    assert.deepEqual(prodHits, [], 'UAT Studio Web must never request production Hub');
+    assert.ok(
+      seen.some((r) => r.method === 'POST' && r.url === '/v1/auth/device'),
+      `expected sign-in on UAT Hub, got ${JSON.stringify(seen)}`,
+    );
+    assert.ok(
+      seen.some((r) => r.method === 'GET' && r.url.startsWith('/v1/packages')),
+      `expected Hub search on UAT Hub, got ${JSON.stringify(seen)}`,
+    );
+    await context.close();
+  } finally {
+    if (prevEnv === undefined) delete process.env.VITE_MOGA_ENV;
+    else process.env.VITE_MOGA_ENV = prevEnv;
+    if (prevHub === undefined) delete process.env.VITE_MOGA_HUB_URL;
+    else process.env.VITE_MOGA_HUB_URL = prevHub;
+    await uatServer?.close();
+    await new Promise<void>((ok) => uatHub.close(() => ok()));
+  }
+});

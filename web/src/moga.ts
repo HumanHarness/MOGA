@@ -16,6 +16,8 @@ import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
 import { written } from './node/fs.ts';
 import { host, resumeLiveSync, setLiveSync, writes } from '../../ops/live-sync.ts';
+import { setHubUrl } from '../../ops/hub-session.ts';
+import { configureWebHub } from './hub-config.ts';
 
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
@@ -36,6 +38,15 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}):
   }
   // projects, provider settings and the library index live in the tab's MOGA home, kept with the project
   process.env.MOGA_HOME = HOME;
+  // route every Hub operation, sign-in, org call, cloud save and live sync socket to the build's Hub (and refuse prod
+  // fallback on UAT). Set via setHubUrl() directly because Vite folds process.env references in browser bundles.
+  setHubUrl(
+    configureWebHub({
+      configuredHubUrl: import.meta.env.VITE_MOGA_HUB_URL,
+      appEnv: import.meta.env.VITE_MOGA_ENV,
+      hostname: typeof location === 'object' ? location.hostname : undefined,
+    }),
+  );
   runFlightInWorker();
   step('project');
   const r = await boot();

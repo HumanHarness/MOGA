@@ -75,8 +75,9 @@ export async function openPackFile(): Promise<boolean> {
   }
 }
 
-/** Where a link may open a project from (openLinked): trymoga.app and its subdomains, where the site's samples are, or
- * this page's own origin. A project carries code layers, so a link from anywhere else is not followed. */
+/** Where a link may open a project from (openLinked): trymoga.app and its subdomains, this page's configured Hub
+ * origin (for UAT/staging builds), or this page's own origin. A project carries code layers, so a link from anywhere
+ * else is not followed. */
 export function linkedPack(href: string): string | null {
   const open = new URL(href).searchParams.get('open');
   if (!open) return null;
@@ -86,7 +87,17 @@ export function linkedPack(href: string): string | null {
   } catch {
     return null;
   }
-  const ours = u.origin === new URL(href).origin || (u.protocol === 'https:' && /(^|\.)trymoga\.app$/.test(u.hostname));
+  const host = (globalThis as { top?: { mogaHubUrl?: string }; mogaHubUrl?: string }).top ?? (globalThis as { mogaHubUrl?: string });
+  let hubOrigin = '';
+  if (host.mogaHubUrl) {
+    try {
+      hubOrigin = new URL(host.mogaHubUrl).origin;
+    } catch {
+      /* ignore invalid hub URL */
+    }
+  }
+  const ours =
+    u.origin === new URL(href).origin || (!!hubOrigin && u.origin === hubOrigin) || (u.protocol === 'https:' && /(^|\.)trymoga\.app$/.test(u.hostname));
   return ours ? u.href : null;
 }
 
