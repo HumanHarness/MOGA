@@ -191,6 +191,16 @@ history.restore:
   de: 'Diese Version wiederherstellen'
   fr: 'Restaurer cette version'
   pt: 'Restaurar esta versão'
+history.restore_short:
+  en: 'Restore'
+  zh: '恢复'
+  zh-Hant: '恢復'
+  ja: '復元'
+  ko: '복원'
+  es: 'Restaurar'
+  de: 'Wiederherstellen'
+  fr: 'Restaurer'
+  pt: 'Restaurar'
 history.row:
   en: '%{title}, %{who}, %{when}'
   zh: '%{title}，%{who}，%{when}'
@@ -341,6 +351,16 @@ history.revert:
   de: 'Diese Änderung zurücknehmen'
   fr: 'Annuler cette modification'
   pt: 'Desfazer esta alteração'
+history.revert_short:
+  en: 'Undo'
+  zh: '撤回'
+  zh-Hant: '撤回'
+  ja: '取り消す'
+  ko: '취소'
+  es: 'Deshacer'
+  de: 'Zurücknehmen'
+  fr: 'Annuler'
+  pt: 'Desfazer'
 history.diff_now:
   en: 'Compare with now'
   zh: '和现在对比'
@@ -362,7 +382,7 @@ history.diff_title:
   fr: '%{title} → maintenant'
   pt: '%{title} → agora'
 history.diff_close:
-  en: 'End the compare'
+  en: 'Exit compare'
   zh: '退出对比'
   zh-Hant: '退出對比'
   ja: '比較を終える'
