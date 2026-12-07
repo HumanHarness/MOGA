@@ -1,3 +1,4 @@
 # The web Studio check (a real browser): `pnpm test:web`, on GitHub CI. One file per line, kept sorted.
 test/web-boot.test.ts
 test/web-tabs.test.ts
+test/web-stage-isolation.test.ts

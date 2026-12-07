@@ -20,6 +20,7 @@ import { setHubUrl } from '../../ops/hub-session.ts';
 import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
 import { registerServiceWorker } from './sw-register.ts';
+import { setStageBase } from './stage-doc.ts';
 
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
@@ -62,6 +63,9 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}, 
   if (room) setLiveSync(PROJECT, true, room).catch((err) => console.warn('[moga] live sync', err));
   return r;
 }
+
+// a stage asks the tab for a project's files where serve.ts serves it: the start project at the root, others at /p/<id>
+setStageBase((dir) => (path.resolve(dir) === path.resolve(PROJECT) ? '' : `/p/${idOf(dir)}`));
 
 const contexts = new Map<string, Context>();
 /** A project's operation context, made the first time it is asked for: the one the tab starts with, or another
