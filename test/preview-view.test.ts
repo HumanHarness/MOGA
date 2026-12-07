@@ -61,7 +61,34 @@ test('a zoom about the pointer keeps the film point under it, as the frame grows
   const after = under(v, at);
   assert.ok(Math.abs(before[0]! - after[0]!) < 1e-9 && Math.abs(before[1]! - after[1]!) < 1e-9, `${before} vs ${after}`);
   // and back out to 1× the frame is whole again
-  assert.deepEqual(zoomAt(body, film, v, 1, at), WHOLE);
+  assert.deepEqual(frame(body, film, zoomAt(body, film, v, 1, at)), frame(body, film, WHOLE));
+});
+
+test('while the frame is still shorter than the body, a zoom about a low point keeps it there too', () => {
+  // the frame is 562 of the body's 700 points tall at 1×, so up to about 1.25× it is shorter than the body
+  for (const at of [
+    { x: 300, y: 500 },
+    { x: 500, y: 60 },
+  ]) {
+    let v = WHOLE;
+    for (const z of [1.1, 1.2, 1.5, 3, 8]) {
+      const before = under(v, at);
+      v = zoomAt(body, film, v, z, at);
+      const after = under(v, at);
+      assert.ok(Math.abs(before[0]! - after[0]!) < 1e-9 && Math.abs(before[1]! - after[1]!) < 1e-9, `${z}×: ${before} vs ${after}`);
+      const f = frame(body, film, v);
+      // the frame never comes down past the body's top, and shows at least as much of its height as at 1×
+      assert.ok(f.mask.top === 0 && f.image.y <= 0 && f.mask.height >= 562, JSON.stringify(f.mask));
+    }
+  }
+});
+
+test('a pan never shows space above the frame, nor less of the frame than at 1×', () => {
+  const v = zoomAt(body, film, WHOLE, 2, { x: 500, y: 300 });
+  const up = frame(body, film, panBy(body, film, v, 0, 99999));
+  assert.equal(up.image.y, 0);
+  const down = frame(body, film, panBy(body, film, v, 0, -99999));
+  assert.equal(down.image.y + down.image.height, 562.5);
 });
 
 test('the picture always covers what shows: a pan past its edge stops there', () => {
