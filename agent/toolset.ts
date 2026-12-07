@@ -130,7 +130,7 @@ export const AREAS: [string, string[]][] = [
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
-  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert']],
+  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert', 'link']],
   [
     'Files, references, library',
     [

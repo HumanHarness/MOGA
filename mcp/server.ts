@@ -26,7 +26,7 @@ import type { Doc } from '../core/types.ts';
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
 /** An outside agent's own tools: CORE, and what making a film from nothing takes, so a first film needs no load_tools. */
-export const MCP_CORE = [...CORE, 'note', 'lookup', 'new_composition', 'put_composition', 'add_code', 'lint', 'render', 'jobs'];
+export const MCP_CORE = [...CORE, 'note', 'lookup', 'new_composition', 'put_composition', 'add_code', 'lint', 'render', 'jobs', 'link'];
 
 /** These pick the project the tools after them work on. */
 const SWITCHES = new Set(['open_project', 'new_project']);
@@ -327,6 +327,7 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
 - Batch: look at everything you want to check at once, then fix everything it showed before you look again. edit_elements takes every element you change, patch_composition every change, and run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to a code element's file that do not depend on each other go out together in one step (parallel calls), then one add_code.
 - Check cheaply: lint once after building (overlap, overflow, small text, contrast); look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
+- When the person should check something (a change you made, a composition), give them link { composition, diff: <the commit an edit answered> }: it opens that change before and after in MOGA, in the app on this computer (desktop) or in the browser (web, for a cloud project).
 - Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong (overlaps, cut-off or unreadable words, a missing beat of the brief), not what could be a little nicer.
 - Render the final video once, and change nothing after it. A render that outlasts the call answers with its job: wait with jobs { job, wait: true } (each call waits up to 45 s), never render it again. Its answer says what the file holds (playable, codec, fps, length, sound); look { media: "out/<file>.mp4", t: [...] } shows frames of it, so it needs no ffprobe or ffmpeg.`;
 /** The guides an outside agent can read, by name. */
