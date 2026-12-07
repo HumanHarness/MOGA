@@ -14,9 +14,9 @@
 // diamond where it has 12 points of room, a dot down to 3, and none under that, where the curve alone shows them. What
 // is worked out from the keyframes and the window is kept until they change; the playhead and the box being drawn are
 // on a canvas of their own over the plot, so a playhead that moves draws only that canvas again.
-import { Canvas, computed, signal, token, View, type GestureResponderEvent } from 'nsh';
+import { Canvas, computed, signal, token, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { playhead, playing } from '../store';
+import { playing } from '../store';
 import { IconButton } from '../ui/button';
 import { Segmented } from '../ui/tabs';
 import { PARAM_LOOK } from '../ui/param-look';
@@ -25,8 +25,26 @@ import { inContent } from '../ui/zoom';
 import { seek } from './feedback';
 import { layerFocus } from './layer-focus';
 import { tokenList } from './choices';
-import { trackBox, viewRange } from './preview-time';
-import { curvesOpen, easeStop, easeStops, filtered, frameOf, lookOf, momentOf, params, rowPlanned, setParamsView } from './params';
+import { setTimeView, timeFull, trackBox, viewRange } from './preview-time';
+import { isWhole } from './time-view';
+import { handDrag, PLOT_PAD, plotPinch, plotWheel, type Frame as ZoomFrame, type Range } from './curve-zoom';
+import { hand, HeightGrip, overCurve, Overlay, ZoomTools } from './curve-tools';
+import { bind } from '../scope';
+import {
+  curveHeight,
+  curvesOpen,
+  draft as paramDraft,
+  easeStop,
+  easeStops,
+  filtered,
+  frameOf,
+  lookOf,
+  momentOf,
+  params,
+  rowPlanned,
+  setParamsView,
+  stopHere,
+} from './params';
 import { lookAt, type RowLook } from './param-looks';
 import {
   activeStops,
@@ -54,10 +72,9 @@ import {
 } from './curve-maths';
 import { CurvePresets } from './curve-presets-pop';
 
-/** The plot's height (points), and the room above and under the curve inside it. */
-const PLOT_H = 232;
-const TOP = 18;
-const BOTTOM = PLOT_H - 18;
+/** The room above and under the curve inside the plot, whose height is the person's (params.tsx curveHeight). */
+const TOP = PLOT_PAD;
+const BOTTOM = () => curveHeight() - PLOT_PAD;
 /** How near (points) a press must come to a handle or a keyframe's point to take it. */
 const HANDLE_HIT = 12;
 const POINT_HIT = 11;
@@ -105,7 +122,10 @@ const open = () => curvesOpen() && !!curveParam();
 /** A drag on the plot: a handle of one keyframe's curve, or a box drawn from empty space. */
 /** A handle held by its dot or its line: `off`, where the handle is from the pointer, kept as it moves (a line taken far
  * from the dot moves the handle by as much as the pointer, never jumps it under the pointer). */
-type Drag = { kind: 'handle'; i: number; which: Handle; bez: Bez; off: [number, number] } | { kind: 'box' };
+type Drag =
+  | { kind: 'handle'; i: number; which: Handle; bez: Bez; off: [number, number] }
+  | { kind: 'box' }
+  | { kind: 'hand'; view: { from: number; to: number }; r: Range };
 
 /** A keyframe's point on the plot: where it is drawn and how (a diamond, a dot, or nothing where it is too dense). */
 type Point = { i: number; x: number; y: number; look: RowLook };
@@ -127,12 +147,20 @@ function CurvePanel() {
   /** 二次 or 三次 as last pressed, for the keyframes it was pressed on (none: what their curves are). */
   const quadPick = signal<{ key: string; quad: boolean } | null>(null);
   const cursor = signal<Cursor>(PRECISE);
+  /** The values the plot was zoomed or moved to (curve-zoom.ts), for the value and view it was set on; none: its own. */
+  const valueZoom = signal<{ key: string; r: Range } | null>(null);
+  const panning = signal(false);
 
   const cur = () => curveParam();
   const stops = computed<CurveStop[]>(() => {
     const c = cur();
     const d = draft();
-    const all = c?.x.stops ?? [];
+    let all = c?.x.stops ?? [];
+    // a value being tuned and not yet written (a keyframe's open value, or the value's row at its keyframe): its
+    // keyframe at the playhead takes it at once, so the curve moves with the stage
+    const tuned = c ? paramDraft()[c.x.name] : undefined;
+    const here = c && tuned !== undefined ? stopHere(c.p, c.x) : undefined;
+    if (here) all = all.map((s) => (s === here ? { ...s, v: tuned } : s));
     return d ? all.map((s) => (d.ts.some((t) => Math.abs(t - s.t) < 1e-6) ? { ...s, ease: d.ease } : s)) : all;
   });
   const tokens = computed(() => tokenMap(tokenList(layerFocus()?.composition ?? '')));
@@ -186,11 +214,13 @@ function CurvePanel() {
   const range = computed<[number, number]>(() => {
     const w = win();
     if (!w) return [0, 1];
+    const z = valueZoom();
+    if (z && z.key === `${cur()?.key}:${shownView()}`) return frozen() ?? z.r;
     return frozen() ?? yRange(stops(), shownView(), tokens(), [w.from, w.to], reads(), line() ?? undefined);
   });
   const pl = computed<PlotFrame | null>(() => {
     const w = win();
-    return w ? plot({ left: w.left, width: w.width, from: w.from, to: w.to, top: TOP, bottom: BOTTOM, range: range() }) : null;
+    return w ? plot({ left: w.left, width: w.width, from: w.from, to: w.to, top: TOP, bottom: BOTTOM(), range: range() }) : null;
   });
   /** The keyframes the window shows (and one past each side), each with its point and how it is drawn. */
   const points = computed<Point[]>(() => {
@@ -283,6 +313,11 @@ function CurvePanel() {
     if (!g) return;
     const p = inContent(e);
     [x0, y0, lx, ly] = [p.pageX, p.pageY, e.locationX, e.locationY];
+    // the hand held (Space over the area, or its button): the drag moves the plot, from where it is now
+    if (hand()) {
+      drag = { kind: 'hand', view: viewRange(), r: g.range };
+      return panning.set(true);
+    }
     playing.set(false);
     const hold = (h: HandleAt) => {
       drag = {
@@ -316,6 +351,7 @@ function CurvePanel() {
     const p = inContent(e);
     const x = lx + p.pageX - x0,
       y = ly + p.pageY - y0;
+    if (drag.kind === 'hand') return zoomTo(handDrag(x - lx, y - ly, zoomFrame(), drag.view, timeFull(), drag.r));
     if (drag.kind === 'box') {
       const b = { ...box()!, x1: x, y1: y };
       box.set(b);
@@ -335,6 +371,8 @@ function CurvePanel() {
     const was = drag;
     drag = null;
     cursor.set(PRECISE);
+    panning.set(false);
+    if (was?.kind === 'hand') return;
     if (was?.kind === 'box') {
       const b = box();
       box.set(null);
@@ -363,6 +401,21 @@ function CurvePanel() {
     );
   };
 
+  // ---- zoom and move (curve-zoom.ts): time is the play bar's window, so the plot stays lined up with the track
+  const zoomFrame = (): ZoomFrame => ({ left: win()?.left ?? 0, width: win()?.width ?? 1, top: TOP, bottom: BOTTOM() });
+  const zoomTo = (z: { time?: { from: number; to: number }; range?: Range } | null) => {
+    if (!z) return;
+    if (z.time) setTimeView(z.time);
+    if (z.range) valueZoom.set({ key: `${cur()?.key}:${shownView()}`, r: z.range });
+  };
+  const wheel = bind((e: WheelEvent) => zoomTo(plotWheel(e, e.position, zoomFrame(), viewRange(), timeFull(), range())));
+  const pinch = bind((e: PinchEvent) => e.phase !== 'end' && zoomTo(plotPinch(e.delta, e.position, zoomFrame(), viewRange(), timeFull(), range())));
+  const zoomed = () => !!valueZoom() || !isWhole(viewRange(), timeFull());
+  const fit = () => {
+    valueZoom.set(null);
+    setTimeView(timeFull());
+  };
+
   /** 二次: each picked speed curve made quadratic (one change per distinct result); 三次: its two handles again. */
   const setQuad = (q: boolean) => {
     const c = cur();
@@ -387,6 +440,8 @@ function CurvePanel() {
 
   return (
     <View class="rounded-(--radius-lg) bg-surface-container-low" testID="curve-panel">
+      {/* at its top edge, where there is room to grow: dragged up the plot is taller, down shorter */}
+      <HeightGrip />
       {/* one row of fixed height: nothing in it grows, wraps or comes and goes */}
       <View class="h-11 flex-row items-center gap-(--space-2) px-(--space-3)">
         <Segmented
@@ -410,10 +465,11 @@ function CurvePanel() {
             testID="curve-degree"
           />
         </View>
+        <ZoomTools zoomed={zoomed} onFit={fit} />
         <CurvePresets name={() => cur()?.x.name ?? null} stops={stops} active={active} tokens={tokens} />
       </View>
       <View
-        style={{ height: PLOT_H, cursor: cursor() }}
+        style={{ height: curveHeight(), cursor: hand() ? dragCursor(panning()) : cursor() }}
         onLayout={(e) => width.set(e.bounds.size.width)}
         onStartShouldSetResponder={() => true}
         onResponderGrant={grant}
@@ -421,6 +477,10 @@ function CurvePanel() {
         onResponderRelease={release}
         onResponderTerminate={release}
         onMouseMove={(e) => hover(e.position.x, e.position.y)}
+        onMouseEnter={() => overCurve.set(true)}
+        onMouseLeave={() => overCurve.set(false)}
+        onWheel={wheel}
+        onPinch={pinch}
         accessibilityLabel={tr('curve.area')}
         accessibilityValue={{ text: tr('preview.keys_count', { n: stops().length }) }}
         testID="curve-plot"
@@ -522,7 +582,7 @@ function Plot(props: {
           cx.globalAlpha = Math.abs(t - Math.round(t)) < 1e-6 ? 0.16 : 0.07;
           cx.beginPath();
           cx.moveTo(at(t), TOP - 8);
-          cx.lineTo(at(t), BOTTOM + 6);
+          cx.lineTo(at(t), BOTTOM() + 6);
           cx.stroke();
         }
         // the value's scale, its labels in the room left of the track (inside it when there is none)
@@ -598,7 +658,7 @@ function Plot(props: {
         const shownActive = [...active].filter((i) => s[i]!.t >= w.from && s[i - 1]!.t <= w.to);
         if (v === 'value') {
           const y = (t: number) => pl.y(sm.numberAt(t));
-          for (const i of shownActive) fill(sample(s[i - 1]!.t, s[i]!.t, y), BOTTOM, 0.1);
+          for (const i of shownActive) fill(sample(s[i - 1]!.t, s[i]!.t, y), BOTTOM(), 0.1);
           // held before the first keyframe
           if (at(s[0]!.t) > xa)
             line(
@@ -726,60 +786,6 @@ function Plot(props: {
           cx.stroke();
         }
         props.width();
-      }}
-    />
-  );
-}
-
-/** What moves over the plot: the playhead (in value view with where the value is there, one binary search) and the box
- * being drawn. A canvas of its own, so the plot under it is not drawn again as they move. */
-function Overlay(props: {
-  start: () => number;
-  view: () => CurveView;
-  sampler: () => ReturnType<typeof samplerOf>;
-  pl: () => PlotFrame | null;
-  win: () => Win | null;
-  box: () => { x0: number; y0: number; x1: number; y1: number } | null;
-}) {
-  return (
-    <Canvas
-      class="absolute inset-0"
-      style={{ pointerEvents: 'none' }}
-      testID="curve-playhead"
-      draw={(cx, size) => {
-        cx.clearRect(0, 0, size.width, size.height);
-        const pl = props.pl();
-        const w = props.win();
-        if (pl && w) {
-          const t = playhead() - props.start();
-          const xp = pl.x(t);
-          if (xp >= pl.x(w.from) - 1 && xp <= pl.x(w.to) + 1) {
-            cx.strokeStyle = token('primary') as string;
-            cx.lineWidth = 2;
-            cx.beginPath();
-            cx.moveTo(xp, 0);
-            cx.lineTo(xp, PLOT_H);
-            cx.stroke();
-            if (props.view() === 'value') {
-              cx.fillStyle = token('primary') as string;
-              cx.beginPath();
-              cx.arc(xp, pl.y(props.sampler().numberAt(t)), 4, 0, Math.PI * 2);
-              cx.fill();
-            }
-          }
-        }
-        const b = props.box();
-        if (b) {
-          cx.fillStyle = token('primary') as string;
-          cx.globalAlpha = 0.1;
-          cx.fillRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
-          cx.globalAlpha = 1;
-          cx.strokeStyle = token('primary') as string;
-          cx.lineWidth = 1.2;
-          cx.setLineDash([4, 3]);
-          cx.strokeRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
-          cx.setLineDash([]);
-        }
       }}
     />
   );

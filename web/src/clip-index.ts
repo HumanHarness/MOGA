@@ -5,6 +5,7 @@
 import { Buffer } from 'buffer';
 import { ALL_FORMATS, BufferSource, EncodedPacketSink, Input } from 'mediabunny';
 import fs from './node/fs.ts';
+import { readRange } from './node/handles.ts';
 import type { FootageIndex } from '../../ops/references.ts';
 
 const kept = new Map<string, FootageIndex | null>();
@@ -13,7 +14,7 @@ export async function clipIndex(f: string, fps: number): Promise<FootageIndex | 
   const st = fs.statSync(f);
   const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
   if (kept.has(key)) return kept.get(key)!;
-  const bytes = Buffer.from(fs.readFileSync(f) as Uint8Array);
+  const bytes = Buffer.from(await readRange(fs, f, 0, st.size - 1));
   const input = new Input({ source: new BufferSource(bytes), formats: ALL_FORMATS });
   const v = await input.getPrimaryVideoTrack();
   const cfg = v && (await v.getDecoderConfig());

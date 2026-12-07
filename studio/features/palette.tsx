@@ -13,8 +13,9 @@ import { Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
+import { kindInk } from './package-kinds';
 import { dialogBox } from '../ui/dialog';
-import { LOOK, kindLabel, labelOf } from '../ui/labels';
+import { LOOK, kindLabel } from '../ui/labels';
 import { op, projectId, type Ref } from '../api';
 import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
@@ -424,8 +425,24 @@ function Keys(props: { keys: string[]; label: string }) {
   );
 }
 
-/** A chip's icon colour: its kind's colour label where it has one (ui/labels.ts), as the library's rows draw it. */
+/** The Marketplace's kind each chip is drawn as (package-kinds.ts), so a kind has one colour in both: 合成 and 元素 a
+ * project's green, 素材 a bundle's blue, Tokens amber, 技能 purple, 规则 pink; 素材's own kinds as its media chips. */
+const MARKET_KIND: Record<string, string> = {
+  composition: 'composition',
+  element: 'composition',
+  asset: 'bundle',
+  token: 'token',
+  skill: 'skill',
+  rule: 'rule',
+  motion: 'component',
+  video: 'video',
+  image: 'image',
+  audio: 'music',
+};
+/** A chip's icon colour: its Marketplace kind's (as the 素材市场 panel's chips draw it), else its kind's colour label. */
 const chipInk = (k: string) => {
+  const m = MARKET_KIND[k] ? kindInk(MARKET_KIND[k]) : undefined;
+  if (m) return m;
   const l = kindLabel(k);
   return l ? LOOK[l].ink : undefined;
 };
@@ -570,7 +587,7 @@ export function Palette() {
           <Chip
             label={k === 'element' ? tr('palette.element') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
             icon={k === 'element' ? REF_ICON.layer : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
-            ink={k === 'element' ? LOOK[labelOf(undefined)].ink : k === 'feedback' ? undefined : chipInk(k)}
+            ink={k === 'feedback' ? undefined : chipInk(k)}
             count={k !== 'element' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
             selected={kinds().includes(k)}
             onPress={() => toggleKind(k)}

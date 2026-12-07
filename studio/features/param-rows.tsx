@@ -11,7 +11,6 @@ import { t as tr } from 'nsh/i18n';
 import { stamp } from '../store';
 import { POINTER } from '../ui/cursors';
 import { Hint, IconButton } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { ColorValue, type ColorPreset } from '../ui/color';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -23,25 +22,8 @@ import { colorOf, tokenList, tokenTitle } from './choices';
 import { seek } from './feedback';
 import { holdParam, setHeldParam } from './held-param';
 import { layerFocus } from './layer-focus';
-import {
-  draft,
-  easeStop,
-  filtered,
-  frameOf,
-  keyFilter,
-  keyHere,
-  keyName,
-  keyed,
-  lookOf,
-  momentOf,
-  params,
-  setParam,
-  shown,
-  stopHere,
-  type Param,
-  type Params,
-  type Stop,
-} from './params';
+import { KeyChips } from './param-chips';
+import { draft, easeStop, filtered, frameOf, lookOf, momentOf, params, setParam, shown, stopHere, type Param, type Params, type Stop } from './params';
 import { iconsOnly, paramsOpen, setTabs } from './tab-layout';
 
 /** The design system's colours a colour value offers, by role, each set as its token so it follows the theme. */
@@ -273,7 +255,11 @@ function ParamRow(props: { p: Params; x: Param; composition: string }) {
   const n = () => x().stops?.length ?? 0;
   const look = () => PARAM_LOOK[lookOf(props.p, x().name)];
   return (
-    <View class="gap-(--space-1) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent" testID={`param-row-${x().name}`}>
+    // the value picked (its chip) is lit in its colour where it stands in the list, so it is found at a glance
+    <View
+      class={`gap-(--space-1) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${filtered() === x().name ? look().fill : 'hover:bg-accent'}`}
+      testID={`param-row-${x().name}`}
+    >
       <View class="h-8 flex-row items-center gap-(--space-2)">
         <View class={`h-2 w-2 rounded-(--radius-full) ${look().solid}`} />
         <View class="min-w-0 flex-1 flex-row items-center gap-(--space-1)" tooltip={x().description ? <Hint>{x().description!}</Hint> : undefined}>
@@ -318,35 +304,6 @@ function ParamRow(props: { p: Params; x: Param; composition: string }) {
   );
 }
 
-/** A chip for all the values' keyframes, and one per value with keyframes, in its colour with how many it has: the
- * play bar shows the picked one's alone. */
-function Filters(props: { p: Params }) {
-  return (
-    <View class="flex-row flex-wrap gap-(--space-1) px-(--space-2)" testID="param-filters">
-      <Chip
-        label={tr('preview.params_all')}
-        count={String(props.p.keys.length)}
-        selected={!filtered()}
-        size="sm"
-        onPress={() => keyFilter.set(null)}
-        testID="param-filter-all"
-      />
-      {keyed(props.p).map((x) => (
-        <Chip
-          label={x.label}
-          count={String(x.stops!.length)}
-          icon="diamond-filled"
-          ink={ink(props.p, x.name)}
-          look={filtered() === x.name ? PARAM_LOOK[lookOf(props.p, x.name)] : undefined}
-          size="sm"
-          onPress={() => keyFilter.set(filtered() === x.name ? null : x.name)}
-          testID={`param-filter-${x.name}`}
-        />
-      ))}
-    </View>
-  );
-}
-
 /** The column's part for an element's own tab: its values, folded to its heading on a press. */
 export function ParamList() {
   const any = computed(() => {
@@ -366,15 +323,23 @@ export function ParamList() {
           <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
             {tr('preview.params', { n: params()!.params.length })}
           </Text>
-          <If when={params()!.keys.length > 0}>
-            <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-              {keyHere() >= 0 ? tr('preview.params_at_key', { name: keyName(keyHere()) }) : tr('preview.params_keys', { n: params()!.keys.length })}
-            </Text>
-          </If>
         </Press>
         <If when={paramsOpen()}>
           <Rows />
         </If>
+      </View>
+    </If>
+  );
+}
+
+/** The picked value's control, pinned under its chip in its colour: tuned there without finding its row in the list
+ * (which stays where it is, lit). */
+function Pinned(props: { p: Params; name: string; composition: string }) {
+  const x = () => props.p.params.find((v) => v.name === props.name);
+  return (
+    <If when={x()}>
+      <View class={`rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${PARAM_LOOK[lookOf(props.p, props.name)].fill}`} testID={`param-pin-${props.name}`}>
+        <Control p={props.p} x={x()!} composition={props.composition} id={`param-pin-${props.name}`} />
       </View>
     </If>
   );
@@ -388,7 +353,7 @@ function Rows() {
   return (
     <View class="min-h-0 flex-1 gap-(--space-2)">
       <If when={p().keys.length > 0}>
-        <Filters p={p()} />
+        <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
       </If>
       <Scroll class="flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
         {p().params.map((x) => (

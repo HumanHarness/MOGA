@@ -130,16 +130,18 @@ function adjustable(s: () => Scrub, label: string, text?: string) {
 /** The played position (px) of a bar whose value advances by itself, one unit a second (a film playing), as one
  * animated value: the native animation moves it on every frame, with no render. The values coming in (a few a second)
  * only set it again when it drifted from them by more than two frames, when it starts and when the bar changes width. */
-function glider(value: () => number, on: () => boolean, max: () => number, width: () => number, x: (v: number) => number) {
+function glider(value: () => number, on: () => boolean, max: () => number, width: () => number, x: (v: number) => number, min: () => number) {
   const glide = createAnimatedValue(0);
   let run: { stop(): void } | null = null;
   let from = 0,
     since = 0,
-    w = 0;
+    w = 0,
+    range = '';
   const go = (v: number) => {
     run?.stop();
     from = v;
     w = width();
+    range = `${min()}:${max()}`;
     since = performance.now();
     glide.set(x(v));
     run = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear });
@@ -152,7 +154,9 @@ function glider(value: () => number, on: () => boolean, max: () => number, width
       run = null;
       return;
     }
-    if (!run || width() !== w || Math.abs(v - (from + (performance.now() - since) / 1000)) > 2 / 30) untracked(() => go(v));
+    // a bar whose ends moved (the timeline zoomed, or turned to its next page) glides from where the value is on it now
+    const ends = `${min()}:${max()}`;
+    if (!run || width() !== w || ends !== range || Math.abs(v - (from + (performance.now() - since) / 1000)) > 2 / 30) untracked(() => go(v));
   });
   cleanup(() => run?.stop());
   return glide;
@@ -185,6 +189,10 @@ export function Slider(
     /** The value is advancing by itself, one unit a second (a film playing): the handle and track glide there on every
      * frame by themselves, drawn by the native animation, not by each value they are given. */
     playing?: boolean;
+    /** How fast a drag moves the value with these modifiers held, against the pointer's travel (1: under the pointer):
+     * the play bar's Alt slow and Shift fast (time-view.ts timeSpeed). Read on every move, so a key pressed mid-drag
+     * changes the speed from there on. */
+    speed?: (m: { shift: boolean; alt: boolean }) => number;
   },
 ) {
   const width = signal(0);
@@ -198,7 +206,11 @@ export function Slider(
     at = 0,
     v0 = 0,
     moved = false,
-    last = 0;
+    last = 0,
+    // where the drag has taken the value on the track (points), and the pointer's last place: the travel since is
+    // added at the speed the modifiers held give
+    pos = 0,
+    px0 = 0;
   const seg = (a: number, b: number, active: boolean) => {
     const w = b - a;
     if (w <= 0) return null;
@@ -241,6 +253,7 @@ export function Slider(
     () => props.max,
     width,
     x,
+    () => props.min,
   );
   const clip = `absolute left-0 right-0 ${lg ? 'h-4' : 'h-2'} overflow-hidden ${lg ? 'rounded-(--radius-sm)' : 'rounded-(--radius-full)'}`;
   return (
@@ -258,14 +271,18 @@ export function Slider(
         v0 = props.value;
         last = v0;
         moved = false;
+        pos = x(v0);
+        px0 = x0;
         held.set(true);
         props.onStart?.();
       }}
       onResponderMove={(e) => {
-        const dx = inContent(e).pageX - x0;
-        if (!moved && Math.abs(dx) < 3) return;
+        const p = inContent(e).pageX;
+        if (!moved && Math.abs(p - x0) < 3) return;
         moved = true;
-        last = valueAt(x(v0) + dx);
+        pos = Math.max(0, Math.min(width(), pos + (p - px0) * (props.speed?.(e.modifiers) ?? 1)));
+        px0 = p;
+        last = valueAt(pos);
         if (last !== props.value) props.onChange(last);
       }}
       onResponderRelease={() => {
@@ -350,6 +367,8 @@ export function Slider(
         style={{
           left: props.playing && width() > 0 ? 0 : x(props.value),
           transform: props.playing && width() > 0 ? [{ translateX: glide }] : undefined,
+          // a value outside the range shown (the play bar zoomed in away from the playhead) has no handle on it
+          opacity: props.value < props.min - props.step / 2 || props.value > props.max + props.step / 2 ? 0 : 1,
           pointerEvents: 'none',
         }}
         testID={props.handleTestID}

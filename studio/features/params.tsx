@@ -14,6 +14,7 @@ import { layerFocus } from './layer-focus';
 import { nowOf } from './param-now';
 import { paramLooks, rowFollows, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
+import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
 export type Stop = { t: number; v: unknown; ease?: unknown };
@@ -117,25 +118,6 @@ const nowFrame = scopedComputed(() => {
   const p = params();
   return p ? frameOf(momentOf(p), p.fps) : 0;
 });
-/** The keyframe the playhead stands on, by its place in time (-1: between them). */
-export const keyHere = scopedComputed(() => {
-  const p = params();
-  if (!p) return -1;
-  const f = nowFrame();
-  // the keys are in time order: halved, so a baked path costs a scrub what a handful does
-  let lo = 0,
-    hi = p.keys.length - 1;
-  while (lo <= hi) {
-    const m = (lo + hi) >> 1;
-    const g = frameOf(p.keys[m]!.t, p.fps);
-    if (g === f) return m;
-    if (g < f) lo = m + 1;
-    else hi = m - 1;
-  }
-  return -1;
-});
-/** A keyframe's letter: A, B, C… (after Z, its number). */
-export const keyName = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
 
 const looks = new WeakMap<Params, Record<string, Label>>();
 /** A value's own colour: a colour label by its name (param-looks.ts), the same on its row, its chip and its keyframes
@@ -162,18 +144,22 @@ export const keyFilter = signal<string | null>(null);
 export const snapping = signal(true);
 /** The curve area under the play bar is open (curve-area.tsx). Kept on this device, closed at first. */
 export const curvesOpen = signal(false);
-const save = () => void Storage.setItem('moga.params', JSON.stringify({ snap: snapping(), curves: curvesOpen() })).catch(() => {});
+/** The curve area's plot height (points), dragged by its grip (curve-tools.tsx). Kept on this device. */
+export const curveHeight = signal(PLOT_DEFAULT);
+const save = () => void Storage.setItem('moga.params', JSON.stringify({ snap: snapping(), curves: curvesOpen(), curveH: curveHeight() })).catch(() => {});
 void Storage.getItem('moga.params')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { snap?: boolean; curves?: boolean };
+    const s = JSON.parse(v) as { snap?: boolean; curves?: boolean; curveH?: number };
     snapping.set(s.snap !== false);
     curvesOpen.set(s.curves === true);
+    if (typeof s.curveH === 'number') curveHeight.set(clampHeight(s.curveH));
   })
   .catch(() => {});
-export function setParamsView(s: { snap?: boolean; curves?: boolean }) {
+export function setParamsView(s: { snap?: boolean; curves?: boolean; curveH?: number }) {
   if (s.snap !== undefined) snapping.set(s.snap);
   if (s.curves !== undefined) curvesOpen.set(s.curves);
+  if (s.curveH !== undefined) curveHeight.set(clampHeight(s.curveH));
   save();
 }
 

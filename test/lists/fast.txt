@@ -26,6 +26,7 @@ test/cover-still.test.ts
 test/crop-fit.test.ts
 test/curve-maths.test.ts
 test/curve-presets.test.ts
+test/curve-zoom.test.ts
 test/data-motion.test.ts
 test/depth.test.ts
 test/descriptions-travel.test.ts
@@ -49,6 +50,7 @@ test/feedback-export.test.ts
 test/feedback-share.test.ts
 test/file-paths.test.ts
 test/files.test.ts
+test/film-allow.test.ts
 test/follow-plan.test.ts
 test/footage-cache.test.ts
 test/footage-codec.test.ts
@@ -128,6 +130,7 @@ test/path.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
+test/presence-cloud.test.ts
 test/presence-where.test.ts
 test/presence.test.ts
 test/preview-framing.test.ts
@@ -160,6 +163,7 @@ test/sync-patch.test.ts
 test/tabs-gone.test.ts
 test/tags.test.ts
 test/test-lists.test.ts
+test/time-view.test.ts
 test/tokens.test.ts
 test/toolset.test.ts
 test/trail.test.ts
