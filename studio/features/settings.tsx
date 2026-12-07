@@ -45,6 +45,8 @@ import { SocialPage, SocialStack } from './social';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopeEffect } from '../scope';
 import { AccountPage } from './account';
+import { OrgPage } from './orgs';
+import { BillingPage } from './billing-page';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -80,7 +82,10 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
               typed.set('');
               props.onEdit(true);
             }}
-            accessibilityLabel={tr('settings.key_change', { action: props.a.label, keys: shown(keysOf(props.a)) ?? keysOf(props.a) })}
+            accessibilityLabel={tr('settings.key_change', {
+              action: props.a.label,
+              keys: shown(keysOf(props.a)) ?? keysOf(props.a),
+            })}
             class="h-8 min-w-12 items-center justify-center rounded-(--radius-sm) bg-muted px-(--space-3) hover:bg-accent"
             testID={`key-edit-${props.a.id}`}
           >
@@ -216,7 +221,16 @@ function NotificationsPage() {
             icon="bell"
             variant="tonal"
             size="sm"
-            onPress={async () => tested.set((await notifyTest({ title: tr('notify.test_title'), body: tr('notify.test_body') })) ? 'shown' : 'not_shown')}
+            onPress={async () =>
+              tested.set(
+                (await notifyTest({
+                  title: tr('notify.test_title'),
+                  body: tr('notify.test_body'),
+                }))
+                  ? 'shown'
+                  : 'not_shown',
+              )
+            }
             testID="settings-notify-test"
           />
           <If when={tested()}>
@@ -253,6 +267,8 @@ export type Section =
   | 'appearance'
   | 'general'
   | 'account'
+  | 'org'
+  | 'billing'
   | 'notifications'
   | 'agent'
   | 'usage'
@@ -268,6 +284,8 @@ const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
   ['account', 'user'],
+  ['org', 'users'],
+  ['billing', 'receipt'],
   ['notifications', 'bell'],
   ['agent', 'bot'],
   ['usage', 'chart-column-stacked'],
@@ -348,7 +366,11 @@ export function Page(props: { id: Section }) {
           {ZOOMS ? (
             <Row
               title={tr('settings.zoom')}
-              body={tr('settings.zoom_body', { in: keyLabel('ui-zoom-in'), out: keyLabel('ui-zoom-out'), reset: keyLabel('ui-zoom-reset') })}
+              body={tr('settings.zoom_body', {
+                in: keyLabel('ui-zoom-in'),
+                out: keyLabel('ui-zoom-out'),
+                reset: keyLabel('ui-zoom-reset'),
+              })}
             >
               <ZoomPick />
             </Row>
@@ -366,10 +388,14 @@ export function Page(props: { id: Section }) {
     case 'account':
       return (
         <>
-          <AccountPage Row={Row} />
+          <AccountPage Row={Row} go={section.set} />
           <CloudSyncRow Row={Row} />
         </>
       );
+    case 'org':
+      return <OrgPage go={section.set} />;
+    case 'billing':
+      return <BillingPage Row={Row} />;
     case 'general':
       return (
         <>

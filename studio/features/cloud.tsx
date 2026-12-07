@@ -20,7 +20,7 @@ import { op, WEB, type ProjectEntry } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
-import { loadOrgs, myOrgs } from './orgs';
+import { loadOrgs, myOrgs } from './org-data';
 import { inSpace, loadSpacePackages, SpacePackages, SpaceSwitch, spaceLine } from './cloud-space';
 import { exportProject, packProject } from './projects';
 import { startPublishWhole } from './publish';

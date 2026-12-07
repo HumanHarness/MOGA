@@ -202,6 +202,13 @@ export const ICONS = [
   'spline',
   'rotate-ccw',
   'redo-2',
+  // Team: buying it and its members (studio/features/team-flow.tsx, org-page.tsx)
+  'credit-card',
+  'mail',
+  'minus',
+  'crown',
+  'receipt',
+  'lock',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite
  * (studio/features/model-picker.tsx), and the keyframe the playhead is on (studio/features/params.tsx). */

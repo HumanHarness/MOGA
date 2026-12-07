@@ -35,7 +35,7 @@ import { windowSize } from '../ui/panel';
 import { HOME_TILE, homeLogo, homeScroll, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
 import { bytes, loadDiscover, loadMine, mine, minePending, ProjectShelves } from './cloud';
 import { openCloud } from './cloud-link';
-import { myOrgs } from './orgs';
+import { myOrgs } from './org-data';
 import { RowSkeleton } from '../ui/skeleton';
 import { LinearProgress } from '../ui/progress';
 import { account, Avatar, loadAccount, requireSignIn } from './account';
