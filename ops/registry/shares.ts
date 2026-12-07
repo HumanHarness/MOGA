@@ -75,10 +75,14 @@ export const SHARE_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['link'],
-      properties: { link: { type: 'string', description: 'The public link or its token (sh_…)' }, name: { type: 'string', maxLength: 80 } },
+      properties: {
+        link: { type: 'string', description: 'The public link or its token (sh_…)' },
+        name: { type: 'string', maxLength: 80 },
+        later: { type: 'boolean', description: 'Open it before its large media files are in, and bring them with fetch_media' },
+      },
     },
     positional: ['link'],
-    run: (ctx, i) => shares.shareOpen(i.link, { ...reportTo(ctx), progress: ctx.progress, name: i.name }),
+    run: (ctx, i) => shares.shareOpen(i.link, { ...reportTo(ctx), progress: ctx.progress, name: i.name, later: i.later }),
   },
   {
     name: 'copy_shared',
@@ -94,10 +98,11 @@ export const SHARE_OPERATIONS: Operation[] = [
         link: { type: 'string', description: 'The public link or its token (sh_…)' },
         name: { type: 'string', maxLength: 80 },
         space: { type: 'string', description: 'An organization (org_…) to copy it into' },
+        later: { type: 'boolean', description: 'Open it before its large media files are in, and bring them with fetch_media' },
       },
     },
     positional: ['link'],
-    run: (ctx, i) => shares.copyShared(i.link, { ...reportTo(ctx), progress: ctx.progress, name: i.name, space: i.space }),
+    run: (ctx, i) => shares.copyShared(i.link, { ...reportTo(ctx), progress: ctx.progress, name: i.name, space: i.space, later: i.later }),
   },
   {
     name: 'hub_org_share_policy',

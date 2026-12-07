@@ -37,6 +37,7 @@ import {
 } from '../core/sync-patch.ts';
 import { keepView, LIVE_ROOTS, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { hashFile, type Cached } from './cloud.ts';
+import { comingPointer, dropLater } from './media-later.ts';
 import { flightOf, move, stateOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { overlap, Overs } from './live-over.ts';
@@ -632,7 +633,7 @@ export class LiveSync {
     return out;
   }
 
-  /** The files on disk at these paths (absent ones left out). */
+  /** The files on disk at these paths (absent ones left out; one still to come from the Hub as the cloud names it). */
   private read(files: Iterable<string>): Files {
     const out: Files = {};
     for (const f of files) {
@@ -641,7 +642,7 @@ export class LiveSync {
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
         else if (this.away.has(f) && !fs.existsSync(path.join(this.dir, f))) out[f] = this.away.get(f);
         else {
-          const { size, sha256, chunks } = hashFile(path.join(this.dir, f), f, this.hashes);
+          const { size, sha256, chunks } = comingPointer(this.dir, f) ?? hashFile(path.join(this.dir, f), f, this.hashes);
           out[f] = { $bytes: { size, sha256, chunks } } satisfies Bytes;
         }
       } catch {}
@@ -750,6 +751,7 @@ export class LiveSync {
     try {
       for (const f of files) {
         if (!this.carries(f) || same(have[f], want[f])) continue;
+        if (isBytes(have[f])) dropLater(this.dir, f); // a file still to come that the room changed: not that download
         const p = path.join(this.dir, f);
         if (isBytes(want[f])) {
           // bytes come from the Hub, not the room: fetched, then put in place; a lazy copy leaves them there until

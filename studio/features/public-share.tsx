@@ -234,7 +234,7 @@ const copying = signal<ShareView | null>(null);
 const copyBusy = signal(false);
 
 /** Opens what a link shows (share_open) and returns the project: the same folder again when it was opened before. */
-export const openShare = (link: string) => op<ProjectEntry & { view: ShareView }>('share_open', { link });
+export const openShare = (link: string) => op<ProjectEntry & { view: ShareView }>('share_open', { link, later: true });
 
 /** Over a project window opened from a link: whose it is, what the link shows, the latest again, a download and a copy
  * (each when its owner allows it). */
@@ -286,7 +286,7 @@ export function CopySharedDialog(props: { onCopied: (p: ProjectEntry) => void })
     requireSignIn(async () => {
       copyBusy.set(true);
       try {
-        const p = await op<ProjectEntry>('copy_shared', { link: v.token }, w);
+        const p = await op<ProjectEntry>('copy_shared', { link: v.token, later: true }, w);
         w.run(() => {
           copying.set(null);
           tell(tr('public.copied_done', { name: p.name }));

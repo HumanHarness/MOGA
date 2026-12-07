@@ -6,6 +6,7 @@ import path from 'node:path';
 import { authed, call, hubUrl, token } from './hub.ts';
 import { cloudOf, cloudSave, fetchFile, freeDir, inParallel, openTuning, writeInto, type OpenResult } from './cloud.ts';
 import { listProjects, openProject } from './projects.ts';
+import { addLater, comesLater, mediaLater, type Later } from './media-later.ts';
 import type { Progress } from './cloud.ts';
 import type { ShareView } from './project.ts';
 import { SHARE_PARTS, type SharePart } from './package-format.ts';
@@ -92,10 +93,18 @@ export function tokenOf(link: string): string {
   return m[1]!;
 }
 
-/** Writes the files a link shows into a new folder: text as it came, bytes fetched chunk by chunk through the link. */
-async function writeShared(t: string, name: string, files: Record<string, unknown>, o: Progress): Promise<{ dir: string; total: number }> {
+/** Writes the files a link shows into a new folder: text as it came, bytes fetched chunk by chunk through the link.
+ * later: its large media come after it (media-later.ts, through the link), listed, not fetched. */
+async function writeShared(
+  t: string,
+  name: string,
+  files: Record<string, unknown>,
+  o: Progress & { later?: boolean },
+): Promise<{ dir: string; total: number; later: number }> {
   const dir = freeDir(name);
-  const entries = Object.entries(files);
+  const coming = (rel: string, v: unknown): v is Bytes => !!o.later && isBytes(v) && comesLater(rel, v.$bytes.size);
+  const entries = Object.entries(files).filter(([rel, v]) => !coming(rel, v));
+  const later = Object.entries(files).filter((e): e is [string, Bytes] => coming(e[0], e[1]));
   const total = entries.reduce((n, [, v]) => n + (isBytes(v) ? v.$bytes.size : 0), 0);
   let done = 0;
   try {
@@ -116,7 +125,12 @@ async function writeShared(t: string, name: string, files: Record<string, unknow
     fs.rmSync(dir, { recursive: true, force: true });
     throw e;
   }
-  return { dir, total };
+  if (later.length)
+    addLater(
+      dir,
+      later.map(([rel, v]): Later => ({ path: rel, size: v.$bytes.size, from: { share: t, hub: hubUrl(), sha256: v.$bytes.sha256, chunks: v.$bytes.chunks } })),
+    );
+  return { dir, total, later: later.length };
 }
 const setConfig = (dir: string, add: Record<string, unknown>) => {
   const cfg = path.join(dir, 'moga.json');
@@ -138,7 +152,7 @@ function viewOf(t: string): string | null {
 /** Opens what a public link shows as a project on this computer, to view: no account needed. Its moga.json says where
  * it came from (view), and no operation that changes a project runs in it (agent/claims.ts). Opened again, the same
  * folder (and project id) shows the link as it is now. Signed in, copy_shared makes a copy of one's own instead. */
-export async function shareOpen(link: string, o: Progress & { name?: string } = {}): Promise<OpenResult & { view: ShareView }> {
+export async function shareOpen(link: string, o: Progress & { name?: string; later?: boolean } = {}): Promise<OpenResult & { view: ShareView }> {
   const t = tokenOf(link);
   const s = await call<Shared>(`/v1/shares/${t}`);
   const written = await writeShared(t, o.name || s.name, s.files, o);
@@ -148,6 +162,7 @@ export async function shareOpen(link: string, o: Progress & { name?: string } = 
     fs.renameSync(written.dir, before);
   }
   const { dir, total } = before ? { dir: before, total: written.total } : written;
+  const later = written.later;
   const view: ShareView = {
     hub: hubUrl(),
     token: t,
@@ -161,13 +176,22 @@ export async function shareOpen(link: string, o: Progress & { name?: string } = 
     opened: new Date().toISOString(),
   };
   setConfig(dir, { view });
-  return { ...openProject(dir), cloud: s.project, snapshot: s.source, own: false, files: Object.keys(s.files).length, size: total, view };
+  return {
+    ...openProject(dir),
+    cloud: s.project,
+    snapshot: s.source,
+    own: false,
+    files: Object.keys(s.files).length,
+    size: total,
+    view,
+    ...(later ? { later } : {}),
+  };
 }
 
 /** Copies what a public link shows into one's own cloud, as a new project (in an organization's space with `space`):
  * the owner must allow copies; the copy is saved as any first save is, against one's own quota, its moga.json saying
  * where it came from, and it no longer follows the original. */
-export async function copyShared(link: string, o: Progress & { name?: string; space?: string } = {}) {
+export async function copyShared(link: string, o: Progress & { name?: string; space?: string; later?: boolean } = {}) {
   const t = tokenOf(link);
   const c = await send<{ project: string; name: string; include: SharePart[]; size: number; files: Record<string, unknown> }>(
     `/v1/shares/${t}/copy`,
@@ -177,8 +201,18 @@ export async function copyShared(link: string, o: Progress & { name?: string; sp
   const { dir } = await writeShared(t, o.name || c.name, c.files, o);
   setConfig(dir, { from: { hub: hubUrl(), share: t, project: c.project, title: c.name, copied: new Date().toISOString() } });
   try {
+    // the media still to come are named by the save as the link has them (their chunks are on the Hub already), and
+    // come from the copy from then on, not the link, which its owner may close
     const saved = await cloudSave(dir, o.name || c.name, { ...o, space: o.space });
-    return { ...openProject(dir), cloud: saved.project, from: c.project, include: c.include, size: c.size };
+    const later = mediaLater(dir);
+    if (later.length)
+      addLater(
+        dir,
+        later.map((x): Later =>
+          'share' in x.from ? { ...x, from: { cloud: saved.project, hub: x.from.hub, sha256: x.from.sha256, chunks: x.from.chunks } } : x,
+        ),
+      );
+    return { ...openProject(dir), cloud: saved.project, from: c.project, include: c.include, size: c.size, ...(later.length ? { later: later.length } : {}) };
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true });
     throw e;
