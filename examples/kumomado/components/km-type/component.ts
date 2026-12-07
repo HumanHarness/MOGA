@@ -18,6 +18,7 @@ type Props = {
   pillAt: number;
   sendAt: number;
   color: string;
+  beat: number;
 };
 
 export default class KmType extends HTMLElement {
@@ -31,7 +32,7 @@ export default class KmType extends HTMLElement {
     trail: HTMLElement;
     send: HTMLElement;
     halo: HTMLElement;
-    spans: { e: HTMLElement; from: number; n: number; accent: boolean }[];
+    spans: { e: HTMLElement; from: number; n: number; accent: boolean; i: number }[];
     key: string;
   };
 
@@ -94,8 +95,9 @@ export default class KmType extends HTMLElement {
       const parts = chunks(full, ai, ai < 0 ? -1 : ai + p.accent.length);
       P.spans = parts.map((c) => {
         const e = h('span', 'w' + (c.accent ? ' grad' : ''), c.text);
-        return { e, from: c.from, n: [...c.text].length, accent: c.accent };
+        return { e, from: c.from, n: [...c.text].length, accent: c.accent, i: 0 };
       });
+      P.spans.forEach((s, i) => (s.i = i));
       P.words.replaceChildren(...P.spans.map((s) => s.e));
     }
     const each = 1 / Math.max(1, p.cps);
@@ -111,7 +113,7 @@ export default class KmType extends HTMLElement {
         if (accL < 0) accL = l;
         accR = l + w;
       }
-      const t0 = p.at + s.from * each;
+      const t0 = p.at + (p.beat > 0 ? s.i * p.beat : s.from * each);
       const k = clamp((t - t0) / ENT);
       const e3 = out(k, 3);
       width += w * out(clamp((t - t0) / 0.42), 3);
@@ -126,9 +128,9 @@ export default class KmType extends HTMLElement {
         set(s.e, 'background-position', `${accL - s.e.offsetLeft}px 0`);
       }
     // the trailing space of the last word is not part of the line
-    set(P.line, 'width', `${Math.max(1, width - trailingSpace(P.spans, t, p.at, each, px)).toFixed(1)}px`);
+    set(P.line, 'width', `${Math.max(1, width - trailingSpace(P.spans, t, p.at, each, px, p.beat)).toFixed(1)}px`);
     const n = P.spans.length;
-    const typedTo = n ? p.at + (P.spans[n - 1].from + P.spans[n - 1].n) * each : p.at;
+    const typedTo = n ? (p.beat > 0 ? p.at + (n - 1) * p.beat + 0.2 : p.at + (P.spans[n - 1].from + P.spans[n - 1].n) * each) : p.at;
     const on = p.caret && t >= p.caretFrom && t < p.caretTo && caretOn(t, p.at, typedTo);
     set(P.caret, 'opacity', on ? 1 : 0);
     set(P.caret, 'transform', `translateX(${caretX.toFixed(1)}px)`);
@@ -199,9 +201,9 @@ function chunks(s: string, a0: number, a1: number): { text: string; from: number
 }
 
 /** How much of the line's width is the spaces after its newest word (0 once a following word has come). */
-function trailingSpace(spans: { e: HTMLElement; from: number }[], t: number, at: number, each: number, px: number): number {
+function trailingSpace(spans: { e: HTMLElement; from: number; i: number }[], t: number, at: number, each: number, px: number, beat: number): number {
   let last: HTMLElement | null = null;
-  for (const s of spans) if (t >= at + s.from * each) last = s.e;
+  for (const s of spans) if (t >= at + (beat > 0 ? s.i * beat : s.from * each)) last = s.e;
   if (!last) return 0;
   const m = /\s+$/.exec(last.textContent || '');
   return m ? m[0].length * px * 0.26 : 0;

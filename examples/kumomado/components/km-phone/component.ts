@@ -6,8 +6,15 @@
 //   notify  the home screen, and the notification an Agent sends when it needs you (a)
 // The phone fills its box (430 × 900 proportions); every time is seconds into the element.
 import { BASE, C, MARK, clamp, h, mix, ramp, set, spring, svg, text, typedCount, type Ctx } from './km.ts';
+import { GH_MARK, desktop, githubThumb, notionThumb, stripeThumb, xThumb } from './pages.ts';
 
-type Props = { screen: string; a: number; b: number; c: number; d: number };
+const img = (src: string, cls: string) => {
+  const e = h('img', cls) as HTMLImageElement;
+  e.src = src;
+  return e as unknown as HTMLElement;
+};
+
+type Props = { screen: string; a: number; b: number; c: number; d: number; slide: boolean };
 
 const PW = 430,
   PH = 900;
@@ -43,15 +50,7 @@ export default class KmPhone extends HTMLElement {
       'ptr',
     );
     r.ptr = pointer as unknown as HTMLElement;
-    const desk = h(
-      'div',
-      'desk',
-      h('div', 'menubar'),
-      h('div', 'win w1', h('div', 'wbar'), h('div', 'wl'), h('div', 'wl s'), h('div', 'wbtn')),
-      h('div', 'win w2', h('div', 'wbar'), h('div', 'wl'), h('div', 'wl'), h('div', 'wl s')),
-      h('div', 'dock'),
-      pointer as unknown as HTMLElement,
-    );
+    const desk = h('div', 'desk', img(desktop, 'deskimg'), pointer as unknown as HTMLElement);
     s.append(desk);
     for (const k of ['t1', 't2']) {
       r[k] = h('div', 'tap miss');
@@ -67,18 +66,18 @@ export default class KmPhone extends HTMLElement {
     s.append(h('div', 'h1', '浏览器'));
     const grid = h('div', 'grid');
     const cards: [string, string, string][] = [
-      ['Claude Code', '登录 GitHub', 'p1'],
-      ['Codex', 'stripe.com', 'p2'],
-      ['Muse', 'x.com', 'p3'],
-      ['云浏览器', 'notion.so', 'p4'],
+      ['Claude Code', 'github.com', githubThumb],
+      ['Codex', 'stripe.com', stripeThumb],
+      ['Muse', 'x.com', xThumb],
+      ['云浏览器', 'notion.so', notionThumb],
     ];
-    cards.forEach(([name, site, cls], i) => {
+    cards.forEach(([name, site, pic], i) => {
       const dot = h('span', 'dot');
       const badge = h('span', 'need', '需要你');
       const card = h(
         'div',
         'bcard',
-        h('div', `thumb ${cls}`, h('i', 'tb'), h('i', 'tl'), h('i', 'tl s'), h('i', 'tbtn')),
+        h('div', 'thumb', img(pic, 'timg')),
         h('div', 'nm', dot, name),
         h('div', 'site', site),
         badge,
@@ -115,7 +114,7 @@ export default class KmPhone extends HTMLElement {
     r.f2 = h('div', 'field', r.pass);
     r.go = h('div', 'go', '登录');
     s.append(
-      h('div', 'page', h('div', 'gh'), h('div', 'ptitle', '登录 GitHub'), h('div', 'lab', '用户名或电子邮件地址'), r.f1, h('div', 'lab', '密码'), r.f2, r.go),
+      h('div', 'page', svg(`<svg viewBox="0 0 24 24"><path d="${GH_MARK}" fill="#1f2328"/></svg>`, 'gh') as unknown as HTMLElement, h('div', 'ptitle', '登录 GitHub'), h('div', 'lab', '用户名或电子邮件地址'), r.f1, h('div', 'lab', '密码'), r.f2, r.go),
     );
     s.append(h('div', 'tools', h('span', '', '‹'), h('span', 'off', '›'), h('span', '', '⤴'), h('span', '', '⧉'), h('span', '', '⋯')));
     r.tap = h('div', 'tap');
@@ -144,9 +143,10 @@ export default class KmPhone extends HTMLElement {
     if (p.screen === 'vnc') this.drawVnc(t, p);
     if (p.screen === 'home' || p.screen === 'notify') this.drawHome(t, p);
     if (p.screen === 'notify') {
-      const g = clamp(spring(t - p.a, 0.8, 0.18), 0, 1.1);
+      // slide false: the banner is just there from a (something else brought it in)
+      const g = p.slide === false ? (t >= p.a ? 1 : 0) : clamp(spring(t - p.a, 0.8, 0.18), 0, 1.1);
       set(r.note, 'transform', `translateY(${mix(-170, 0, g).toFixed(1)}px)`);
-      set(r.note, 'opacity', clamp((t - p.a) / 0.15).toFixed(3));
+      set(r.note, 'opacity', p.a < 0 ? '0' : p.slide === false ? clamp((t - p.a) / 0.08).toFixed(3) : clamp((t - p.a) / 0.15).toFixed(3));
     }
     if (p.screen === 'login') this.drawLogin(t, p);
   }
@@ -154,12 +154,12 @@ export default class KmPhone extends HTMLElement {
   drawVnc(t: number, p: Props) {
     const r = this.R;
     // the pointer wanders toward the tiny button and back
-    const px = 168 + Math.sin(t * 1.3) * 26,
-      py = 262 + Math.cos(t * 1.1) * 18;
+    const px = 214 + Math.sin(t * 1.3) * 22,
+      py = 352 + Math.cos(t * 1.1) * 14;
     set(r.ptr, 'transform', `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`);
     [
-      [r.t1, p.a, 250, 330],
-      [r.t2, p.b, 120, 250],
+      [r.t1, p.a, 236, 482],
+      [r.t2, p.b, 186, 452],
     ].forEach(([el, at, x, y]) => {
       const e = el as HTMLElement,
         a = at as number;
@@ -234,7 +234,7 @@ export default class KmPhone extends HTMLElement {
     set(r.go, 'transform', `scale(${(1 - press * 0.05).toFixed(3)})`);
     const bk = p.d >= 0 ? clamp(spring(t - p.d - 0.35, 0.6, 0.2), 0, 1.1) : 0;
     set(r.back, 'transform', `translateY(${((1 - bk) * 120).toFixed(1)}px)`);
-    set(r.back, 'opacity', clamp((t - p.d - 0.35) / 0.15).toFixed(3));
+    set(r.back, 'opacity', p.d >= 0 ? clamp((t - p.d - 0.35) / 0.15).toFixed(3) : '0');
   }
 }
 
@@ -255,7 +255,8 @@ const CSS = `
   km-phone .lock { width: 11px; height: 9px; border-radius: 2px; background: currentColor; position: relative; top: 2px; }
   km-phone .lock::before { content: ''; position: absolute; left: 2px; top: -6px; width: 7px; height: 8px; border: 2px solid currentColor; border-bottom: 0; border-radius: 5px 5px 0 0; box-sizing: border-box; }
   /* vnc */
-  km-phone .desk { position: absolute; left: 0; right: 0; top: 104px; bottom: 0; background: linear-gradient(160deg, #3b3f58, #23253a); overflow: hidden; }
+  km-phone .desk { position: absolute; left: 0; right: 0; top: 104px; bottom: 0; background: #101014; overflow: hidden; }
+  km-phone .deskimg { position: absolute; left: 0; top: 236px; width: 406px; height: 254px; display: block; }
   km-phone .menubar { height: 9px; background: rgba(255,255,255,.75); }
   km-phone .win { position: absolute; background: #fff; border-radius: 5px; box-shadow: 0 6px 16px rgba(0,0,0,.4); padding: 4px 6px; }
   km-phone .w1 { left: 70px; top: 170px; width: 230px; height: 150px; }
@@ -276,7 +277,8 @@ const CSS = `
   km-phone .h1 { text-align: center; font-size: 30px; font-weight: 700; margin: 4px 0 16px; }
   km-phone .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 0 18px; }
   km-phone .bcard { position: relative; border-radius: 18px; background: ${C.card}; overflow: visible; padding-bottom: 12px; }
-  km-phone .thumb { height: 150px; border-radius: 18px 18px 6px 6px; background: #fff; padding: 12px; overflow: hidden; }
+  km-phone .thumb { height: 158px; border-radius: 16px 16px 6px 6px; background: #fff; overflow: hidden; }
+  km-phone .timg { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
   km-phone .thumb i { display: block; border-radius: 4px; }
   km-phone .tb { height: 34px; border-radius: 8px !important; margin-bottom: 12px; }
   km-phone .p1 .tb { background: #24292f; } km-phone .p2 .tb { background: linear-gradient(90deg, #ffb36b, #ff8a5c); }
@@ -301,7 +303,7 @@ const CSS = `
   km-phone .now { align-self: flex-start; font-size: 21px; color: ${C.mute}; }
   /* login */
   km-phone .page { padding: 26px 30px 0; }
-  km-phone .gh { width: 52px; height: 52px; border-radius: 50%; background: #1d1d1f; margin: 0 auto 12px; }
+  km-phone .gh { display: block; width: 56px; height: 56px; margin: 0 auto 12px; }
   km-phone .ptitle { text-align: center; font-size: 24px; font-weight: 600; margin-bottom: 24px; }
   km-phone .lab { font-size: 21px; font-weight: 600; margin: 10px 0 7px; }
   km-phone .field { height: 44px; border-radius: 8px; border: 1.5px solid ${C.paperLine}; display: flex; align-items: center; padding: 0 12px; font-size: 21px; }

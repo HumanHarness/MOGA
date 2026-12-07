@@ -2,20 +2,91 @@
   "title": "Typed line",
   "description": "A line typed after a blinking purple caret; it can grow a prompt box around itself (a + and a send button) and press send. accent is the part drawn in kumomado's purple gradient.",
   "properties": {
-    "text": { "type": "string", "default": "一个浏览器，服务所有 Agent。", "x-m3e-text": true },
-    "accent": { "type": "string", "description": "A part of text drawn in the purple gradient (empty: none)", "default": "", "x-m3e-text": true },
-    "size": { "type": "number", "default": 64, "minimum": 24 },
-    "weight": { "type": "number", "default": 600 },
-    "color": { "type": "string", "default": "#f5f5f7" },
-    "at": { "type": "number", "description": "Seconds into the element typing starts", "default": 0.6, "minimum": 0 },
-    "cps": { "type": "number", "description": "Characters a second", "default": 14, "minimum": 1 },
-    "caret": { "type": "boolean", "default": true },
-    "caretFrom": { "type": "number", "default": 0 },
-    "caretTo": { "type": "number", "description": "Seconds after which the caret is gone", "default": 999 },
-    "align": { "type": "string", "enum": ["center", "left"], "default": "center" },
-    "pill": { "type": "boolean", "description": "Grow a prompt box around the line", "default": false },
-    "pillAt": { "type": "number", "default": 0 },
-    "sendAt": { "type": "number", "description": "Seconds the send button is pressed (-1: never)", "default": -1 }
+    "text": {
+      "type": "string",
+      "default": "一个浏览器，服务所有 Agent。",
+      "x-m3e-text": true
+    },
+    "accent": {
+      "type": "string",
+      "description": "A part of text drawn in the purple gradient (empty: none)",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "size": {
+      "type": "number",
+      "default": 64,
+      "minimum": 24
+    },
+    "weight": {
+      "type": "number",
+      "default": 600
+    },
+    "color": {
+      "type": "string",
+      "default": "#f5f5f7"
+    },
+    "at": {
+      "type": "number",
+      "description": "Seconds into the element typing starts",
+      "default": 0.6,
+      "minimum": 0
+    },
+    "cps": {
+      "type": "number",
+      "description": "Characters a second",
+      "default": 14,
+      "minimum": 1
+    },
+    "caret": {
+      "type": "boolean",
+      "default": true
+    },
+    "caretFrom": {
+      "type": "number",
+      "default": 0
+    },
+    "caretTo": {
+      "type": "number",
+      "description": "Seconds after which the caret is gone",
+      "default": 999
+    },
+    "align": {
+      "type": "string",
+      "enum": [
+        "center",
+        "left"
+      ],
+      "default": "center"
+    },
+    "pill": {
+      "type": "boolean",
+      "description": "Grow a prompt box around the line",
+      "default": false
+    },
+    "pillAt": {
+      "type": "number",
+      "default": 0
+    },
+    "sendAt": {
+      "type": "number",
+      "description": "Seconds the send button is pressed (-1: never)",
+      "default": -1
+    },
+    "beat": {
+      "type": "number",
+      "default": 0,
+      "description": "Seconds between words, to type on the music (0: by cps)"
+    }
   },
-  "x-moga-preview": { "attrs": { "text": "一个浏览器，服务所有 Agent。", "accent": "所有 Agent。", "pill": true, "pillAt": 2.6, "sendAt": 3.4 }, "dur": 4 }
+  "x-moga-preview": {
+    "attrs": {
+      "text": "一个浏览器，服务所有 Agent。",
+      "accent": "所有 Agent。",
+      "pill": true,
+      "pillAt": 2.6,
+      "sendAt": 3.4
+    },
+    "dur": 4
+  }
 }

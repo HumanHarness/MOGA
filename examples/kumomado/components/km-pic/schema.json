@@ -1,0 +1,9 @@
+{
+  "title": "Page picture",
+  "description": "A drawn page filling its box: desktop (a remote desktop with a browser window), github, stripe, x, notion or google.",
+  "properties": {
+    "pic": { "type": "string", "enum": ["desktop", "github", "stripe", "x", "notion", "google"], "default": "desktop" },
+    "radius": { "type": "number", "default": 18 }
+  },
+  "x-moga-preview": { "attrs": { "pic": "desktop" }, "dur": 1 }
+}

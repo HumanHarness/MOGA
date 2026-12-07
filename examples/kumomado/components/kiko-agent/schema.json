@@ -1,0 +1,216 @@
+{
+  "title": "Kiko",
+  "description": "The film's character, a solid: a rounded black body turned in 3D (yaw, pitch, roll in degrees), with two eyes on its surface and a green antenna that lags and springs. alive (0..1) lets it breathe, sway, glance and blink on its own; keyed props add to that. wake opens its eyes, antenna grows the antenna, squash squashes (+) or stretches (-) from its feet keeping its volume, look / lookY move its gaze (-1..1, the head follows), disc a white disc behind it, stretch / stretchAngle draw it long along a fast move. Give it a square box. tone (three colours, light to dark) colours the body, accent the antenna, rim a glow round it so a dark body reads on a dark ground, wear something it wears (headphones, cap, beanie, crown, bow, halo) in wearColor, which drops on with wearOn 0 → 1.",
+  "properties": {
+    "wake": {
+      "type": "number",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true,
+      "x-moga-group": "脸"
+    },
+    "antenna": {
+      "type": "number",
+      "default": 1,
+      "minimum": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "天线"
+    },
+    "squash": {
+      "type": "number",
+      "default": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "身体"
+    },
+    "look": {
+      "type": "number",
+      "default": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "脸"
+    },
+    "disc": {
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "底盘"
+    },
+    "blink": {
+      "type": "boolean",
+      "default": true,
+      "x-moga-group": "脸"
+    },
+    "yaw": {
+      "type": "number",
+      "default": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "身体"
+    },
+    "pitch": {
+      "type": "number",
+      "default": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "身体"
+    },
+    "roll": {
+      "type": "number",
+      "default": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "身体"
+    },
+    "lookY": {
+      "type": "number",
+      "default": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "脸"
+    },
+    "alive": {
+      "type": "number",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true,
+      "x-moga-group": "身体"
+    },
+    "stretch": {
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true,
+      "title": "Stretch",
+      "description": "Drawn long along the way it travels (0 none, 1 twice as long)",
+      "x-moga-group": "身体"
+    },
+    "stretchAngle": {
+      "type": "number",
+      "default": 90,
+      "x-m3e-animatable": true,
+      "title": "Stretch angle",
+      "description": "Degrees; 0 to the right, 90 down",
+      "x-moga-group": "身体"
+    },
+    "round": {
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true,
+      "title": "Round",
+      "description": "1: a ball (a sphere, flat black, small eyes close together); 0: the rounded cube",
+      "x-moga-group": "身体"
+    },
+    "glasses": {
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1.3,
+      "x-m3e-animatable": true,
+      "title": "Glasses",
+      "description": "its glasses: 0 none, 1 on (grows them in between)"
+    },
+    "glassesColor": {
+      "type": "string",
+      "default": "#3ddc84",
+      "format": "color",
+      "title": "Glasses colour"
+    },
+    "body": {
+      "type": "number",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "title": "Body",
+      "description": "0 draws only what it wears (the glasses on their own, flying in)"
+    },
+    "slotOf": {
+      "type": "string",
+      "default": "",
+      "title": "Stand in slot",
+      "description": "a pill-headline's slotId: Kiko moves sideways to stand in that line's slot"
+    },
+    "slotMix": {
+      "type": "number",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true,
+      "title": "Slot mix",
+      "description": "0: where it is placed; 1: in the slot"
+    },
+    "slotBase": {
+      "type": "number",
+      "default": 0,
+      "title": "Slot base",
+      "description": "px from Kiko's own x to the line's centre (line x minus Kiko x), when they are not placed at the same x"
+    },
+    "tone": {
+      "type": "string",
+      "default": "",
+      "x-moga-group": "身体",
+      "description": "Three colours, light to dark, for the body (empty: black)"
+    },
+    "accent": {
+      "type": "string",
+      "default": "#0f9d63",
+      "x-moga-group": "天线"
+    },
+    "rim": {
+      "type": "string",
+      "default": "",
+      "x-moga-group": "身体",
+      "description": "A glow round the body (empty: none)"
+    },
+    "wear": {
+      "type": "string",
+      "enum": [
+        "none",
+        "headphones",
+        "cap",
+        "beanie",
+        "crown",
+        "bow",
+        "halo"
+      ],
+      "default": "none",
+      "x-moga-group": "配饰"
+    },
+    "wearColor": {
+      "type": "string",
+      "default": "",
+      "x-moga-group": "配饰"
+    },
+    "wearOn": {
+      "type": "number",
+      "default": 1,
+      "minimum": 0,
+      "x-m3e-animatable": true,
+      "x-moga-group": "配饰"
+    }
+  },
+  "x-moga-preview": {
+    "w": 300,
+    "h": 300,
+    "attrs": {
+      "wake": 0,
+      "antenna": 0
+    },
+    "dur": 3,
+    "anim": [
+      {
+        "prop": "attr:wake",
+        "at": 0.4,
+        "from": 0,
+        "to": 1,
+        "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+      },
+      {
+        "prop": "attr:antenna",
+        "at": 1,
+        "from": 0,
+        "to": 1,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      }
+    ]
+  }
+}
