@@ -1,33 +1,45 @@
 // Follow mode's rules: what the preview follows, how long it stays, and when the person takes over.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Dwell, following, takenOver, targetOf, type Target } from '../studio/features/follow-plan.ts';
+import { Dwell, following, nextTarget, takenOver, targetOf, type Target } from '../studio/features/follow-plan.ts';
 
-const at = (composition: string, t?: number): Target => ({ composition, elements: [], ...(t === undefined ? {} : { t }), edit: false });
+const at = (composition: string, t?: number): Target => ({ composition, elements: [], ...(t === undefined ? {} : { t }), edit: false, play: false });
+const agent = (state: 'looking' | 'editing' | 'here' | 'away', where?: { composition?: string; elements?: string[]; t?: number }) =>
+  ({ kind: 'agent', state, ...(where ? { where } : {}) }) as const;
 
-test('edits and looks are followed; a lint, a search, a read or a removal is not', () => {
-  assert.deepEqual(
-    targetOf(
-      'edit_elements',
-      [
-        { composition: 'teaser', id: 'a', kind: 'edited' },
-        { composition: 'teaser', id: 'b', kind: 'added' },
-        { composition: 'teaser', id: 'c', kind: 'removed' },
-      ],
-      [{ kind: 'composition', name: 'teaser' }],
-    ),
-    { composition: 'teaser', elements: ['a', 'b'], edit: true },
-  );
-  assert.deepEqual(targetOf('mcp__moga__look', [{ composition: 'teaser', id: 'cta', kind: 'read' }], [{ kind: 'composition', name: 'teaser', t: 6.2 }]), {
+test('a participant is followed where they are; an agent naming only a composition (a lint, a read) or one away is not', () => {
+  assert.deepEqual(targetOf(agent('looking', { composition: 'teaser', elements: ['cta'], t: 6.2 })), {
     composition: 'teaser',
     elements: ['cta'],
     t: 6.2,
     edit: false,
+    play: true,
   });
-  assert.equal(targetOf('lint', [], [{ kind: 'composition', name: 'teaser' }]), null);
-  assert.equal(targetOf('search', [], []), null);
-  assert.equal(targetOf('get_composition', [{ composition: 'teaser', id: 'cta', kind: 'read' }], [{ kind: 'composition', name: 'teaser' }]), null);
-  assert.equal(targetOf('patch_composition', [{ composition: 'teaser', id: 'x', kind: 'removed' }], [{ kind: 'composition', name: 'teaser' }]), null);
+  assert.equal(targetOf(agent('looking', { composition: 'teaser' })), null);
+  assert.equal(targetOf(agent('away', { composition: 'teaser', elements: ['cta'] })), null);
+  assert.equal(targetOf(agent('looking')), null);
+  // a person's window: followed to the tab they switched to, paused where they stopped
+  assert.deepEqual(targetOf({ kind: 'person', state: 'here', where: { composition: 'intro', t: 2 } }), {
+    composition: 'intro',
+    elements: [],
+    t: 2,
+    edit: false,
+    play: false,
+  });
+});
+
+test("an agent's change is followed once its call answers, as a change; anything else at once", () => {
+  const where = { composition: 'teaser', elements: ['logo'] };
+  const editing = nextTarget(agent('editing', where), null);
+  assert.equal(editing.show, null);
+  const landed = nextTarget(agent('looking', where), editing.waiting);
+  assert.deepEqual(landed, { show: { composition: 'teaser', elements: ['logo'], edit: true, play: true }, waiting: null });
+  // a look somewhere else after it: shown at once, not as a change
+  assert.deepEqual(nextTarget(agent('looking', { composition: 'teaser', elements: ['cta'] }), null).show?.edit, false);
+  // a change somewhere, then a look elsewhere (the change's call never said it answered here): the look, not the change
+  const other = nextTarget(agent('looking', { composition: 'intro', elements: ['x'] }), editing.waiting);
+  assert.equal(other.show?.composition, 'intro');
+  assert.equal(other.show?.edit, false);
 });
 
 test('a target shows at once, then none sooner than the dwell; the latest that came during it shows after it', () => {

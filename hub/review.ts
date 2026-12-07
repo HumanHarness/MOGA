@@ -11,13 +11,16 @@
 //   version): the package stays public at the version approved before; approved, the update becomes the latest;
 //   rejected, it is never listed and the package stays as it was.
 //
-//   POST /v1/packages/<name>/request          ask for it to be public (its owner); a trusted owner's goes public at once
+//   Only a Marketplace creator (creators.ts: an invite code from trymoga.app, staff or trusted) asks; anyone else's
+//   packages stay private.
+//   POST /v1/packages/<name>/request          ask for it to be public (its owner, a creator); a trusted owner's goes public at once
 //   GET  /v1/admin/reviews?state=&limit=&offset=   the requests (pending by default; approved, rejected, all), each with
 //                                             the package as its card shows it, what it holds and who sent it  (MOGA)
 //   POST /v1/admin/reviews { approve?, reject?, reason?, trust? }  decide several at once: ids are request ids or
 //                                             package names; trust also marks their owners trusted           (MOGA)
 //   GET  /v1/admin/users?q=&limit=&offset=    people with what they keep, their quota and whether trusted   (MOGA)
-//   POST /v1/admin/users/<id> { trusted?, quota? }  mark someone trusted, or set what they may keep        (MOGA)
+//   POST /v1/admin/users/<id> { trusted?, creator?, quota? }  mark someone trusted or a creator, or set what they may
+//                                             keep                                                         (MOGA)
 import { avatarUrl, fail, governs, json, now, OWNER, type Env, type Row, type Who } from './base.ts';
 import { may, spaceOf, whoIs } from './who.ts';
 import { actorOf, audit } from './audit.ts';
@@ -27,6 +30,7 @@ import { mb, quotaOf } from './projects.ts';
 import { chunkSizes, link, spaceUsed, syncPackages } from './space.ts';
 import { refreshLatest } from './versions.ts';
 import { NAME } from '../ops/package-format.ts';
+import { creatorOf, isCreator, NOT_CREATOR } from './creators.ts';
 
 /** The headers a private package's page and file answer with: no index, no shared cache. */
 export const PRIVATE = {
@@ -95,6 +99,9 @@ export async function planPublish(
   const owner = had?.owner ?? spaceOf(req, who);
   // MOGA publishing on someone's package changes nothing about who may see it
   const free = who.admin || (await trusted(env, who));
+  // only a creator asks for a package to be listed; refused before anything is kept, so nothing is half done
+  if (asks && !wantsPrivate && !free && had?.visibility !== 'public' && !(await isCreator(env, who)))
+    return json({ error: NOT_CREATOR, creator: false }, 403, 'no-store');
   const plan: PublishPlan = wantsPrivate
     ? { visibility: 'private', request: false, pending: false }
     : free
@@ -157,6 +164,7 @@ async function request(env: Env, who: Who, name: string): Promise<Response> {
   if (!may(who, String(p.owner))) return fail(403, `${name} belongs to someone else`);
   if (!p.latest) return fail(409, `${name} has no version on the Hub to review`);
   if (p.visibility === 'public') return json({ name, visibility: 'public', review: p.review ?? undefined }, 200, 'no-store');
+  if (!(await isCreator(env, who))) return json({ error: NOT_CREATOR, creator: false }, 403, 'no-store');
   // the lighter path: a trusted publisher needs no review
   if (await trusted(env, who)) {
     await env.DB.prepare(`UPDATE packages SET visibility = 'public', review = NULL, review_reason = NULL WHERE name = ?`).bind(name).run();
@@ -340,7 +348,7 @@ async function users(env: Env, u: URL): Promise<Response> {
   const q = raw.toLowerCase();
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.name, u.email, u.avatar, u.updated_at, u.created_at, u.trusted, u.quota,
+    `SELECT u.id, u.name, u.email, u.avatar, u.updated_at, u.created_at, u.trusted, u.creator, u.quota,
        (SELECT count(*) FROM packages p WHERE p.owner = u.id) AS packages,
        (SELECT count(*) FROM packages p WHERE p.owner = u.id AND p.visibility = 'private') AS private,
        (SELECT count(*) FROM review_requests r WHERE r.owner = u.id AND r.state = 'pending') AS pending
@@ -358,6 +366,7 @@ async function users(env: Env, u: URL): Promise<Response> {
       ...(r.email ? { email: r.email } : {}),
       avatar: avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin),
       trusted: !!r.trusted,
+      creator: creatorOf(r),
       packages: Number(r.packages),
       private: Number(r.private),
       pending: Number(r.pending),
@@ -368,16 +377,19 @@ async function users(env: Env, u: URL): Promise<Response> {
   return json({ users: out }, 200, 'no-store');
 }
 
-/** POST /v1/admin/users/<id>: trusted or not; a quota of their own (bytes), or null for the Hub's default. */
+/** POST /v1/admin/users/<id>: trusted or not; a creator or not (by hand, whatever invite they redeemed); a quota of
+ * their own (bytes), or null for the Hub's default. */
 async function setUser(env: Env, req: Request, who: Who, id: string): Promise<Response> {
   const b = (await req.json().catch(() => ({}))) as {
     trusted?: unknown;
+    creator?: unknown;
     quota?: unknown;
   };
   const had = await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(id).first();
   if (!had) return fail(404, `no one with id ${id}`);
-  if (b.trusted === undefined && b.quota === undefined) return fail(400, 'set trusted, quota or both');
+  if (b.trusted === undefined && b.creator === undefined && b.quota === undefined) return fail(400, 'set trusted, creator, quota or several');
   if (b.trusted !== undefined && typeof b.trusted !== 'boolean') return fail(400, 'trusted is true or false');
+  if (b.creator !== undefined && typeof b.creator !== 'boolean') return fail(400, 'creator is true or false');
   if (b.quota !== undefined && b.quota !== null && !(Number.isInteger(b.quota) && (b.quota as number) >= 0))
     return fail(400, 'quota is a whole number of bytes, or null for the default');
   const t = now();
@@ -386,9 +398,19 @@ async function setUser(env: Env, req: Request, who: Who, id: string): Promise<Re
       .bind(b.trusted ? 1 : 0, t, id)
       .run();
   if (b.quota !== undefined) await env.DB.prepare(`UPDATE users SET quota = ?, updated_at = ? WHERE id = ?`).bind(b.quota, t, id).run();
-  const r = await env.DB.prepare(`SELECT trusted FROM users WHERE id = ?`).bind(id).first<{ trusted: number }>();
-  await audit(env, who, 'user', id, { ...(b.trusted !== undefined ? { trusted: b.trusted } : {}), ...(b.quota !== undefined ? { quota: b.quota } : {}) });
-  return json({ id, trusted: !!r?.trusted, ...(await space(env, id)) }, 200, 'no-store');
+  // made a creator by hand keeps the invite they redeemed, if any; taken away forgets it
+  if (b.creator === true)
+    await env.DB.prepare(`UPDATE users SET creator = coalesce(creator, 'staff'), creator_at = coalesce(creator_at, ?), updated_at = ? WHERE id = ?`)
+      .bind(t, t, id)
+      .run();
+  if (b.creator === false) await env.DB.prepare(`UPDATE users SET creator = NULL, creator_at = NULL, updated_at = ? WHERE id = ?`).bind(t, id).run();
+  const r = await env.DB.prepare(`SELECT trusted, creator FROM users WHERE id = ?`).bind(id).first<{ trusted: number; creator: string | null }>();
+  await audit(env, who, 'user', id, {
+    ...(b.trusted !== undefined ? { trusted: b.trusted } : {}),
+    ...(b.creator !== undefined ? { creator: b.creator } : {}),
+    ...(b.quota !== undefined ? { quota: b.quota } : {}),
+  });
+  return json({ id, trusted: !!r?.trusted, creator: !!r?.creator, ...(await space(env, id)) }, 200, 'no-store');
 }
 
 /** What a package's owner sees beyond its card (why a request was rejected), and what MOGA sees to decide on its page

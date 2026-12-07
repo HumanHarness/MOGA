@@ -25,6 +25,8 @@ export type HubPerson = {
   email?: string;
   avatar?: string;
   trusted: boolean;
+  /** may ask for a package to be listed (an invite code from trymoga.app, made one by staff, or trusted) */
+  creator?: boolean;
   packages: number;
   private: number;
   pending: number;
@@ -83,5 +85,5 @@ export const people = (q = '', limit = 50, offset = 0) =>
   call<{ users: HubPerson[] }>(`/v1/admin/users?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`, { headers: signedIn('listing people', true) });
 
 /** Marks someone trusted (or not), or sets what they may keep (bytes; null: the Hub's default). MOGA only (a person who runs the Hub). */
-export const setPerson = (id: string, o: { trusted?: boolean; quota?: number | null }) =>
+export const setPerson = (id: string, o: { trusted?: boolean; creator?: boolean; quota?: number | null }) =>
   call<{ id: string; trusted: boolean; used: number; quota: number | null }>(`/v1/admin/users/${encodeURIComponent(id)}`, json(o, 'trusting someone', true));

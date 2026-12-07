@@ -38,6 +38,41 @@ const fakeWorkos = http.createServer(async (req, res) => {
 });
 await new Promise<void>((r) => fakeWorkos.listen(0, '127.0.0.1', r));
 after(() => fakeWorkos.close());
+// trymoga.app's invite codes, stood in for: a code redeemed with an email answers a pass signed with the beta's key;
+// the member is named after the code, so one code is one member, as on the site
+const betaKeys = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify'])) as CryptoKeyPair;
+const b64url = (b: Uint8Array) => Buffer.from(b).toString('base64url');
+const signPass = async (m: string, email: string, days = 14, keys = betaKeys) => {
+  const t = Math.floor(Date.now() / 1000);
+  const body = b64url(new TextEncoder().encode(JSON.stringify({ v: 1, m, email, name: '', iat: t, exp: t + days * 86400 })));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, keys.privateKey, new TextEncoder().encode(body)));
+  return `${body}.${b64url(sig)}`;
+};
+const redeemed: { code: string; email: string }[] = [];
+const revoked = new Set<string>();
+const fakeBeta = http.createServer(async (req, res) => {
+  let body = '';
+  for await (const c of req) body += c;
+  const b = JSON.parse(body || '{}');
+  res.setHeader('content-type', 'application/json');
+  if (req.url === '/api/beta/key')
+    return res.end(JSON.stringify({ publicKey: b64url(new Uint8Array(await crypto.subtle.exportKey('raw', betaKeys.publicKey))) }));
+  if (req.url === '/api/beta/redeem') {
+    if (!String(b.code).startsWith('MOGA-')) return res.writeHead(404).end(JSON.stringify({ error: 'invalid_code' }));
+    redeemed.push({ code: b.code, email: b.email });
+    return res.end(JSON.stringify({ token: await signPass(`mem_${b.code}`, b.email) }));
+  }
+  if (req.url === '/api/beta/refresh') {
+    const pass = JSON.parse(Buffer.from(String(b.token).split('.')[0], 'base64url').toString()) as { m: string; email: string };
+    if (revoked.has(pass.m)) return res.writeHead(403).end(JSON.stringify({ error: 'revoked' }));
+    return res.end(JSON.stringify({ token: await signPass(pass.m, pass.email) }));
+  }
+  res.writeHead(404).end('{}');
+});
+await new Promise<void>((r) => fakeBeta.listen(0, '127.0.0.1', r));
+after(() => fakeBeta.close());
+const betaUrl = `http://127.0.0.1:${(fakeBeta.address() as { port: number }).port}`;
+process.env.MOGA_BETA_URL = betaUrl;
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 
 const env: Env = {
@@ -46,6 +81,7 @@ const env: Env = {
   HUB_ADMIN_TOKEN: 'secret',
   WORKOS_CLIENT_ID: 'client_test',
   WORKOS_API: `http://127.0.0.1:${(fakeWorkos.address() as { port: number }).port}`,
+  BETA_URL: betaUrl,
 };
 const { server, url: base } = await serve(env);
 process.env.MOGA_HUB_URL = base;
@@ -141,6 +177,64 @@ test('admin-only routes refuse anyone but MOGA', async () => {
   await assert.rejects(run('hub_review', { list: true }), /only MOGA reviews/);
   await assert.rejects(run('hub_trust', { user: 'user_eve' }), /only MOGA reviews/);
   assert.equal((await fetch(`${base}/v1/admin/reviews`, { headers: admin })).status, 200);
+});
+
+test('only a Marketplace creator asks for a listing: an invite code from trymoga.app makes one, once', async () => {
+  // Eve is signed in, with a private package and no invite yet
+  assert.equal((await run('hub_me')).user.creator, false);
+  await assert.rejects(run('hub_request_public', { name: 'eve-tile' }), /only a Marketplace creator/);
+  writeTile('eve-wish', 'Wish');
+  await assert.rejects(publish('eve-wish', '1.0.0', { request_public: true }), /only a Marketplace creator/);
+  assert.equal((await mine())['eve-wish'], undefined, 'refused before anything was kept');
+  // publishing privately is anyone's
+  assert.equal((await publish('eve-wish', '1.0.0')).visibility, 'private');
+  assert.equal((await mine())['eve-tile'].review, undefined, 'nothing was asked');
+
+  await assert.rejects(run('hub_creator'), /give an invite code/);
+  await assert.rejects(run('hub_creator', { code: 'nope' }), /does not exist/);
+  const made = await run('hub_creator', { code: 'MOGA-EVE1-CODE' });
+  assert.equal(made.creator, true);
+  assert.deepEqual(redeemed.at(-1), { code: 'MOGA-EVE1-CODE', email: 'eve@example.com' }, 'redeemed with the account’s email');
+  assert.equal((await run('hub_me')).user.creator, true);
+  assert.equal((await run('hub_creator', { code: 'MOGA-EVE1-CODE' })).since, made.since, 'again: nothing changes');
+
+  // the Hub takes only a fresh pass the beta's key signed
+  const session = JSON.parse(fs.readFileSync(path.join(process.env.MOGA_HOME!, 'hub.json'), 'utf8')).token as string;
+  const send = (pass: string) =>
+    fetch(`${base}/v1/me/creator`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${session}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ pass }),
+    });
+  const other = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify'])) as CryptoKeyPair;
+  assert.equal((await send(await signPass('mem_forged', 'eve@example.com', 14, other))).status, 403);
+  assert.equal((await send(await signPass('mem_old', 'eve@example.com', -1))).status, 403);
+  assert.equal((await send('not.a.pass')).status, 403);
+
+  // one invite makes one account a creator
+  await signInAs('code-tom');
+  assert.equal((await run('hub_me')).user.creator, false);
+  await assert.rejects(run('hub_creator', { code: 'MOGA-EVE1-CODE', email: 'eve@example.com' }), /another MOGA Hub account/);
+  // the invite this computer was unlocked with, traded for a fresh pass; one taken back is refused
+  fs.writeFileSync(
+    path.join(process.env.MOGA_HOME!, 'beta.json'),
+    JSON.stringify({ token: await signPass('mem_tom', 'tom@work.example'), key: '', checked: 0 }),
+  );
+  revoked.add('mem_tom');
+  await assert.rejects(run('hub_creator'), /taken back/);
+  revoked.delete('mem_tom');
+  assert.equal((await run('hub_creator')).creator, true);
+  fs.rmSync(path.join(process.env.MOGA_HOME!, 'beta.json'));
+
+  // staff take it away and give it by hand, leaving trusted as it is
+  const off = await asMoga(() => run('hub_trust', { user: 'user_tom', creator: false }));
+  assert.deepEqual([off.creator, off.trusted], [false, false]);
+  const people = await asMoga(() => run('hub_users', { query: 'user_tom' }));
+  assert.equal(people.users[0].creator, false);
+  const on = await asMoga(() => run('hub_trust', { user: 'user_tom', creator: true }));
+  assert.deepEqual([on.creator, on.trusted], [true, false]);
+  await signInAs('code-eve');
+  await run('hub_delete', { name: 'eve-wish' });
 });
 
 test('a request waits for MOGA: rejected with a reason its owner reads, asked again, approved and listed', async () => {

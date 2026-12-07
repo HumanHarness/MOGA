@@ -111,8 +111,12 @@ A package a person published that only lives in their private space: it opens by
 _Avoid_: secret, hidden, draft, unlisted (unlisting is the publisher taking a package off the Hub entirely)
 
 **Publication request** (申请公开):
-A package's owner asking MOGA to list their private package on the Marketplace; MOGA approves it (the package becomes public) or rejects it with a reason the owner reads. An update of a public package from an owner who is not trusted is reviewed on its own, while the version approved before stays listed.
+A package's owner, a Marketplace creator, asking MOGA to list their private package on the Marketplace; MOGA approves it (the package becomes public) or rejects it with a reason the owner reads. An update of a public package from an owner who is not trusted is reviewed on its own, while the version approved before stays listed.
 _Avoid_: submission, moderation ticket
+
+**Marketplace creator** (素材市场创作者):
+A person who may ask for their packages to be listed on the Marketplace: they redeemed an invite code from trymoga.app on their MOGA Hub account (`hub_creator`), or staff made them one. Anyone signed in still publishes to their private space; trusted publishers and staff are creators already. One invite makes one account a creator.
+_Avoid_: beta tester, member (the beta's word for who redeemed a code), verified
 
 **Trusted publisher**:
 A person MOGA marked trusted: what they publish is public at once, with no publication request, and MOGA can still take it down with a reason.
