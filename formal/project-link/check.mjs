@@ -16,6 +16,11 @@ const EXPECT = {
   NoKeep: 'NoLostEdit violated',
   // the code before: both (TLC stops at the first)
   Before: 'NoLostEdit violated, or temporal violated (NoOrphan)',
+  // the web version before cloud_save joined the room: 新建工程 in the cloud saved the project, which then read as live,
+  // and nothing ever joined its room (no keepLive tick in a tab), so the rail said offline and no edit reached the room
+  Web: 'temporal violated (InRoom)',
+  // the desktop app and `moga serve` without it: keepLive's tick joins the room a few seconds later
+  Desktop: 'pass',
 };
 
 check(here, 'ProjectLink', EXPECT);
