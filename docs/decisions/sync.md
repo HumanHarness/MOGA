@@ -338,6 +338,21 @@ Delivery is pull, as in WeftCut's tacks (its ADR 0185): `inbox` answers what is 
 
 Why per reader, not one seen mark: with several people and agents, "an agent read it" does not tell a person whether their colleague has. Why not a blocking wait: it holds the agent's call open and returns as polling. An agent may close feedback an agent opened (a question, a finding); on a person's it says it is fixed and the person decides (`review_note`).
 
+<a id="e2ee"></a>
+
+## End-to-end encryption: the person chooses, the key stays on their devices
+
+_Decided 2026-12-08 by Vain._ Cloudflare encrypts R2, D1 and the rooms' storage at rest, but with keys it holds for us: anyone who runs MOGA Hub, or reaches its Cloudflare account, reads every project. So a project may be **end-to-end encrypted**: its files go to the Hub sealed with the person's **account key**, which only their devices hold. It is a choice per project, off by default (MOGA keeps the files readable and can help when a person loses a device); an organization may later require it.
+
+- **Keys.** `e2ee_setup` makes the account key (32 random bytes) in the device's MOGA home (`e2ee.json`, mode 600) and shows its **recovery key**, the key itself in Crockford base32 with a two-byte checksum, 55 characters. `e2ee_unlock` puts it on another device. There is no copy on the Hub: losing every device and the recovery key loses the sealed files. The key and the recovery key are the person's alone: their operations are `STUDIO_ONLY` (no agent tool), and the recovery key is named so the log hides it.
+- **A project.** `e2ee_project { on: true }` writes `e2ee: { key: <fingerprint>, salt }` in moga.json; the project key is HMAC(account key, salt), so every copy knows which key opens the project and two projects never share a key. moga.json itself is never sealed: it says how the rest is.
+- **Chunks** (`ops/seal.ts`). Each piece of a file is AES-256-GCM under its own key, HMAC(project key, the file's sha256 and the piece's index), with a zero nonce: one key only ever seals one plaintext, so the same file in one project seals to the same bytes (sent once, uploads resume) and in another project to other bytes (the Hub cannot tell who holds a known file). A sealed chunk is 16 bytes longer and is named by the sha256 of its sealed bytes, which the Hub checks as for any chunk; it accepts chunks up to `CHUNK + SEALED` and snapshot files whose chunks hold 16 bytes more per chunk. Nothing else on the Hub changed: quotas, reservations, the sweep and Range reads see bytes.
+- **What is sealed.** Live sync's media (`hubMedia`, `livePointer`) and every file of a cloud save but moga.json (`cloudSave`, `cloudOpen`, `cloudPull`, `fetchLater`). A pointer does not say whether its chunks are sealed: a copy takes them as they come when they hash to the file's sha256 (sent before the project was sealed) and otherwise opens them, the GCM tag refusing anything else (`openFile`). Turning it on sends media already in the cloud again, sealed; turning it off sends them plain again.
+- **A device without the key** never sends a sealed project's files plain: a save refuses, live sync keeps each media file as the room has it, and opening says to enter the recovery key. A public link of a sealed project is refused (its visitors hold no key), and a project package drops `e2ee` (publishing is choosing to show it).
+- **Not yet sealed.** The documents in the room (compositions, chats, feedback, the media index) and a file's plain sha256 in its pointer still reach the Hub readable. Sealing them is next: encrypted values under blinded paths, so the room still applies each property in order without reading it, then signatures per device, organization keys shared to members' devices, and a device paired by another instead of by the recovery key.
+
+Enforced by: [keys, chunks, saves and opening on another device](../../test/e2ee.test.ts), [live sync's sealed media](../../test/e2ee-live.test.ts).
+
 <a id="later"></a>
 
 ## Later

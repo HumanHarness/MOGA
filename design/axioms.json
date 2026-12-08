@@ -127,6 +127,7 @@
         "ops/hub-session.ts",
         "ops/download.ts",
         "ops/media-later.ts",
+        "ops/seal.ts",
         "ops/media-away.ts"
       ],
       "dependsOn": [],
