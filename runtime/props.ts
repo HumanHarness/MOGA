@@ -32,3 +32,6 @@ export function params(p: Record<string, unknown>): Record<string, unknown> {
   for (const k in p) if (k.startsWith('param:')) out[k.slice(6)] = p[k];
   return out;
 }
+
+// a shape's path, from its kind (ellipse, polygon, star) or its own d
+export { drawsPath, pathOf } from '../core/shapes.ts';

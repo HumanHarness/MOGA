@@ -11,6 +11,8 @@
 // the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
 // Shift+F6 writes it under an adjustment element and opens it (params.test.tsx: the note under its colour), Shift+F3
 // then opens the adjustment element's own tab (its grade as values); F7 deletes it.
+// Shift+F9 writes a star shape and opens its tab: its kind, points, inner radius, rounding and paint as values (params.test.tsx);
+// F7 deletes it.
 // F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
 import { op } from '../api';
@@ -182,6 +184,29 @@ const GRADED = {
   ],
 };
 
+/** A rounded star over a hexagon, both shape kinds the stage draws from their values (params.test.tsx). */
+const SHAPES = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '形状预设' },
+  elements: [
+    {
+      id: 'hexagon',
+      type: 'shape',
+      start: 0,
+      end: 4,
+      props: { kind: 'polygon', sides: 6, radius: 40, x: 960, y: 540, w: 900, h: 900, fill: '{md.sys.color.tertiary-container}' },
+    },
+    {
+      id: 'star',
+      type: 'shape',
+      start: 0,
+      end: 4,
+      props: { kind: 'star', sides: 5, inner: 0.45, radius: 24, x: 960, y: 560, w: 640, h: 640, fill: '{md.sys.color.primary}' },
+      anim: [{ prop: 'sides', from: 5, to: 8, at: 0, dur: 3, ease: 'linear' }],
+    },
+  ],
+};
+
 keymap.bind(
   {
     'shift+f6': () =>
@@ -190,6 +215,10 @@ keymap.bind(
         .then(() => openTab({ kind: 'doc', name: 'layer:params-graded##spinner' })),
     // the adjustment element's own tab: its grade as values (params.test.tsx)
     'shift+f3': () => void openTab({ kind: 'doc', name: 'layer:params-graded##grade' }),
+    'shift+f9': () =>
+      void op('put_composition', { name: 'params-shapes', composition: SHAPES })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-shapes##star' })),
     f10: () =>
       void op('put_composition', { name: 'params-baked', composition: BAKED })
         .then(() => loadProject())
@@ -211,7 +240,9 @@ keymap.bind(
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
       void Promise.all(
-        ['params-demo', 'params-dense', 'params-jitter', 'params-graded'].map((name) => op('delete_composition', { name }).catch(() => undefined)),
+        ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes'].map((name) =>
+          op('delete_composition', { name }).catch(() => undefined),
+        ),
       ).then(() => loadProject()),
     // the play bar zoomed in to its second quarter and a half, as a wheel over it would (time-zoom.test.tsx)
     f12: () => {

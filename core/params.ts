@@ -3,6 +3,7 @@
 // back as stops ({ t, v, ease }, what edit_elements' keyframes take), with the moments any of them has a stop at: the
 // keyframes A, B, C a person steps through. Nothing new is stored: the stops are the element's anim segments.
 import { easeSpec } from './core.ts';
+import { isShapeKind, SHAPE_KINDS, SHAPE_REST } from './shapes.ts';
 import type { Compiled, CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
@@ -108,6 +109,7 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
     });
   }
   if (type === 'adjustment') return adjustmentParams(props, luts);
+  if (type === 'shape' || type === 'rect') return shapeParams(props);
   if (type === 'component' && schema)
     return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
   return [];
@@ -154,6 +156,70 @@ function adjustmentParams(props: Record<string, unknown>, luts: string[]): Param
       }),
     ),
   ];
+}
+
+/** A shape's outline and paint as the values a person tunes: its kind (a box, or a path of its own, when none), a
+ * polygon's sides or a star's points and inner radius, the corner radius, and its fill and stroke. A shape drawing a
+ * line through a depth space (points) has none: its line is its own. */
+function shapeParams(props: Record<string, unknown>): Param[] {
+  if (Array.isArray(props.points)) return [];
+  const kind = isShapeKind(props.kind) ? props.kind : '';
+  const n = (k: string, d: number) => (typeof props[k] === 'number' ? props[k] : d);
+  const out: Param[] = [{ name: 'kind', prop: 'kind', label: 'Shape', type: 'choice', options: ['', ...SHAPE_KINDS], value: kind, keyable: false }];
+  if (kind === 'polygon' || kind === 'star')
+    out.push({
+      name: 'sides',
+      prop: 'sides',
+      label: kind === 'star' ? 'Points' : 'Sides',
+      type: 'number',
+      min: kind === 'star' ? 2 : 3,
+      max: 24,
+      step: 1,
+      value: n('sides', SHAPE_REST.sides[kind]),
+      keyable: true,
+    });
+  if (kind === 'star')
+    out.push({
+      name: 'inner',
+      prop: 'inner',
+      label: 'Inner radius',
+      type: 'number',
+      min: 0,
+      max: 1,
+      step: 0.01,
+      value: n('inner', SHAPE_REST.inner),
+      keyable: true,
+    });
+  if (kind !== 'ellipse')
+    out.push({
+      name: 'radius',
+      prop: 'radius',
+      label: 'Corner radius',
+      type: 'number',
+      min: 0,
+      max: 400,
+      step: 1,
+      unit: 'px',
+      value: n('radius', 0),
+      keyable: true,
+    });
+  out.push(
+    { name: 'fill', prop: 'fill', label: 'Fill', type: 'color', value: props.fill ?? '', keyable: true },
+    { name: 'stroke', prop: 'stroke', label: 'Stroke', type: 'color', value: props.stroke ?? '', keyable: true },
+    {
+      name: 'strokeWidth',
+      prop: 'strokeWidth',
+      label: 'Stroke width',
+      type: 'number',
+      min: 0,
+      max: 64,
+      step: 0.5,
+      unit: 'px',
+      value: n('strokeWidth', props.d !== undefined || kind ? 8 : 2),
+      keyable: true,
+    },
+  );
+  return out;
 }
 
 /** A segment's ease as a stop says it: a bezier as its four numbers, anything else as written. */

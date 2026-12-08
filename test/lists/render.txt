@@ -20,6 +20,7 @@ test/render-media.test.ts
 test/render-rules.test.ts
 test/render.test.ts
 test/search-sample.test.ts
+test/shape-kinds-render.test.ts
 test/solo-grade.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
