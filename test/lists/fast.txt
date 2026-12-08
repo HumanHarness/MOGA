@@ -163,6 +163,7 @@ test/search-words.test.ts
 test/send-keys.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
+test/shapes.test.ts
 test/space-projects.test.ts
 test/state-tables.test.ts
 test/sync-kinds.test.ts
