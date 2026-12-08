@@ -79,8 +79,12 @@ import { dataKeys, sealedStorage } from './at-rest.ts';
 export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
 
 /** Per copy id: the last number of its changes the room applied or will never apply (a hello said the copy had given
- * it), who the copy signed in as (only they use the id), and when (ms) it was last heard of. */
-export type Seen = { seq: number; who: string; at: number };
+ * it: the fence), the last it applied (done; a record from before has none, and its seq is taken), who the copy signed
+ * in as (only they use the id), and when (ms) it was last heard of. A hello's answer says done, never the fence: a
+ * copy whose answer was lost says hello again with the same number, and must not hear that the room applied it. */
+export type Seen = { seq: number; done?: number; who: string; at: number };
+/** The last of a copy's numbers the room applied. */
+const doneOf = (s: Seen | undefined) => (s ? (s.done ?? s.seq) : undefined);
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
 export interface RoomStore {
@@ -175,12 +179,13 @@ export class RoomCore {
       // a copy with an id is named by it, unless someone else signed in with it
       const id = typeof m.copy === 'string' && COPY.test(m.copy) && (this.seen.get(m.copy)?.who ?? who.id) === who.id ? m.copy : null;
       const name = id ?? copy;
-      const joined = await this.join(name, m.rev, id ? (this.seen.get(id)?.seq ?? 0) : undefined, m.keys === true);
+      const joined = await this.join(name, m.rev, id ? (doneOf(this.seen.get(id)) ?? 0) : undefined, m.keys === true);
       if (id) {
         // what it answers says the last number applied; then every number the copy gave so far is fenced: a change
         // still on its way on a socket it gave up is never applied now, and the copy measures it again from the answer
         const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
-        const seen: Seen = { seq: Math.max(this.seen.get(id)?.seq ?? 0, seq), who: who.id, at: Date.now() };
+        const was = this.seen.get(id);
+        const seen: Seen = { seq: Math.max(was?.seq ?? 0, seq), done: doneOf(was) ?? 0, who: who.id, at: Date.now() };
         this.seen.set(id, seen);
         await this.store.save(this.rev, this.owner, {}, undefined, [id, seen]);
       }
@@ -192,7 +197,7 @@ export class RoomCore {
       ];
     }
     if (!who || !may(who, this.owner)) return back({ t: 'error', error: 'say hello first' });
-    if (m.t === 'resync') return back(this.state(copy, this.seen.get(copy)?.seq));
+    if (m.t === 'resync') return back(this.state(copy, doneOf(this.seen.get(copy))));
     if (m.t === 'ask') {
       const a = m.ask;
       if (!a || typeof a.id !== 'string' || typeof a.chat !== 'string' || typeof a.home?.id !== 'string' || !a.input || typeof a.input !== 'object')
@@ -243,17 +248,33 @@ export class RoomCore {
         const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
         if (seen) this.seen.set(copy, seen);
         if (seen) await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
-        return back({ ...this.state(copy, seen?.seq), refused: true });
+        return back({ ...this.state(copy, doneOf(seen)), refused: true });
       }
-      const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
-      const chunks = media ? chunksOf(this.files) : null;
+      return this.take(copy, m, had);
+    }
+    return back({ t: 'error', error: 'unknown message' });
+  }
+
+  /** Applies a copy's change, numbers it and keeps it, or, when the Hub's count of its media (bytes: D1 and the owner's
+   * space) or the room's own write fails, applies none of it: the room's files, revision and record of the copy are
+   * put back as they were, so what it holds in memory is what its storage holds, and the copy hears `retry` instead of
+   * nothing (it says hello again, and sends what is still changed there). Before, the files kept the change in memory
+   * with no revision and no answer: copies that joined then saw it and those already in did not, a restart lost it, and
+   * the copy waited on its answer for good (formal/sync Ghost.cfg, NoWatchdog.cfg). */
+  private async take(copy: string, m: Extract<ToRoom, { t: 'change' }>, had: Seen | undefined): Promise<Out[]> {
+    const rev = this.rev;
+    const before = new Map(m.changes.map((c) => [c.file, c.file in this.files ? { v: structuredClone(this.files[c.file]) } : null]));
+    const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
+    const chunks = media ? chunksOf(this.files) : null;
+    let counted: [string[], string[]] | null = null;
+    try {
       const applied = applyAll(this.files, m.changes);
       if (chunks) {
         const has = chunksOf(this.files);
-        await this.store.bytes?.(
-          [...has].filter((c) => !chunks.has(c)),
-          [...chunks].filter((c) => !has.has(c)),
-        );
+        const added = [...has].filter((c) => !chunks.has(c));
+        const gone = [...chunks].filter((c) => !has.has(c));
+        await this.store.bytes?.(added, gone);
+        counted = [added, gone];
       }
       this.rev++;
       const touched = new Set(applied.map((c) => c.file));
@@ -271,12 +292,21 @@ export class RoomCore {
         ...(dropped ? { dropped } : {}),
         ...(over ? { over } : {}),
       };
-      const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
-      if (seen) this.seen.set(copy, seen);
+      const seen: Seen | undefined = had && { ...had, seq: m.seq, done: m.seq, at: Date.now() };
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen]);
+      if (seen) this.seen.set(copy, seen);
       return [{ to: 'all', msg, ...(applied.some(byProp) ? { legacy: { ...msg, changes: legacyChanges(applied, this.files) } } : {}) }];
+    } catch (e) {
+      for (const [f, b] of before) {
+        if (b) this.files[f] = b.v;
+        else delete this.files[f];
+      }
+      this.rev = rev;
+      // the space counted the chunks but the room did not keep the change: counted back, as well as it can be
+      if (counted) await this.store.bytes?.(counted[1], counted[0]).catch(() => {});
+      console.error(`room: a change from ${copy} was not applied: ${(e as Error).message}`);
+      return [{ to: copy, msg: { t: 'error', error: 'the room could not keep this change; sending it again', code: 'retry' } }];
     }
-    return back({ t: 'error', error: 'unknown message' });
   }
 
   /** What a copy that says hello gets: the changes since the revision it has when the room still keeps them all (a

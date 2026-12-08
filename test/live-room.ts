@@ -20,11 +20,19 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     seen: {} as Record<string, Seen>,
   };
   let log: Applied[] = [];
+  /** The room's next write of a change fails (its storage, or the Hub's count of its media, threw). */
+  let failing = false;
+  /** The room takes the next change and answers nothing (it failed before it could say so). */
+  let muted = false;
   /** Every change the room applied. */
   const all: Applied[] = [];
   const store: RoomStore = {
     load: async () => structuredClone(saved),
     save: async (rev, o, files, applied, seen) => {
+      if (applied && failing) {
+        failing = false;
+        throw new Error('storage failed');
+      }
       saved = {
         rev,
         owner: o,
@@ -53,6 +61,18 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     },
     joins,
     applied: all,
+    /** What the room keeps in its storage. */
+    get saved() {
+      return saved;
+    },
+    /** The room's next write of a change fails. */
+    failNext() {
+      failing = true;
+    },
+    /** The room answers nothing to the next change. */
+    muteNext() {
+      muted = true;
+    },
     /** The Durable Object starts again: a new room from what it kept. */
     restart() {
       core = new RoomCore(store);
@@ -84,6 +104,10 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
           if (old && m.t === 'hello') delete m.keys;
           chain = chain.then(async () => {
             if (!sockets.get(id)?.up) return;
+            if (m.t === 'change' && muted) {
+              muted = false;
+              return;
+            }
             const person = token?.startsWith('person:') ? token.slice(7) : null;
             const outsider = token?.startsWith('outsider:') ? token.slice(9) : null;
             const who =

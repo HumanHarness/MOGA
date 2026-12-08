@@ -76,6 +76,8 @@ export type LiveSyncOptions = {
   onState?: (s: SyncStatus) => void;
   /** How long a write waits for the ones that come with it before they are sent together (ms). */
   gather?: number;
+  /** How long to wait for the room's answer to a change before saying hello again (ms; ANSWER_MS in live-answer.ts). */
+  answerMs?: number;
   /** Media: without it this copy carries documents only (its media files stay as they are). */
   media?: MediaMover;
   /** Files not to send yet, though changed: a conversation while a turn runs in it, sent whole once the turn ends. */
