@@ -148,3 +148,10 @@ export function whereOfNote(
     return undefined;
   }
 }
+
+/** A where as the agent's prompt says it on a <note> or <moment>: the nested composition and the time in it, the
+ * element's own clock, and the frames. */
+export const whereAttrs = (w: Where) =>
+  (w.in ? ` in="${w.in.composition}" time-in-it="${w.in.t.toFixed(3)}"` : '') +
+  (w.elementT !== undefined ? ` time-in-element="${w.elementT.toFixed(3)}"` : '') +
+  ` frame="${w.frame}"${w.toFrame !== undefined ? ` to-frame="${w.toFrame}"` : ''}`;

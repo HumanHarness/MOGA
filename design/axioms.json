@@ -86,6 +86,7 @@
         "core/isolate.ts",
         "core/ground.ts",
         "ops/trail.ts",
+        "ops/where.ts",
         "ops/inbox.ts",
         "ops/projects.ts",
         "ops/trash.ts",

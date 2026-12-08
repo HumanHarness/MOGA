@@ -10,7 +10,7 @@ import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
 import { elementsAbout, notesOf } from '../ops/feedback.ts';
-import { whereOf } from '../ops/where.ts';
+import { whereAttrs, whereOf } from '../ops/where.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
@@ -450,12 +450,8 @@ export class Chats {
     let body = '';
     try {
       const doc = this.project.get('compositions', composition);
-      // where it points, as list_notes, inbox and trail give it to MCP and the CLI (ops/where.ts)
-      const w = whereOf(this.project, composition, about);
-      where =
-        (w.in ? ` in="${w.in.composition}" time-in-it="${w.in.t.toFixed(3)}"` : '') +
-        (w.elementT !== undefined ? ` time-in-element="${w.elementT.toFixed(3)}"` : '') +
-        ` frame="${w.frame}"${w.toFrame !== undefined ? ` to-frame="${w.toFrame}"` : ''}`;
+      const w = whereOf(this.project, composition, about); // as list_notes, inbox and trail give it (ops/where.ts)
+      where = whereAttrs(w);
       const { ids, picked } = elementsAbout(this.project, composition, about);
       const shown = ids.slice(0, POINTED_MAX);
       const times = new Map(w.elements.map((e) => [e.id, `${e.start}–${e.end}s`]));

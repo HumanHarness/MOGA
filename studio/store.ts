@@ -459,8 +459,7 @@ export async function addNote(
   text: string,
   rating: Rating = {},
 ) {
-  const w = here();
-  const on = composition();
+  const [w, on] = [here(), composition()];
   const n = await op<Note>('add_note', {
     composition: composition(),
     t: +at.t.toFixed(3),
