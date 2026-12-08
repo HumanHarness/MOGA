@@ -205,7 +205,11 @@ export function CardGrid(props: { projects: Row<ProjectEntry>[]; rows?: number; 
   const shown = () => (props.rows ? props.projects.slice(0, at().cols * props.rows) : props.projects);
   return (
     <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => width.set(e.bounds.size.width)} testID={props.testID}>
-      {width() ? shown().map((p) => <ProjectCard p={p} width={at().w} />) : null}
+      <If when={width()}>
+        <Each of={shown()} key={(p: Row<ProjectEntry>) => p.id}>
+          {(p: () => Row<ProjectEntry>) => <ProjectCard p={p()} width={at().w} />}
+        </Each>
+      </If>
     </View>
   );
 }

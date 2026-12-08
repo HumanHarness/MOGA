@@ -347,39 +347,45 @@ export function ProjectShelves(props: {
                 {tr('cloud.space_no_projects')}
               </Text>
             )}
-            {mineShown().map((p) => (
-              <RightMenu
-                items={() => (opening() ? [] : cloudMenu(p, () => openMine(p), loadMine, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined))}
-                testID={`cloud-menu-${p.id}`}
-              >
-                <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`cloud-${p.id}`}>
-                  <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
-                    <Icon name="cloud" size={16} tone="muted-foreground" />
-                  </View>
-                  <View class="flex-1 gap-(--space-1)">
-                    <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
-                    <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
-                      {p.dir ?? bytes(p.latestSize)}
-                    </Text>
-                  </View>
-                  {p.public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p.id}`} /> : null}
-                  {opening() === p.id ? (
-                    <View class="w-24">
-                      <LinearProgress />
+            <Each of={mineShown()} key={(p: OwnCard) => p.id}>
+              {(p: () => OwnCard) => (
+                <RightMenu
+                  items={() =>
+                    opening() ? [] : cloudMenu(p(), () => openMine(p()), loadMine, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined)
+                  }
+                  testID={`cloud-menu-${p().id}`}
+                >
+                  <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`cloud-${p().id}`}>
+                    <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
+                      <Icon name="cloud" size={16} tone="muted-foreground" />
                     </View>
-                  ) : (
-                    <Button
-                      label={tr('cloud.open')}
-                      variant="text"
-                      size="sm"
-                      disabled={!!opening()}
-                      onPress={() => openMine(p)}
-                      testID={`cloud-open-${p.id}`}
-                    />
-                  )}
-                </View>
-              </RightMenu>
-            ))}
+                    <View class="flex-1 gap-(--space-1)">
+                      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">
+                        {p().name}
+                      </Text>
+                      <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
+                        {p().dir ?? bytes(p().latestSize)}
+                      </Text>
+                    </View>
+                    {p().public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p().id}`} /> : null}
+                    {opening() === p().id ? (
+                      <View class="w-24">
+                        <LinearProgress />
+                      </View>
+                    ) : (
+                      <Button
+                        label={tr('cloud.open')}
+                        variant="text"
+                        size="sm"
+                        disabled={!!opening()}
+                        onPress={() => openMine(p())}
+                        testID={`cloud-open-${p().id}`}
+                      />
+                    )}
+                  </View>
+                </RightMenu>
+              )}
+            </Each>
             <If when={mineAll().length > mineCount()}>
               <View class="flex-row px-(--space-1)">
                 <Button
@@ -427,9 +433,11 @@ export function ProjectShelves(props: {
             ) : exploreList().length ? (
               <>
                 <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
-                  {exploreShown().map((c) => (
-                    <PublicCard c={c} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
-                  ))}
+                  <Each of={exploreShown()} key={(c: HubCard) => c.name}>
+                    {(c: () => HubCard) => (
+                      <PublicCard c={c()} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
+                    )}
+                  </Each>
                   {/* the next page on its way: cards in outline where it will be */}
                   {explore.loadingMore()
                     ? Array.from({ length: Math.max(0, exploreCount() - exploreShown().length) }, () => <CardSkeleton class="min-w-0 grow basis-56" />)
