@@ -57,6 +57,8 @@ export const loadAccount = () =>
 const signInOpen = signal(false);
 const code = signal<SignIn | null>(null);
 const signInError = signal('');
+/** Whether the person opened the confirmation page for this code yet: the code comes first, the browser only on their press. */
+const opened = signal(false);
 let then: (() => void) | null = null;
 let attempt = 0;
 
@@ -65,8 +67,17 @@ export function requireSignIn(next: () => void) {
   if (account()) return next();
   then = next;
   code.set(null);
+  opened.set(false);
   signInError.set('');
   signInOpen.set(true);
+}
+
+/** Opens WorkOS's confirmation page for the code shown, only when the person asks: they read the code first. */
+function openConfirmPage() {
+  const s = code();
+  if (!s) return;
+  opened.set(true);
+  void openUrl(s.verification_uri_complete).catch(() => {});
 }
 
 async function beginSignIn() {
@@ -74,8 +85,8 @@ async function beginSignIn() {
   signInError.set('');
   try {
     const s = await op<SignIn>('hub_sign_in');
+    opened.set(false);
     code.set(s);
-    void openUrl(s.verification_uri_complete).catch(() => {});
     let every = Math.max(1, s.interval || 5) * 1000;
     const until = Date.now() + (s.expires_in || 300) * 1000;
     while (mine === attempt && signInOpen() && Date.now() < until) {
@@ -176,16 +187,20 @@ function SignInDialog() {
       </View>
       {code() ? (
         <View class="gap-(--space-3)">
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('account.confirm_code')}</Text>
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+            {tr(opened() ? 'account.confirm_code' : 'account.check_code')}
+          </Text>
           <View class="items-center rounded-(--radius-lg) bg-surface-container-highest py-(--space-4)">
             <Text class="tabular-nums text-(length:--type-title-large) leading-(--type-title-large-line) font-medium text-foreground" testID="sign-in-code">
               {code()!.user_code}
             </Text>
           </View>
-          <View class="flex-row items-center gap-(--space-2)">
-            <Icon name="refresh-cw" size={16} tone="muted-foreground" />
-            <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.waiting')}</Text>
-          </View>
+          {opened() ? (
+            <View class="flex-row items-center gap-(--space-2)">
+              <Icon name="refresh-cw" size={16} tone="muted-foreground" />
+              <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.waiting')}</Text>
+            </View>
+          ) : null}
         </View>
       ) : (
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('account.sign_in_body')}</Text>
@@ -195,10 +210,11 @@ function SignInDialog() {
         <Button label={tr('common.cancel')} variant="text" onPress={() => signInOpen.set(false)} testID="sign-in-cancel" />
         {code() ? (
           <Button
-            label={tr('account.open_again')}
+            label={tr(opened() ? 'account.open_again' : 'account.open_page')}
             icon="external-link"
-            variant="tonal"
-            onPress={() => void openUrl(code()!.verification_uri_complete).catch(() => {})}
+            variant={opened() ? 'tonal' : 'filled'}
+            onPress={openConfirmPage}
+            testID="sign-in-open"
           />
         ) : (
           <Button label={tr('account.sign_in')} icon="log-in" onPress={() => void beginSignIn()} testID="sign-in-go" />
