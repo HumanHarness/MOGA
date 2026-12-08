@@ -3,7 +3,7 @@
 // and picture its cards join (written by the space alone, stamped) and the Marketplace's own flags on them (trusted, a
 // creator). A person who never published, redeemed an invite or was trusted has no row.
 import type { Env } from './base.ts';
-import { personalAsk } from './space.ts';
+import { personalAsk, planAsk, session } from './space.ts';
 import type { Profile } from './space-personal.ts';
 
 /** A person's profile, from their space; null before they first signed in. */
@@ -55,3 +55,11 @@ export const ownQuota = async (env: Env, id: string, set?: number | null) =>
 
 /** A person who signed in, as a test or a local Hub makes one: their profile in their space, as WorkOS would bring it. */
 export const seedPerson = (env: Env, id: string, name: string, email: string | null = null) => signedIn(env, id, { name, avatar: null, email });
+
+/** A session for that person, kept in their space as signing in keeps it (tests and local Hubs): token is
+ * mh_<their id>.<64 hex>. A first sign-in starts the Plus trial; trial: false leaves them on Free. */
+export async function seedSession(env: Env, id: string, token: string, trial = true) {
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  await session(env, id, 'login', h);
+  if (!trial) await planAsk(env, id, { plan: 'free', until: null, trial: null });
+}

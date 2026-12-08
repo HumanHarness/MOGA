@@ -1,6 +1,6 @@
 // Whole projects on MOGA Hub (hub/projects.ts) and the operations that use them (ops/cloud.ts): cloud saves, two
 // computers saving one project, quotas, and opening a copy of a project made public before projects were packages. Against the Worker in this process (hub/local.ts).
-import { ownQuota, seedPerson } from '../hub/people.ts';
+import { ownQuota, seedPerson, seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -22,13 +22,10 @@ process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
 // two people, signed in by a session the Hub knows
-const t = new Date().toISOString();
 async function person(id: string, name: string) {
-  const token = `mh_${id}`;
+  const token = `mh_${id}.${'0'.repeat(64)}`;
   await seedPerson(env, id, name, null);
-  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-    .bind(crypto.createHash('sha256').update(token).digest('hex'), id, t, t)
-    .run();
+  await seedSession(env, id, token, false);
   return token;
 }
 const ana = await person('user_ana', 'Ana');

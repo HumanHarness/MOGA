@@ -30,6 +30,7 @@ import { orgAfter, prepaidAfter, type OrgProfile, type OrgSubEvent, type Prepaid
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
 import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
 import { Personal, sendOwed, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
+import { AuditLog, sendAudit, type AuditAnswer, type AuditAsk, type AuditRecord } from './space-audit.ts';
 
 export type { Role };
 export type { SubEvent, SubscriptionRecord, SubscriptionStatus, TestSubEvent, TestSubscriptionRecord } from './sub-life.ts';
@@ -94,14 +95,16 @@ export type Ask =
   | { op: 'org_event'; event: OrgSubEvent }
   /** a person's prepaid period (billing.ts): read it, or apply one paid one-time order atomically, deduplicated */
   | { op: 'prepaid'; apply?: PrepaidEvent }
-  | PersonalAsk;
+  | PersonalAsk
+  | AuditAsk;
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
 export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
 export type Member = { user: string; role: Role; membership: string | null };
 export type Answer = Partial<ListAnswer> &
-  PersonalAnswer & {
+  PersonalAnswer &
+  AuditAnswer & {
     used: number;
     ok?: boolean;
     adds?: number;
@@ -138,6 +141,8 @@ export class SpaceCore {
   private list: ProjectList;
   /** a person's own: curve presets, favorites (space-personal.ts) */
   personal: Personal;
+  /** its own audit trail, copied to D1's (space-audit.ts) */
+  audit: AuditLog;
   constructor(sql: Sql) {
     this.sql = sql;
     this.list = new ProjectList(sql);
@@ -150,6 +155,7 @@ export class SpaceCore {
     sql.all(`CREATE TABLE IF NOT EXISTS billing_events (k TEXT PRIMARY KEY, at TEXT NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS reserved (scope TEXT PRIMARY KEY, at TEXT NOT NULL)`);
     this.personal = new Personal(sql);
+    this.audit = new AuditLog(sql);
   }
 
   /** chunks the last ask began holding (firsts) and stopped holding (lasts): what D1's counts move by */
@@ -317,6 +323,7 @@ export class SpaceCore {
     if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
       return { used: this.used(), ...this.list.answer(a) };
     if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return this.orgAnswer(a);
+    if (a.op === 'audit_add' || a.op === 'audit_sent') return { used: this.used(), ...this.audit.answer(a) };
     if (['presets', 'favorites', 'favorite', 'fans_sent', 'profile', 'index', 'index_sent', 'quota'].includes(a.op))
       return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
     if (a.op === 'plan') {
@@ -411,8 +418,8 @@ export class SpaceCore {
   due(): number | null {
     const g = this.sql.all(`SELECT min(at) AS at FROM gone`)[0]?.at;
     const r = this.sql.all(`SELECT min(at) AS at FROM reserved`)[0]?.at;
-    // a package's tally not yet told of a favorite, or D1's row of the profile: now (Space.wake waits a minute)
-    const owed = this.personal.owed().length || this.personal.indexDue() ? Date.now() : NaN;
+    // a package's tally not yet told of a favorite, D1's row of the profile, or D1's audit trail: now (Space.wake)
+    const owed = this.personal.owed().length || this.personal.indexDue() || this.audit.owed().length ? Date.now() : NaN;
     const t = [g ? Date.parse(String(g)) + ROOM_KEEP_MS : NaN, r ? Date.parse(String(r)) + RESERVE_MS : NaN, owed].filter((x) => !Number.isNaN(x));
     return t.length ? Math.min(...t) : null;
   }
@@ -562,7 +569,10 @@ export class SpaceHost {
   /** Sends what a person's space owes (space-personal.ts sendOwed), in the space's turn; what does not land is sent
    * again by the space's alarm. Answers each package's favorite count as its tally gave it. */
   sendOwed(): Promise<Record<string, number>> {
-    const run = this.queue.then(() => sendOwed(this.core.personal, this.env));
+    const run = this.queue.then(async () => {
+      await sendAudit(this.core.audit, this.core.personal.self(), this.env);
+      return sendOwed(this.core.personal, this.env);
+    });
     this.queue = run.catch(() => {});
     return run;
   }
@@ -596,7 +606,8 @@ export class Space {
   }
   async fetch(req: Request): Promise<Response> {
     const r = await this.host.handle((await req.json()) as Ask);
-    await this.wake();
+    // what it owes (an audit record, a favorite, its profile's row) goes out in a moment, off the asker's request
+    await this.wake(2_000);
     return Response.json(r);
   }
   /** Lets go what rooms let go 30 days ago and reservations a day old, then sleeps until the next is due. */
@@ -607,11 +618,16 @@ export class Space {
       reserved: new Date(Date.now() - RESERVE_MS).toISOString(),
     });
     await this.host.sendOwed();
-    await this.wake();
+    // what did not land is tried again in a minute
+    await this.wake(60_000);
   }
-  private async wake() {
+  /** Wakes when something is next due, no sooner than `after` from now; an alarm set for later is brought forward. */
+  private async wake(after: number) {
     const due = this.host.due();
-    if (due !== null && (await this.state.storage.getAlarm()) === null) await this.state.storage.setAlarm(Math.max(due, Date.now() + 60_000));
+    if (due === null) return;
+    const t = Math.max(due, Date.now() + after);
+    const at = await this.state.storage.getAlarm();
+    if (at === null || at > t) await this.state.storage.setAlarm(t);
   }
 }
 
@@ -681,6 +697,9 @@ export const prepaidAsk = (env: Env, user: string, apply?: PrepaidEvent) => send
 
 /** Applies one verified seat-subscription event to an organization's space (billing.ts). */
 export const orgEventAsk = (env: Env, org: string, event: OrgSubEvent) => send(env, org, { op: 'org_event', event });
+
+/** Keeps an audit record in the space of whoever acted, to be copied to D1's trail (space-audit.ts). */
+export const auditAsk = (env: Env, space: string, record: AuditRecord) => send(env, space, { op: 'audit_add', space, record });
 
 /** Asks a person's space about their curve presets and favorites (space-personal.ts). */
 export const personalAsk = (env: Env, user: string, a: PersonalAsk) => send(env, user, a);

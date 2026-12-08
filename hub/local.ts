@@ -81,7 +81,12 @@ function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown>
 export const spaces = (env: Partial<Env> = {}) =>
   objects(
     () => new SpaceHost(new SpaceCore(memorySql()), env as Env),
-    (s, a: Ask) => s.handle(a),
+    // no alarms here: what a space owes D1's audit trail goes at once, so a test reads it
+    async (s, a: Ask) => {
+      const r = await s.handle(a);
+      if (a.op === 'audit_add') await s.sendOwed();
+      return r;
+    },
   );
 
 /** The tallies, each writing to D1 as soon as it counts (no alarms here), so a test reads the counts at once. */

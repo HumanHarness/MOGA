@@ -2,7 +2,7 @@
 // points at them, another copy fetches them and puts them in place whole, a deleted file's chunks are kept 30 days
 // outside the quota, and a full space stops the upload and says so. Two copies (LiveSync) joined by a RoomCore in
 // memory, against the Hub's Worker in this process (hub/local.ts) for the chunks.
-import { ownQuota, seedPerson } from '../hub/people.ts';
+import { ownQuota, seedPerson, seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -29,16 +29,13 @@ process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
 const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
-process.env.MOGA_HUB_TOKEN = 'mh_ana';
+process.env.MOGA_HUB_TOKEN = 'mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000';
 after(() => server.close());
-const t = new Date().toISOString();
 await seedPerson(env, 'user_ana', 'Ana', null);
-await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, 'user_ana', ?, ?)`)
-  .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), t, t)
-  .run();
+await seedSession(env, 'user_ana', 'mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000');
 const made = await fetch(`${url}/v1/projects`, {
   method: 'POST',
-  headers: { authorization: 'Bearer mh_ana', 'content-type': 'application/json' },
+  headers: { authorization: 'Bearer mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000', 'content-type': 'application/json' },
   body: JSON.stringify({ name: 'Synced' }),
 });
 const ROOM = ((await made.json()) as { id: string }).id;
@@ -154,7 +151,9 @@ test('a deleted file goes in every copy; its chunks are kept 30 days outside the
   assert.equal((await roomChunks()).length, 0, 'no file of the room points at it');
   assert.equal(await holders(kept!.hash), 1, 'still held: the sweep leaves it');
   assert.equal(await usage(env, 'user_ana'), before - clip.length, 'outside the quota');
-  const r = await fetch(`${url}/v1/chunks/${kept!.hash}?project=${ROOM}`, { headers: { authorization: 'Bearer mh_ana' } });
+  const r = await fetch(`${url}/v1/chunks/${kept!.hash}?project=${ROOM}`, {
+    headers: { authorization: 'Bearer mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000' },
+  });
   assert.equal(r.status, 200, 'the owner can still bring it back');
 });
 
@@ -203,7 +202,7 @@ test('a file bigger than the room left is refused before its first chunk, and th
 test("a reservation holds its chunks before they come (the sweep leaves them, chunks/missing still lists them); the room's link lets it go", async () => {
   const bytes = crypto.randomBytes(20_000);
   const sha = 'sha256-' + crypto.createHash('sha256').update(bytes).digest('hex');
-  const auth = { authorization: 'Bearer mh_ana', 'content-type': 'application/json' };
+  const auth = { authorization: 'Bearer mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000', 'content-type': 'application/json' };
   const r = await fetch(`${url}/v1/projects/${ROOM}/reserve`, {
     method: 'POST',
     headers: auth,

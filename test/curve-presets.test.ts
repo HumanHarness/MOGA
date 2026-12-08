@@ -1,6 +1,7 @@
 // A person's own curve presets (ops/curve-presets.ts, hub/curve-presets.ts): kept on this computer and working signed
 // out; signed in, synced with the account, so a second computer signed in to it has them, a deletion reaches it, and of
 // two changes to one preset the later wins. The Worker runs in this process on in-memory SQLite.
+import { seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -29,10 +30,9 @@ function computer(user?: string) {
   if (user) fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ hub: url, token: tokenOf(user), user: { id: user, name: user } }));
   return () => (process.env.MOGA_HOME = dir);
 }
-const tokenOf = (id: string) => `mh_${createHash('sha256').update(id).digest('hex')}`;
+const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
 async function person(id: string) {
-  const h = createHash('sha256').update(tokenOf(id)).digest('hex');
-  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, '', '')`).bind(h, id).run();
+  await seedSession(env, id, tokenOf(id));
 }
 await person('user_ana');
 await person('user_bo');
