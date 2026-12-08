@@ -36,6 +36,6 @@ bash scripts/test-accounts.sh                                   # production, as
 bash scripts/test-accounts.sh uat   # UAT (your own sign-in kept in ~/.moga-uat)
 ```
 
-It signs each account in through the browser (Continue with email, then Email sign-in code; the code arrives in the forwarded inbox), writes `MOGA_TEST_<PLAN>_TOKEN` (or `MOGA_UAT_TEST_<PLAN>_TOKEN`) into `.env.test-accounts` (ignored by Git), and sets each account's plan. Then add the values as environment variables of the Claude Code cloud environment, and of any machine whose agents need them. Running it again replaces the tokens; sign the old ones out to end them.
+It hands you each account's sign-in link to open in a private window (a window signed in as you would confirm it as you), where you sign in with Continue with email, then Email sign-in code (the code arrives in the forwarded inbox). It checks the session is that account, and not a staff member, before it writes `MOGA_TEST_<PLAN>_TOKEN` (or `MOGA_UAT_TEST_<PLAN>_TOKEN`) into `.env.test-accounts` (ignored by Git), and sets each account's plan. Then add the values as environment variables of the Claude Code cloud environment, and of any machine whose agents need them. Running it again replaces the tokens; sign the old ones out to end them. `scripts/test-account.ts` checks the same with the Hub before it hands out a session.
 
 The accounts themselves are made in WorkOS (the WorkOS MCP `createUser` in the MOGA project's Production or Staging environment, or its dashboard), with an email only.

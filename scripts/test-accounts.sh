@@ -223,14 +223,18 @@ trap 'rm -rf "$WORK"' EXIT
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 moga() { MOGA_HUB_URL="$HUB" node "$REPO/cli/moga.ts" "$@"; }
-# A device sign-in into the MOGA home $1: opens the browser, waits until it is confirmed (10 minutes at most).
+# A device sign-in into the MOGA home $1: opens the browser (or, with "private", hands you the link for a private
+# window), waits until it is confirmed (10 minutes at most).
 signin() {
   local dev url code
   mkdir -p "$1"
   dev="$(MOGA_HOME="$1" moga hub_sign_in)" || { warn "Could not start the sign-in: the error is just above."; return 1; }
   url="$(printf '%s' "$dev" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).verification_uri_complete))')"
   code="$(printf '%s' "$dev" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).device_code))')"
-  open_url "$url"
+  if [[ "${2:-}" == private ]]; then
+    printf '  %s↗ open in a private window:%s %s\n' "$GREEN" "$RESET" "$url"
+    if command -v pbcopy >/dev/null 2>&1; then printf '%s' "$url" | pbcopy && say "(copied: paste it into a private window, ⇧⌘N in Chrome or Safari)"; fi
+  else open_url "$url"; fi
   say "Waiting for the sign-in…"
   for _ in $(seq 1 120); do
     if MOGA_HOME="$1" moga hub_sign_in_check --device_code "$code" 2>/dev/null | grep -q '"user"'; then return 0; fi
@@ -267,24 +271,29 @@ else
   step "Signed in, and you run the Hub."
 fi
 
-# One account: a device sign-in in its own MOGA home, then its token into ENV_FILE and its plan set.
+# One account: a device sign-in in its own MOGA home, checked to be that account (a browser already signed in as you
+# would confirm the code as you), then its token into ENV_FILE and its plan set.
 account() {
-  local plan="$1" upper home token user input
+  local plan="$1" upper home email who user input
   upper="$(printf '%s' "$plan" | tr '[:lower:]' '[:upper:]')"
-  home="$WORK/$plan"
-  mkdir -p "$home"
-  stage "test-$plan@trymoga.app"
-  step "In the browser that opens, sign in as test-$plan@trymoga.app: Continue with email, then Email sign-in code."
-  step "The code arrives in your inbox (trymoga.app forwards it). Type it in, then confirm the device."
-  step "Sign out of your own account in that browser first if it signs you in at once (or use a private window)."
-  signin "$home" || true
-  token="$(node -e 'const s=require(process.argv[1]);console.log(s.token||"")' "$home/hub.json" 2>/dev/null || true)"
-  [[ -n "$token" ]] || { warn "No sign-in for test-$plan; run the wizard again."; exit 1; }
-  user="$(node -e 'console.log(require(process.argv[1]).user.id)' "$home/hub.json")"
-  write_env "${PREFIX}_${upper}_TOKEN" "$token"
+  email="test-$plan@trymoga.app"
+  stage "$email"
+  step "Open the link below in a PRIVATE window (not one signed in as you: it would confirm the code as you)."
+  step "Sign in as $email: Continue with email, then Email sign-in code. The code arrives in your inbox (trymoga.app forwards it)."
+  while :; do
+    home="$WORK/$plan-$RANDOM"
+    signin "$home" private || { warn "No sign-in for $email; run the wizard again."; exit 1; }
+    who="$(node -e 'const u=require(process.argv[1]).user;console.log(`${(u.email||"").toLowerCase()} ${u.id} ${u.staff?"staff":""}`)' "$home/hub.json")"
+    read -r got user staffed <<<"$who"
+    if [[ "$got" == "$email" && -z "${staffed:-}" ]]; then break; fi
+    MOGA_HOME="$home" moga hub_sign_out >/dev/null 2>&1 || true
+    warn "That signed in ${got:-someone else}, not $email (signed out again). Use a private window and try once more."
+    confirm "Try $email again?" || exit 1
+  done
+  write_env "${PREFIX}_${upper}_TOKEN" "$(node -e 'console.log(require(process.argv[1]).token)' "$home/hub.json")"
   if [[ "$plan" == free ]]; then input="{\"user\":\"$user\",\"plan\":\"free\",\"trial\":null,\"until\":null}"
   else input="{\"user\":\"$user\",\"plan\":\"$plan\",\"until\":null}"; fi
-  staff hub_plan --input "$input" >/dev/null && step "$user is on $plan now." || warn "Setting the plan failed; set it with hub_plan $user $plan."
+  staff hub_plan --input "$input" >/dev/null && step "$email ($user) is on $plan now." || warn "Setting the plan failed; set it with hub_plan $user $plan."
 }
 
 account free

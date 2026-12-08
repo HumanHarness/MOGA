@@ -24,6 +24,16 @@ if (!token || !user) {
   process.exit(1);
 }
 const hub = uat ? 'https://uat-hub.trymoga.app' : 'https://hub.trymoga.app';
+// The token must be the test account itself, never a person's own session (a browser already signed in as someone
+// confirms the sign-in as them): anything done with it would be done as them.
+const email = `test-${plan}@trymoga.app`;
+const me = (await fetch(`${hub}/v1/me`, { headers: { authorization: `Bearer ${token}` } })
+  .then((r) => (r.ok ? r.json() : null))
+  .catch(() => null)) as { email?: string; staff?: boolean } | null;
+if (me?.email?.toLowerCase() !== email || me.staff) {
+  console.error(`${name} is not ${email}'s session${me?.email ? ` (it signs in someone else)` : ''}: run scripts/test-accounts.sh again`);
+  process.exit(1);
+}
 const home = path.join(os.tmpdir(), `moga-${uat ? 'uat-' : ''}test-${plan}`);
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(
