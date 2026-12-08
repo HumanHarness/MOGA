@@ -14,7 +14,7 @@ import path from 'node:path';
 import type { NoteReply, Who } from '../core/types.ts';
 import { thisDevice } from './device.ts';
 import { session } from './hub.ts';
-import { asNote, notesOf, statusOf } from './feedback.ts';
+import { asNote, hiddenFrom, notesOf, readerKind, statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
 import { matching } from './search-index.ts';
 import type { Project } from './project.ts';
@@ -157,7 +157,7 @@ function said(m: Message) {
 function notesIn(p: Project, composition?: string, me?: Who): Example[] {
   return new Library(p)
     .examples({ ...(composition ? { composition } : {}), all: true })
-    .filter((e) => !!e.composition && e.scope !== 'asset' && e.scope !== 'reference' && !(e.held && me?.kind === 'agent'));
+    .filter((e) => !!e.composition && e.scope !== 'asset' && e.scope !== 'reference' && !(me && hiddenFrom(e, readerKind(me))));
 }
 
 /** The notes whose words (the note, its replies, who wrote them, what it is on) hold every one of q's, by the search
@@ -341,4 +341,4 @@ export function feedbackState(p: Project, composition: string) {
 }
 
 /** A composition's notes as the caller may see them: an agent none a person still holds for a batch. */
-export const notesFor = (ctx: Caller, composition: string) => notesOf(ctx.project, composition, whoOf(ctx).kind === 'agent');
+export const notesFor = (ctx: Caller, composition: string) => notesOf(ctx.project, composition, readerKind(whoOf(ctx)));

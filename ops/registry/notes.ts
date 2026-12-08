@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import type { Note } from '../../core/types.ts';
 import type { Context } from '../context.ts';
-import { asNote, fixOf, onFeedback, statusOf, trackElements } from '../feedback.ts';
+import { asNote, fixOf, onFeedback, readerKind, statusOf, trackElements } from '../feedback.ts';
 import * as history from '../history.ts';
 import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
@@ -93,12 +93,13 @@ export const NOTE_OPERATIONS: Operation[] = [
     fr: 'FR7',
     writes: true,
     description:
-      'A person hands an agent the notes they kept for a batch (add_note held): every held note (on one composition, or every one) shows to agents at once, as new in their inbox, so wait_feedback returns the whole batch.',
+      'A person hands the notes they kept for a batch (add_note held) over: every held note (on one composition, or ids) shows at once, as new, so wait_feedback returns the whole batch. to chat hands them to the built-in agent alone, into its chat; no agent outside MOGA sees those.',
     input: {
       type: 'object',
       properties: {
         composition: { ...S.composition, description: 'Only the notes on this composition' },
         ids: { type: 'array', items: { type: 'string' }, description: 'Only these notes (one sent on its own)' },
+        to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
       },
     },
     run: (ctx, i) => {
@@ -111,6 +112,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         // no agent could see it, so none has read it: it comes to each as new
         for (const e of held) {
           delete e.held;
+          if (i.to === 'chat') e.toChat = true;
           lib.save(e);
         }
         return { handed: held.length, ids: held.map((e) => e.id) };
@@ -357,6 +359,6 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       'Read this before changing a composition: every note as a thread (what the person said, what each fix changed field by field, their verdict, follow-ups) and the values accepted fixes set. Move forward from it: do not undo an earlier fix on your own; when the person asks for an older value, do it.',
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
     positional: ['composition'],
-    run: (ctx, i) => trail(ctx.project, i.composition, whoOf(ctx).kind === 'agent'),
+    run: (ctx, i) => trail(ctx.project, i.composition, readerKind(whoOf(ctx))),
   },
 ];

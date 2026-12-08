@@ -291,6 +291,8 @@ export type Note = {
   attempts?: Attempt[];
   /** Kept for the batch a person hands an agent at once (hand_feedback): no agent sees it until then. */
   held?: boolean;
+  /** Handed to the built-in agent (into its chat): no agent outside MOGA sees it. */
+  toChat?: boolean;
   mark?: boolean;
 };
 /**

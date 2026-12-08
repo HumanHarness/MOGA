@@ -1,6 +1,6 @@
 // The person's notes wait in a batch (hand-feedback.tsx): 交给 Agent · n by 批注 counts them and opens the list, where one
-// is sent on its own or deleted and the batch goes to whoever listens. With the chat off the rail and no agent waiting
-// it goes to the inbox; with the chat on the rail, into the composer as quotes.
+// is sent on its own or deleted, and two buttons send the batch: to agents outside MOGA (the inbox, with none waiting)
+// and, with the chat on the rail, to the built-in agent, into the composer as quotes.
 // nsh test --target web test/hand-feedback.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
@@ -58,7 +58,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(300);
     await app.screenshot(out(`hand-batch-${colorScheme}`));
     // the first sent on its own, the second deleted
-    await app.press('id:batch-popup >> label:只发送这一条 >> nth=0');
+    await app.press('id:batch-popup >> label:只把这一条交给外部 Agent >> nth=0');
     await app.waitUntil(() => app.texts().includes('存入收件箱 · 2'), { timeout: 5000 });
     await app.press('id:batch-popup >> label:删除这条批注 >> nth=0');
     await app.waitUntil(() => app.texts().includes('存入收件箱 · 1'), { timeout: 5000 });
@@ -83,8 +83,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(app.count('id:draft-chip')).toBe(0);
     await app.waitUntil(() => app.texts().includes('交给 Agent · 1'), { timeout: 5000 });
     await app.press('id:hand-feedback');
-    await app.waitUntil(() => app.texts().includes('放进 chat · 1'), { timeout: 5000 });
-    await app.press('id:batch-send-all');
+    // two buttons, each to its own: the built-in agent, and agents outside MOGA (here none waits: the inbox)
+    await app.waitUntil(() => app.texts().includes('交给内置 Agent · 1') && app.texts().includes('存入收件箱 · 1'), { timeout: 5000 });
+    await app.wait(300);
+    await app.screenshot(out(`hand-two-${colorScheme}`));
+    await app.press('id:batch-to-chat');
     await app.waitUntil(() => app.count('id:draft-chip') === 1, { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`hand-chat-${colorScheme}`));

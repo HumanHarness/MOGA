@@ -42,7 +42,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 5000 });
     await app.keyboard.press('escape');
     await app.press('id:hand-feedback');
-    await app.press('id:batch-send-all');
+    await app.press('id:batch-to-chat');
     await app.waitFor('label:引用 teaser · 0:06.2', { timeout: 10000 });
     // a thing one can see shows its frame over the words too
     await app.waitFor('id:draft-previews >> id:draft-preview', { timeout: 15000 });

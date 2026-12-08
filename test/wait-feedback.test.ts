@@ -78,3 +78,17 @@ test('the Studio sees an agent waiting, sends one note on its own, and sees when
   // the other is still held
   assert.equal((await run(person, 'list_notes', { composition: 'teaser' })).find((n: any) => n.id === b.id).held, true);
 });
+
+test('notes handed to the built-in agent reach it alone, never an agent outside MOGA', async () => {
+  const builtIn = createContext(dir);
+  builtIn.surface = 'mcp';
+  (builtIn as any).by = { chat: 'chat-1' };
+  await run(agent, 'inbox', { all: true });
+  const a = await run(person, 'add_note', { composition: 'teaser', t: 1, text: '给内置的', held: true });
+  assert.equal((await run(person, 'hand_feedback', { composition: 'teaser', ids: [a.id], to: 'chat' })).handed, 1);
+  assert.ok((await run(builtIn, 'timeline', { composition: 'teaser' })).notes.some((n: any) => n.id === a.id));
+  assert.ok(!(await run(agent, 'timeline', { composition: 'teaser' })).notes.some((n: any) => n.id === a.id));
+  assert.ok(!(await run(agent, 'list_notes', { composition: 'teaser' })).some((n: any) => n.id === a.id));
+  assert.equal((await run(agent, 'wait_feedback', { seconds: 1 })).timeout, true);
+  assert.equal((await run(person, 'list_notes', { composition: 'teaser' })).find((n: any) => n.id === a.id).toChat, true);
+});
