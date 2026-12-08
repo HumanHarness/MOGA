@@ -70,6 +70,7 @@ import { legacyChanges, origin, overs, PATH, valid } from './room-check.ts';
 
 export { legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
+import { keepRoom } from './room-keep.ts';
 import type { SharePart } from '../ops/package-format.ts';
 
 /** What the room says, and to whom ('all', or a copy's name); legacy: the same said to a copy from before, which cannot
@@ -381,8 +382,13 @@ export class Room {
     const Pair = (globalThis as { WebSocketRequestResponsePair?: new (req: string, res: string) => unknown }).WebSocketRequestResponsePair;
     if (Pair) state.setWebSocketAutoResponse?.(new Pair('{"t":"ping"}', '{"t":"pong"}'));
     const s = state.storage;
-    // a deletion that stopped half way is carried on by the room's alarm (project-delete.ts)
-    const meta = (this.meta = new MetaCore(s, env, { wake: (t) => s.setAlarm(t), resume: resumeDeletion }));
+    // the room's alarm carries on a deletion that stopped half way (project-delete.ts), and a day after the project was
+    // made keeps what the room holds as its first save, or lets it go, should its maker never have saved it (room-keep.ts)
+    const meta = (this.meta = new MetaCore(s, env, {
+      wake: (t) => s.setAlarm(t),
+      resume: resumeDeletion,
+      keep: async (e, m) => keepRoom(e, m, (await this.core.view()).files),
+    }));
     this.store = {
       async bytes(added, gone) {
         // kept under the project in its owner's space; a project being deleted links nothing more (project-life.ts)

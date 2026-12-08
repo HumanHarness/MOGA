@@ -47,8 +47,19 @@ export type MetaAsk =
   | { op: 'move'; id: string; to: string; quota: number | null };
 export type MetaAnswer = { meta: ProjectMeta | null; error?: string; used?: number; snaps?: Snap[]; dropped?: string[] };
 
-/** What a room does beside answering: wake itself at a time (its alarm), and carry on a deletion (project-delete.ts). */
-export type MetaHooks = { wake(t: number): Promise<void>; resume(env: Env, meta: ProjectMeta): Promise<void> };
+/** How long a project made and never saved is kept (docs/decisions/sync.md#create): its maker saves it in seconds. */
+export const UNSAVED_MS = 86_400_000;
+
+/** A save the room makes of what it holds: its manifest already in R2, its chunks on the Hub. */
+export type Kept = { snap: Snap; items: Item[] };
+
+/** What a room does beside answering: wake itself at a time (its alarm), carry on a deletion (project-delete.ts), and
+ * keep its documents as a save (room-keep.ts; null when it holds none). */
+export type MetaHooks = {
+  wake(t: number): Promise<void>;
+  resume(env: Env, meta: ProjectMeta): Promise<void>;
+  keep?(env: Env, meta: ProjectMeta): Promise<Kept | null>;
+};
 
 export class MetaCore {
   private s: ShareStore;
@@ -61,12 +72,38 @@ export class MetaCore {
     this.hooks = hooks;
   }
 
-  /** The room's alarm: a project still deleting (the Worker cut off) has its deletion carried on, tried again an hour
-   * later should that fail too. */
+  /** The room's alarm, tried again an hour later should it fail: a project still deleting (the Worker cut off) has its
+   * deletion carried on; a live one, a day after it was made, is settled. */
   async alarm() {
     const m = await this.get();
-    if (!m || m.life === 'live' || !this.env || !this.hooks) return;
-    await this.hooks.resume(this.env, m).catch(() => this.hooks!.wake(Date.now() + 3_600_000));
+    if (!m || !this.env || !this.hooks) return;
+    const again = () => this.hooks!.wake(Date.now() + 3_600_000);
+    if (m.life !== 'live') return void (await this.hooks.resume(this.env, m).catch(again));
+    await this.settle(this.env, this.hooks, m).catch(again);
+  }
+
+  /** A day after it was made (docs/decisions/sync.md#create, formal/create/Create.tla Sweep): a project its maker never
+   * saved gets its room's documents as its first save, or is let go when the room holds none; a saved one is listed in
+   * its space, should its maker have stopped between its save and the list. A rescued project is listed whatever the
+   * plan's limit says: it is the person's work. */
+  private async settle(env: Env, hooks: MetaHooks, had: ProjectMeta) {
+    let m = had;
+    if (m.latest === null) {
+      const kept = (await hooks.keep?.(env, m)) ?? null;
+      // read again: its maker's save may have come in meanwhile
+      const now = await this.get();
+      if (!now || now.life !== 'live') return;
+      m = now;
+      if (m.latest === null && !kept) return hooks.resume(env, m);
+      if (m.latest === null && kept) {
+        const r = await this.save(m, { op: 'save', id: m.id, owner: m.owner, snap: kept.snap, name: m.name, items: kept.items, quota: null, base: null });
+        if (r.error) throw new Error(r.error);
+        m = r.meta!;
+      } else if (kept) await env.BLOBS.delete(`snapshots/${kept.snap.id}.json`);
+    }
+    const size = (await this.snaps())[0]?.size ?? 0;
+    const row = { id: m.id, name: m.name, latest: m.latest, size, cover: null, created: m.updated, updated: m.updated, deleting: null };
+    await listAsk(env, m.owner, { op: 'project_add', row, max: null });
   }
 
   /** The project's record; null when the room holds no project. */
@@ -107,6 +144,8 @@ export class MetaCore {
     if (!owner) return { meta: null, error: 'a new project names its owner' };
     const meta: ProjectMeta = { id: a.id, name: '', latest: null, updated: '', ...had, ...a.meta, owner, life: 'live' };
     await this.s.put({ meta });
+    // a project just made is settled a day later: saved by then, or let go (settle)
+    if (!had && meta.latest === null) await this.hooks?.wake(Date.now() + UNSAVED_MS);
     return { meta };
   }
 
@@ -153,11 +192,11 @@ export class MetaCore {
           return { meta: m, error: 'quota', used: r.used };
         }
       }
-      // the new space lists it (space-projects.ts), as the old one did
+      // the new space lists it (space-projects.ts), as the old one did; one not saved yet is listed by its first save
       const t = new Date().toISOString();
       const was = (await listAsk(env, from, { op: 'project', id: a.id })).project;
       const row = was ?? { id: a.id, name: m.name, latest: m.latest, size: 0, cover: null, created: m.updated, updated: t, deleting: null };
-      await listAsk(env, a.to, { op: 'project_add', row: { ...row, updated: t, deleting: null }, max: null });
+      if (was || m.latest !== null) await listAsk(env, a.to, { op: 'project_add', row: { ...row, updated: t, deleting: null }, max: null });
       m = await keep({ ...m, owner: a.to, updated: t, also: [...new Set([...(m.also ?? []).filter((x) => x !== a.to), from])] });
     }
     // every other space lets go of it and stops listing it (a room's files let go in the last 30 days included: it is

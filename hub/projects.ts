@@ -40,7 +40,7 @@ import { may, whoIs } from './who.ts';
 import { sharedChunk } from './shares.ts';
 import { DELETED, lifeOf } from './project-life.ts';
 import { letGo } from './project-delete.ts';
-import { metaOf, moveIn, saveIn, setLife, setMeta, snapsOf, type MetaAnswer, type ProjectMeta } from './room-meta.ts';
+import { metaOf, moveIn, saveIn, setMeta, snapsOf, type MetaAnswer, type ProjectMeta } from './room-meta.ts';
 import type { Listed } from './space-projects.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
@@ -226,22 +226,20 @@ async function create(env: Env, req: Request, u: URL, who: Who): Promise<Respons
   // whose space keeps it: the person's own, or an organization's they belong to
   const space = b.space ?? who.id;
   if (!may(who, space)) return fail(403, 'you are not in that organization');
+  // Free keeps 3 cloud projects (docs/decisions/hub.md#project-limit): one past them is not made. Its first save counts
+  // again, in one step with listing it (save), so two made at once cannot both take the last place
+  const max = await projectsOf(env, who, space);
+  if (max !== null) {
+    const have = await countIn(env, space);
+    if (have >= max) return projectLimit(max, have);
+  }
   const id = newId('pj');
   const t = now();
-  // its record in its room first (room-meta.ts), which says whose it is; cut off after it, the project is in no list and
-  // nobody knows its id
+  // only its record in its room (room-meta.ts), which says whose it is: its space lists it at its first save
+  // (docs/decisions/sync.md#create), so a maker cut off before saving leaves nothing in any list. A day later its room
+  // keeps what it holds as its first save, or lets it go (MetaCore.settle)
   const meta = await setMeta(env, id, { name, updated: t }, space);
-  // then its space lists it: Free keeps 3 cloud projects (docs/decisions/hub.md#project-limit), counted and added in one
-  // step of the space, so two at once cannot both take the last place
-  const max = await projectsOf(env, who, space);
   const row: Listed = { id, name, latest: null, size: 0, cover: null, created: t, updated: t, deleting: null };
-  const added = await listAsk(env, space, { op: 'project_add', row, max });
-  if (!added.ok) {
-    // refused: its room's record goes the way of a deleted project's, so the id never opens
-    await setLife(env, id, 'deleting');
-    await setLife(env, id, 'gone');
-    return projectLimit(max ?? 0, added.count);
-  }
   return json(own(rowOf(meta, row), u.origin), 201, 'no-store');
 }
 
@@ -330,7 +328,20 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was. Its
   // space's list follows the room
   const space = r.meta!.owner;
-  if (!b?.public) await listAsk(env, space, { op: 'project_set', id: String(p.id), set: { name: manifest.name, latest: id, size, updated: t } });
+  if (!b?.public) {
+    // its first save lists it in its space (create), counted against the plan's limit in the same step
+    const listed = (await listAsk(env, space, { op: 'project', id: String(p.id) })).project;
+    if (!listed) {
+      const max = await projectsOf(env, who, space);
+      const row: Listed = { id: String(p.id), name: manifest.name, latest: id, size, cover: null, created: String(p.created_at), updated: t, deleting: null };
+      const added = await listAsk(env, space, { op: 'project_add', row, max });
+      if (!added.ok) {
+        // past the limit (another project took the last place since it was made): it goes, its save with it
+        await letGo(env, { ...p, owner: space });
+        return projectLimit(max ?? 0, added.count);
+      }
+    } else await listAsk(env, space, { op: 'project_set', id: String(p.id), set: { name: manifest.name, latest: id, size, updated: t } });
+  }
   ctx.waitUntil(sweep(env));
   return json({ project: p.id, snapshot: id, size, files, used: await spaceUsed(env, space), quota, dropped: r.dropped?.length ?? 0 }, 201, 'no-store');
 }

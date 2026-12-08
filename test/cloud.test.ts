@@ -11,7 +11,7 @@ import { d1, r2, serve } from '../hub/local.ts';
 import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { changesHere } from '../ops/cloud.ts';
+import { changesHere, cloudOf } from '../ops/cloud.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -264,4 +264,21 @@ test("a person signed in here saves as themselves even with MOGA's admin token i
     fs.rmSync(file, { force: true });
   }
   assert.equal((await run(tmpProject(), 'hub_me')).as, 'moga', 'nobody signed in: the admin token acts as MOGA, and says so');
+});
+
+test('a project made here whose first save never came is let go by the Hub; the next save makes another', async () => {
+  as(ana);
+  const dir = tmpProject();
+  write(dir, 'media/big.bin', 'x'.repeat(5000));
+  await ownQuota(env, 'user_ana', 10);
+  await assert.rejects(run(dir, 'cloud_save'), /needs .* of cloud space/);
+  await ownQuota(env, 'user_ana', null);
+  const made = cloudOf(dir)!;
+  assert.match(made, /^pj/);
+  assert.ok(!(await run(dir, 'cloud_projects')).projects.some((p: { id: string }) => p.id === made), 'not listed before its first save');
+  // a day later its room, holding nothing, lets it go (hub/room-meta.ts settle): as a deletion does
+  assert.equal((await fetch(`${url}/v1/projects/${made}`, { method: 'DELETE', headers: { authorization: `Bearer ${ana}` } })).status, 200);
+  const saved = await run(dir, 'cloud_save');
+  assert.notEqual(saved.project, made);
+  assert.ok((await run(dir, 'cloud_projects')).projects.some((p: { id: string }) => p.id === saved.project));
 });

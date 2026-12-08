@@ -110,6 +110,16 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
       body: '{"name":"Teaser"}',
     })
   ).json()) as { id: string };
+  // listed from its first save (docs/decisions/sync.md#create)
+  const doc = new TextEncoder().encode('{"name":"Teaser"}');
+  const h = `sha256-${crypto.createHash('sha256').update(doc).digest('hex')}`;
+  const auth = { authorization: `Bearer ${token}` };
+  await fetch(`${base}/v1/chunks/${h}`, { method: 'PUT', headers: auth, body: doc });
+  const manifest = { format: 1, name: 'Teaser', files: { 'moga.json': { size: doc.length, sha256: h, chunks: [h] } } };
+  assert.equal(
+    (await fetch(`${base}/v1/projects/${made.id}/snapshots`, { method: 'POST', headers: auth, body: JSON.stringify({ manifest, base: null }) })).status,
+    201,
+  );
   held.set(made.id, {
     rev: 7,
     at: null,
