@@ -21,9 +21,9 @@ for (const scheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage', { timeout: 20000 });
     await app.press('id:rail-library');
     await app.waitFor('id:open-composition-el-frame-long', { timeout: 15000 });
-    // the composition that shows app.webm: its note says the file is only on another device
+    // the composition that shows app.webm: its header chip says the file is only on another device
     await app.press('id:open-composition-el-frame-long');
-    await app.waitFor('id:media-note', { timeout: 15000 });
+    await app.waitFor('id:media-chip', { timeout: 15000 });
     await app.wait(2000);
     await app.screenshot(out('1-composition'));
   }, 120000);

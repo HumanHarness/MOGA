@@ -26,6 +26,8 @@
 //   progress/* a progress indicator in a list (a row of a job, a card of a download) lives on while the list changes:
 //            the list is a keyed <Each>, never a .map() in JSX, which makes every row anew on each step and makes the
 //            bar jump instead of glide (scripts/progress-lists.ts)
+//   layout/preview-steady  nothing comes and goes between the preview's header and its frame: a passing state (media
+//            downloading, a refresh) is a chip in the header, so the frame never shifts (scripts/preview-steady.ts)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +36,7 @@ import { checkEffects, tightenEffects, type KnownEffects } from './effects.ts';
 import { checkHeldWrites } from './held-writes.ts';
 import { checkStateTables } from './state-tables.ts';
 import { checkProgressLists } from './progress-lists.ts';
+import { checkPreviewSteady } from './preview-steady.ts';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens', 'hub', 'web'];
@@ -498,6 +501,7 @@ async function main() {
     ...checkHeldWrites(files, new Set(OPERATIONS.filter((o) => o.mutates).map((o) => o.name))),
     ...checkStateTables(files),
     ...checkProgressLists(files),
+    ...checkPreviewSteady(files),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
     issues.push({ rule: 'axiom/stale-doc', message: 'docs/design.md does not match design/axioms.json', fix: 'Run `pnpm design`.' });
