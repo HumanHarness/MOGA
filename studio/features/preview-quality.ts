@@ -3,7 +3,7 @@
 // - Motion blur (runtime/depth.ts): full, as an export draws it; fast, no streak on a layer that fills much of the
 //   frame (WebKit draws that filter on the CPU: about 5 times a frame's cost in the sample's heaviest stretch); off.
 //   Fast unless picked otherwise on a Mac, where the preview's seconds bake as it is drawn (moga-capture), so they
-//   play and bake lighter; elsewhere full, the only blur the render's pages bake (ops/registry/bake.ts).
+//   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full, the only blur the render's pages bake (ops/registry/bake.ts).
 // - Resolution: full, or half, at which the seconds the preview plays baked (studio/features/bake-preview.ts) are made
 //   at half the composition's size and drawn up to the stage's (a quarter of the pixels to paint and encode). Paused,
 //   the stage always paints at the size it is shown.
@@ -19,7 +19,14 @@ export const MOTION_LEVELS: readonly MotionLevel[] = ['full', 'fast', 'off'];
 export type Resolution = 'full' | 'half';
 export const RESOLUTIONS: readonly Resolution[] = ['full', 'half'];
 
-export const previewMotion = signal<MotionLevel>(platform.os === 'macos' ? 'fast' : 'full');
+/** The web version in WebKit (Safari, and every browser on an iPad or iPhone): the preview's stage shares the page's
+ * thread there (no out-of-process frames), so what its blur costs, live or baking, the UI pays. */
+export const sharedThread =
+  platform.os === 'web' &&
+  typeof navigator !== 'undefined' &&
+  /AppleWebKit/.test(navigator.userAgent) &&
+  !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
+export const previewMotion = signal<MotionLevel>(platform.os === 'macos' || sharedThread ? 'fast' : 'full');
 export const previewResolution = signal<Resolution>('full');
 /** The size the preview's seconds are baked at. */
 export const bakeScale = () => (previewResolution() === 'half' ? 0.5 : 1);

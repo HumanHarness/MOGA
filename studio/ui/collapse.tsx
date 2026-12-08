@@ -49,7 +49,10 @@ export function noteHandle(state: ResizeHandleContext['state']) {
 }
 // No cover or baked frame starts while a person drags a panel's edge or a panel: in Safari the stage that draws them
 // shares the page's thread, and a drag that stutters is felt at once (web/src/stage.ts runs it apart in Chrome).
-holdWhile(() => resizing() || !!draggingPanel() || !!draggingTab());
+holdWhile(() => layoutDragging());
+/** A panel, a tab or an edge is being dragged in this window: the preview's stage keeps its size until it is let go
+ * (stage-frame.tsx). */
+export const layoutDragging = () => resizing() || !!draggingPanel() || !!draggingTab();
 
 /** A handle of split `split` was drawn in state `h.state`: a drag starts or ends there. Ending while a part is going
  * away closes it (after this drawing, since closing draws the layout again). `min` is the parts' smallest size. */

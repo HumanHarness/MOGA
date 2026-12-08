@@ -1,5 +1,6 @@
 // Rendering a composition to a video file (FR4): the whole of it or a part, in every language, as MP4, WebM or
 // ProRes, one element alone and with or without its ground. Part of the operation registry (DP6).
+import { CUT_STILL_OPERATIONS } from './cut-still.ts';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { Operation } from '../operation.ts';
@@ -23,6 +24,7 @@ function boxOf(ctx: Context, tg: Target, element: string): Crop | undefined {
 }
 
 export const RENDER_OPERATIONS: Operation[] = [
+  ...CUT_STILL_OPERATIONS,
   {
     name: 'render',
     writes: true,
