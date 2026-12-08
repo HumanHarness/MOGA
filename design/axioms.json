@@ -264,6 +264,8 @@
         "ops/capture-mac.ts",
         "ops/chromium.ts",
         "ops/presentation-deck.ts",
+        "ops/presentation-deck-media.ts",
+        "ops/presentation-deck-components.ts",
         "runtime/deck-player.ts",
         "ops/still-cut.ts"
       ],

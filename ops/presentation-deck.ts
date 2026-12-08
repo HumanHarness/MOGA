@@ -5,9 +5,11 @@ import { createHash } from 'node:crypto';
 import { docLayers, layersOf, toFrames } from '../core/core.ts';
 import type { Compiled, Doc, Range, Time, TokenTree } from '../core/types.ts';
 import { REPO } from './project.ts';
+import { sandboxDeck, usedDeckComponents } from './presentation-deck-components.ts';
+import type { DeckMedia } from './presentation-deck-media.ts';
 
 export type Page = { from: number; to: number };
-export type Deck = { doc: Doc; tokens: TokenTree; pages: Page[]; theme: 'light' | 'dark' };
+export type Deck = { doc: Doc; tokens: TokenTree; pages: Page[]; theme: 'light' | 'dark'; media?: DeckMedia };
 
 export function deckPages(c: Compiled, range: Range, breaks?: Time[]): Page[] {
   const { fromFrame: from, toFrame: to } = range;
@@ -28,17 +30,24 @@ export function deckPages(c: Compiled, range: Range, breaks?: Time[]): Page[] {
   return cuts.slice(0, -1).map((f, i) => ({ from: f, to: cuts[i + 1]! }));
 }
 
-export function portableDeck(c: Compiled, source: Doc, tokens: TokenTree, pages: Page[], theme?: 'light' | 'dark'): Deck {
-  // This slice includes only the native stage's text/shape/composition drawing. No project code, imported pages,
-  // network fonts or media are executed or silently dropped. Check nested compositions as well.
+export function portableDeck(
+  c: Compiled,
+  source: Doc,
+  tokens: TokenTree,
+  pages: Page[],
+  theme?: 'light' | 'dark',
+  options: { allowComponents?: boolean; media?: DeckMedia } = {},
+): Deck {
+  const components = usedDeckComponents(c, source, options.allowComponents);
+  const supported = new Set(['text', 'shape', 'composition', ...(options.media ? ['audio', 'video'] : []), ...(components ? ['component'] : [])]);
   const unsupported = [c, ...Object.values(c.nested ?? {})].flatMap((d) => [
-    ...(d.meta.sounds?.length ? ['composition audio'] : []),
+    ...(!options.media && d.meta.sounds?.length ? ['composition audio'] : []),
     ...(d.meta.fonts?.length ? ['linked fonts'] : []),
     ...layersOf(d)
-      .filter((l) => !['text', 'shape', 'composition'].includes(l.type))
+      .filter((l) => !supported.has(l.type))
       .map((l) => l.id + ' (' + l.type + ')'),
   ]);
-  if (unsupported.length) throw new Error('This HTML deck supports text, shapes and compositions only. Unsupported: ' + [...new Set(unsupported)].join(', '));
+  if (unsupported.length) throw new Error('Unsupported in HTML deck: ' + [...new Set(unsupported)].join(', '));
   const clean = (d: Doc): Doc => {
     const used = new Set(docLayers(d).flatMap(({ layer }) => (layer.use ? [layer.use] : [])));
     return {
@@ -53,7 +62,7 @@ export function portableDeck(c: Compiled, source: Doc, tokens: TokenTree, pages:
       precomps: d.precomps && Object.fromEntries(Object.entries(d.precomps).map(([n, comp]) => [n, clean(comp)])),
     };
   };
-  return { doc: clean(source), tokens, pages, theme: theme ?? c.meta.theme ?? 'light' };
+  return { doc: { ...clean(source), components }, tokens, pages, theme: theme ?? c.meta.theme ?? 'light', media: options.media };
 }
 
 let stageBundle: string | undefined;
@@ -85,9 +94,9 @@ export function deckHtml(deck: Deck, title: string): string {
   const htmlText = title.replace(/[&<>]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[x]!);
   // Serialize data in its own nonexecuting script; a title or text element cannot close the tag.
   const json = JSON.stringify(deck).replace(/</g, '\\u003c');
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'${deck.doc.components ? ' blob:' : ''};${deck.media ? ' media-src blob:;' : ''} style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${htmlText}</title>
 <style>${stage}
 html,body{background:#131718;color:#e6eeeb;color-scheme:dark}
@@ -103,4 +112,5 @@ button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:2px soli
 <nav aria-label="演示控制"><button id="deck-prev" disabled>上一页</button><output id="deck-page" aria-live="polite"></output><button id="deck-next" disabled>下一页</button><button id="deck-play" disabled>播放</button><button id="deck-replay" disabled>重播</button><output id="deck-status" role="status"></output></nav>
 <script id="deck-data" type="application/json">${json}</script><script>${js}</script>
 </body></html>\n`;
+  return deck.doc.components ? sandboxDeck(html, title) : html;
 }

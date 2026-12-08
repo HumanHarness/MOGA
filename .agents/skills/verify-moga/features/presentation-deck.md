@@ -24,3 +24,18 @@ manual flip and replay. The repeatable CLI-registry/browser journey is
 
 This slice is CLI-first. It supports native text, shapes and nested compositions.
 The HTML carries the whole exported composition, not only the currently shown page.
+
+## Source media and trusted components
+
+With project-local fixtures, export and remove the source fixture files, then
+check that audio/video still plays in an offline browser. Sound must stop when
+leaving the page. Repeat with a built component and `--allow-components true`.
+The component must animate on the original time and run inside the opaque-origin
+frame. Exercise refusal without opt-in and with a missing or linked media file.
+
+```sh
+node scripts/tests.ts render test/presentation-deck-media-render.test.ts test/presentation-deck-components-render.test.ts
+```
+
+Only enable executable components you trust. Re-encode unsupported codecs first;
+separately referenced nested composition audio is not supported.

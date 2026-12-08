@@ -91,7 +91,17 @@ It does not fetch the original project or run its code.
 
 `moga export-html main` picks page boundaries from contiguous, sequential
 top-level compositions. For other structures, give explicit page starts,
-for example `moga export-html main --breaks '[4,8]'`. The first slice supports
-native text, shapes, and nested compositions. Unsupported media, code elements
-and linked fonts are reported, not silently flattened. System fonts can differ
+for example `moga export-html main --breaks '[4,8]'`. Decks support native text, shapes, nested compositions and selected project-local
+audio and video containers. Source media is embedded without flattening a page into
+video. The first audio playback needs a click, as required by the browser. Add
+audio on the main composition's clock; separately referenced nested composition
+audio is not yet supported. The exporter limits embedded media to 48 MiB and
+rejects remote files, missing files, and linked files. Playback depends on browser
+codec support.
+
+Built custom components run only with `--allow-components true` and only for
+projects you trust. Their stage is an opaque-origin sandbox, with CSP restricting
+external resource loads and no permission to navigate the parent. The raw document
+does not carry unused modules. Other code elements and linked fonts are reported,
+not silently flattened. System fonts can differ
 across devices. The export is initially a CLI operation.
