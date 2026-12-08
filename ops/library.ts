@@ -15,6 +15,7 @@ import type { Asset, Attempt, Doc, DocV1, Layer, NoteReply, Scene, Who } from '.
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 import { relPath, toSlashes } from './rel.ts';
+import { onExists } from './note-on.ts';
 
 export type Verdict = 'good' | 'bad';
 /** What a judgement is about, from the whole video down to one element. */
@@ -31,6 +32,8 @@ export type Example = {
   verdict?: Verdict;
   scope: Scope;
   composition?: string;
+  /** A comment on a library item that is not a composition, as kind:name (ops/note-on.ts). */
+  on?: string;
   asset?: string;
   /** A reference video's path in the project (media/ref.mov); with from/to, t and region: which part of it. */
   reference?: string;
@@ -144,7 +147,9 @@ const sec = (n: number) => `${+n.toFixed(2)}s`;
  *   asset:botCard · media/ref.mov@1.5s-3s · /Users/me/clips/a.mov@2s
  * A region adds #x,y,w,h.
  */
-export function addressOf(e: Pick<Example, 'scope' | 'composition' | 'asset' | 'reference' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>): string {
+export function addressOf(
+  e: Pick<Example, 'scope' | 'composition' | 'on' | 'asset' | 'reference' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>,
+): string {
   const when =
     e.t !== undefined && e.from === undefined
       ? `@${sec(e.t)}`
@@ -153,6 +158,7 @@ export function addressOf(e: Pick<Example, 'scope' | 'composition' | 'asset' | '
         : '';
   const where = e.region ? `#${[e.region.x, e.region.y, e.region.w, e.region.h].map(Math.round).join(',')}` : '';
   if (e.reference) return `${e.reference}${when}${where}`;
+  if (e.on) return `${e.on}${when}${where}`;
   if (e.scope === 'asset') return `asset:${e.asset}`;
   const c = e.composition ?? '';
   switch (e.scope) {
@@ -243,6 +249,8 @@ export class Library {
     f: {
       verdict?: Verdict;
       composition?: string;
+      /** Feedback on this library item (kind:name). */
+      on?: string;
       asset?: string;
       reference?: string;
       open?: boolean;
@@ -261,6 +269,7 @@ export class Library {
           (f.all || isMark(e)) &&
           (!f.verdict || e.verdict === f.verdict) &&
           (!f.composition || e.composition === f.composition) &&
+          (!f.on || e.on === f.on) &&
           (!f.asset || e.asset === f.asset) &&
           (!f.reference || e.reference === f.reference) &&
           (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)),
@@ -280,6 +289,7 @@ export class Library {
   /** The thing an example was judged on no longer exists (deleted, or a linked video moved): its clip and snapshot remain. */
   gone(e: Example): boolean {
     if (e.reference) return !fs.existsSync(path.resolve(this.project.dir, e.reference));
+    if (e.on) return !onExists(this.project, e.on);
     if (e.composition) return !this.project.list('compositions').includes(e.composition);
     if (e.asset) return !this.project.list('assets').includes(e.asset);
     return false;

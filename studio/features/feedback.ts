@@ -4,14 +4,17 @@
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { effect, untracked } from 'nsh';
-import { type Region, type Timeline } from '../api';
+import { type Ref, type Region, type Timeline } from '../api';
 import {
   active,
-  addNote,
   asset,
   composition,
+  mediaFile,
+  noteOn,
+  reference,
   sendSaid,
   markExample,
+  mention,
   openTab,
   playhead,
   playing,
@@ -21,7 +24,10 @@ import {
   type ElementPick,
   type Selection,
 } from '../store';
+import { addNote } from '../notes';
 import { layerFocus, layerSpan } from './layer-focus';
+import { heard, held } from './listen';
+import { isSound } from './tab-look';
 import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
@@ -175,18 +181,56 @@ export function pickFrame(t = playhead()) {
  * picks anything, and what is picked stays as it was. `t` (and `to`, a stretch) are on the composition's clock, as every
  * note's; the note records where that falls on the element's own.
  */
-export type Subject = { t: number; to?: number; element?: string; scene?: string; group?: boolean; label: string; detail: string };
+export type Subject = {
+  t: number;
+  to?: number;
+  element?: string;
+  scene?: string;
+  group?: boolean;
+  label: string;
+  detail: string;
+  /** A library item that is not a composition (noteOn, kind:name): the note is on it, whole or at its moment. */
+  on?: string;
+  /** What has no time of its own (a picture, a text): the note is on it whole, with no moment or stretch. */
+  untimed?: boolean;
+};
 export const subject = scoped<Subject | null>(null);
 /** The object the tab in front previews, at the playhead. */
 export function previewed(): Subject | null {
   const c = untracked(composition);
-  if (!c) return null;
+  if (!c) return itemPreviewed();
   const t = +untracked(playhead).toFixed(3);
   const f = untracked(layerFocus);
   if (!f) return { t, label: untracked(timeline)?.composition ?? c, detail: tr('scope.composition') };
   const group = !!untracked(timeline)?.scenes.some((x) => x.id === f.layer);
   return { t, element: f.layer, scene: f.scene || undefined, group, label: f.layer, detail: group ? tr('scope.scene') : tr('pick.component') };
 }
+/** What kind of thing an item is, in the words the library uses for it. */
+function detailOf(kind: string, name: string): string {
+  if (kind === 'asset') return tr('scope.asset');
+  if (kind === 'reference') return tr('scope.reference');
+  if (kind === 'media') return isSound(name) ? tr('library.media.audio') : tr('library.media.image');
+  if (kind === 'rule') return tr('library.kind.rule');
+  if (kind === 'skill') return tr('library.kind.skill');
+  return tr('library.kind.code');
+}
+/** What a comment in a tab that is not a composition's is on: the item, at the playhead where it plays on the stage (an
+ * asset, a reference video), at where it is heard (a sound), else whole (a picture, a text). */
+function itemPreviewed(): Subject | null {
+  const on = untracked(noteOn);
+  if (!on) return null;
+  const kind = on.slice(0, on.indexOf(':'));
+  const name = on.slice(kind.length + 1);
+  const label = name.split('/').pop() ?? name;
+  const detail = detailOf(kind, name);
+  if (untracked(timeline)) return { t: +untracked(playhead).toFixed(3), label, detail, on };
+  const p = untracked(mediaFile);
+  if (p && isSound(p)) return { t: held() === p ? +heard().t.toFixed(3) : 0, label, detail, on };
+  return { t: 0, label, detail, on, untimed: true };
+}
+/** Whether a good or bad mark can be made in the tab in front: a composition, an asset or a reference video (a mark keeps
+ * a frame of what it judged); a picture, a sound or a text takes comments only. */
+export const markable = () => !!(composition() || asset() || reference());
 /** 批注 (C): the toolbar about what the preview shows, whole, at the playhead; playing stops, the pick is untouched. */
 export function commentOnPreviewed() {
   const p = previewed();
@@ -200,8 +244,16 @@ export function quotePreviewed() {
   const p = previewed();
   if (!p) return;
   playing.set(false);
+  // another library item goes in as itself (a skill, a rule: no moment of a composition to quote)
+  if (p.on) {
+    const kind = p.on.slice(0, p.on.indexOf(':'));
+    if (MENTIONED.has(kind)) mention({ kind: kind as Ref['kind'], id: p.on.slice(kind.length + 1) });
+    return;
+  }
   quote({ kind: 'moment', composition: composition(), t: p.t, ...(p.element ? { layers: [p.element] } : {}) });
 }
+/** The items that go into the composer as a mention of themselves (a skill is called with /, not mentioned). */
+const MENTIONED = new Set(['asset', 'reference', 'media', 'rule', 'code']);
 /** The subject as a Selection, for a good / bad mark: the frame (or a stretch) of the composition, or the element. */
 function markedOf(p: Subject): Selection {
   const to = p.to !== undefined && p.to > p.t ? p.to : undefined;
@@ -220,11 +272,23 @@ onScope(() => {
 });
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
-export const levels = scopedComputed(() => {
+/** One level of what the toolbar is about: a moment or stretch, an element, a nested composition, the film, an item. */
+type Level = { key: string; label: string; detail: string; active: boolean; go: () => void; element?: string; on?: string };
+export const levels = scopedComputed((): Level[] => {
   // 批注's subject: its moment (or stretch), then the object, whole
   const about = subject();
   if (about) {
     const ranged = about.to !== undefined && about.to > about.t;
+    // a library item that is not a composition: itself, its kind's icon (selection-toolbar.tsx levelLook)
+    const whole: Level = { key: 'item', label: about.label, detail: about.detail, active: true, go: () => {}, on: about.on };
+    if (about.untimed) return [whole];
+    if (about.on)
+      return [
+        ranged
+          ? { key: 'range', label: secs(about.t, about.to!), detail: tr('pick.range'), active: false, go: () => {} }
+          : { key: 'frame', label: `${about.t.toFixed(2)} s`, detail: tr('scope.frame'), active: false, go: () => {} },
+        whole,
+      ];
     return [
       ranged
         ? { key: 'range', label: secs(about.t, about.to!), detail: tr('pick.range'), active: false, go: () => {} }
@@ -242,7 +306,7 @@ export const levels = scopedComputed(() => {
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return [];
-  const out: { key: string; label: string; detail: string; active: boolean; go: () => void; element?: string }[] = [];
+  const out: Level[] = [];
   // a frame (not a circled part of one) or a stretch picked on the ruler is its own innermost level
   if (s.scope === 'frame' && !s.region)
     out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: tr('scope.frame'), active: true, go: () => pickFrame(s.t) });
@@ -392,7 +456,7 @@ const said = () => draft().trim();
 export const canSubmit = scopedComputed(() => {
   const w = writing();
   if (w === 'good' || w === 'bad') return true;
-  return !!composition() && !!said();
+  return !!(composition() || noteOn()) && !!said();
 });
 
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
@@ -414,6 +478,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   const text = said();
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
+  const item = !composition();
   const rating = { mentions };
   // a note waits in the batch the person hands an agent at once (hand-feedback.tsx), the built-in one or one of their
   // own over MCP, not one by one as written
@@ -427,12 +492,14 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
           {
             t: span().from,
             ...(span().to > span().from ? { to: span().to } : {}),
+            ...(about?.untimed ? { untimed: true } : {}),
             scene: about ? about.scene : s.scene,
             // a nested composition picked whole: the note is on it, not on the film
-            layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)),
+            // on an item (an asset, a video): about the item at its moment or in its circled part, not its elements
+            ...(item ? {} : { layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)) }),
             ...(!about && s.region ? { region: s.region } : {}),
-            ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
-            ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
+            ...(!item && (layers.length > 1 || (layers.length && !s.layer)) ? { layers } : {}),
+            ...(!item && s.scope === 'track' && s.track ? { track: s.track } : {}),
           },
           text,
           quoted,

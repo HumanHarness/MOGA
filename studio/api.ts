@@ -108,6 +108,8 @@ export type Note = {
   to?: number;
   text: string;
   author: string;
+  /** On a library item that is not a composition, as kind:name (ops/note-on.ts): t..to its own seconds, region its own pixels. */
+  on?: string;
   /** Who wrote it: a person or an agent, their account, device and program. */
   by?: Who;
   status: 'open' | 'resolved';
@@ -284,7 +286,8 @@ export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
   | { kind: 'example'; id: string }
-  | { kind: 'note'; composition: string; id: string };
+  /** composition '' with on: a comment on another library item (kind:name). */
+  | { kind: 'note'; composition: string; on?: string; id: string };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
 export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
