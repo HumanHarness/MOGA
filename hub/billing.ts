@@ -4,6 +4,7 @@
 //                                    binding and mapped product, then apply the event atomically in the space it pays
 //                                    for: a person's subscription or prepaid period, or an organization's seats.
 //                                    Never mutates live/production plans.
+import { profileOf } from './people.ts';
 import { createHash, randomBytes, sign, verify } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
 import { orgEventAsk, prepaidAsk, testSubAsk, type BillingInterval, type PaidPlan, type PayKind, type PlanRecord, type TestSubEvent } from './space.ts';
@@ -608,8 +609,7 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   }
 
   if (!testAllowedFor(env, binding.user_id)) return fail(403, 'test billing is not enabled for this account');
-  const user = await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(binding.user_id).first<{ id: string }>();
-  if (!user) return fail(403, 'bound user does not exist');
+  if (!(await profileOf(env, binding.user_id))) return fail(403, 'bound user does not exist');
 
   const periodStart = normalizePeriodDate(data.currentPeriodStart, false);
   const periodEnd = normalizePeriodDate(data.currentPeriodEnd, true);

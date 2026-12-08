@@ -7,6 +7,7 @@
 //   POST /v1/billing/test/portal                                 a link into Waffo's customer portal
 //   POST /v1/webhooks/waffo/test                                 billing.ts receiveTestWebhook
 // An organization's checkout is openOrgCheckout, from its routes (orgs.ts). Test-only: 503 unless WAFFO_TEST_MODE.
+import { profileOf } from './people.ts';
 import { fail, json, now, type Env, type Who } from './base.ts';
 import { planAsk, type OrgProfile, type PaidPlan } from './space.ts';
 import { whoIs } from './who.ts';
@@ -43,7 +44,7 @@ async function payer(req: Request, env: Env): Promise<{ cfg: CheckoutConfig; who
   if (!who) return fail(401, 'sign in first');
   if (who.admin) return fail(403, 'test checkout is for a personal account');
   if (!testAllowedFor(env, who.id)) return fail(403, 'test billing is not enabled for this account');
-  const user = await env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`).bind(who.id).first<{ id: string; email: string | null }>();
+  const user = await profileOf(env, who.id);
   if (!user) return fail(404, 'no such account');
   return { cfg, who, email: user.email };
 }
@@ -213,8 +214,7 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
   const cfg = checkoutConfig(env);
   if (!cfg || !env.SPACES) return fail(503, 'payments are not open on this hub yet; MOGA activates organizations by hand meanwhile');
   if (!testAllowedFor(env, who.id)) return fail(403, 'test billing is not enabled for this account');
-  const user = await env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(who.id).first<{ email: string | null }>();
-  const email = user?.email ?? null;
+  const email = (await profileOf(env, who.id))?.email ?? null;
   const look = lookOf(body);
   if ('error' in look) return fail(400, look.error);
   const t = now();

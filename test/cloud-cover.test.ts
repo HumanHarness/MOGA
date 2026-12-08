@@ -1,6 +1,7 @@
 // A cloud project's card shows the project's cover (project_cover's light picture): the first cloud save sends it, a
 // save with the same cover sends nothing more, a new cover goes with the next save, and making the cover of a project
 // already in the cloud sends it at once. Against the Worker in this process (hub/local.ts).
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -23,7 +24,7 @@ process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
 const t = new Date().toISOString();
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind('user_ana', 'Ana', t, t).run();
+await seedPerson(env, 'user_ana', 'Ana', null);
 await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
   .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), 'user_ana', t, t)
   .run();

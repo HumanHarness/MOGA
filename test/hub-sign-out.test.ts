@@ -2,6 +2,7 @@
 // hub/workos.ts), so WorkOS's sign-in page asks who is signing in next time instead of confirming the device code as
 // whoever signed in on that browser last. Only a real session signs out; a made-up token ends nothing. Against the
 // Worker in this process, with a stand-in for WorkOS.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import http from 'node:http';
 import assert from 'node:assert/strict';
@@ -47,7 +48,7 @@ after(() => server.close());
 
 test('signing out of MOGA ends the browser’s WorkOS sign-in, so the next sign-in can be someone else; a made-up token ends nothing', async () => {
   const token = `mh_user_ana.${createHash('sha256').update('ana').digest('hex')}`;
-  await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES ('user_ana', 'Ana', 'ana@example.com', '', '')`).run();
+  await seedPerson(env, 'user_ana', 'Ana', 'ana@example.com');
   await session(env, 'user_ana', 'login', createHash('sha256').update(token).digest('hex'));
   const out = (t: string) => fetch(`${url}/v1/auth/logout`, { method: 'POST', headers: { authorization: `Bearer ${t}` } }).then((r) => r.status);
   assert.equal(await out(`mh_user_ana.${'0'.repeat(64)}`), 401);

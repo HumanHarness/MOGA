@@ -56,7 +56,7 @@ test('a tally that does not answer is told again by the space, so the count come
   assert.equal(await card(), 0);
   assert.notEqual(ana.due(), null, 'the space wakes to tell it again');
   state.down = false;
-  await ana.sendFans();
+  await ana.sendOwed();
   assert.equal(await card(), 1);
   assert.equal(ana.due(), null, 'owed nothing more');
 });
@@ -89,4 +89,47 @@ test('a favorite of a package since made again names the old one; keeping the ne
     (await ana.handle({ op: 'favorites' })).favorites!.map((f) => [f.title, f.born]),
     [['FX 2', 't2']],
   );
+});
+
+test('a profile is made at the first sign-in, takes a new picture link after unless they chose one, and stamps each change later', async () => {
+  const { space } = await hub();
+  const ana = space();
+  const w = { name: 'Ana', avatar: 'https://pics/1', email: 'ana@example.com' };
+  const made = (await ana.handle({ op: 'profile', user: 'user_ana', signin: w })).profile!;
+  assert.deepEqual([made.name, made.avatar, made.email], ['Ana', 'https://pics/1', 'ana@example.com']);
+  const again = (await ana.handle({ op: 'profile', user: 'user_ana', signin: { ...w, name: 'Ana WorkOS', avatar: 'https://pics/2' } })).profile!;
+  assert.deepEqual([again.name, again.avatar], ['Ana', 'https://pics/2'], 'the name stays theirs; the link is taken again');
+  assert.ok(again.updated > made.updated, 'stamped later');
+  await ana.handle({ op: 'profile', user: 'user_ana', set: { avatar: 'avatars/user_ana' } });
+  const kept = (await ana.handle({ op: 'profile', user: 'user_ana', signin: { ...w, avatar: 'https://pics/3' } })).profile!;
+  assert.equal(kept.avatar, 'avatars/user_ana', 'a picture of their own stays');
+});
+
+test('only a person on the Marketplace has a D1 row; their space writes it, stamped, until D1 takes it', async () => {
+  const { env, space } = await hub();
+  const row = () => env.DB.prepare(`SELECT name, updated_at FROM users WHERE id = 'user_ana'`).first<{ name: string; updated_at: string }>();
+  const ana = space();
+  await ana.handle({ op: 'profile', user: 'user_ana', signin: { name: 'Ana', avatar: null, email: null } });
+  assert.equal(await row(), null, 'signed in, not on the Marketplace: no row');
+  await ana.handle({ op: 'index', user: 'user_ana' });
+  assert.equal((await row())!.name, 'Ana', 'on the Marketplace: the space writes it');
+  // D1 does not answer: the row is owed, and the space's alarm writes it
+  const prepare = env.DB.prepare.bind(env.DB);
+  let down = true;
+  env.DB.prepare = ((q: string) =>
+    down && q.startsWith('INSERT INTO users') ? { bind: () => ({ run: () => Promise.reject(new Error('cut off')) }) } : prepare(q)) as never;
+  await ana.handle({ op: 'profile', user: 'user_ana', set: { name: 'Ana B' } });
+  assert.equal((await row())!.name, 'Ana');
+  assert.notEqual(ana.due(), null, 'owed');
+  down = false;
+  await ana.sendOwed();
+  const now = (await row())!;
+  assert.equal(now.name, 'Ana B');
+  assert.equal(ana.due(), null);
+  // a write landing late, with an older stamp, changes nothing
+  await env.DB.prepare(
+    `INSERT INTO users (id, name, avatar, created_at, updated_at) VALUES ('user_ana', 'Old', NULL, '', '2000-01-01T00:00:00.000Z')
+     ON CONFLICT (id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at WHERE excluded.updated_at > users.updated_at`,
+  ).run();
+  assert.equal((await row())!.name, 'Ana B');
 });

@@ -21,6 +21,7 @@
 //   GET  /v1/admin/users?q=&limit=&offset=    people with what they keep, their quota and whether trusted   (MOGA)
 //   POST /v1/admin/users/<id> { trusted?, creator?, quota? }  mark someone trusted or a creator, or set what they may
 //                                             keep                                                         (MOGA)
+import { ownQuota, profileOf, setFlags } from './people.ts';
 import { avatarUrl, fail, governs, json, now, OWNER, type Env, type Row, type Who } from './base.ts';
 import { may, spaceOf, whoIs } from './who.ts';
 import { actorOf, audit } from './audit.ts';
@@ -209,7 +210,9 @@ async function decide(env: Env, who: Who, id: string | number, state: 'approved'
   const open = await env.DB.prepare(`SELECT id, scope, version FROM review_requests WHERE name = ? AND state = 'pending'`)
     .bind(t.name)
     .first<{ id: number; scope: Scope; version: string | null }>();
-  const trusting = trust && p.owner !== 'moga' ? [env.DB.prepare(`UPDATE users SET trusted = 1, updated_at = ? WHERE id = ?`).bind(at, p.owner)] : [];
+  // trusted from now: on the Marketplace, D1's row made if need be (people.ts)
+  const trusting = trust && p.owner !== 'moga';
+  if (trusting) await setFlags(env, p.owner, { trusted: true });
   const close = (r: { id: number }) =>
     env.DB.prepare(`UPDATE review_requests SET state = ?, reason = ?, decided_at = ?, decided_by = ? WHERE id = ?`).bind(state, reason, at, by, r.id);
   if (open?.scope === 'version') {
@@ -222,11 +225,10 @@ async function decide(env: Env, who: Who, id: string | number, state: 'approved'
         open.version,
       ),
       env.DB.prepare(`UPDATE packages SET review = ?, review_reason = ? WHERE name = ?`).bind(state, reason, t.name),
-      ...trusting,
     ]);
     await refreshLatest(env, t.name);
     await syncPackages(env, p.owner);
-    await audit(env, who, 'review', `${t.name}@${open.version}`, { state, ...(reason ? { reason } : {}), ...(trusting.length ? { trust: true } : {}) });
+    await audit(env, who, 'review', `${t.name}@${open.version}`, { state, ...(reason ? { reason } : {}), ...(trusting ? { trust: true } : {}) });
     return { id, name: t.name, state, scope: 'version', version: open.version };
   }
   if (state === 'approved' && !p.latest) return { id, name: t.name, error: 'it has no version on the Hub' };
@@ -242,10 +244,9 @@ async function decide(env: Env, who: Who, id: string | number, state: 'approved'
       reason,
       t.name,
     ),
-    ...trusting,
   ]);
   await syncPackages(env, p.owner);
-  await audit(env, who, 'review', t.name, { state, ...(reason ? { reason } : {}), ...(trusting.length ? { trust: true } : {}) });
+  await audit(env, who, 'review', t.name, { state, ...(reason ? { reason } : {}), ...(trusting ? { trust: true } : {}) });
   return { id, name: t.name, state, scope: 'package' };
 }
 
@@ -270,7 +271,7 @@ async function reviews(env: Env, u: URL): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT p.*, r.id AS request_id, r.scope AS request_scope, r.state AS request_state, r.reason AS request_reason, r.version AS request_version, r.created_at AS requested_at,
        r.decided_at, r.decided_by, r.owner AS requester, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, v.items, ${OWNER},
-       u.email AS owner_email, u.trusted AS owner_trusted
+       u.trusted AS owner_trusted
      FROM review_requests r JOIN packages p ON p.name = r.name
      LEFT JOIN versions v ON v.name = r.name AND v.version = coalesce(r.version, p.latest)
      LEFT JOIN users u ON u.id = p.owner
@@ -280,7 +281,13 @@ async function reviews(env: Env, u: URL): Promise<Response> {
     .bind(state, state, limit, offset)
     .all<Row>();
   const spaces = new Map<string, Awaited<ReturnType<typeof space>>>();
-  for (const r of results) if (r.owner !== 'moga' && !spaces.has(String(r.owner))) spaces.set(String(r.owner), await space(env, String(r.owner)));
+  // each uploader's space: what they keep, and their email from their profile (people.ts)
+  const emails = new Map<string, string | null>();
+  for (const r of results)
+    if (r.owner !== 'moga' && !spaces.has(String(r.owner))) {
+      spaces.set(String(r.owner), await space(env, String(r.owner)));
+      emails.set(String(r.owner), String(r.owner).startsWith('user_') ? ((await profileOf(env, String(r.owner)))?.email ?? null) : null);
+    }
   const total = await env.DB.prepare(`SELECT count(*) AS n FROM review_requests WHERE ? = 'all' OR state = ?`).bind(state, state).first<{ n: number }>();
   return json(
     {
@@ -308,7 +315,7 @@ async function reviews(env: Env, u: URL): Promise<Response> {
             : {
                 id: r.owner,
                 name: r.owner_name || 'someone',
-                ...(r.owner_email ? { email: r.owner_email } : {}),
+                ...(emails.get(String(r.owner)) ? { email: emails.get(String(r.owner)) } : {}),
                 avatar: avatarUrl(r, u.origin),
                 trusted: !!r.owner_trusted,
                 ...spaces.get(String(r.owner)),
@@ -341,39 +348,62 @@ async function decideMany(env: Env, req: Request, who: Who): Promise<Response> {
   return json({ decided }, 200, 'no-store');
 }
 
-/** GET /v1/admin/users: people, those with something waiting first, with what they keep. */
+/** GET /v1/admin/users: the people the Marketplace shows (D1's users rows: they published, redeemed an invite or are
+ * trusted), those with something waiting first, with what they keep; ?q= an id finds anyone, from their space. */
 async function users(env: Env, u: URL): Promise<Response> {
   const { limit, offset } = page(u, 200);
   const raw = (u.searchParams.get('q') ?? '').trim();
   const q = raw.toLowerCase();
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.name, u.email, u.avatar, u.updated_at, u.created_at, u.trusted, u.creator, u.quota,
+    `SELECT u.id, u.name, u.avatar, u.updated_at, u.created_at, u.trusted, u.creator,
        (SELECT count(*) FROM packages p WHERE p.owner = u.id) AS packages,
        (SELECT count(*) FROM packages p WHERE p.owner = u.id AND p.visibility = 'private') AS private,
        (SELECT count(*) FROM review_requests r WHERE r.owner = u.id AND r.state = 'pending') AS pending
      FROM users u
-     WHERE ? = '' OR lower(u.name) LIKE ? ESCAPE '\\' OR lower(coalesce(u.email, '')) LIKE ? ESCAPE '\\' OR u.id = ?
+     WHERE ? = '' OR lower(u.name) LIKE ? ESCAPE '\\' OR u.id = ?
      ORDER BY pending DESC, u.created_at DESC LIMIT ? OFFSET ?`,
   )
-    .bind(q, like, like, raw, limit, offset)
+    .bind(q, like, raw, limit, offset)
     .all<Row>();
+  const rows: Row[] = [...results];
+  // an id finds anyone who signed in, on the Marketplace or not
+  if (raw.startsWith('user_') && !rows.some((r) => r.id === raw)) {
+    const p = await profileOf(env, raw);
+    if (p)
+      rows.push({
+        id: raw,
+        name: p.name,
+        avatar: p.avatar,
+        updated_at: p.updated,
+        created_at: p.created,
+        trusted: 0,
+        creator: null,
+        packages: 0,
+        private: 0,
+        pending: 0,
+      });
+  }
   const out = [];
-  for (const r of results)
+  for (const r of rows) {
+    const id = String(r.id);
+    const p = await profileOf(env, id);
+    const own = await ownQuota(env, id);
     out.push({
-      id: r.id,
-      name: r.name,
-      ...(r.email ? { email: r.email } : {}),
-      avatar: avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin),
+      id,
+      name: p?.name ?? r.name,
+      ...(p?.email ? { email: p.email } : {}),
+      avatar: avatarUrl({ owner: id, owner_avatar: p?.avatar ?? r.avatar, owner_updated: p?.updated ?? r.updated_at }, u.origin),
       trusted: !!r.trusted,
       creator: creatorOf(r),
       packages: Number(r.packages),
       private: Number(r.private),
       pending: Number(r.pending),
-      ...(await space(env, String(r.id))),
-      ...(r.quota !== null && r.quota !== undefined ? { own_quota: true } : {}),
-      joined: r.created_at,
+      ...(await space(env, id)),
+      ...(own !== null ? { own_quota: true } : {}),
+      joined: p?.created ?? r.created_at,
     });
+  }
   return json({ users: out }, 200, 'no-store');
 }
 
@@ -385,25 +415,20 @@ async function setUser(env: Env, req: Request, who: Who, id: string): Promise<Re
     creator?: unknown;
     quota?: unknown;
   };
-  const had = await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(id).first();
-  if (!had) return fail(404, `no one with id ${id}`);
+  if (!(await profileOf(env, id))) return fail(404, `no one with id ${id}`);
   if (b.trusted === undefined && b.creator === undefined && b.quota === undefined) return fail(400, 'set trusted, creator, quota or several');
   if (b.trusted !== undefined && typeof b.trusted !== 'boolean') return fail(400, 'trusted is true or false');
   if (b.creator !== undefined && typeof b.creator !== 'boolean') return fail(400, 'creator is true or false');
   if (b.quota !== undefined && b.quota !== null && !(Number.isInteger(b.quota) && (b.quota as number) >= 0))
     return fail(400, 'quota is a whole number of bytes, or null for the default');
   const t = now();
-  if (b.trusted !== undefined)
-    await env.DB.prepare(`UPDATE users SET trusted = ?, updated_at = ? WHERE id = ?`)
-      .bind(b.trusted ? 1 : 0, t, id)
-      .run();
-  if (b.quota !== undefined) await env.DB.prepare(`UPDATE users SET quota = ?, updated_at = ? WHERE id = ?`).bind(b.quota, t, id).run();
+  if (b.quota !== undefined) await ownQuota(env, id, b.quota as number | null);
   // made a creator by hand keeps the invite they redeemed, if any; taken away forgets it
-  if (b.creator === true)
-    await env.DB.prepare(`UPDATE users SET creator = coalesce(creator, 'staff'), creator_at = coalesce(creator_at, ?), updated_at = ? WHERE id = ?`)
-      .bind(t, t, id)
-      .run();
-  if (b.creator === false) await env.DB.prepare(`UPDATE users SET creator = NULL, creator_at = NULL, updated_at = ? WHERE id = ?`).bind(t, id).run();
+  if (b.trusted !== undefined || b.creator !== undefined)
+    await setFlags(env, id, {
+      ...(b.trusted !== undefined ? { trusted: b.trusted as boolean } : {}),
+      ...(b.creator !== undefined ? { creator: b.creator ? { code: 'staff', at: t, keep: true } : null } : {}),
+    });
   const r = await env.DB.prepare(`SELECT trusted, creator FROM users WHERE id = ?`).bind(id).first<{ trusted: number; creator: string | null }>();
   await audit(env, who, 'user', id, {
     ...(b.trusted !== undefined ? { trusted: b.trusted } : {}),

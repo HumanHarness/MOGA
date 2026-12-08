@@ -3,6 +3,7 @@
 // a lapsed plan or an organization's policy pauses it on the next open; reset and stop end it; a signed-in visitor copies
 // it; MOGA takes one down; a live-synced room is shown when it is newer than the newest save. Against the Worker in this
 // process, with a stand-in for the rooms.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -51,7 +52,7 @@ const caller =
 
 /** Signs a person in: their user row, and a session in their own space (which starts their Plus trial). */
 async function person(id: string, name: string) {
-  await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, '', '')`).bind(id, name).run();
+  await seedPerson(env, id, name, null);
   const token = tokenOf(id);
   await session(env, id, 'login', createHash('sha256').update(token).digest('hex'));
   return caller(token);

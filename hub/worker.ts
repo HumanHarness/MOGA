@@ -91,6 +91,7 @@ import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from '.
 import { chunkSizes, projectRoute } from './projects.ts';
 import { shareRoute } from './shares.ts';
 import { personalAsk, session } from './space.ts';
+import { onMarketplace, profileOf, setProfile, signedIn } from './people.ts';
 import { endBrowserSessions, signedInAdmin, type WorkosUser } from './workos.ts';
 import { orgRoute, planOf } from './orgs.ts';
 import { asMogaRefused, may, SESSION, spaceOf, whoIs } from './who.ts';
@@ -316,6 +317,8 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const same = await env.DB.prepare(`SELECT items FROM versions WHERE hash = ? AND items IS NOT NULL LIMIT 1`).bind(m.hash).first<{ items: string }>();
   const t = now();
   const scope = m.name.startsWith('@') ? m.name.split('/')[0] : null;
+  // a person publishing is on the Marketplace: their space writes their name and picture for its cards (people.ts)
+  await onMarketplace(env, space);
   await env.DB.batch([
     owner
       ? env.DB.prepare(`UPDATE packages SET tag = ?, title = ?, description = ?, license = ?, visibility = ?, updated_at = ? WHERE name = ?`).bind(
@@ -478,16 +481,12 @@ async function token(env: Env, req: Request): Promise<Response> {
  * kept in their space. null when WorkOS brought a user id the Hub does not read. Browser, device and MCP sign-ins
  * (oauth.ts) all end here. */
 export async function sessionFor(env: Env, w: WorkosUser): Promise<string | null> {
-  const t = now();
-  const had = await env.DB.prepare(`SELECT id, avatar FROM users WHERE id = ?`).bind(w.id).first();
-  if (!had)
-    await env.DB.prepare(`INSERT INTO users (id, name, avatar, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(w.id, [w.first_name, w.last_name].filter(Boolean).join(' ') || (w.email ?? '').split('@')[0], w.profile_picture_url ?? null, w.email ?? null, t, t)
-      .run();
-  // the picture from Google or GitHub is a link WorkOS hands out again at each sign-in, and an old one stops answering
-  // (404): it is taken again each time, unless the person chose a picture of their own (kept under avatars/)
-  else if (w.profile_picture_url && !String(had.avatar ?? '').startsWith('avatars/') && had.avatar !== w.profile_picture_url)
-    await env.DB.prepare(`UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?`).bind(w.profile_picture_url, t, w.id).run();
+  // their profile, in their own space (people.ts): made the first time, its email and picture link taken again after
+  await signedIn(env, w.id, {
+    name: [w.first_name, w.last_name].filter(Boolean).join(' ') || (w.email ?? '').split('@')[0],
+    avatar: w.profile_picture_url ?? null,
+    email: w.email ?? null,
+  });
   const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
   // the token names its person, whose own space keeps the session (space.ts): checking it later reads no D1
   const token = `mh_${w.id}.${secret}`;
@@ -497,11 +496,13 @@ export async function sessionFor(env: Env, w: WorkosUser): Promise<string | null
 }
 
 async function me(env: Env, u: URL, id: string, staff = false) {
-  const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at, trusted, creator FROM users WHERE id = ?`).bind(id).first();
-  if (!r) return id === 'moga' ? { id, name: 'MOGA', admin: true, creator: true } : null;
-  const avatar = avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin);
-  // creator: may ask for a package to be listed on the Marketplace (creators.ts)
-  return { id: r.id, name: r.name, email: r.email, avatar, plan: await planOf(env, String(r.id)), creator: staff || creatorOf(r), ...(staff ? { staff } : {}) };
+  if (id === 'moga') return { id, name: 'MOGA', admin: true, creator: true };
+  const p = await profileOf(env, id);
+  if (!p) return null;
+  const avatar = avatarUrl({ owner: id, owner_avatar: p.avatar, owner_updated: p.updated }, u.origin);
+  // creator: may ask for a package to be listed on the Marketplace (creators.ts); its flags are the Marketplace's (D1)
+  const r = (await env.DB.prepare(`SELECT trusted, creator FROM users WHERE id = ?`).bind(id).first()) ?? {};
+  return { id, name: p.name, email: p.email, avatar, plan: await planOf(env, id), creator: staff || creatorOf(r), ...(staff ? { staff } : {}) };
 }
 
 const MAX_AVATAR = 512 * 1024;
@@ -512,7 +513,7 @@ async function setMe(env: Env, req: Request, u: URL, who: Who): Promise<Response
   if (b.name !== undefined) {
     const name = String(b.name).trim();
     if (!name || name.length > 40) return fail(400, 'a name is 1 to 40 characters');
-    await env.DB.prepare(`UPDATE users SET name = ?, updated_at = ? WHERE id = ?`).bind(name, now(), who.id).run();
+    await setProfile(env, who.id, { name });
   }
   if (b.avatar !== undefined) {
     let key: string | null = null;
@@ -524,7 +525,7 @@ async function setMe(env: Env, req: Request, u: URL, who: Who): Promise<Response
       key = `avatars/${who.id}`;
       await env.BLOBS.put(key, bytes, { httpMetadata: { contentType: type } });
     }
-    await env.DB.prepare(`UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?`).bind(key, now(), who.id).run();
+    await setProfile(env, who.id, { avatar: key });
   }
   return json(await me(env, u, who.id, who.staff), 200, 'no-store');
 }

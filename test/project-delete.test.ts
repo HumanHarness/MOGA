@@ -1,6 +1,7 @@
 // Deleting a cloud project while copies of it are open (hub/project-life.ts, docs/decisions/sync.md#delete): the row is
 // marked first, the room is purged in its turn, the space lets go at once, a deleted project's room lets nobody in, a
 // deletion that stopped half way is carried on, and a copy told "deleted" keeps its folder. formal/delete checks the design.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -24,7 +25,7 @@ after(() => server.close());
 
 const t = new Date().toISOString();
 const token = 'mh_ana';
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind('user_ana', 'Ana', t, t).run();
+await seedPerson(env, 'user_ana', 'Ana', null);
 await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
   .bind(crypto.createHash('sha256').update(token).digest('hex'), 'user_ana', t, t)
   .run();
