@@ -201,26 +201,36 @@ finish() {
 run_wizard() {
 TOTAL_STAGES=6
 
-# MOGA's test accounts on the production Hub (docs/agents/test-accounts.md): one person per plan, at trymoga.app
-# addresses that forward to the team. Each signs in once, here, with an email sign-in code; its Hub session (which does
-# not expire until signed out) lands in .env.test-accounts as MOGA_TEST_<PLAN>_TOKEN, for agents to use with
-# `eval "$(node scripts/test-account.ts <plan>)"`. Your own sign-in on this computer (a person who runs the Hub) then
-# sets each account's plan. Run from the repo root: bash scripts/test-accounts.sh
+# MOGA's test accounts (docs/agents/test-accounts.md): one person per plan, at trymoga.app addresses that forward to
+# the team, on the production Hub (WorkOS Production) and on UAT (WorkOS Staging), each a set of its own. Each signs in
+# once, here, with an email sign-in code; its Hub session (kept until signed out) lands in .env.test-accounts as
+# MOGA_TEST_<PLAN>_TOKEN (production) or MOGA_UAT_TEST_<PLAN>_TOKEN (UAT), for agents to use with
+# `eval "$(node scripts/test-account.ts <plan> [--uat])"`. Your own sign-in (a person who runs that Hub), in
+# STAFF_MOGA_HOME (default ~/.moga), then sets each account's plan. From the repo root:
+#   bash scripts/test-accounts.sh            production
+#   STAFF_MOGA_HOME=~/.moga-uat bash scripts/test-accounts.sh uat
 ENV_FILE="${ENV_FILE:-.env.test-accounts}"
-HUB="${MOGA_HUB_URL:-https://hub.trymoga.app}"
+TARGET="${1:-prod}"
+case "$TARGET" in
+  prod) HUB="https://hub.trymoga.app"; PREFIX="MOGA_TEST" ;;
+  uat) HUB="https://uat-hub.trymoga.app"; PREFIX="MOGA_UAT_TEST" ;;
+  *) echo "usage: bash scripts/test-accounts.sh [prod|uat]" >&2; exit 2 ;;
+esac
+STAFF_HOME="${STAFF_MOGA_HOME:-$HOME/.moga}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 moga() { MOGA_HUB_URL="$HUB" node cli/moga.ts "$@"; }
+staff() { MOGA_HOME="$STAFF_HOME" moga "$@"; }
 
-banner "MOGA test accounts"
+banner "MOGA test accounts ($TARGET: $HUB)"
 
 stage "You, signed in as a person who runs the Hub"
 say "Setting the accounts' plans needs your own sign-in here (org-moga-admin in MOGA's WorkOS organization)."
-if moga hub_me 2>/dev/null | grep -q '"staff": true'; then
+if staff hub_me 2>/dev/null | grep -q '"staff": true'; then
   step "You are signed in, and you run the Hub."
 else
-  warn "Not signed in here as a person who runs the Hub. Sign in (the MOGA app, Settings › 账号, or hub_sign_in) and run this again."
+  warn "$STAFF_HOME is not signed in to $HUB as a person who runs it. Sign in there (MOGA_HOME=$STAFF_HOME MOGA_HUB_URL=$HUB node cli/moga.ts hub_sign_in, then hub_sign_in_check) and run this again."
   exit 1
 fi
 
@@ -245,10 +255,10 @@ account() {
   token="$(node -e 'const s=require(process.argv[1]);console.log(s.token||"")' "$home/hub.json" 2>/dev/null || true)"
   [[ -n "$token" ]] || { warn "No sign-in for test-$plan; run the wizard again."; exit 1; }
   user="$(node -e 'console.log(require(process.argv[1]).user.id)' "$home/hub.json")"
-  write_env "MOGA_TEST_${upper}_TOKEN" "$token"
+  write_env "${PREFIX}_${upper}_TOKEN" "$token"
   if [[ "$plan" == free ]]; then input="{\"user\":\"$user\",\"plan\":\"free\",\"trial\":null,\"until\":null}"
   else input="{\"user\":\"$user\",\"plan\":\"$plan\",\"until\":null}"; fi
-  moga hub_plan --input "$input" >/dev/null && step "$user is on $plan now." || warn "Setting the plan failed; set it with hub_plan $user $plan."
+  staff hub_plan --input "$input" >/dev/null && step "$user is on $plan now." || warn "Setting the plan failed; set it with hub_plan $user $plan."
 }
 
 account free
@@ -258,8 +268,9 @@ account studio
 
 stage "Give agents the accounts"
 say "The four tokens are in $ENV_FILE (git ignores it). Each is a Hub session: anyone holding it acts as that account."
-step "Add each MOGA_TEST_*_TOKEN as an environment variable of the Claude Code cloud environment (and your own shell)."
-step "Agents then run: eval \"\$(node scripts/test-account.ts free)\""
+step "Add each ${PREFIX}_*_TOKEN as an environment variable of the Claude Code cloud environment (and your own shell)."
+if [[ "$TARGET" == uat ]]; then step "Agents then run: eval \"\$(node scripts/test-account.ts free --uat)\""
+else step "Agents then run: eval \"\$(node scripts/test-account.ts free)\""; fi
 step "To take one back: sign it out (MOGA_HOME of that account, hub_sign_out) and run this wizard again."
 pause
 

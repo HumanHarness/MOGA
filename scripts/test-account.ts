@@ -1,19 +1,21 @@
-// Signs this shell in to the production Hub as one of MOGA's test accounts (docs/agents/test-accounts.md), from its
-// session token in the environment (MOGA_TEST_<PLAN>_TOKEN, made by scripts/test-accounts.sh), in a MOGA home of its
-// own so your own sign-in is left alone:
-//   eval "$(node scripts/test-account.ts free)"      then any `moga hub_*` or cloud operation goes as test-free
+// Signs this shell in as one of MOGA's test accounts (docs/agents/test-accounts.md), from its session token in the
+// environment (made by scripts/test-accounts.sh), in a MOGA home of its own so your own sign-in is left alone:
+//   eval "$(node scripts/test-account.ts free)"        the production Hub, MOGA_TEST_FREE_TOKEN
+//   eval "$(node scripts/test-account.ts free --uat)"  UAT, MOGA_UAT_TEST_FREE_TOKEN
+// then any `moga hub_*` or cloud operation goes as test-free.
 // Prints the exports; the token itself is never printed.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 const PLANS = ['free', 'plus', 'pro', 'studio'] as const;
-const plan = (process.argv[2] ?? '').toLowerCase();
+const uat = process.argv.includes('--uat');
+const plan = (process.argv.slice(2).find((a) => !a.startsWith('--')) ?? '').toLowerCase();
 if (!PLANS.includes(plan as (typeof PLANS)[number])) {
-  console.error(`usage: eval "$(node scripts/test-account.ts <${PLANS.join('|')}>)"`);
+  console.error(`usage: eval "$(node scripts/test-account.ts <${PLANS.join('|')}> [--uat])"`);
   process.exit(2);
 }
-const name = `MOGA_TEST_${plan.toUpperCase()}_TOKEN`;
+const name = `${uat ? 'MOGA_UAT_TEST' : 'MOGA_TEST'}_${plan.toUpperCase()}_TOKEN`;
 const token = process.env[name];
 // a Hub session token is mh_<user id>.<secret> (hub/who.ts SESSION)
 const user = /^mh_(user_[A-Za-z0-9]+)\./.exec(token ?? '')?.[1];
@@ -21,8 +23,8 @@ if (!token || !user) {
   console.error(`${name} is not set (or not a Hub session token): run scripts/test-accounts.sh, or ask for it to be added to this environment`);
   process.exit(1);
 }
-const hub = 'https://hub.trymoga.app';
-const home = path.join(os.tmpdir(), `moga-test-${plan}`);
+const hub = uat ? 'https://uat-hub.trymoga.app' : 'https://hub.trymoga.app';
+const home = path.join(os.tmpdir(), `moga-${uat ? 'uat-' : ''}test-${plan}`);
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(
   path.join(home, 'hub.json'),

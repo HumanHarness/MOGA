@@ -1,20 +1,22 @@
-# Test accounts on the production Hub
+# Test accounts on the Hub
 
-MOGA keeps one person per plan on hub.trymoga.app, so an agent can check what a plan allows (cloud projects, storage, devices at once, public links, billing) as a real account would, without anyone signing in for it:
+MOGA keeps one person per plan on each Hub, so an agent can check what a plan allows (cloud projects, storage, devices at once, public links, billing) as a real account would, without anyone signing in for it. UAT (uat-hub.trymoga.app, WorkOS Staging) and production (hub.trymoga.app, WorkOS Production) each have a set of their own, since they share no data or sign-in:
 
-| Account                   | Plan   | Token in the environment |
-| ------------------------- | ------ | ------------------------ |
-| `test-free@trymoga.app`   | Free   | `MOGA_TEST_FREE_TOKEN`   |
-| `test-plus@trymoga.app`   | Plus   | `MOGA_TEST_PLUS_TOKEN`   |
-| `test-pro@trymoga.app`    | Pro    | `MOGA_TEST_PRO_TOKEN`    |
-| `test-studio@trymoga.app` | Studio | `MOGA_TEST_STUDIO_TOKEN` |
+| Account                   | Plan   | Production               | UAT                          |
+| ------------------------- | ------ | ------------------------ | ---------------------------- |
+| `test-free@trymoga.app`   | Free   | `MOGA_TEST_FREE_TOKEN`   | `MOGA_UAT_TEST_FREE_TOKEN`   |
+| `test-plus@trymoga.app`   | Plus   | `MOGA_TEST_PLUS_TOKEN`   | `MOGA_UAT_TEST_PLUS_TOKEN`   |
+| `test-pro@trymoga.app`    | Pro    | `MOGA_TEST_PRO_TOKEN`    | `MOGA_UAT_TEST_PRO_TOKEN`    |
+| `test-studio@trymoga.app` | Studio | `MOGA_TEST_STUDIO_TOKEN` | `MOGA_UAT_TEST_STUDIO_TOKEN` |
 
-They are WorkOS users in MOGA's Production environment with no password: trymoga.app forwards their mail to the team, so a person signs one in with an email sign-in code. Each token is that account's Hub session, kept until it signs out. Free has no Plus trial left, and the paid plans never end (set with `hub_plan` by a person who runs the Hub).
+Test on UAT day to day, and on production only for a check after a deploy (the change works where people use it), cleaning up at once.
+
+They are WorkOS users with no password: trymoga.app forwards their mail to the team, so a person signs one in with an email sign-in code. Each token is that account's Hub session, kept until it signs out. Free has no Plus trial left, and the paid plans never end (set with `hub_plan` by a person who runs that Hub).
 
 ## Using one
 
 ```sh
-eval "$(node scripts/test-account.ts free)"   # MOGA_HOME of its own, signed in as test-free
+eval "$(node scripts/test-account.ts free --uat)"   # UAT; leave out --uat for production
 node cli/moga.ts hub_me                         # check: test-free, plan free
 node cli/moga.ts cloud_projects
 ```
@@ -27,12 +29,14 @@ node cli/moga.ts cloud_projects
 
 ## Making or renewing the tokens
 
-A person runs the wizard once, from the repo root, signed in on that computer as someone who runs the Hub (org-moga-admin):
+A person runs the wizard once per Hub, from the repo root, signed in on that computer as someone who runs that Hub (org-moga-admin in MOGA's WorkOS organization; on UAT, in the Staging organization). A MOGA home keeps one sign-in, so keep the UAT one in a home of its own:
 
 ```sh
-bash scripts/test-accounts.sh
+bash scripts/test-accounts.sh                                   # production, as ~/.moga
+MOGA_HOME=~/.moga-uat MOGA_HUB_URL=https://uat-hub.trymoga.app node cli/moga.ts hub_sign_in   # once, then hub_sign_in_check
+STAFF_MOGA_HOME=~/.moga-uat bash scripts/test-accounts.sh uat   # UAT
 ```
 
-It signs each account in through the browser (Continue with email, then Email sign-in code; the code arrives in the forwarded inbox), writes `MOGA_TEST_<PLAN>_TOKEN` into `.env.test-accounts` (ignored by Git), and sets each account's plan. Then add the four values as environment variables of the Claude Code cloud environment, and of any machine whose agents need them. Running it again replaces the tokens; sign the old ones out to end them.
+It signs each account in through the browser (Continue with email, then Email sign-in code; the code arrives in the forwarded inbox), writes `MOGA_TEST_<PLAN>_TOKEN` (or `MOGA_UAT_TEST_<PLAN>_TOKEN`) into `.env.test-accounts` (ignored by Git), and sets each account's plan. Then add the values as environment variables of the Claude Code cloud environment, and of any machine whose agents need them. Running it again replaces the tokens; sign the old ones out to end them.
 
-The accounts themselves are made in WorkOS (the WorkOS MCP `createUser` in MOGA's Production environment, or its dashboard), with an email only.
+The accounts themselves are made in WorkOS (the WorkOS MCP `createUser` in the MOGA project's Production or Staging environment, or its dashboard), with an email only.
