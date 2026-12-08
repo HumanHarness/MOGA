@@ -32,7 +32,10 @@ export type ShareInfo = {
   start?: string | null;
   state?: 'live' | 'paused' | 'taken_down';
   taken_down?: string;
+  /** opens by anyone outside the project's space since the link was turned on, and per UTC day the last 30 days (the
+   * owner's alone: kept in the project's room, hub/room-share.ts) */
   views?: number;
+  days?: { day: string; opens: number; visitors: number }[];
   created?: string;
   updated?: string;
 };
@@ -88,7 +91,7 @@ const isBytes = (v: unknown): v is Bytes => !!v && typeof v === 'object' && '$by
 
 /** The token a link names: a whole link (…/s/<token>?c=…), or the token alone. */
 export function tokenOf(link: string): string {
-  const m = /(?:^|\/s\/)(sh_[a-z2-7]{22})(?:[/?#]|$)/.exec(link.trim());
+  const m = /(?:^|\/s\/)(sh_(?:[A-Za-z0-9]{8,64}\.)?[a-z2-7]{22})(?:[/?#]|$)/.exec(link.trim());
   if (!m) throw new Error('not a public link of a MOGA project (…/s/sh_…)');
   return m[1]!;
 }

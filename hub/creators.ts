@@ -7,6 +7,7 @@
 //
 //   POST /v1/me/creator { pass }   become a creator with a pass from trymoga.app          (signed in)
 import { fail, json, now, type Env, type Who } from './base.ts';
+import { profileOf, setFlags } from './people.ts';
 
 /** Why a request to list a package is refused: the words a client shows, with the operation that fixes it. */
 export const NOT_CREATOR =
@@ -75,13 +76,14 @@ export async function becomeCreator(env: Env, req: Request, who: Who): Promise<R
   if (pass.exp * 1000 < Date.now()) return fail(403, 'the pass ran out: redeem the code again, or ask trymoga.app for a fresh pass');
   const had = await env.DB.prepare(`SELECT id FROM users WHERE creator = ?`).bind(pass.m).first<{ id: string }>();
   if (had && had.id !== who.id) return fail(409, 'this invite already made another MOGA Hub account a creator');
+  if (!(await profileOf(env, who.id))) return fail(404, 'no such account');
   const mine = await env.DB.prepare(`SELECT creator, creator_at FROM users WHERE id = ?`)
     .bind(who.id)
     .first<{ creator: string | null; creator_at: string | null }>();
-  if (!mine) return fail(404, 'no such account');
-  if (mine.creator !== pass.m) {
+  if (mine?.creator !== pass.m) {
     const t = now();
-    await env.DB.prepare(`UPDATE users SET creator = ?, creator_at = ?, updated_at = ? WHERE id = ?`).bind(pass.m, t, t, who.id).run();
+    // on the Marketplace from now: their space writes their name and picture to D1's row (people.ts)
+    await setFlags(env, who.id, { creator: { code: pass.m, at: t } });
     return json({ creator: true, since: t }, 200, 'no-store');
   }
   return json({ creator: true, since: mine.creator_at }, 200, 'no-store');

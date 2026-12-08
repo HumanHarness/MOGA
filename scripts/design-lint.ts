@@ -23,6 +23,9 @@
 //            and writes it once as it ends, and only that module tunes the stage (held/stage; scripts/held-writes.ts)
 //   state/*  a value that moves through states (a union told apart by `s`) keeps a table of where each may go and
 //            moves through machine() (core/machine.ts) alone (scripts/state-tables.ts)
+//   progress/* a progress indicator in a list (a row of a job, a card of a download) lives on while the list changes:
+//            the list is a keyed <Each>, never a .map() in JSX, which makes every row anew on each step and makes the
+//            bar jump instead of glide (scripts/progress-lists.ts)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +33,7 @@ import { checkCorners, tightenCorners, type KnownCorners } from './concentric.ts
 import { checkEffects, tightenEffects, type KnownEffects } from './effects.ts';
 import { checkHeldWrites } from './held-writes.ts';
 import { checkStateTables } from './state-tables.ts';
+import { checkProgressLists } from './progress-lists.ts';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens', 'hub', 'web'];
@@ -296,6 +300,28 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
         'this Dialog is sized without dialogBox',
         'Use style={dialogBox(width)} (or style={{ ...dialogBox(width), … }}) from studio/ui/dialog.ts and put its body in <Scroll class="shrink">, so a short window (an iPad\'s browser) scrolls it instead of cutting it off.',
       );
+  // an element is drawn with its own icon wherever it shows (an @ mention, a chip, the search, a tab, a tool call): one
+  // that elementLook (studio/features/labels.ts) gives from its type, never one written in place
+  if (rel !== 'studio/features/labels.ts') {
+    const ELEMENT_ICON = 'Take its icon from elementLook(id, composition), lookOfHit(hit) or refIcon(ref) (studio/features/labels.ts, draft.tsx).';
+    for (const m of code.matchAll(/\bkind:\s*['"]layer['"]/g)) {
+      // the object it is in, and the one around that (an option whose ref names the element)
+      let at = m.index;
+      for (let up = 0; up < 2 && at > 0; up++) {
+        at = enclosing(code, at);
+        if (at < 0) break;
+        const body = code.slice(at, closing(code, at) + 1);
+        if (/\bicon:\s*['"]/.test(body.replace(/\bref:\s*\{[^{}]*\}/g, ''))) {
+          add('style/element-icon', m.index, 'an element is drawn with an icon written in place', ELEMENT_ICON);
+          break;
+        }
+      }
+    }
+    for (const m of code.matchAll(/Record<[^>]*\bIconName>\s*=\s*\{[^}]*?\b(?:layer|element):\s*['"][\w-]+['"]/g))
+      add('style/element-icon', m.index, 'an icon map gives elements one icon of their own', ELEMENT_ICON);
+    for (const m of code.matchAll(/(?:\bicon[=:]\s*\{?|<Icon\s+name=\{)[^\n]*?\.(?:element|layer)!?\s*\?\s*['"][\w-]+['"]/g))
+      add('style/element-icon', m.index, 'an element is drawn with an icon written in place', ELEMENT_ICON);
+  }
   // a number that changes (a time, a frame, a count, a score) keeps its width as it changes, so nothing beside it moves
   for (const m of code.matchAll(/<(Text|Input)\b[\s\S]*?(?:<\/Text>|\/>)/g))
     if (NUMERIC.test(m[0]) && !/tabular-nums/.test(m[0]))
@@ -306,6 +332,22 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
         'Add tabular-nums to its class, so its digits keep one width and the layout around it holds still as the number changes.',
       );
   return out;
+}
+/** Where the `{` around `i` opens (-1 for none). */
+function enclosing(code: string, i: number): number {
+  for (let depth = 0, k = i - 1; k >= 0; k--) {
+    if (code[k] === '}') depth++;
+    else if (code[k] === '{' && depth-- === 0) return k;
+  }
+  return -1;
+}
+/** Where the `{` at `i` closes. */
+function closing(code: string, i: number): number {
+  for (let depth = 0, k = i; k < code.length; k++) {
+    if (code[k] === '{') depth++;
+    else if (code[k] === '}' && --depth === 0) return k;
+  }
+  return code.length - 1;
 }
 /** A JSX element's opening tag from its `<`: up to the first `>` outside its `{ }` attribute values. */
 function openingTag(code: string, start: number): string {
@@ -455,6 +497,7 @@ async function main() {
     ...checkEffects(sourceFiles(EFFECT_DIRS), effects),
     ...checkHeldWrites(files, new Set(OPERATIONS.filter((o) => o.mutates).map((o) => o.name))),
     ...checkStateTables(files),
+    ...checkProgressLists(files),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
     issues.push({ rule: 'axiom/stale-doc', message: 'docs/design.md does not match design/axioms.json', fix: 'Run `pnpm design`.' });

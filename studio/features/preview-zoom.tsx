@@ -7,6 +7,7 @@ import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { asset, composition, playing, reference, timeline } from '../store';
 import { bind, scoped } from '../scope';
+import { sendView, stageFrame } from './preview-stage';
 import { frame, isZoomed, MAX_ZOOM, panBy, previewWheel, stepZoom, WHOLE, zoomAt, zoomText, type Size, type View as ZoomView } from './preview-view.ts';
 
 /** What the frame hands to the zoom: a wheel (true when taken, before time takes it), a pinch, the mouse moving (true
@@ -74,7 +75,11 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   const view = () => (kept().of === shownNow() ? kept().view : WHOLE);
   const shown = computed(() => frame(room(), film(), view()));
   const zoomed = () => !off() && isZoomed(shown().view);
-  const set = (v: ZoomView) => kept.set({ of: shownNow(), view: v });
+  stageFrame.set(() => shown().image);
+  const set = (v: ZoomView) => {
+    kept.set({ of: shownNow(), view: v });
+    sendView();
+  };
   // a point of the frame (its own points, at this zoom) in the body's
   const inRoom = (p: { x: number; y: number }) => ({
     x: shown().mask.left + shown().image.x + p.x,
@@ -139,7 +144,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
 
 /** The frame's box: the whole frame at 1×; zoomed in, the frame cut to the body, the part shown where the view is, and
  * the chip over its corner while the pointer is there (`chip`). The children are the frame's own (the stage and what is drawn over it), at the zoomed size. */
-export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; children?: JSX.Element }) {
+export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; stage?: JSX.Element; children?: JSX.Element }) {
   const f = () => props.zoom.shown();
   return (
     <View
@@ -148,6 +153,9 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; child
       onStartShouldSetResponder={() => true}
       testID="stage-mask"
     >
+      {/* the stage's web view is the part that shows, not the whole zoomed frame: the stage page moves and zooms the frame
+      in it (sendView) */}
+      {props.stage}
       <View
         class="absolute"
         style={{

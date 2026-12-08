@@ -30,7 +30,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('c');
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.waitFor('id:level-composition', { timeout: 5000 });
-    expect(app.shows('id:level-frame')).toBe(true);
+    expect(app.shows('id:toolbar-range')).toBe(true);
     await app.screenshot(out(`frame-keys-c-${colorScheme}`));
     await app.press('id:toolbar-close');
     await app.wait(400);

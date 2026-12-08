@@ -7,22 +7,30 @@
   // node:crypto for the package hash, as MOGA computes it
   "compatibility_flags": ["nodejs_compat"],
   "main": "edge.ts",
+  // the engine the signed-in MCP server edits cloud projects with (engine.ts): built before each deploy or dev run, and
+  // uploaded as a module of its own that the Worker imports on the first edit, so no other request loads it
+  "build": { "command": "pnpm run hub:engine" },
+  "find_additional_modules": true,
+  "rules": [{ "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false }],
   "d1_databases": [{ "binding": "DB", "database_name": "moga-hub", "database_id": "a5731dc9-7f89-473d-8128-cfefaea18faf", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub" }],
   // live sync: a room per synced project (room.ts), its project kept in the object's own SQLite storage; a space per
   // person (later per organization) counting the storage they keep (space.ts); a tally per package counting its
-  // downloads, written to D1 once a minute (tally.ts)
+  // downloads, written to D1 once a minute (tally.ts); a chunk ledger shard per hash prefix, each chunk's size and how
+  // many spaces hold it (ledger.ts)
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
       { "name": "SPACES", "class_name": "Space" },
       { "name": "TALLIES", "class_name": "Tally" },
+      { "name": "LEDGERS", "class_name": "Ledger" },
     ],
   },
   "migrations": [
     { "tag": "rooms", "new_sqlite_classes": ["Room"] },
     { "tag": "spaces", "new_sqlite_classes": ["Space"] },
     { "tag": "tallies", "new_sqlite_classes": ["Tally"] },
+    { "tag": "ledgers", "new_sqlite_classes": ["Ledger"] },
   ],
   // once a day: rooms' 30-day-old deletions let go, packages put in line (space.ts reconcile)
   "triggers": { "crons": ["17 3 * * *"] },
@@ -38,7 +46,9 @@
   // POST /v1/workos/events: a membership changed reads its person again at once); WORKOS_API_KEY (organizations: hub/orgs.ts makes
   // them, their memberships and invitations in WorkOS; without it the Hub has none). WORKOS_CLIENT_ID is the AuthKit client people sign
   // in with: WorkOS project MOGA, environment Production (public; the device flow needs no WorkOS secret key). Without
-  // it, signing in answers 503.
+  // it, signing in answers 503. MCP_OAUTH_SECRET (any long random string) seals what the OAuth for MCP clients keeps
+  // nowhere (hub/oauth.ts); without it /oauth/* answers 503. WorkOS must allow the redirect URI <hub>/oauth/callback.
+  // OPENAI_APPS_CHALLENGE: the token ChatGPT's app directory asks to find at /.well-known/openai-apps-challenge.
   // HUB_DATA_KEY: the key everything in R2 and every room's project is encrypted with (hub/at-rest.ts,
   // docs/decisions/hub.md#at-rest); `openssl rand -base64 32`, kept in MOGA's password manager too: losing it loses the data.
   // Once set, its id goes in vars as HUB_DATA_KEY_ID, so a Hub without it fails loudly. Changing it: the one before goes

@@ -3,7 +3,7 @@
 // text editor with one inline node of its own (the chip); the draft's quotes and references (store.ts) stay the truth
 // of what is sent, and the chips follow them both ways: one added anywhere (a quote from the timeline, a drop) appears
 // in the text, one deleted from the text leaves the draft.
-import { refLook } from './labels';
+import { elementLook, refLook } from './labels';
 import { effect, Text, View } from 'nsh';
 import { createRichEditor, defineExtension, history, RichEditorPlugin, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -19,14 +19,13 @@ export type Draft = { quote: Quote } | { ref: Ref };
 /** What makes two drafts the same (the store's own test: a quote by its whole value, a reference by what it names). */
 export const keyOf = (d: Draft) => ('quote' in d ? 'q:' + JSON.stringify(d.quote) : `r:${d.ref.kind}:${d.ref.scene ?? ''}:${d.ref.id}`);
 
-/** The chip a reference shows as, with an icon for its kind. */
-export const REF_ICON: Record<Ref['kind'], IconName> = {
+/** The chip a reference shows as, with an icon for its kind; an element's is its own (refIcon). */
+export const REF_ICON: Record<Exclude<Ref['kind'], 'layer'>, IconName> = {
   media: 'image',
   composition: 'clapperboard',
   asset: 'shapes',
   scene: 'film',
   track: 'layers',
-  layer: 'component',
   example: 'quote',
   note: 'message-square',
   template: 'layout-template',
@@ -54,6 +53,10 @@ export const span = (from?: number, to?: number) => {
 };
 const named = (name: string, time?: string) => (time ? `${name} · ${time}` : name);
 
+/** A reference's icon: an element's as its composition has it (labels.ts elementLook), a composition's own, else its kind's. */
+export const refIcon = (r: Pick<Ref, 'kind' | 'id' | 'composition'>): IconName =>
+  r.kind === 'layer' ? elementLook(r.id, r.composition).icon : (refLook(r).icon ?? REF_ICON[r.kind]);
+
 type ChipTone = 'neutral' | 'good' | 'bad';
 export type ChipLook = { label: string; icon: IconName; tone: ChipTone; ink?: Tone };
 
@@ -65,7 +68,7 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
     const look = refLook(d.ref);
     return {
       label: d.ref.label ?? d.ref.id,
-      icon: sound ? 'mic' : (look.icon ?? REF_ICON[d.ref.kind]),
+      icon: sound ? 'music' : refIcon(d.ref),
       tone: 'neutral',
       ...(look.ink ? { ink: look.ink } : {}),
     };

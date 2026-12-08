@@ -38,6 +38,12 @@ export type Stage = {
    * of the document's own at every time from the next paint on, until replaced (null: none). Renders never tune.
    */
   tune(over: Record<string, Record<string, unknown>> | null): void;
+  /**
+   * Which adjustment elements grade nothing (by element id): those the Studio's solo or hide leaves out, as an After
+   * Effects solo turns off the adjustment layers not soloed. From the next paint on; null grades with all. Renders never
+   * call it.
+   */
+  ungrade(off: ((id: string) => boolean) | null): void;
   readonly compiled: Compiled;
   readonly theme: 'light' | 'dark';
   inspect?: (t: number) => Issue[];

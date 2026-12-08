@@ -9,12 +9,23 @@ import worker, { type D1, type Env } from './worker.ts';
 import { dataKeys, sealedR2, type RawR2 } from './at-rest.ts';
 import { SpaceCore, SpaceHost, type Ask, type Sql } from './space.ts';
 import { TallyCore, type TallyAsk } from './tally.ts';
+import { LedgerCore, LedgerHost, ledgerAsk, type LedgerAsk } from './ledger.ts';
+import { memoryStore, ShareCore, type ShareAsk } from './room-share.ts';
+import { MetaCore, type MetaAsk } from './room-meta.ts';
+import { RoomCore } from './room.ts';
+import { applyFor, type Applying } from './room-apply.ts';
+import type { Files } from '../core/sync-patch.ts';
 
 const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
 
-export function d1(file = ':memory:'): D1 {
+/** D1 in SQLite, every migration applied; before: run on the database before each migration (a test that fills it as a
+ * Hub of an older shape held it, then sees the migrations after carry it over). */
+export function d1(file = ':memory:', before?: (db: DatabaseSync, migration: string) => void): D1 {
   const db = new DatabaseSync(file);
-  for (const m of fs.readdirSync(MIGRATIONS).sort()) db.exec(fs.readFileSync(path.join(MIGRATIONS, m), 'utf8'));
+  for (const m of fs.readdirSync(MIGRATIONS).sort()) {
+    before?.(db, m);
+    db.exec(fs.readFileSync(path.join(MIGRATIONS, m), 'utf8'));
+  }
   const stmt = (sql: string, args: unknown[] = []): any => ({
     bind: (...v: unknown[]) => stmt(sql, v),
     first: async () => (db.prepare(sql).get(...(args as never[])) as object | undefined) ?? null,
@@ -50,7 +61,7 @@ export function r2(): RawR2 & { keys: () => string[]; raw: (k: string) => Uint8A
 }
 
 /** SQLite in memory, as a Durable Object's own storage. */
-function memorySql(): Sql {
+export function memorySql(): Sql {
   const db = new DatabaseSync(':memory:');
   return {
     all: (q, ...a) => db.prepare(q).all(...(a as never[])) as Record<string, unknown>[],
@@ -69,7 +80,7 @@ function memorySql(): Sql {
 }
 
 /** Durable Objects in this process: one object per name, made by `make`, answering `answer`. */
-function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown> | unknown) {
+function objects<T>(make: (name: string) => T, answer: (o: T, body: any, req: Request) => Promise<unknown> | unknown) {
   const all = new Map<string, T>();
   return {
     all,
@@ -77,8 +88,8 @@ function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown>
     get: (id: unknown) => ({
       fetch: async (req: Request) => {
         const name = String(id);
-        if (!all.has(name)) all.set(name, make());
-        return Response.json(await answer(all.get(name)!, await req.json()));
+        if (!all.has(name)) all.set(name, make(name));
+        return Response.json(await answer(all.get(name)!, await req.json(), req));
       },
     }),
   };
@@ -86,10 +97,24 @@ function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown>
 
 /** The spaces as Durable Objects would keep them: one SQLite database in memory per space, moving env's counts of
  * who holds each chunk (none without env.DB). */
-export const spaces = (env: Partial<Env> = {}) =>
-  objects(
+export const spaces = (env: Partial<Env> = {}) => {
+  if (env.DB) env.LEDGERS ??= ledgers(env as Env);
+  return objects(
     () => new SpaceHost(new SpaceCore(memorySql()), env as Env),
-    (s, a: Ask) => s.answer(a),
+    // no alarms here: what a space owes D1's audit trail goes at once, so a test reads it
+    async (s, a: Ask, req) => {
+      const r = await s.handle(a, req.headers.get('x-space') ?? undefined);
+      if (a.op === 'audit_add') await s.sendOwed();
+      return r;
+    },
+  );
+};
+
+/** The chunk ledger's shards (ledger.ts), each over SQLite in memory, taking D1's legacy_chunks rows as on Cloudflare. */
+export const ledgers = (env: Env) =>
+  objects(
+    (name) => new LedgerHost(new LedgerCore(memorySql()), name, (shard, a) => ledgerAsk(env, shard, a), env),
+    (l, a: LedgerAsk) => l.answer(a),
   );
 
 /** The tallies, each writing to D1 as soon as it counts (no alarms here), so a test reads the counts at once. */
@@ -97,16 +122,81 @@ export const tallies = (env: Env) =>
   objects(
     () => new TallyCore(memorySql()),
     async (t, a: TallyAsk) => {
-      const counted = await t.count(a);
+      const r = a.op === 'fan' ? t.fan(a) : { counted: await t.count(a) };
       await t.flush(env);
-      return { counted };
+      return r;
     },
   );
+
+/** The rooms, as far as a Hub on Node keeps them: each project's record (room-meta.ts, moved between env's spaces), its
+ * public link and its counts (room-share.ts), and what a link reads of a live-synced project (`view`: what a test says
+ * a room holds; otherwise what the Hub's own edits made it, POST /apply, kept in memory with no copy connected). A
+ * room's id is its project's id. */
+export const rooms = (view: (name: string) => unknown = () => null, env?: Env) => {
+  const all = new Map<string, { store: ReturnType<typeof memoryStore>; share: ShareCore; meta: MetaCore; core: RoomCore }>();
+  const turns = new Map<string, Promise<unknown>>();
+  const room = (name: string) => {
+    if (!all.has(name)) {
+      const store = memoryStore();
+      const meta = new MetaCore(store, env);
+      let kept = { rev: 0, owner: null as string | null, files: {} as Files };
+      const core = new RoomCore({
+        load: async () => structuredClone(kept),
+        save: async (rev, owner, files) => {
+          kept = { rev, owner, files: { ...kept.files, ...files } };
+          for (const [k, v] of Object.entries(files)) if (v === undefined) delete kept.files[k];
+        },
+        since: async () => null,
+        ownerOf: async () => ((m) => (m?.life === 'live' ? m.owner : false))(await meta.get()),
+      });
+      all.set(name, { store, share: new ShareCore(store), meta, core });
+    }
+    return all.get(name)!;
+  };
+  return {
+    all,
+    idFromName: (name: string) => name as unknown,
+    idFromString: (id: string) => id as unknown,
+    get: (id: unknown) => ({
+      fetch: async (req: Request) => {
+        const name = String(id);
+        const at = new URL(req.url).pathname;
+        if (at === '/view') return Response.json(view(name) ?? { ...(await room(name).core.view()), at: null });
+        if (at !== '/purge' && at !== '/share' && at !== '/meta' && at !== '/apply')
+          return Response.json({ error: 'live sync is not available on this Hub' }, { status: 503 });
+        const r = room(name);
+        const a = at === '/purge' ? null : await req.json();
+        // one ask at a time per room, as a Durable Object answers them
+        const run = (turns.get(name) ?? Promise.resolve()).then(async () => {
+          if (at === '/meta') return r.meta.answer(a as MetaAsk);
+          if (at === '/apply') {
+            const m = await r.meta.get();
+            return m?.life === 'live' ? (await applyFor(r.core, a as Applying)).said : { error: 'this cloud project was deleted' };
+          }
+          if (at === '/share') {
+            const out = (await r.share.answer(a as ShareAsk, name)) as { share?: unknown };
+            return (a as ShareAsk).op === 'check' && out.share ? { ...out, meta: await r.meta.get() } : out;
+          }
+          // emptied, all but the project's record and saves (Room.purge)
+          for (const k of r.store.all.keys()) if (k !== 'meta' && k !== 'name' && k !== 'snaps') r.store.all.delete(k);
+          return { closed: 0 };
+        });
+        turns.set(
+          name,
+          run.catch(() => {}),
+        );
+        return Response.json(await run);
+      },
+    }),
+  };
+};
 
 /** Serves the Worker on 127.0.0.1 (port 0 picks a free one); `pending` holds its waitUntil work. */
 export async function serve(env: Env, port = 0) {
   env.SPACES ??= spaces(env);
   env.TALLIES ??= tallies(env);
+  env.LEDGERS ??= ledgers(env);
+  env.ROOMS ??= rooms(undefined, env);
   const pending: Promise<unknown>[] = [];
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];

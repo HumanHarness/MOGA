@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
+import { seedPerson, seedSession } from '../hub/people.ts';
 import { type Env } from '../hub/worker.ts';
 import { checkKey, dataKeys, keyId, sealedR2, sealedStorage } from '../hub/at-rest.ts';
 import { registry } from '../ops/registry.ts';
@@ -129,12 +130,10 @@ test('a Hub with HUB_DATA_KEY seals what a cloud save sends, serves it back, and
   const { server, url } = await serve(env);
   after(() => server.close());
   process.env.MOGA_HUB_URL = url;
-  const t = new Date().toISOString();
-  await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind('user_ana', 'Ana', t, t).run();
-  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-    .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), 'user_ana', t, t)
-    .run();
-  process.env.MOGA_HUB_TOKEN = 'mh_ana';
+  const ana = `mh_user_ana.${'0'.repeat(64)}`;
+  await seedPerson(env, 'user_ana', 'Ana', null);
+  await seedSession(env, 'user_ana', ana, false);
+  process.env.MOGA_HUB_TOKEN = ana;
   // something R2 kept before the Hub had its key
   await bucket.put('feedback/old/a.txt', new TextEncoder().encode('kept before'));
 
@@ -147,7 +146,7 @@ test('a Hub with HUB_DATA_KEY seals what a cloud save sends, serves it back, and
   const opened = (await registry.run('cloud_open', { id: saved.project, name: 'opened' }, createContext(dir))) as { dir: string };
   assert.equal(fs.readFileSync(path.join(opened.dir, 'notes.md'), 'utf8'), 'a secret note');
 
-  const seal = (q = '') => fetch(`${url}/v1/admin/seal-blobs${q}`, { method: 'POST', headers: { authorization: 'Bearer mh_ana' } });
+  const seal = (q = '') => fetch(`${url}/v1/admin/seal-blobs${q}`, { method: 'POST', headers: { authorization: `Bearer ${ana}` } });
   assert.equal((await seal()).status, 403, 'only MOGA');
   const asMoga = { method: 'POST', headers: { authorization: 'Bearer secret' } };
   let cursor: string | null = '';
@@ -165,7 +164,8 @@ test('a Hub with HUB_DATA_KEY seals what a cloud save sends, serves it back, and
 });
 
 test('a room with HUB_DATA_KEY keeps its project sealed, catches a copy up from its sealed log, and reads it after a restart', async () => {
-  const data = new Map<string, unknown>();
+  // the room's record of a live project (hub/room-meta.ts): a room with none lets nobody in
+  const data = new Map<string, unknown>([['meta', { id: 'pjseal00000000000000001', owner: 'u1', name: 'p', latest: null, updated: '', life: 'live' }]]);
   const storage = {
     get: async (k: string) => data.get(k),
     list: async (o: { prefix: string; start?: string }) =>

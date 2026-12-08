@@ -8,7 +8,7 @@
 // manager; the web version downloads each video as it is done.
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
-import { Offer } from './export-offer';
+import { aspect, Offer } from './export-offer';
 import { Image, Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -775,7 +775,7 @@ const STATUS: Record<Status, () => string> = {
 export function ExportsPane() {
   const anyFinished = () => queue().some((e) => e.status !== 'waiting' && e.status !== 'running') || files().some((e) => e.status !== 'running');
   const items = () =>
-    [...queue().map((e) => ({ key: e.key, video: e })), ...files().map((f) => ({ key: f.key, file: f }))].sort((a, b) =>
+    [...queue().map((e) => ({ key: e.key, video: e, file: undefined })), ...files().map((f) => ({ key: f.key, file: f, video: undefined }))].sort((a, b) =>
       a.key < 0 ? -1 : b.key < 0 ? 1 : a.key - b.key,
     );
   return (
@@ -807,7 +807,9 @@ export function ExportsPane() {
         </Text>
         <Scroll class="flex-1">
           <View class="gap-(--space-1) px-(--space-2) pb-(--space-2)" testID="export-list">
-            {items().map((x) => ('video' in x ? <Row e={x.video!} /> : <FileRow f={x.file!} />))}
+            <Each of={items()} key={(x) => x.key}>
+              {(x) => (x().video ? <Row e={x().video!} /> : <FileRow f={x().file!} />)}
+            </Each>
           </View>
         </Scroll>
       </If>
@@ -816,11 +818,6 @@ export function ExportsPane() {
 }
 
 const small = 'tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
-const aspect = (w: number, h: number) => {
-  const g = (a: number, b: number): number => (b ? g(b, a % b) : a);
-  const d = g(w, h) || 1;
-  return `${w / d}:${h / d}`;
-};
 
 /** A frame of each composition the card has shown, part way in and in the preview's look: '' while it is being drawn or when it can't be. */
 const stills = scoped<Record<string, string>>({});

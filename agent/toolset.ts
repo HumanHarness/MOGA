@@ -25,7 +25,7 @@ export const APP_ONLY = new Set(
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
-    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project rename_project duplicate_project forget_project delete_project ' +
+    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
     'jobs cancel ci bake undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
     'set_note_status review_note'
@@ -48,7 +48,7 @@ export const STUDIO_ONLY = new Set(
     'hub_orgs hub_org hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move cloud_share_info cloud_share cloud_unshare cloud_share_reset hub_org_share_policy share_open copy_shared ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // folders they keep projects in and their projects' covers there, a .moga file they open, a bug report they send
-    'read_picture hub_cover indexed_folders index_folder open_pack export_logs rename_project duplicate_project move_project forget_project delete_project project_cover set_cover'
+    'read_picture hub_cover indexed_folders index_folder open_pack export_logs rename_project project_settings duplicate_project move_project forget_project delete_project project_cover set_cover'
   ).split(' '),
 );
 /** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove

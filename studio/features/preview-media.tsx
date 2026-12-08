@@ -99,7 +99,7 @@ export function MediaWait() {
   const name = () => s().path.split('/').pop() ?? s().path;
   const failed = () => s().phase === 'failed' || s().phase === 'missing';
   const away = () => s().phase === 'elsewhere';
-  const icon = () => (failed() ? 'circle-exclamation-point' : away() ? 'cloud-off' : s().kind === 'video' ? 'film' : s().kind === 'audio' ? 'mic' : 'image');
+  const icon = () => (failed() ? 'circle-exclamation-point' : away() ? 'cloud-off' : s().kind === 'video' ? 'film' : s().kind === 'audio' ? 'music' : 'image');
   return (
     <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-wait">
       <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)">

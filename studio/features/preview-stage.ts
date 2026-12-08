@@ -101,6 +101,15 @@ export const post = (m: object) => {
   if (!comparing()) st().web?.postMessage(JSON.stringify(m));
 };
 
+/** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
+export const stageFrame = scoped<(() => { x: number; y: number; width: number; height: number }) | null>(null);
+/** Tells the stage page where the frame is (runtime/host.ts "view"): it draws the frame zoomed and moved in its web view,
+ * so a zoomed-in frame costs no more pictures than the whole one. */
+export function sendView() {
+  const f = stageFrame()?.();
+  if (f) post({ type: 'view', ...f });
+}
+
 /**
  * The web version's media for the stage's frame, which has no origin to fetch from and is sent strings only: each file
  * it does not have yet (by path and stamp, size and time) as a data: URL, which the frame turns into a blob: URL once
@@ -493,6 +502,8 @@ export function onMessage(data: string) {
     clearTimeout(st().slowTimer);
     slow.set(false);
     st().drawnKey = st().loadKey;
+    // a page starts with the frame filling it: zoomed in, it is told where the frame is (preview-zoom.tsx)
+    sendView();
     clearTimeout(st().refreshTimer);
     refreshing.set(false);
     refreshSlow.set(false);

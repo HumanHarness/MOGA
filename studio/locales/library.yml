@@ -961,16 +961,6 @@ library.play_clip:
   de: 'Clip von damals abspielen'
   fr: "Lire le clip d'alors"
   pt: 'Reproduzir o clipe da época'
-library.project:
-  en: 'Project'
-  zh: '项目'
-  zh-Hant: '專案'
-  ja: 'プロジェクト'
-  ko: '프로젝트'
-  es: 'Proyecto'
-  de: 'Projekt'
-  fr: 'Projet'
-  pt: 'Projeto'
 library.quoted:
   en: 'Quoted %{title} in the message box'
   zh: '在对话框里引用了 %{title}'

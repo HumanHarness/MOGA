@@ -2,6 +2,7 @@
 // points at them, another copy fetches them and puts them in place whole, a deleted file's chunks are kept 30 days
 // outside the quota, and a full space stops the upload and says so. Two copies (LiveSync) joined by a RoomCore in
 // memory, against the Hub's Worker in this process (hub/local.ts) for the chunks.
+import { ownQuota, seedPerson, seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -9,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
+import { chunkRow } from '../hub/ledger.ts';
 import type { Env } from '../hub/worker.ts';
 import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
@@ -28,16 +30,13 @@ process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
 const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
-process.env.MOGA_HUB_TOKEN = 'mh_ana';
+process.env.MOGA_HUB_TOKEN = 'mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000';
 after(() => server.close());
-const t = new Date().toISOString();
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES ('user_ana', 'Ana', ?, ?)`).bind(t, t).run();
-await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, 'user_ana', ?, ?)`)
-  .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), t, t)
-  .run();
+await seedPerson(env, 'user_ana', 'Ana', null);
+await seedSession(env, 'user_ana', 'mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000');
 const made = await fetch(`${url}/v1/projects`, {
   method: 'POST',
-  headers: { authorization: 'Bearer mh_ana', 'content-type': 'application/json' },
+  headers: { authorization: 'Bearer mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000', 'content-type': 'application/json' },
   body: JSON.stringify({ name: 'Synced' }),
 });
 const ROOM = ((await made.json()) as { id: string }).id;
@@ -60,7 +59,7 @@ function memoryRoom() {
       if (applied) log.push(structuredClone(applied));
     },
     since: async (rev) => log.filter((a) => a.rev > rev),
-    bytes: (added, gone) => keepRoomBytes(env, ROOM, added, gone),
+    bytes: (added, gone) => keepRoomBytes(env, ROOM, 'user_ana', added, gone),
   });
   const joined = new Set<Socket>();
   let chain = Promise.resolve();
@@ -120,9 +119,13 @@ const write = (s: LiveSync, f: string, b: Buffer) => {
   s.noteWrite(path.join(s.dir, f));
 };
 const has = (s: LiveSync, f: string) => fs.existsSync(path.join(s.dir, f));
-/** The chunks the owner's space keeps for the room's files now, and how many spaces D1 says hold one. */
+/** The chunks the owner's space keeps for the room's files now, and how many spaces the chunk ledger says hold one. */
 const roomChunks = async () => (await exportScopes(env, 'user_ana', [`r:${ROOM}`]))[`r:${ROOM}`] ?? [];
-const holders = async (hash: string) => (await env.DB.prepare(`SELECT spaces FROM chunks WHERE hash = ?`).bind(hash).first<{ spaces: number }>())?.spaces;
+const sizeAndSpaces = async (hash: string) => {
+  const r = await chunkRow(env, hash);
+  return r && { size: r.size, spaces: r.spaces };
+};
+const holders = async (hash: string) => (await chunkRow(env, hash))?.spaces;
 
 test('a file added in one copy is uploaded, then fetched by the other and put in place whole', async () => {
   write(one, 'media/clip.mp4', clip);
@@ -153,26 +156,26 @@ test('a deleted file goes in every copy; its chunks are kept 30 days outside the
   assert.equal((await roomChunks()).length, 0, 'no file of the room points at it');
   assert.equal(await holders(kept!.hash), 1, 'still held: the sweep leaves it');
   assert.equal(await usage(env, 'user_ana'), before - clip.length, 'outside the quota');
-  const r = await fetch(`${url}/v1/chunks/${kept!.hash}?project=${ROOM}`, { headers: { authorization: 'Bearer mh_ana' } });
+  const r = await fetch(`${url}/v1/chunks/${kept!.hash}?project=${ROOM}`, {
+    headers: { authorization: 'Bearer mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000' },
+  });
   assert.equal(r.status, 200, 'the owner can still bring it back');
 });
 
 test('a full space stops the upload, says so, and sends nothing the other copy could not fetch', async () => {
-  await env.DB.prepare(`UPDATE users SET quota = 0 WHERE id = 'user_ana'`).run();
+  await ownQuota(env, 'user_ana', 0);
   write(one, 'media/big.mp4', crypto.randomBytes(50_000));
   await until(() => one.status().full === 'media/big.mp4', 'says the space is full');
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(has(two, 'media/big.mp4'), false);
-  await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  await ownQuota(env, 'user_ana', null);
   fs.rmSync(path.join(one.dir, 'media/big.mp4'));
   one.noteWrite(path.join(one.dir, 'media/big.mp4'));
 });
 
 test('a file bigger than the room left is refused before its first chunk, and the space stays within its quota', async () => {
   const used = await usage(env, 'user_ana');
-  await env.DB.prepare(`UPDATE users SET quota = ? WHERE id = 'user_ana'`)
-    .bind(used + 100_000)
-    .run();
+  await ownQuota(env, 'user_ana', used + 100_000);
   const big = crypto.randomBytes(250_000);
   const hash = 'sha256-' + crypto.createHash('sha256').update(big).digest('hex');
   fs.mkdirSync(path.join(one.dir, 'media'), { recursive: true });
@@ -187,13 +190,13 @@ test('a file bigger than the room left is refused before its first chunk, and th
   assert.equal(said.device, thisDevice().name);
   assert.ok((said.need ?? 0) > 0, 'with how much more room it needs');
   assert.equal(mediaStateOf(two.dir, 'media/too-big.mp4').phase, 'elsewhere');
-  const row = await env.DB.prepare(`SELECT size FROM chunks WHERE hash = ?`).bind(hash).first<{ size: number }>();
+  const row = await chunkRow(env, hash);
   assert.ok(!row?.size, 'not one chunk of it was sent');
   assert.equal(await usage(env, 'user_ana'), used, `nothing taken: ${used} then ${await usage(env, 'user_ana')}`);
   assert.equal(has(two, 'media/too-big.mp4'), false);
   // room comes: the copy reserves again (its 30 s retry, brought forward here), the entry stops saying so, and the
   // file goes up whole
-  await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  await ownQuota(env, 'user_ana', null);
   one.noteWrite(path.join(one.dir, 'media/too-big.mp4'));
   await until(() => has(two, 'media/too-big.mp4'), 'the file arrives once there is room');
   await until(() => entryAt(two.dir, 'media/too-big.mp4')?.upload === undefined, 'and its entry no longer says it is only on one device');
@@ -204,25 +207,21 @@ test('a file bigger than the room left is refused before its first chunk, and th
 test("a reservation holds its chunks before they come (the sweep leaves them, chunks/missing still lists them); the room's link lets it go", async () => {
   const bytes = crypto.randomBytes(20_000);
   const sha = 'sha256-' + crypto.createHash('sha256').update(bytes).digest('hex');
-  const auth = { authorization: 'Bearer mh_ana', 'content-type': 'application/json' };
+  const auth = { authorization: 'Bearer mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000', 'content-type': 'application/json' };
   const r = await fetch(`${url}/v1/projects/${ROOM}/reserve`, {
     method: 'POST',
     headers: auth,
     body: JSON.stringify({ sha256: sha, size: bytes.length, chunks: [sha] }),
   });
   assert.equal(r.status, 200, await r.text());
-  assert.deepEqual(
-    { ...(await env.DB.prepare(`SELECT size, spaces FROM chunks WHERE hash = ?`).bind(sha).first()) },
-    { size: 0, spaces: 1 },
-    'held before it came',
-  );
+  assert.deepEqual(await sizeAndSpaces(sha), { size: 0, spaces: 1 }, 'held before it came');
   const lacks = (await (await fetch(`${url}/v1/chunks/missing`, { method: 'POST', headers: auth, body: JSON.stringify({ hashes: [sha] }) })).json()) as {
     missing: string[];
   };
   assert.deepEqual(lacks.missing, [sha]);
   write(one, 'media/reserved.mp4', bytes);
   await until(() => has(two, 'media/reserved.mp4'), 'the other copy gets it');
-  assert.deepEqual({ ...(await env.DB.prepare(`SELECT size, spaces FROM chunks WHERE hash = ?`).bind(sha).first()) }, { size: bytes.length, spaces: 1 });
+  assert.deepEqual(await sizeAndSpaces(sha), { size: bytes.length, spaces: 1 });
   assert.deepEqual(await exportScopes(env, 'user_ana', [`u:${ROOM}:${sha}`]), {}, 'the reservation is let go once the room links the file');
 });
 

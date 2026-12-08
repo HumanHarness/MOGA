@@ -10,6 +10,10 @@ MOGA makes motion videos that people and agents edit as data, check against a pe
 A folder that holds compositions, assets, media, a taste and a library.
 _Avoid_: workspace, repo
 
+**About** (简介):
+A project's own few lines on what it is for and who it is for, set in its settings (工程设置, `project_settings`) and kept in `moga.json`. Publishing the project as a project package starts its description from them.
+_Avoid_: description (that is what someone wrote after looking at an item), summary, metadata
+
 **Composition**:
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot

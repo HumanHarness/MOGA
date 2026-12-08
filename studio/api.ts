@@ -165,6 +165,8 @@ export type Timeline = {
     type: string;
     /** A component layer drawing one of the project's own components: its tag (what pack_component packs). */
     component?: string;
+    /** A group (an inline composition): its own colour label and icon. */
+    group?: { label?: string; icon?: string };
     /** name: what the element is called (unique in its composition), when it has one. */
     parts: { scene: string; layer: string; name?: string; start: number; end: number }[];
   }[];
@@ -209,6 +211,8 @@ export type Info = {
   id: string;
   dir: string;
   name: string;
+  /** A few lines on what the project is for (project_settings). */
+  about?: string;
   /** label and icon: what the composition was given (ui/labels.ts reads them, with the defaults). */
   compositions: { name: string; title: string; duration: number; label?: string; icon?: string }[];
   assets: string[];

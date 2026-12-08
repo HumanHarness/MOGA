@@ -304,20 +304,30 @@ export async function cloudSave(dir: string, name: string, o: Progress & { force
   // a view of someone's public link becomes one's own only through copy_shared, which asks its owner's leave
   if (viewIn(d)) throw new Error('this project is a view of a public link: copy it into your cloud with copy_shared instead');
   let s = loadState(d);
-  if (!s) {
+  const make = async () => {
     // space: an organization of theirs keeps it (hub/orgs.ts), else their own
     const created = await call<{ id: string }>('/v1/projects', {
       method: 'POST',
       body: JSON.stringify({ name, ...(o.space ? { space: o.space } : {}) }),
       headers: { ...authed(), 'content-type': 'application/json' },
     });
-    s = { hub: hubUrl(), dir: d, project: created.id, base: null, baseFiles: {}, cache: {} };
-    saveState(s);
-  }
+    const made: State = { hub: hubUrl(), dir: d, project: created.id, base: null, baseFiles: {}, cache: s?.cache ?? {} };
+    saveState(made);
+    return made;
+  };
+  s ??= await make();
   const { manifest, entries, outside, cache } = manifestOf(d, name, { cache: s.cache });
   s.cache = cache;
   saveState(s);
-  const r = await commit(s.project, manifest, entries, { ...o, base: s.base, force: o.force });
+  let r: Awaited<ReturnType<typeof commit>>;
+  try {
+    r = await commit(s.project, manifest, entries, { ...o, base: s.base, force: o.force });
+  } catch (e) {
+    // one made here and never saved is let go by the Hub a day later (docs/decisions/sync.md#create): another is made
+    if (s.base !== null || !/no such project|being deleted|deleted/.test((e as Error).message)) throw e;
+    s = await make();
+    r = await commit(s.project, manifest, entries, { ...o, base: null, force: o.force });
+  }
   s.base = r.snapshot;
   s.baseFiles = Object.fromEntries(Object.entries(manifest.files).map(([p, f]) => [p, f.sha256]));
   saveState(s);
@@ -375,10 +385,13 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
 }
 
 /** The person's cloud projects, what they use and may keep, and which of them are on this computer (dir). */
-export async function cloudProjects(space?: string): Promise<{ projects: (OwnCard & { dir?: string })[]; used: number; quota: number | null }> {
+/** max_projects: how many cloud projects that space may keep (Free: 3, hub/plans.ts projectsOf), null for no limit;
+ * counted: how many count against it. An older Hub says neither. */
+export type CloudList = { projects: OwnCard[]; used: number; quota: number | null; max_projects?: number | null; counted?: number };
+export async function cloudProjects(space?: string): Promise<Omit<CloudList, 'projects'> & { projects: (OwnCard & { dir?: string })[] }> {
   needAccount('cloud projects');
   const q = space ? `?space=${encodeURIComponent(space)}` : '';
-  const r = await call<{ projects: OwnCard[]; used: number; quota: number | null }>(`/v1/me/projects${q}`, { headers: authed() });
+  const r = await call<CloudList>(`/v1/me/projects${q}`, { headers: authed() });
   const here = new Map<string, string>();
   try {
     for (const f of fs.readdirSync(path.join(home(), 'cloud'))) {

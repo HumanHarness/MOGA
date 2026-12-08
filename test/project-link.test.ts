@@ -1,12 +1,14 @@
 // A project folder's link to the cloud (ops/project-link.ts, docs/decisions/sync.md#project-link): one table, and the
 // states no file says (leaving, left) kept across restarts. Run against the local Hub, as project-delete.test.ts.
+import { seedPerson, seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
+import { listAsk } from '../hub/space.ts';
+import { metaOf } from '../hub/room-meta.ts';
 import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -21,12 +23,15 @@ const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
-const t = new Date().toISOString();
-const token = 'mh_lin';
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind('user_lin', 'Lin', t, t).run();
-await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-  .bind(crypto.createHash('sha256').update(token).digest('hex'), 'user_lin', t, t)
-  .run();
+const token = 'mh_user_lin.0000000000000000000000000000000000000000000000000000000000000000';
+await seedPerson(env, 'user_lin', 'Lin', null);
+await seedSession(env, 'user_lin', token);
+// on Plus: these tests make more cloud projects than Free keeps (hub/plans.ts projectsOf)
+await fetch(`${url}/v1/admin/plans/user_lin`, {
+  method: 'PUT',
+  headers: { authorization: 'Bearer secret' },
+  body: JSON.stringify({ plan: 'plus', until: null }),
+});
 process.env.MOGA_HUB_TOKEN = token;
 const run = (dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, createContext(dir));
 const linksFile = () => path.join(process.env.MOGA_HOME!, 'sync', 'links.json');
@@ -113,8 +118,7 @@ function cut(when: RegExp) {
       : real(u as never, i)) as typeof fetch;
   return () => (globalThis.fetch = real);
 }
-const cloudIds = async () =>
-  (await env.DB.prepare(`SELECT id FROM projects WHERE owner = 'user_lin' AND deleting_at IS NULL`).all<{ id: string }>()).results.map((r) => r.id);
+const cloudIds = async () => ((await listAsk(env, 'user_lin', { op: 'projects' })).projects ?? []).map((r) => r.id);
 
 test('a turn-on that made its cloud project and failed to fill it deletes it: nothing is left in the cloud', async () => {
   const dir = tmpProject();
@@ -139,10 +143,12 @@ test('one the Hub cannot delete then is kept, and deleted once the Hub answers',
   back();
   assert.equal(linkState(dir), 'local');
   assert.equal(unmade().length, 1, 'kept for later');
-  assert.equal((await cloudIds()).length, before.length + 1);
+  const made = unmade()[0]!;
+  assert.deepEqual(await cloudIds(), before, 'never saved: in no list (docs/decisions/sync.md#create)');
+  assert.equal((await metaOf(env, made))?.life, 'live');
   await deleteUnmade();
   assert.deepEqual(unmade(), []);
-  assert.deepEqual(await cloudIds(), before);
+  assert.equal((await metaOf(env, made))?.life, 'gone');
 });
 
 test('whether a project may change is said in one place: a link’s view changes nothing, a folder of its own anything', () => {

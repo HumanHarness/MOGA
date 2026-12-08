@@ -318,3 +318,28 @@ test("the Home's folders: each project says which indexed folder it is in, how m
   await run('index_folder', { dir: clients, remove: true });
   await run('index_folder', { dir: mine, remove: true });
 });
+
+test('project_settings: the open project name and about, in its moga.json; info and list_projects follow', async () => {
+  const own = createContext(tmpProject());
+  const go = (input: Record<string, unknown>): Promise<any> => registry.run('project_settings', input, own);
+  const before = await go({});
+  assert.equal(before.about, '');
+  assert.equal(before.dir, own.project.dir);
+  const r = await go({ name: '  新片名 ', about: '给投资人看的一分钟预告' });
+  assert.equal(r.name, '新片名');
+  assert.equal(r.about, '给投资人看的一分钟预告');
+  const cfg = JSON.parse(fs.readFileSync(path.join(own.project.dir, 'moga.json'), 'utf8'));
+  assert.equal(cfg.name, '新片名');
+  assert.equal(cfg.about, '给投资人看的一分钟预告');
+  const i = await registry.run('info', {}, own);
+  assert.equal((i as any).name, '新片名');
+  assert.equal((i as any).about, '给投资人看的一分钟预告');
+  // the name alone keeps the about; an empty about clears it; an empty name is refused
+  assert.equal((await go({ name: '再改' })).about, '给投资人看的一分钟预告');
+  assert.equal((await go({ about: '' })).about, '');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(own.project.dir, 'moga.json'), 'utf8')).about, undefined);
+  assert.equal(((await registry.run('info', {}, own)) as any).about, undefined);
+  await assert.rejects(go({ name: '   ' }), /needs a name/);
+  const e = await run('open_project', { dir: own.project.dir });
+  assert.equal((await run('list_projects', {})).find((p: any) => p.id === e.id).name, '再改');
+});

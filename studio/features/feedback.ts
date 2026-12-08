@@ -484,6 +484,8 @@ export const looking = scopedComputed(() => {
   const f = layerFocus();
   if (f && tl?.scenes.some((s) => s.id === f.layer))
     return { layers: tl.tracks.flatMap((t) => t.parts.filter((p) => p.scene === f.layer).map((p) => p.layer)), hidden: [] };
+  // an adjustment element's tab shows what it grades: the whole picture, nothing left out
+  if (f && tl?.tracks.some((t) => t.type === 'adjustment' && t.parts.some((p) => p.layer === f.layer))) return { layers: [], hidden: [] };
   if (f) return { layers: [f.layer], hidden: [] };
   return { layers: soloLayers(), hidden: hiddenLayers() };
 });

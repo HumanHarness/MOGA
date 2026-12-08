@@ -8,7 +8,7 @@
 import { List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { stamp } from '../store';
+import { playhead, stamp } from '../store';
 import { POINTER } from '../ui/cursors';
 import { Hint, IconButton } from '../ui/button';
 import { ColorValue, type ColorPreset } from '../ui/color';
@@ -63,6 +63,9 @@ const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease
 const flat = (e: unknown) => JSON.stringify(e && typeof e === 'object' && 'bezier' in e ? (e as { bezier: unknown }).bezier : (e ?? [0.2, 0, 0, 1]));
 const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === flat(e))?.value ?? 'custom';
 
+/** A choice as a person reads it: a colour look by its file's name, none as none. */
+const choiceTitle = (o: string) => (o === '' ? tr('preview.params_none') : /\.cube$/i.test(o) ? o.slice(o.lastIndexOf('/') + 1, -5) : o);
+
 /** One value's control, as its kind has it. `id`: its test ids' start (param-<name>). `onValue`: hears every change as
  * it is made (a slider dragged, a key typed, a colour picked) and nothing is set here (a keyframe's open value,
  * key-edit.ts, writes it as it closes). */
@@ -115,7 +118,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
   if (x().type === 'choice')
     return (
       <Picker
-        items={(x().options ?? []).map((o) => ({ value: o, title: o }))}
+        items={(x().options ?? []).map((o) => ({ value: o, title: choiceTitle(o) }))}
         value={String(v() ?? '')}
         onChange={set}
         label={label()}
@@ -295,12 +298,34 @@ function ParamRow(props: { p: Params; x: Param; composition: string }) {
         </If>
       </View>
       <Control p={props.p} x={x()} composition={props.composition} />
+      <If when={x().type === 'color'}>
+        <GradedNote p={props.p} name={x().name} />
+      </If>
       <If when={open() && n() > 0}>
         <If when={n() > LONG} else={<ShortStops p={props.p} x={x()} />}>
           <LongStops p={props.p} x={x()} />
         </If>
       </If>
     </View>
+  );
+}
+
+/** The adjustment elements grading the element at the playhead, by the names a person reads. */
+export const gradersNow = (p: Params, t: number) => (p.graded ?? []).filter((g) => t >= g.start && t < g.end).map((g) => g.name || g.id);
+
+/** Under a colour value: the adjustment elements that grade it at the playhead, so the colour set here is not
+ * mistaken for the colour the film shows. */
+function GradedNote(props: { p: Params; name: string }) {
+  const names = () => gradersNow(props.p, playhead());
+  return (
+    <If when={names().length > 0}>
+      <View class="flex-row items-center gap-(--space-1) px-(--space-1)" testID={`param-graded-${props.name}`}>
+        <Icon name="sliders-horizontal" size={14} tone="muted-foreground" />
+        <Text class="min-w-0 shrink text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
+          {tr('preview.params_graded', { names: names().join(', ') })}
+        </Text>
+      </View>
+    </If>
   );
 }
 

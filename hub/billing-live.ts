@@ -13,6 +13,7 @@
 // closing sales never stops what was sold. A full refund ends the plan at once and cancels the subscription at Waffo.
 // Plan changes, partial refunds and one-time periods are not handled here yet: their events are acknowledged and
 // recorded as unhandled, for MOGA to act on by hand.
+import { profileOf } from './people.ts';
 import { randomBytes } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
 import { liveSubAsk, planAsk, type BillingInterval, type PaidPlan, type SubEvent } from './space.ts';
@@ -107,7 +108,7 @@ async function payer(req: Request, env: Env) {
   const who = await whoIs(req, env);
   if (!who) return fail(401, 'sign in first');
   if (who.admin) return fail(403, 'a subscription is for a personal account');
-  const user = await env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`).bind(who.id).first<{ id: string; email: string | null }>();
+  const user = await profileOf(env, who.id);
   if (!user) return fail(404, 'no such account');
   return { cfg, id: who.id, email: user.email };
 }
@@ -179,7 +180,7 @@ async function cancelPlan(req: Request, env: Env): Promise<Response> {
   const pay = await payer(req, env);
   if (pay instanceof Response) return pay;
   const sub = await runningSub(env, pay.id);
-  if (!sub || sub.status === 'canceling') return fail(409, 'there is no renewing subscription to cancel');
+  if (!sub || sub.provider !== 'waffo' || sub.status === 'canceling') return fail(409, 'there is no renewing subscription to cancel');
   const r = await waffo(pay.cfg, CANCEL_PATH, { orderId: sub.orderId });
   return r.ok ? json({ ok: true, canceling: true, until: sub.periodEnd }, 200, 'no-store') : fail(r.status, r.message);
 }
@@ -311,7 +312,7 @@ export async function receiveLiveWebhook(req: Request, env: Env): Promise<Respon
   const meta = data.orderMetadata && typeof data.orderMetadata === 'object' ? (data.orderMetadata as Record<string, unknown>) : null;
   if (meta && typeof meta.moga_user_id === 'string' && meta.moga_user_id !== b.user_id) return fail(403, 'order metadata user mismatch');
   if (meta && typeof meta.moga_env === 'string' && meta.moga_env !== 'live') return fail(403, 'order metadata environment mismatch');
-  if (!(await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(b.user_id).first())) return fail(403, 'bound user does not exist');
+  if (!(await profileOf(env, b.user_id))) return fail(403, 'bound user does not exist');
   ev.externalId = b.external_id;
   ev.userId = b.user_id;
 

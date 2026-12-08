@@ -1,13 +1,14 @@
 // A Marketplace package on its own, as its page on trymoga.app/market shows it: a press on a card's cover or title opens
-// it over the list, which stays where it was scrolled underneath, and 返回 goes back to it. What it holds playing, as
-// the site's details play it (PackageStage: a chip each to pick what plays), else its cover in the theme on screen; the kinds of what it holds (KindChips); its title, name and publisher; what it is; its tags, each a filter of
+// it over the list, which stays where it was scrolled underneath, under a head of ‹ and its name (‹ goes back to the
+// list). What it holds playing, as the site's details play it (PackageStage: a chip each to pick what plays), else its
+// cover in the theme on screen; the kinds of what it holds (KindChips); its name and publisher; what it is; its tags, each a filter of
 // the list (pressed, the view closes onto the list narrowed to it); its version, licence, downloads and favorites (♡
 // keeps it among one's favorites, signing in first), when it was updated; the card's own button (导入, 更新, 打开工程)
 // and 分享 (its page on trymoga.app). A bundle's or a project's items follow under 包含的内容 (hub_info), each with its
 // own card, to see or hear it and to bring it in alone (hub_import items), and to open on its own (market-item-detail.tsx).
 import { computed, effect, signal, Scroll, Text, untracked, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { Button, IconButton } from '../ui/button';
+import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { CircularProgress } from '../ui/progress';
 import { radius } from '../ui/shape';
@@ -18,7 +19,7 @@ import { here } from '../scope';
 import { account, Avatar, requireSignIn } from './account';
 import { copyMarketLink } from './market-link';
 import { ItemGrid, keyOf, type HubItem } from './market-items';
-import { VideoStage } from './market-item-detail';
+import { DetailHead, detailGround, VideoStage } from './market-item-detail';
 import { ItemStage, staged } from './market-stage';
 import { filterLabel, itemLook, kindIcon, kindLabel } from './package-kinds';
 import { CardAction, Cover, KindChips, publisherName, type HubCard, type Online } from './online';
@@ -130,7 +131,7 @@ function PackageStage(props: { c: () => HubCard; items: () => HubItem[] | null }
   );
 }
 
-export function MarketDetail(props: { o: Online; open: Signal<HubCard | null>; onItem: (i: HubItem) => void; onTag: (tag: string) => void }) {
+export function MarketDetail(props: { o: Online; open: Signal<HubCard | null>; onItem: (i: HubItem) => void; onTag: (tag: string) => void; page?: boolean }) {
   // the list's newest answer for it (an import or update just made changes what it offers), else the card as pressed
   const c = () => props.o.found()?.find((x) => x.name === props.open()?.name) ?? props.open()!;
   const favorites = signal<number | null>(null);
@@ -158,18 +159,13 @@ export function MarketDetail(props: { o: Online; open: Signal<HubCard | null>; o
     });
   });
   return (
-    <View class="absolute inset-0 gap-(--space-2) bg-surface-container-low" testID="market-detail">
-      <View class="flex-row items-center px-(--space-2)">
-        <Button label={tr('market.back')} icon="arrow-left" variant="text" size="sm" onPress={back} testID="market-detail-back" />
-      </View>
+    <View class={`absolute inset-0 gap-(--space-2) ${detailGround(props.page)}`} testID="market-detail">
+      <DetailHead title={c().title || c().name} page={props.page} onBack={back} testID="market-detail" />
       {/* on the Home, as wide as a page reads rather than the window */}
       <Scroll class="flex-1" contentClass="w-full max-w-4xl self-center gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="market-detail-body">
         <PackageStage c={c} items={items} />
         <View class="gap-(--space-2)">
           <KindChips c={c()} testID="market-detail-contents" />
-          <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-medium text-foreground" testID="market-detail-title">
-            {c().title}
-          </Text>
           <View class="flex-row items-center gap-(--space-2)">
             <Avatar user={c().publisher ?? { name: '?' }} size={20} />
             <Text class={`flex-1 truncate ${SMALL} text-muted-foreground`} testID="market-detail-publisher">
