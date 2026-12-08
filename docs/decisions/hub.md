@@ -250,7 +250,9 @@ Roles: one owner (pays for it, deletes it, hands it on and stays an admin), admi
 
 Why WorkOS and not our own tables: sign-in is already WorkOS, it sends the invitations, and its user management is free up to a million active users with no limit on organizations. Roles are kept in the space and not as WorkOS roles, so nothing has to be set up in the WorkOS dashboard. Why seats count open invitations: otherwise an organization could invite any number of people and take them all when they accept.
 
-Enforced by: [organizations](../../test/hub-orgs.test.ts), [spaces](../../test/hub-space.test.ts).
+<a id="sign-out"></a>Signing out of MOGA (`POST /v1/auth/logout`) also ends the person's WorkOS sessions (`endBrowserSessions` in `hub/workos.ts`): WorkOS's page remembers whoever signed in on that browser and would confirm the next device code as them, so switching accounts was impossible without a private window. MOGA keeps no WorkOS session of its own (the Hub's token is its own), so nothing else is signed out; it is best effort and never holds up signing out.
+
+Enforced by: [organizations](../../test/hub-orgs.test.ts), [spaces](../../test/hub-space.test.ts), [signing out](../../test/hub-sign-out.test.ts).
 
 ## Project links: a cloud project's address, for its owner's other computers and its organization
 
