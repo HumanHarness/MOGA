@@ -54,6 +54,18 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+// An open tab or installed web app offers to reload when the site serves another version (studio/features/web-update.ts):
+// the page names the version it was built as, and /version.json the one the site serves, outside the service worker.
+test('the page and /version.json name the same build', { timeout: 60_000 }, async () => {
+  const served = (await (await fetch(new URL('version.json', base), { cache: 'no-store' })).json()) as { build: string };
+  assert.match(served.build, /^[0-9a-f]{16}$/);
+  const page = await browser.newPage();
+  await page.goto(base);
+  assert.equal(await page.locator('meta[name="moga-build"]').getAttribute('content'), served.build);
+  assert.deepEqual(await page.evaluate(async () => (await fetch('/version.json', { cache: 'no-store' })).json()), served);
+  await page.close();
+});
+
 test('the web Studio starts: MOGA runs in the tab, the Studio takes over, and a change goes through', { timeout: 120_000 }, async () => {
   const page = await browser.newPage();
   const errors: string[] = [];

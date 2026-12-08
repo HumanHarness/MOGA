@@ -26,6 +26,7 @@ import './features/inbox';
 import { PreviewPane } from './features/preview';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
+import { watchForNewBuild } from './features/web-update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import { loadCamera } from './features/camera';
@@ -383,6 +384,7 @@ const MIN_SIZE = (axis: 'row' | 'col') => (axis === 'row' ? 280 : 160);
 async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
+  watchForNewBuild();
   void loadCamera();
   // a web page's address names its project (features/place.ts), so each browser tab reloads into its own
   const id = incoming.local ?? (await Storage.getItem('moga.project').catch(() => null));
