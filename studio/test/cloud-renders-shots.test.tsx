@@ -1,5 +1,5 @@
 // Cloud renders, light and dark: the Home's 云端成品 with videos a person and an agent sent to the cloud (who sent each,
-// its size and when, download and delete), then an export in the Exports panel asked to go to the cloud while it renders, once
+// its size and when, download, a share link whose time is picked, and delete), then an export in the Exports panel asked to go to the cloud while it renders, once
 // it is there (已在云端).
 // nsh test --target web test/cloud-renders-shots.test.tsx, against a running `moga serve` signed in to
 // `node scripts/hub-local.ts --sign-in-as Vain`, with a project whose composition showcase renders, and a few cloud
@@ -30,6 +30,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:home-renders-list', { timeout: 10000 });
     await app.wait(1500);
     await app.screenshot(out(`cloud-renders-home-${colorScheme}`));
+    // 分享链接 on the newest: how long the link works is picked as it is made
+    await app.press('label:分享链接 >> nth=0');
+    await app.wait(600);
+    await app.screenshot(out(`cloud-renders-share-${colorScheme}`));
+    await app.press('text:7 天有效');
+    await app.wait(1500);
+    await app.screenshot(out(`cloud-renders-shared-${colorScheme}`));
   }, 90000);
 
   test(`export to the cloud ${colorScheme}`, async () => {

@@ -81,6 +81,14 @@ test('the link downloads the whole file, and any range across chunks, with no si
   assert.equal((await fetch(lapsed)).status, 410, 'a lapsed link says so');
 });
 
+test('a link lasts the hours asked for, an hour to 30 days', async () => {
+  const week = await run(dir, 'cloud_render_link', { id, hours: 168 });
+  const left = Date.parse(week.expires) - Date.now();
+  assert.ok(left > 167 * 3_600_000 && left <= 168 * 3_600_000, 'a week');
+  assert.equal((await fetch(week.url, { headers: { range: 'bytes=0-9' } })).status, 206);
+  await assert.rejects(run(dir, 'cloud_render_link', { id, hours: 721 }));
+});
+
 test('another person sees none of it', async () => {
   as(bo);
   assert.equal((await run(dir, 'cloud_renders')).renders.length, 0);

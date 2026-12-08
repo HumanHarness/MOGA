@@ -10,7 +10,7 @@
 //   POST   /v1/me/renders/<id>/done   every chunk sent: it is ready; 409 { missing } while some are not   (signed in)
 //   GET    /v1/me/renders[?space=]    the space's cloud renders, with used and quota                   (signed in)
 //   DELETE /v1/me/renders/<id>        delete it: its bytes come back to the quota                       (signed in)
-//   GET    /v1/me/renders/<id>/link   a download link good for a day: { url, expires }                  (signed in)
+//   GET    /v1/me/renders/<id>/link[?hours=]  a download link good for hours (1 to 720, default 24): { url, expires }                  (signed in)
 //   GET    /v1/renders/<space>/<id>/<name>?t=<expires>.<signature>   the file, as an attachment; Range  (the link)
 // Every /v1/me/renders route takes ?space=<org> for an organization's (its members), else the person's own.
 import { renderAsk } from './space.ts';
@@ -25,8 +25,8 @@ const CHUNK = 32 * 1024 * 1024;
 const MAX_FILE = 2 * 1024 ** 3;
 const HASH = /^sha256-[0-9a-f]{64}$/;
 const RENDER_ID = /^or[a-z2-7]{20}$/;
-/** How long a download link works. */
-export const LINK_MS = 24 * 3_600_000;
+/** How long a download link works: a day unless asked otherwise, from an hour to 30 days. */
+export const LINK_HOURS = { default: 24, min: 1, max: 720 };
 /** The media types a cloud render may be: what `render` writes. */
 const TYPES: Record<string, string> = {
   mp4: 'video/mp4',
@@ -132,7 +132,9 @@ const strip = ({ secret: _s, ...r }: CloudRender & { secret?: string }) => r;
 async function link(env: Env, u: URL, space: string, id: string): Promise<Response> {
   const r = (await renderAsk(env, space, { op: 'render', id })).render;
   if (!r || r.state !== 'ready') return fail(404, 'no such cloud render');
-  const expires = Date.now() + LINK_MS;
+  const hours = Number(u.searchParams.get('hours') ?? LINK_HOURS.default);
+  if (!Number.isInteger(hours) || hours < LINK_HOURS.min || hours > LINK_HOURS.max) return fail(400, 'hours: a whole number from 1 to 720');
+  const expires = Date.now() + hours * 3_600_000;
   const sig = await sign(r.secret, `${space}/${id}/${expires}`);
   const url = `${u.origin}/v1/renders/${encodeURIComponent(space)}/${id}/${encodeURIComponent(r.name)}?t=${expires}.${sig}`;
   return json({ url, expires: new Date(expires).toISOString() }, 200, 'no-store');

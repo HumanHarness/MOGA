@@ -48,6 +48,8 @@ export async function uploadRender(
   o: Progress & {
     name?: string;
     composition?: string;
+    /** how long the link it answers works (a day by default) */
+    hours?: number;
     by?: 'person' | 'agent';
     space?: string;
   } = {},
@@ -87,7 +89,7 @@ export async function uploadRender(
       if (attempt >= 3) throw e;
     }
   }
-  const l = await renderLink(id, o.space);
+  const l = await renderLink(id, o.space, o.hours);
   return {
     ...(added.render as CloudRender),
     state: 'ready',
@@ -103,10 +105,11 @@ export function cloudRenders(space?: string): Promise<CloudRenders> {
   return call<CloudRenders>(`/v1/me/renders${q(space)}`, { headers: authed() });
 }
 
-/** A link that downloads a cloud render in any browser for a day, with no sign-in. */
-export function renderLink(id: string, space?: string): Promise<{ url: string; expires: string }> {
+/** A link that downloads a cloud render in any browser, with no sign-in, for `hours` (1 to 720; a day by default). */
+export function renderLink(id: string, space?: string, hours?: number): Promise<{ url: string; expires: string }> {
   needAccount();
-  return call(`/v1/me/renders/${encodeURIComponent(id)}/link${q(space)}`, {
+  const asks = new URLSearchParams({ ...(space ? { space } : {}), ...(hours ? { hours: String(hours) } : {}) }).toString();
+  return call(`/v1/me/renders/${encodeURIComponent(id)}/link${asks ? `?${asks}` : ''}`, {
     headers: authed(),
   });
 }
