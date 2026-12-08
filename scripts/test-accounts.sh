@@ -210,7 +210,7 @@ TOTAL_STAGES=6
 #   bash scripts/test-accounts.sh            production
 #   bash scripts/test-accounts.sh uat       UAT (your sign-in kept in ~/.moga-uat)
 # It installs this checkout's dependencies itself first.
-ENV_FILE="${ENV_FILE:-.env.test-accounts}"
+ENV_FILE="${MOGA_TEST_ENV_FILE:-.env.test-accounts}"  # the library above already set ENV_FILE=.env
 TARGET="${1:-prod}"
 case "$TARGET" in
   prod) HUB="https://hub.trymoga.app"; PREFIX="MOGA_TEST" ;;
