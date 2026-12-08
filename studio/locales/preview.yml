@@ -1881,16 +1881,6 @@ preview.bake_stall_hint:
   de: 'Dieser Abschnitt ist noch nicht gebacken, er wird live gezeichnet und dieses Gerät kommt nicht mit. Backt bis zum Ende und spielt dann mit voller Bildrate'
   fr: "Ce passage n'est pas encore précalculé : il est dessiné en direct et cet appareil ne suit pas. Précalcule jusqu'à la fin, puis lit à pleine cadence"
   pt: 'Este trecho ainda não foi pré-renderizado: é desenhado ao vivo e este aparelho não acompanha. Pré-renderiza até o fim e reproduz com taxa total'
-preview.frame_owed:
-  en: 'Drawing frame…'
-  zh: '正在绘制画面…'
-  zh-Hant: '正在繪製畫面…'
-  ja: 'フレーム描画中…'
-  ko: '프레임 그리는 중…'
-  es: 'Dibujando fotograma…'
-  de: 'Bild wird gezeichnet…'
-  fr: 'Image en cours…'
-  pt: 'Desenhando quadro…'
 preview.zoom_in:
   en: 'Zoom in'
   zh: '放大'
