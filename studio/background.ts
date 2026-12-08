@@ -39,7 +39,16 @@ const pressed = new Set<number>();
 let lastInput = 0;
 /** Stops the piece running at once (set while one runs). */
 let stopRunning: (() => void) | null = null;
-const page = globalThis as { addEventListener?: (type: string, f: (e: { pointerId?: number }) => void, capture?: boolean) => void };
+type Listens = { addEventListener?: (type: string, f: (e: { pointerId?: number }) => void, capture?: boolean) => void };
+/** Where presses land: on the web the Studio's code runs in an iframe of its own while its views are drawn in the page
+ * around it (studio/perf.ts), so the page's window hears them, not this realm's. */
+const page: Listens = (() => {
+  try {
+    const up = (globalThis as { parent?: Listens & { document?: unknown } }).parent;
+    if (up && up !== (globalThis as unknown) && up.document && up.addEventListener) return up;
+  } catch {}
+  return globalThis as Listens;
+})();
 const worked = () => {
   lastInput = Date.now();
   quietSince = lastInput;
@@ -68,7 +77,7 @@ for (const kind of ['wheel', 'keydown']) page.addEventListener?.(kind, worked, t
 /** Whether a press is held down now (a drag going on): work it would wait on can wait until it is let go. */
 export const pressing = () => pressed.size > 0;
 /** Whether a person is working the UI: a press held, or one, a wheel or a key a moment ago. */
-const working = () => pressed.size > 0 || Date.now() - lastInput < INPUT_MS;
+export const working = () => pressed.size > 0 || Date.now() - lastInput < INPUT_MS;
 const waiting: Chore[] = [];
 let quietSince = Date.now();
 let heads = '';

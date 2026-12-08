@@ -17,7 +17,7 @@ import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
 import { LABEL, PASS } from '../ui/floating';
-import { pressing } from '../background';
+import { working } from '../background';
 import { here } from '../scope';
 import { elementsOf, toggleLayer } from './feedback';
 import { drawn, hovered, near, type Near } from './preview-stage';
@@ -41,11 +41,10 @@ export function toggleNearby(n: { scene: string; element: string; box?: Region }
 const TALL = 56;
 const NARROW = 64;
 const WIDE = 168;
-/** A small element is drawn no larger than on the frame. Each card shows the whole frame's still, moved and scaled so
- * its element fills the card: grown 3 times (as it was), every card was a picture three times the frame's size (5760 ×
- * 3240 for a 1080p film, 75 MB each once drawn), and a row of them, drawn again for each new still as the start was
- * dragged, ran an iPad's tab out of memory. At the frame's own size the cards share the one picture as it was decoded. */
-const GROW = 1;
+/** A small element is drawn at most this much larger than on the frame, so it stays sharp. */
+const GROW = 3;
+/** A card's picture is cut at this many pixels per point, so it is sharp on a Retina screen. */
+const DENSITY = 2;
 
 /** What a card says of its element besides its name: a text's words, a clip's length, a picture's size, a component's
  * tag (and the words it draws), else its size on the frame. */
@@ -61,7 +60,10 @@ export function aboutOf(layer: string, n: { box?: Region; text?: string; size?: 
 }
 
 /** How a card draws its element: the picture's width, and where the frame's still sits in it so the element's box is
- * fitted and centred (its surroundings showing around it). */
+ * fitted and centred (its surroundings showing around it). The card shows only its own cut of the still (cutFor), never
+ * the whole still scaled: grown 3 times, that was a picture three times the frame's size per card (5760 × 3240 for
+ * 1080p, 75 MB once drawn), and a row of them, drawn again for each new still as the start was dragged, ran an iPad's
+ * tab out of memory. */
 export function cutOf(box: Region, frame: { w: number; h: number }) {
   const w = Math.round(Math.min(WIDE, Math.max(NARROW, (box.w / Math.max(1, box.h)) * TALL)));
   const k = Math.min(TALL / Math.max(1, box.h), w / Math.max(1, box.w), GROW);
@@ -74,6 +76,20 @@ export function cutOf(box: Region, frame: { w: number; h: number }) {
       left: (w - box.w * k) / 2 - box.x * k,
       top: (TALL - box.h * k) / 2 - box.y * k,
     },
+  };
+}
+
+/** The part of the frame a card shows (frame pixels) and the picture cut from it for the card (cut_still). */
+export function cutFor(box: Region, frame: { w: number; h: number }) {
+  const c = cutOf(box, frame);
+  const k = c.image.width / frame.w;
+  return {
+    x: +(-c.image.left / k).toFixed(2),
+    y: +(-c.image.top / k).toFixed(2),
+    w: +(c.w / k).toFixed(2),
+    h: +(TALL / k).toFixed(2),
+    width: Math.round(c.w * DENSITY),
+    height: TALL * DENSITY,
   };
 }
 
@@ -91,9 +107,10 @@ export function merged(was: Near[], now: Near[]): Near[] {
   return [...was, ...now.filter((n) => !have.has(n.element))];
 }
 
-/** A frame of what is shown, as a still (its URL, '' until it is in): the cards' pictures are cut from it. Asked again
+/** A frame of what is shown, as a still (its file, '' until it is in): the cards' pictures are cut from it. Asked again
  * for another frame or theme; each answer gets its own URL, so a frame drawn again after an edit is not the old one. */
-function frameStill() {
+function frameStill(onIn: () => void) {
+  /** The still's file under out/ ('' until it is in), and a count that changes with each one. */
   const url = signal('');
   const w = here();
   let key = '';
@@ -108,13 +125,14 @@ function frameStill() {
     const n = ++asked;
     clearTimeout(wait);
     if (!target) return url.set('');
-    // drawing a still is a whole frame drawn by a stage, which in WebKit shares the UI's thread: not while a press is held
-    // (the stretch's start or end dragged, the playhead scrubbed), only once it is let go
+    // drawing a still is a whole frame drawn by a stage, which in WebKit shares the UI's thread (about 1.5 s for a heavy
+    // frame on an iPad): not while the UI is worked (the stretch's start or end dragged, the playhead scrubbed or stepped
+    // frame by frame with the arrow keys), only once it rests
     const fire = () => {
       if (n !== asked) return;
-      if (pressing()) return void (wait = setTimeout(fire, 200));
+      if (working()) return void (wait = setTimeout(fire, 200));
       void op<{ file: string }[]>('still', { ...target, theme, t: [t] }, w)
-        .then((r) => w.run(() => n === asked && url.set(r[0] ? `${outUrl(r[0].file)}?v=${n}` : '')))
+        .then((r) => w.run(() => n === asked && (url.set(r[0]?.file ?? ''), onIn())))
         .catch(() => w.run(() => n === asked && url.set('')));
     };
     wait = setTimeout(fire, 200);
@@ -143,7 +161,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   const found = signal<Near[]>([]);
   // what the stage says of every element drawn (its box, words, picture size): for the picked ones the row did not offer
   const seen = signal<Record<string, Near>>({});
-  const still = frameStill();
+  const still = frameStill(() => recut());
   const picks = computed(() => elementsOf(selection()));
   const layers = computed(() => picks().map((k) => k.layer));
   const picked = computed(() => new Set(layers()));
@@ -162,6 +180,29 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     return [...own, ...found()];
   });
   const w = here();
+  // each card's picture, cut from the still at the size the card shows it (cut_still): element → its URL. Cut again when
+  // a still comes in and when the cards change
+  const cuts = signal<Record<string, string>>({});
+  let cutAsked = 0;
+  let cutWait: ReturnType<typeof setTimeout> | undefined;
+  const recut = () => {
+    const file = untracked(still.url);
+    const f = { w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 };
+    const want = untracked(cards).filter((c) => c.box);
+    const n = ++cutAsked;
+    clearTimeout(cutWait);
+    if (!file || !want.length) return void cuts.set({});
+    const fire = () => {
+      if (n !== cutAsked) return;
+      // reading and cutting the still is work the UI's thread may share: not while the UI is worked
+      if (working()) return void (cutWait = setTimeout(fire, 200));
+      void op<{ file: string }[]>('cut_still', { file, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
+        (r) => w.run(() => n === cutAsked && cuts.set(Object.fromEntries(want.map((c, i) => [c.element, r[i] ? outUrl(r[i].file) : ''])))),
+        () => w.run(() => n === cutAsked && cuts.set({})),
+      );
+    };
+    cutWait = setTimeout(fire, 50);
+  };
   let asked = 0;
   let wait: ReturnType<typeof setTimeout> | undefined;
   // the pick a card's own press made, at the frame the row was asked on: that one grows the row instead of replacing it
@@ -177,6 +218,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
             if (n !== asked) return;
             found.set(grow ? merged(untracked(found), r) : r);
             seen.set(Object.fromEntries(all.map((d) => [d.element, d])));
+            recut();
           }),
         ),
       120,
@@ -210,6 +252,8 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   cleanup(() => {
     asked++;
     clearTimeout(wait);
+    cutAsked++;
+    clearTimeout(cutWait);
     still.stop();
     hovered.set(null);
   });
@@ -221,7 +265,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
       {dealt(cards(), cardW, props.rows ?? 1).map((row, i) => (
         <View class="flex-row gap-(--space-2)" style={PASS} onLayout={i === 0 ? (e) => props.onRowH?.(e.bounds.size.height) : undefined}>
           {row.map((n) => (
-            <PickCard card={n} on={picked().has(n.element)} alone={picks().length < 2} still={still.url()} onPress={() => press(n)} />
+            <PickCard card={n} on={picked().has(n.element)} alone={picks().length < 2} picture={cuts()[n.element] ?? ''} onPress={() => press(n)} />
           ))}
         </View>
       ))}
@@ -230,7 +274,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
 }
 
 /** One element as a card: its picture on this frame, its name and what it holds; picked, on the primary colour. */
-function PickCard(props: { card: Card; on: boolean; alone: boolean; still: string; onPress: () => void }) {
+function PickCard(props: { card: Card; on: boolean; alone: boolean; picture: string; onPress: () => void }) {
   const n = props.card;
   const name = nameOf(n.element);
   const p = peek(() => (n.box ? { layer: n.element, box: n.box } : null));
@@ -255,8 +299,8 @@ function PickCard(props: { card: Card; on: boolean; alone: boolean; still: strin
         testID={`toolbar-${props.on ? 'selected' : 'nearby'}-${n.element}`}
       >
         <View class="items-center justify-center overflow-hidden rounded-(--radius-sm) bg-surface-container-highest" style={{ height: TALL, ...LABEL }}>
-          <If when={props.still && n.box} else={<Icon name={elementIcon(n.element)} size={20} tone={LOOK[elementLabel(n.element)].ink} />}>
-            <Image src={viewable(props.still)} style={cut().image} testID={`toolbar-card-picture-${n.element}`} />
+          <If when={props.picture && n.box} else={<Icon name={elementIcon(n.element)} size={20} tone={LOOK[elementLabel(n.element)].ink} />}>
+            <Image src={viewable(props.picture)} style={{ width: cut().w, height: TALL }} testID={`toolbar-card-picture-${n.element}`} />
           </If>
         </View>
         <View class="min-w-0 px-(--space-1)" style={LABEL}>
