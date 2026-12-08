@@ -1,6 +1,7 @@
 // Covers for what a bundle holds, one per item, so the Hub's market shows each component and colour look on its own
 // card with a picture of it (hub/items.ts keeps them beside the package, outside its hash). A component's is its
-// cover as a package's would be (coverOf: the frame of preview_component that shows the most of it, light and dark); a
+// cover as a package's would be (coverOf: the frame of preview_component that shows the most of it, cut to what it
+// draws as the library's card is, light and dark); a
 // colour look's is a painted scene, the left half as it is and the right half through the look. Skills, rules and
 // tokens have no picture: the market draws a token's colour itself and shows the others by their kind's icon.
 import fs from 'node:fs';
@@ -15,11 +16,12 @@ import { MG } from './project.ts';
 export type ItemCover = { kind: string; name: string; theme: 'light' | 'dark'; png: Uint8Array };
 
 /** A component's light and dark covers: the frame of preview_component that shows the most of it (an entrance has
- * landed, an exit has not begun), so the card shows the component whole. A failure is a warning: it goes without one.
+ * landed, an exit has not begun), so the card shows the component whole, cut to what it draws (trim: a 16:9 box with a
+ * margin), so a small one fills the card as it does the library's. A failure is a warning: it goes without one.
  * So is a component with no x-moga-preview, which the Hub shows over the whole frame with its defaults. */
 export async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
   try {
-    const pv = (await runOperation('preview_component', { tag, theme: 'both', frames: 6 }, ctx)) as {
+    const pv = (await runOperation('preview_component', { tag, theme: 'both', frames: 6, trim: true }, ctx)) as {
       frames: { file: string; theme: string }[];
       errors: string[];
     };

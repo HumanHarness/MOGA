@@ -279,3 +279,17 @@ test('text cut off or hanging out inside a component is layout/overflow; text th
   // the rising word is partly under its mask before t = 2, which is its move, not a spill
   assert.ok(!(await spills('Users', 1)).some((x: any) => x.t < 2 && /Rise/.test(x.message)));
 });
+
+test("a component's Hub cover is cut to what it draws, as the library's card is, so a small one fills the market's card", async () => {
+  const { coverOf } = await import('../ops/item-covers.ts');
+  await run('put_component', { tag: 'small-ring', code: RING, schema: { ...RING_SCHEMA, 'x-moga-preview': { w: 240, h: 240 } } });
+  const warnings: string[] = [];
+  const covers = await coverOf(ctx, 'small-ring', warnings);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(Object.keys(covers ?? {}).sort(), ['dark.png', 'light.png']);
+  for (const png of Object.values(covers!)) {
+    const p = PNG.sync.read(Buffer.from(png));
+    assert.ok(p.width < 1920 / 2, `a 240 px ring's cover is ${p.width} wide, not cut`);
+    assert.ok(Math.abs(p.width / p.height - 16 / 9) < 0.02, `not 16:9: ${p.width}×${p.height}`);
+  }
+});
