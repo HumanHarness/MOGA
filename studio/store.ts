@@ -118,11 +118,11 @@ export const paletteOpen = scoped(false);
  * focus as the palette opened, else at the end, and keeps the focus for typing on. */
 export const citing = scoped<Ref | null>(null);
 const noticeTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined }));
-export function tell(text: string, action?: Notice['action']) {
+export function tell(text: string, action?: Notice['action'], stay = false /* until pressed or replaced */) {
   const s = here();
   notice.set({ text, action });
   clearTimeout(noticeTimer().id);
-  noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
+  if (!stay) noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
 }
 export { tellError } from './error-notice';
 export const mode = computed<'light' | 'dark'>(() => (colorScheme() === 'dark' ? 'dark' : 'light'));
@@ -411,8 +411,8 @@ export type Selection = {
 export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
 /** What feedback @-mentions (kind:id); quote false: it is not quoted in the composer. */
-export type Rating = { mentions?: string[]; quote?: false };
-const extras = (r: Rating) => (r.mentions?.length ? { mentions: r.mentions } : {});
+export type Rating = { mentions?: string[]; quote?: false; held?: boolean }; // held: for the batch hand_feedback hands over
+const extras = (r: Rating) => ({ ...(r.mentions?.length ? { mentions: r.mentions } : {}), ...(r.held ? { held: true } : {}) });
 
 export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const w = here();
@@ -455,12 +455,11 @@ export async function markExample(sel: Selection, verdict: 'good' | 'bad', note:
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
 export async function addNote(
-  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string },
+  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string; region?: Region },
   text: string,
   rating: Rating = {},
 ) {
-  const w = here();
-  const on = composition();
+  const [w, on] = [here(), composition()];
   const n = await op<Note>('add_note', {
     composition: composition(),
     t: +at.t.toFixed(3),
@@ -468,6 +467,7 @@ export async function addNote(
     ...(at.layer ? { element: at.layer } : {}),
     ...(at.layers?.length ? { elements: at.layers } : {}),
     ...(at.track ? { track: at.track } : {}),
+    ...(at.region ? { region: at.region } : {}),
     text,
     ...extras(rating),
   });

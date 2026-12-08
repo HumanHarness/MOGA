@@ -303,24 +303,60 @@ export const span = scopedComputed(() => {
 });
 /** Moves one end of the selection's stretch (and the preview with it). */
 export function setEnd(end: 'from' | 'to', t: number) {
-  const s = selection();
   const d = timeline()?.duration ?? 0;
   const v = +Math.max(0, Math.min(d, t)).toFixed(3);
   const cur = span();
   const next = end === 'from' ? { from: Math.min(v, cur.to), to: cur.to } : { from: cur.from, to: Math.max(v, cur.from) };
+  setSpan(next.from, next.to, v);
+}
+/** Sets the selection's stretch to from–to (to = from: a moment) and shows `at` on the preview. */
+export function setSpan(from: number, to: number, at = from) {
+  const s = selection();
+  const d = timeline()?.duration ?? 0;
+  const at0 = (t: number) => +Math.max(0, Math.min(d, t)).toFixed(3);
+  const next = { from: at0(from), to: at0(Math.max(from, to)) };
   const ranged = next.to > next.from;
   // 批注's subject stretches over time as a pick does, and stays what it is about
   const about = subject();
   if (about) {
     subject.set({ ...about, t: next.from, ...(ranged ? { to: next.to } : { to: undefined }) });
-    return seek(v);
+    return seek(at0(at));
   }
   // a circled region keeps its region as it stretches over time; what is in it then follows (PreviewPane)
   if (s?.scope === 'frame' && s.region) selection.set({ ...s, t: next.from, ...next });
   else if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
   else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
   else selection.set({ scope: 'frame', t: next.from, label: tr('scope.frame') });
-  seek(v);
+  seek(at0(at));
+}
+/** A frame of the film, the least a stretch may last. */
+export const frameLen = () => 1 / (timeline()?.fps || 30);
+/** Whether the feedback has an end: a stretch, not a moment. */
+export const hasEnd = () => span().to > span().from;
+/** Moves the start: a moment moves whole; a stretch keeps its end, and the start stays a frame before it at least. */
+export function moveStart(t: number) {
+  const { from, to } = span();
+  if (to > from) setSpan(Math.min(t, to - frameLen()), to, t);
+  else setSpan(t, t);
+}
+/** Moves the end, a frame after the start at least (it never meets the start: dropping it is its own ✕). */
+export function moveEnd(t: number) {
+  const { from } = span();
+  const v = Math.max(t, from + frameLen());
+  setSpan(from, v, v);
+}
+/** Gives a moment an end: a second on, no further than its elements' time ends (or the film), a frame on at least. */
+export function addEnd() {
+  const { from } = span();
+  const d = timeline()?.duration ?? 0;
+  const l = life();
+  const cap = l && l.end > from + frameLen() ? l.end : d;
+  setSpan(from, Math.min(d, Math.max(from + frameLen(), Math.min(from + 1, cap))), from);
+}
+/** Takes the end away: the feedback is about its start's moment again. */
+export function dropEnd() {
+  const { from } = span();
+  setSpan(from, from);
 }
 /** When what is picked is on screen: its elements' (or its scene's) time in the film, the band a stretch is chosen in. */
 export const life = scopedComputed<{ start: number; end: number } | null>(() => {
@@ -379,7 +415,9 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
   const rating = { mentions };
-  const quoted = how === 'note' ? { ...rating, quote: false as const } : rating;
+  // a note waits in the batch the person hands an agent at once (hand-feedback.tsx), the built-in one or one of their
+  // own over MCP, not one by one as written
+  const quoted = how === 'note' ? { ...rating, quote: false as const, held: true } : rating;
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = about ? [] : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
@@ -390,7 +428,9 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             t: span().from,
             ...(span().to > span().from ? { to: span().to } : {}),
             scene: about ? about.scene : s.scene,
-            layer: about ? about.element : s.layer,
+            // a nested composition picked whole: the note is on it, not on the film
+            layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)),
+            ...(!about && s.region ? { region: s.region } : {}),
             ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
             ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
           },
@@ -417,7 +457,8 @@ scopeEffect(() => {
 export function quoteSelection(s: Selection | null) {
   const t = s?.t ?? s?.from ?? playhead();
   const to = s?.to !== undefined && s.to > t ? s.to : undefined;
-  const layers = s?.layer ? [s.layer] : (s?.layers ?? []);
+  // a nested composition picked whole is the element it is about, as a note on it records
+  const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? []);
   quote({
     kind: 'moment',
     composition: composition(),
@@ -425,6 +466,7 @@ export function quoteSelection(s: Selection | null) {
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
     ...(s?.region ? { region: s.region } : {}),
     ...(layers.length ? { layers } : {}),
+    ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
   });
 }
 

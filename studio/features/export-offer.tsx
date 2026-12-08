@@ -24,3 +24,10 @@ export function Offer(props: { icon: 'file-code' | 'shapes' | 'layers'; title: s
     </Press>
   );
 }
+
+/** A frame's shape as a ratio of whole numbers (1920×1080 is 16:9), as an offer's card says it. */
+export const aspect = (w: number, h: number) => {
+  const g = (a: number, b: number): number => (b ? g(b, a % b) : a);
+  const d = g(w, h) || 1;
+  return `${w / d}:${h / d}`;
+};

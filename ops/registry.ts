@@ -13,7 +13,7 @@ import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
-import { PROJECT_OPERATIONS, project_cover, set_cover } from './registry/new-project.ts';
+import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
@@ -36,7 +36,7 @@ export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { soundTracks } from './sound-tracks.ts';
-import { searchElements } from './element-search.ts';
+import { groupOf, searchElements, type Track } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
@@ -58,7 +58,7 @@ import {
   type Codebase,
 } from './codebases.ts';
 import { notesOf } from './feedback.ts';
-import { unreadOn } from './inbox.ts';
+import { notesFor, unreadOn } from './inbox.ts';
 import {
   componentFiles,
   componentsDir,
@@ -445,7 +445,7 @@ export const OPERATIONS: Operation[] = [
     name: 'info',
     fr: 'FR1',
     description:
-      'Project summary: name, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
+      'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
       id: projects.idOf(ctx.project.dir),
@@ -470,8 +470,8 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
-      // what came from elsewhere (media still to come, the project package it was opened from), the cover picked by hand
-      ...projects.cameFromAndCover(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config.cover),
+      // what came from elsewhere (media still to come, the project package it was opened from), the cover and about set by hand
+      ...projects.cameFromAndSet(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config),
     }),
   },
   {
@@ -1205,17 +1205,7 @@ export const OPERATIONS: Operation[] = [
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
-      const tracks = new Map<
-        string,
-        {
-          track: string;
-          asset: string | null;
-          composition: string | null;
-          type: string;
-          component?: string;
-          parts: { in: string; element: string; name?: string; start: number; end: number }[];
-        }
-      >();
+      const tracks = new Map<string, Track>();
       // a component element drawing one of the project's own components says which: it can be packed (pack_component)
       const own = new Set(readProjectComponents(ctx.project.dir).components.map((x) => x.tag));
       for (const g of c.groups)
@@ -1224,7 +1214,15 @@ export const OPERATIONS: Operation[] = [
           const key = rawLayer ? trackOf(rawLayer) : l.id;
           const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
           const tag = l.type === 'component' && typeof l.props.tag === 'string' && own.has(l.props.tag) ? l.props.tag : undefined;
-          const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, ...(tag ? { component: tag } : {}), parts: [] };
+          const t = tracks.get(key) || {
+            track: key,
+            asset: l.use ?? null,
+            composition: nested,
+            type: l.type,
+            ...(tag ? { component: tag } : {}),
+            ...groupOf(rawLayer),
+            parts: [],
+          };
           t.parts.push({ in: g.id, element: l.id, ...(l.name !== undefined ? { name: l.name } : {}), start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
           tracks.set(key, t);
         }
@@ -1242,7 +1240,7 @@ export const OPERATIONS: Operation[] = [
         tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
-        notes: i.composition ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition))) : [],
+        notes: i.composition ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesFor(ctx, i.composition))) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
         ...(whole ? { element: whole } : {}),
@@ -1278,6 +1276,7 @@ export const OPERATIONS: Operation[] = [
         elements: { type: 'array', items: { type: 'string' }, description: 'Elements inside the region' },
         note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
         mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
+        held: { type: 'boolean', description: "A person's mark kept for a batch: no agent sees it until hand_feedback" },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
 
         author: { type: 'string', default: 'human' },
@@ -1291,9 +1290,8 @@ export const OPERATIONS: Operation[] = [
     },
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      // kept as the library keeps it: an element is a layer there
       const { still, clip, element, elements, ...rest } = i;
-      if (rest.scope === 'element') rest.scope = 'layer';
+      if (rest.scope === 'element') rest.scope = 'layer'; // as the library keeps it: an element is a layer there
       if (element !== undefined) rest.layer = element;
       if (elements !== undefined) rest.layers = elements;
       if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
@@ -3603,7 +3601,7 @@ export const ANY_PROJECT = new Set([
   'list_projects',
   'working_projects',
   'open_project',
-  ...PROJECT_OPERATIONS.filter((o) => o !== project_cover && o !== set_cover).map((o) => o.name),
+  ...PROJECT_OPERATIONS.filter((o) => !IN_PROJECT.includes(o)).map((o) => o.name),
   'indexed_folders',
   'index_folder',
   // what MOGA keeps for the person (usage, the log, analytics, the beta), what it needs on the computer (doctor), and the account
@@ -3832,7 +3830,7 @@ export const registry = {
         ? [await change(), after()]
         : [await op.run(ctx, i, prepared), null];
     if (now) {
-      const r = reminder(before, now, notesOf(ctx.project, comp!));
+      const r = reminder(before, now, notesFor(ctx, comp!));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
     }
     // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that

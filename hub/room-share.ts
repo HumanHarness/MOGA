@@ -16,6 +16,7 @@
 // visitor opening twice at once counts once. Resetting mints a new secret, and sharing again after a stop mints one too:
 // a link its owner ended never opens again. formal/share/Share.tla checks the three (`pnpm verify:share`).
 import { SHARE_PARTS, type SharePart } from '../ops/package-format.ts';
+import { LEGACY_LINK } from './legacy.ts';
 
 /** How a room keeps its link: the part of a Durable Object's storage it uses (a Map stands in for it on Node). */
 export interface ShareStore {
@@ -58,6 +59,15 @@ export const SECRET = /^[a-z2-7]{22}$/;
 /** A link: the room's Durable Object id (64 hex in Cloudflare; a project's own id on a Hub on Node), then its secret. */
 export const SHARE_TOKEN = /^sh_([A-Za-z0-9]{8,64})\.([a-z2-7]{22})$/;
 
+/** The secret a link holds for room (null: not this room's link). A link made before rooms kept links names no room
+ * (legacy.ts): its secret alone, checked by the room it was found for. */
+export function linkSecret(token: string, room: string | undefined): string | null {
+  const old = LEGACY_LINK.exec(token);
+  if (old) return old[1]!;
+  const m = SHARE_TOKEN.exec(token);
+  return m && (!room || m[1] === room) ? m[2]! : null;
+}
+
 export const newSecret = () => [...crypto.getRandomValues(new Uint8Array(22))].map((b) => 'abcdefghijklmnopqrstuvwxyz234567'.charAt(b & 31)).join('');
 export const tokenOf = (room: string, secret: string) => `sh_${room}.${secret}`;
 export const dayOf = (at = new Date()) => at.toISOString().slice(0, 10);
@@ -82,6 +92,13 @@ export class ShareCore {
   constructor(store: ShareStore, now: () => Date = () => new Date()) {
     this.s = store;
     this.now = now;
+  }
+
+  /** The link a viewer's token names, when it is this room's (room: its id) and its secret is the link's now (taken
+   * down or not). */
+  async linkOf(token: string, room: string | undefined): Promise<ShareRec | null> {
+    const secret = linkSecret(token, room);
+    return secret ? ((await this.answer({ op: 'check', secret })) as { share: ShareRec | null }).share : null;
   }
 
   /** The link, when the secret is its own (taken down or not: the caller says why it does not open). */

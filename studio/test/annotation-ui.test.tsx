@@ -56,16 +56,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:said-close');
     await app.waitUntil(() => !app.shows('id:said-card'), { timeout: 3000 });
 
-    // the cta picked at 6.6 s, well into its stretch: the toolbar's send menu offers 批注 alone too
+    // the cta picked at 6.6 s, well into its stretch
     await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-    // the send menu: 批注 is the default (marked so), the others have no key
-    await app.press('id:toolbar-send-mode');
-    await app.wait(300);
-    await app.screenshot(out(`send-menu-${colorScheme}`));
-    expect(app.shows('text:默认')).toBe(true);
-    await app.keyboard.press('escape');
-    await app.wait(200);
     // @ names other elements: the palette opens to pick, what is on screen first; two checked go in together
     const words = `这里按钮的阴影太重 ${colorScheme}`;
     await app.type('id:toolbar-draft', `${words}，参考 @`);

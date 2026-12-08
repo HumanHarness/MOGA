@@ -162,6 +162,8 @@ test("a public link (/s/<token>) is the Studio's own page, its scripts loaded fr
   assert.equal(res.headers.get('x-robots-tag'), 'noindex');
   // its relative scripts load from the root, not from /s/: the page starts
   assert.match(await res.text(), /^<html><head><base href="\/"><script src="nsh-prefetch\.1\.js">/);
+  // a link made before links named their room (sh_<secret>) is the same page
+  await worker.fetch(new Request('https://app.trymoga.app/s/sh_abcdefghijklmnopqrstuv'), env as never);
   await worker.fetch(new Request('https://app.trymoga.app/s/nope'), env as never);
-  assert.deepEqual(asked, ['/', '/s/nope']);
+  assert.deepEqual(asked, ['/', '/', '/s/nope']);
 });

@@ -2,12 +2,13 @@
 // changed (the commit); the person says fixed or not yet, and can go on. When a fix is accepted, the values it set are
 // kept: each with the value the person rejected and the one they accepted. An agent's change that sets a kept value
 // back to the rejected one is refused (guard), so iterating only moves forward unless the person asks to go back.
+import { whereOfNote } from './where.ts';
 import type { Doc, Note, NoteReply } from '../core/types.ts';
 import { whoWords } from './inbox.ts';
 import * as history from './history.ts';
 import { fieldDiff } from './history.ts';
 import type { Project } from './project.ts';
-import { notesOf } from './feedback.ts';
+import { notesOf, type NoteReader } from './feedback.ts';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -65,9 +66,9 @@ export function reminder(before: Doc | null, after: Doc, notes: Note[]): string 
 }
 
 /** The story of a composition for an agent: each note's thread with what each change did, its review and what is kept. */
-export function trail(p: Project, composition: string) {
+export function trail(p: Project, composition: string, reader: NoteReader = 'person') {
   const doc = p.get('compositions', composition);
-  const notes = notesOf(p, composition);
+  const notes = notesOf(p, composition, reader);
   const file = `compositions/${composition}.json`;
   const change = (id: string) => {
     const c = history.get(p, id);
@@ -81,6 +82,7 @@ export function trail(p: Project, composition: string) {
     composition,
     notes: notes.map(({ by, ...n }) => ({
       ...n,
+      where: whereOfNote(p, { ...n, composition }),
       ...(by ? { by: whoWords(by) } : {}),
       // who wrote each reply in a few words; its id is for live sync, not for the agent
       thread: (n.thread || []).map(({ id: _id, by: w, ...r }) => ({

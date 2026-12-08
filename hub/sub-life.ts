@@ -1,14 +1,16 @@
-// A person's own subscription as Waffo Pancake's verified events move it (docs/decisions/hub.md#billing-test,
+// A person's own subscription as Waffo Pancake's (or, live, Dodo Payments') verified events move it (docs/decisions/hub.md#billing-test,
 // #billing-live): one record per mode, kept in their space (space.ts meta test_sub / live_sub). Pure: what an event
 // does to the record, or that it is stale (an older event delivered late, or one for an order already replaced).
 import type { BillingInterval, PaidPlan } from './org-pay.ts';
 
 export type SubscriptionStatus = 'active' | 'canceling' | 'past_due' | 'canceled';
 export type SubMode = 'test' | 'live';
+export type SubProvider = 'waffo' | 'dodo';
 /** A person's Waffo Pancake subscription: Test Mode (kept apart from what they pay for) or live (what they pay for). */
 export type SubscriptionRecord = {
   mode: SubMode;
-  provider: 'waffo';
+  /** who sells it: Waffo Pancake (billing-live.ts, Test Mode) or Dodo Payments (billing-dodo.ts) */
+  provider: SubProvider;
   storeId: string;
   orderId: string;
   externalId: string;
@@ -26,6 +28,8 @@ export type SubscriptionRecord = {
 };
 export type SubEvent = {
   dedupKey: string;
+  /** who sent it; Waffo's when unset */
+  provider?: SubProvider;
   eventType:
     | 'subscription.activated'
     | 'subscription.renewed'
@@ -97,7 +101,7 @@ export function subAfter(mode: SubMode, cur: SubscriptionRecord | null, ev: SubE
   const status = statusForEvent(ev.eventType);
   return {
     mode,
-    provider: 'waffo',
+    provider: ev.provider ?? 'waffo',
     storeId: ev.storeId,
     orderId: ev.orderId,
     externalId: ev.externalId,

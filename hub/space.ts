@@ -19,11 +19,22 @@
 // D1 keeps one count per chunk: how many spaces hold it (chunks.spaces). The sweep deletes a chunk only when no space
 // and no package holds it, so a space counts a chunk up before it keeps it and down after it lets it go: a step cut
 // off between the two leaves the count too high, which keeps a chunk too long and never loses one. A space never built
-// is built once from what D1 kept before (snapshot_chunks, room_chunks); once every space is, the cron empties those.
-// A space's packages are put in line with D1 after each publish, and once a day.
+// is built from its packages in D1. A space's packages are put in line with D1 after each publish, and once a day. A
+// space lets go of what rooms let go 30 days ago, and of lapsed reservations, by its own alarm (Space.alarm): no cron
+// has to know every space.
+//
+// It also keeps the list of its cloud projects (space-projects.ts), and a person's curve presets and favorites
+// (space-personal.ts), telling each package's tally who keeps it (tally.ts).
 import { type Env, type Role } from './base.ts';
 import { orgAfter, prepaidAfter, type OrgProfile, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
+import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
+import { isRenderAsk, RenderList, renderItems, type RenderAnswer, type RenderAsk } from './space-renders.ts';
+import { Personal, sendOwed, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
+import { dropLegacyPerson, legacyPerson } from './legacy.ts';
+import { AuditLog, sendAudit, type AuditAnswer, type AuditAsk, type AuditRecord } from './space-audit.ts';
+import { chunkSizes, countChunks } from './ledger.ts';
+export { chunkSizes };
 
 export type { Role };
 export type { SubEvent, SubscriptionRecord, SubscriptionStatus, TestSubEvent, TestSubscriptionRecord } from './sub-life.ts';
@@ -41,6 +52,8 @@ export interface Sql {
 }
 
 export type Ask =
+  | ListAsk
+  | RenderAsk
   | { op: 'used' }
   /** keep these for scope; refused (nothing kept) when the space would go over limit; dry: only say what it adds */
   | { op: 'link'; scope: string; items: Item[]; limit?: number | null; dry?: boolean }
@@ -86,31 +99,43 @@ export type Ask =
   /** an organization's seat subscription: apply one verified event atomically (billing.ts), deduplicated */
   | { op: 'org_event'; event: OrgSubEvent }
   /** a person's prepaid period (billing.ts): read it, or apply one paid one-time order atomically, deduplicated */
-  | { op: 'prepaid'; apply?: PrepaidEvent };
+  | { op: 'prepaid'; apply?: PrepaidEvent }
+  | PersonalAsk
+  /** take the person's own data kept in D1 before spaces kept it, if not yet (legacy.ts), and let D1's rows go */
+  | { op: 'carry' }
+  | AuditAsk;
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
 export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
 export type Member = { user: string; role: Role; membership: string | null };
-export type Answer = {
-  used: number;
-  ok?: boolean;
-  adds?: number;
-  rebuild?: true;
-  org?: OrgProfile | null;
-  members?: Member[];
-  orgs?: Record<string, Role>;
-  /** when orgs was last read from WorkOS */
-  orgsAt?: string | null;
-  /** the person runs MOGA Hub (the org-moga-admin role in MOGA's WorkOS organization), as last read with orgs */
-  staff?: boolean;
-  scopes?: Record<string, Item[]>;
-  plan?: PlanRecord | null;
-  testSub?: SubscriptionRecord | null;
-  liveSub?: SubscriptionRecord | null;
-  prepaid?: PrepaidRecord | null;
-  billingOutcome?: BillingOutcome;
-};
+export type Answer = Partial<ListAnswer> &
+  RenderAnswer &
+  PersonalAnswer &
+  AuditAnswer & {
+    used: number;
+    ok?: boolean;
+    adds?: number;
+    rebuild?: true;
+    org?: OrgProfile | null;
+    members?: Member[];
+    orgs?: Record<string, Role>;
+    /** when orgs was last read from WorkOS */
+    orgsAt?: string | null;
+    /** the person runs MOGA Hub (the org-moga-admin role in MOGA's WorkOS organization), as last read with orgs */
+    staff?: boolean;
+    scopes?: Record<string, Item[]>;
+    plan?: PlanRecord | null;
+    testSub?: SubscriptionRecord | null;
+    liveSub?: SubscriptionRecord | null;
+    prepaid?: PrepaidRecord | null;
+    billingOutcome?: BillingOutcome;
+    /** a link's chunks the Hub lacks (or is deleting): nothing was kept */
+    missing?: string[];
+  };
+
+/** The asks of a person's own data, which their space takes from D1 first (SpaceHost.carry). */
+const PERSONAL = new Set<string>(['presets', 'favorites', 'favorite', 'profile', 'index', 'quota']);
 
 /** How long a new account tries Plus (plans.ts TRIAL_DAYS). */
 const TRIAL_MS = 14 * 24 * 3_600_000;
@@ -125,8 +150,18 @@ const isChunk = (h: string) => h.startsWith('sha256-');
 
 export class SpaceCore {
   private sql: Sql;
+  /** its cloud projects (space-projects.ts) */
+  private list: ProjectList;
+  /** its cloud renders (space-renders.ts) */
+  private renders: RenderList;
+  /** a person's own: curve presets, favorites (space-personal.ts) */
+  personal: Personal;
+  /** its own audit trail, copied to D1's (space-audit.ts) */
+  audit: AuditLog;
   constructor(sql: Sql) {
     this.sql = sql;
+    this.list = new ProjectList(sql);
+    this.renders = new RenderList(sql);
     sql.all(`CREATE TABLE IF NOT EXISTS holds (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, n INTEGER NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS refs (scope TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (scope, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)`);
@@ -135,6 +170,8 @@ export class SpaceCore {
     sql.all(`CREATE TABLE IF NOT EXISTS gone (project TEXT NOT NULL, hash TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS billing_events (k TEXT PRIMARY KEY, at TEXT NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS reserved (scope TEXT PRIMARY KEY, at TEXT NOT NULL)`);
+    this.personal = new Personal(sql);
+    this.audit = new AuditLog(sql);
   }
 
   /** chunks the last ask began holding (firsts) and stopped holding (lasts): what D1's counts move by */
@@ -150,7 +187,14 @@ export class SpaceCore {
 
   /** the chunks an ask would begin holding: D1 counts them up before the space keeps them */
   wouldHold(a: Ask): string[] {
-    const items = (a.op === 'link' && !a.dry) || a.op === 'reserve' ? a.items : a.op === 'replace' || a.op === 'reset' ? Object.values(a.scopes).flat() : [];
+    const items =
+      (a.op === 'link' && !a.dry) || a.op === 'reserve'
+        ? a.items
+        : a.op === 'render_add'
+          ? renderItems(a.row)
+          : a.op === 'replace' || a.op === 'reset'
+            ? Object.values(a.scopes).flat()
+            : [];
     const gone = a.op === 'reset' ? (a.gone ?? []).map((g) => g.hash) : [];
     return [...new Set([...items.map((i) => i.hash), ...gone])].filter((h) => isChunk(h) && !this.held(h));
   }
@@ -299,7 +343,11 @@ export class SpaceCore {
   answer(a: Ask): Answer {
     this.moves = { firsts: [], lasts: [] };
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
+    if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
+      return { used: this.used(), ...this.list.answer(a) };
     if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return this.orgAnswer(a);
+    if (a.op === 'audit_add' || a.op === 'audit_sent') return { used: this.used(), ...this.audit.answer(a) };
+    if (PERSONAL.has(a.op) || a.op === 'fans_sent' || a.op === 'index_sent') return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
     if (a.op === 'plan') {
       const had = this.meta('plan');
       if (a.set)
@@ -330,6 +378,7 @@ export class SpaceCore {
     if (a.op === 'settle') return this.sql.tx(() => this.settle(a.project));
     if (a.op === 'release') return this.sql.tx(() => this.settle(a.project, true));
     if (a.op === 'replace') return this.replace(a.prefix, a.scopes);
+    if (isRenderAsk(a)) return this.renders.answer(a, this.renderHooks);
     throw new Error(`a space does not answer ${a.op}`);
   }
 
@@ -388,12 +437,34 @@ export class SpaceCore {
     for (const h of new Set(rows.map((r) => String(r.hash)))) if (isChunk(h) && !this.held(h)) this.moves.lasts.push(h);
   }
 
+  /** When something here next needs letting go (expire), as a time; null when nothing does. */
+  due(): number | null {
+    const g = this.sql.all(`SELECT min(at) AS at FROM gone`)[0]?.at;
+    const r = this.sql.all(`SELECT min(at) AS at FROM reserved`)[0]?.at;
+    // a package's tally not yet told of a favorite, D1's row of the profile, or D1's audit trail: now (Space.wake)
+    const owed = this.personal.owed().length || this.personal.indexDue() || this.audit.owed().length ? Date.now() : NaN;
+    const t = [g ? Date.parse(String(g)) + ROOM_KEEP_MS : NaN, r ? Date.parse(String(r)) + RESERVE_MS : NaN, owed].filter((x) => !Number.isNaN(x));
+    return t.length ? Math.min(...t) : null;
+  }
+
   private expire(before: string, reserved?: string): Answer {
     this.letGo(this.sql.all(`DELETE FROM gone WHERE at < ? RETURNING hash`, before));
     // a reservation no chunk came for in a day: its device is away; it reserves again when back
-    if (reserved) for (const r of this.sql.all(`DELETE FROM reserved WHERE at < ? RETURNING scope`, reserved)) this.unlink(String(r.scope));
+    if (reserved)
+      for (const r of this.sql.all(`DELETE FROM reserved WHERE at < ? RETURNING scope`, reserved)) {
+        this.unlink(String(r.scope));
+        this.renders.lapsed(String(r.scope)); // a cloud render left half way goes with its reservation
+      }
     return { used: this.used() };
   }
+
+  private renderHooks = {
+    reserve: (scope: string, items: Item[], limit: number | null) => this.reserve(scope, items, limit),
+    unreserve: (scope: string) => void this.sql.all(`DELETE FROM reserved WHERE scope = ?`, scope),
+    unlink: (scope: string) => this.unlink(scope),
+    used: () => this.used(),
+    tx: <T>(fn: () => T) => this.sql.tx(fn),
+  };
 
   private reserve(scope: string, items: Item[], limit: number | null): Answer {
     const r = this.link(scope, items, limit, false);
@@ -470,37 +541,18 @@ export class SpaceCore {
 
 // What a Durable Object is given, as far as the space uses it (Cloudflare's own types are not a dependency here).
 type DOState = {
-  storage: { sql: { exec(q: string, ...a: unknown[]): { toArray(): Row[] } }; transactionSync<T>(fn: () => T): T };
+  storage: {
+    sql: { exec(q: string, ...a: unknown[]): { toArray(): Row[] } };
+    transactionSync<T>(fn: () => T): T;
+    getAlarm(): Promise<number | null>;
+    setAlarm(t: number): Promise<void>;
+  };
 };
 
-/** Moves D1's counts of how many spaces hold these chunks: up (+1) or down (-1, marking when one fell to none). A chunk
- * counted up before it is uploaded (a reservation's, sync.md#media-quota) gets its row then, size 0 until it comes, so
- * the sweep never takes a chunk a space holds and chunks/missing still lists it as missing. */
-async function count(env: Env, hashes: string[], by: 1 | -1) {
-  const t = new Date().toISOString();
-  const stmts = [];
-  if (by > 0)
-    for (const h of hashes)
-      stmts.push(
-        env.DB.prepare(
-          `INSERT INTO chunks (hash, size, created_at, spaces) VALUES (?, 0, ?, 1) ON CONFLICT (hash) DO UPDATE SET spaces = spaces + 1, released_at = NULL`,
-        ).bind(h, t),
-      );
-  else
-    for (let i = 0; i < hashes.length; i += 90) {
-      const part = hashes.slice(i, i + 90);
-      const marks = part.map(() => '?').join(',');
-      stmts.push(
-        env.DB.prepare(
-          `UPDATE chunks SET spaces = max(spaces - 1, 0), released_at = CASE WHEN spaces <= 1 THEN ? ELSE released_at END WHERE hash IN (${marks})`,
-        ).bind(t, ...part),
-      );
-    }
-  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
-}
-
-/** A space answering asks one at a time, D1's counts moved around each: up before it keeps a chunk, down after it lets
- * one go (and back down for one it was to keep and did not, over its quota). */
+/** A space answering asks one at a time, the chunk ledger's counts moved around each (ledger.ts): up before it keeps a
+ * chunk, down after it lets one go (and back down for one it was to keep and did not, over its quota). A link (a save, a
+ * room's media, a move) needs the bytes there: refused by the ledger (missing, or the sweep taking them), it keeps
+ * nothing and answers which (missing), so the save sends them again. */
 export class SpaceHost {
   private core: SpaceCore;
   private env: Env;
@@ -514,21 +566,61 @@ export class SpaceHost {
     this.queue = run.catch(() => {});
     return run;
   }
+  /** Answers an ask (owner: whose space; their data D1 kept before is taken first); a favorite's tally hears at once. */
+  async handle(a: Ask, owner?: string): Promise<Answer> {
+    if (owner && (a.op === 'carry' || PERSONAL.has(a.op)) && (await this.carry(owner, a.op === 'carry'))) await this.sendOwed();
+    if (a.op === 'carry') return { used: 0 };
+    const r = await this.answer(a);
+    if (a.op === 'favorite' && r.changed) r.count = (await this.sendOwed())[a.name];
+    else if (r.indexDue) await this.sendOwed();
+    return r;
+  }
+  /** Takes the person's own data kept in D1 (legacy.ts) in the space's turn, once (formal/carry/Carry.tla), then lets
+   * D1's rows go; drop: let them go though it was taken before (a carry cut off before D1 heard). True when it took any. */
+  carry(user: string, drop = false): Promise<boolean> {
+    const run = this.queue.then(async () => {
+      if (!this.env.DB || !user.startsWith('user_') || (this.core.personal.carried() && !drop)) return false;
+      const was = this.core.personal.carried();
+      const l = was ? null : await legacyPerson(this.env, user);
+      if (!was) this.core.personal.carry(user, l);
+      if (l || drop) await dropLegacyPerson(this.env, user);
+      return !!l;
+    });
+    this.queue = run.catch(() => {});
+    return run;
+  }
+  /** When the space next has something to let go or send (SpaceCore.due). */
+  due() {
+    return this.core.due();
+  }
+  /** Sends what a person's space owes (space-personal.ts sendOwed), in the space's turn; what does not land is sent
+   * again by the space's alarm. Answers each package's favorite count as its tally gave it. */
+  sendOwed(): Promise<Record<string, number>> {
+    const run = this.queue.then(async () => {
+      await sendAudit(this.core.audit, this.core.personal.self(), this.env);
+      return sendOwed(this.core.personal, this.env);
+    });
+    this.queue = run.catch(() => {});
+    return run;
+  }
   private async run(a: Ask): Promise<Answer> {
     const counts = !!this.env.DB;
     const pre = counts ? this.core.wouldHold(a) : [];
-    if (pre.length) await count(this.env, pre, 1);
+    if (pre.length) {
+      const missing = await countChunks(this.env, pre, 1, a.op === 'link' ? pre : []);
+      if (missing.length) return { used: this.core.used(), ok: false, adds: 0, missing };
+    }
     let r: Answer;
     try {
       r = this.core.answer(a);
     } catch (e) {
-      if (pre.length) await count(this.env, pre, -1);
+      if (pre.length) await countChunks(this.env, pre, -1);
       throw e;
     }
     const { firsts, lasts } = this.core.moves;
     const kept = new Set(firsts);
     const down = [...pre.filter((h) => !kept.has(h)), ...lasts];
-    if (counts && down.length) await count(this.env, down, -1);
+    if (counts && down.length) await countChunks(this.env, down, -1);
     return r;
   }
 }
@@ -536,26 +628,37 @@ export class SpaceHost {
 /** The space as Cloudflare runs it: SpaceCore over the object's own SQLite, asked over fetch (POST an Ask). */
 export class Space {
   private host: SpaceHost;
+  private state: DOState;
   constructor(state: DOState, env: Env) {
     const s = state.storage;
+    this.state = state;
     this.host = new SpaceHost(new SpaceCore({ all: (q, ...a) => s.sql.exec(q, ...a).toArray(), tx: (fn) => s.transactionSync(fn) }), env);
   }
   async fetch(req: Request): Promise<Response> {
-    return Response.json(await this.host.answer((await req.json()) as Ask));
+    const r = await this.host.handle((await req.json()) as Ask, req.headers.get('x-space') ?? undefined);
+    // what it owes (an audit record, a favorite, its profile's row) goes out in a moment, off the asker's request
+    await this.wake(2_000);
+    return Response.json(r);
   }
-}
-
-/** The bytes of these chunks the Hub has, by hash. */
-export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  for (let i = 0; i < hashes.length; i += 90) {
-    const part = hashes.slice(i, i + 90);
-    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE size > 0 AND hash IN (${part.map(() => '?').join(',')})`)
-      .bind(...part)
-      .all<{ hash: string; size: number }>();
-    for (const r of results) out.set(r.hash, r.size);
+  /** Lets go what rooms let go 30 days ago and reservations a day old, then sleeps until the next is due. */
+  async alarm() {
+    await this.host.answer({
+      op: 'expire',
+      before: new Date(Date.now() - ROOM_KEEP_MS).toISOString(),
+      reserved: new Date(Date.now() - RESERVE_MS).toISOString(),
+    });
+    await this.host.sendOwed();
+    // what did not land is tried again in a minute
+    await this.wake(60_000);
   }
-  return out;
+  /** Wakes when something is next due, no sooner than `after` from now; an alarm set for later is brought forward. */
+  private async wake(after: number) {
+    const due = this.host.due();
+    if (due === null) return;
+    const t = Math.max(due, Date.now() + after);
+    const at = await this.state.storage.getAlarm();
+    if (at === null || at > t) await this.state.storage.setAlarm(t);
+  }
 }
 
 const group = (rows: { scope: string; hash: string; size: number }[], into: Record<string, Item[]> = {}) => {
@@ -570,32 +673,15 @@ async function packageScopes(env: Env, owner: string): Promise<Record<string, It
   const files = await env.DB.prepare(`SELECT 'v:' || hash AS scope, 'pkg:' || hash AS hash, size FROM (${counted})`)
     .bind(owner)
     .all<{ scope: string; hash: string; size: number }>();
-  const pieces = await env.DB.prepare(
-    `SELECT 'v:' || pc.package AS scope, pc.hash, c.size FROM package_chunks pc JOIN chunks c ON c.hash = pc.hash WHERE pc.package IN (SELECT hash FROM (${counted}))`,
-  )
+  const pieces = await env.DB.prepare(`SELECT 'v:' || package AS scope, hash, size FROM package_chunks WHERE package IN (SELECT hash FROM (${counted}))`)
     .bind(owner)
     .all<{ scope: string; hash: string; size: number }>();
   return group(pieces.results, group(files.results));
 }
 
-/** What a space held before the spaces kept it, as D1 had it (snapshot_chunks, room_chunks), with its packages. */
+/** What a space holds when it is first built: its packages, as D1 has them. */
 async function builtFrom(env: Env, owner: string): Promise<{ scopes: Record<string, Item[]>; gone: Gone[] }> {
-  const snaps = await env.DB.prepare(
-    `SELECT 's:' || sc.snapshot AS scope, sc.hash, c.size FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot
-     JOIN projects p ON p.id = s.project JOIN chunks c ON c.hash = sc.hash WHERE p.owner = ?`,
-  )
-    .bind(owner)
-    .all<{ scope: string; hash: string; size: number }>();
-  const rooms = await env.DB.prepare(
-    `SELECT 'r:' || rc.project AS scope, rc.project, rc.hash, c.size, rc.deleted_at FROM room_chunks rc JOIN projects p ON p.id = rc.project
-     JOIN chunks c ON c.hash = rc.hash WHERE p.owner = ?`,
-  )
-    .bind(owner)
-    .all<{ scope: string; project: string; hash: string; size: number; deleted_at: string | null }>();
-  return {
-    scopes: { ...group(snaps.results, group(rooms.results.filter((r) => !r.deleted_at))), ...(await packageScopes(env, owner)) },
-    gone: rooms.results.filter((r) => r.deleted_at).map((r) => ({ project: r.project, hash: r.hash, at: r.deleted_at! })),
-  };
+  return { scopes: await packageScopes(env, owner), gone: [] };
 }
 
 /** Sends one ask to the space of `owner`, as it is. */
@@ -603,8 +689,12 @@ async function send(env: Env, owner: string, a: Ask): Promise<Answer> {
   const spaces = env.SPACES;
   if (!spaces) throw new Error('this Hub has no SPACES binding');
   const stub = spaces.get(spaces.idFromName(owner));
-  return (await (await stub.fetch(new Request('https://space/', { method: 'POST', body: JSON.stringify(a) }))).json()) as Answer;
+  const req = new Request('https://space/', { method: 'POST', body: JSON.stringify(a), headers: { 'x-space': owner } });
+  return (await (await stub.fetch(req)).json()) as Answer;
 }
+
+/** Reads or writes a space's list of its cloud projects (space-projects.ts). */
+export const listAsk = (env: Env, owner: string, a: ListAsk) => send(env, owner, a) as Promise<Answer & ListAnswer>;
 
 /** Keeps, checks or ends a person's session in their own space; a session checked says their organizations too. */
 export const session = (env: Env, user: string, op: 'login' | 'session' | 'logout', hash: string) => send(env, user, { op, hash });
@@ -624,6 +714,15 @@ export const prepaidAsk = (env: Env, user: string, apply?: PrepaidEvent) => send
 /** Applies one verified seat-subscription event to an organization's space (billing.ts). */
 export const orgEventAsk = (env: Env, org: string, event: OrgSubEvent) => send(env, org, { op: 'org_event', event });
 
+/** Keeps an audit record in the space of whoever acted, to be copied to D1's trail (space-audit.ts). */
+export const auditAsk = (env: Env, space: string, record: AuditRecord) => send(env, space, { op: 'audit_add', space, record });
+
+/** Asks a person's space about their curve presets and favorites (space-personal.ts). */
+export const personalAsk = (env: Env, user: string, a: PersonalAsk) => send(env, user, a);
+
+/** Has a person's space take what D1 kept of their own data before spaces kept it, and D1 let it go (legacy.ts). */
+export const carryAsk = (env: Env, user: string) => send(env, user, { op: 'carry' });
+
 /** Asks a space about its organization, or a person's space about their organizations (orgs.ts). */
 export const orgAsk = (env: Env, space: string, a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>) => send(env, space, a);
 
@@ -641,6 +740,9 @@ export const spaceUsed = async (env: Env, owner: string) => (await ask(env, owne
 /** Keeps items for scope in owner's space unless it would go over limit (null: no limit); dry only answers. */
 export const link = (env: Env, owner: string, scope: string, items: Item[], limit: number | null = null, dry = false) =>
   ask(env, owner, { op: 'link', scope, items, limit, dry }) as Promise<Answer & { ok: boolean; adds: number }>;
+
+/** Asks a space about its cloud renders (space-renders.ts). */
+export const renderAsk = (env: Env, owner: string, a: RenderAsk) => ask(env, owner, a);
 
 /** Takes room for one upload's chunks under scope (u:<project>:<sha256>) unless it would go over limit. */
 export const reserve = (env: Env, owner: string, scope: string, items: Item[], limit: number | null) =>
@@ -668,11 +770,11 @@ export async function syncPackages(env: Env, owner: string | null | undefined) {
 }
 
 /** A live-synced room's files point at new chunks (added) or stopped pointing at some (gone): the owner's space counts
- * the ones in use, and keeps the gone ones 30 days outside the quota. */
-export async function keepRoomBytes(env: Env, project: string, added: string[], gone: string[]) {
-  const p = await env.DB.prepare(`SELECT owner, deleting_at FROM projects WHERE id = ?`).bind(project).first<{ owner: string; deleting_at: string | null }>();
-  // a project being deleted links nothing more: its space is letting go of it (project-life.ts)
-  if (!p || p.deleting_at || !env.SPACES) return;
+ * the ones in use, and keeps the gone ones 30 days outside the quota. The room asks it for a live project only, with
+ * the owner its record says (room-meta.ts): a project being deleted links nothing more. */
+export async function keepRoomBytes(env: Env, project: string, owner: string, added: string[], gone: string[]) {
+  if (!env.SPACES) return;
+  const p = { owner };
   if (added.length) {
     const sizes = await chunkSizes(env, added);
     await link(
@@ -687,16 +789,9 @@ export async function keepRoomBytes(env: Env, project: string, added: string[], 
   if (added.length) await ask(env, p.owner, { op: 'settle', project });
 }
 
-/** The daily cron: in every space, lets go what rooms let go 30 days ago, and puts its packages in line with D1. A space
- * never built is built on the way; once every one is, what D1 kept before the spaces is emptied. */
-export async function reconcile(env: Env, keepMs = ROOM_KEEP_MS) {
-  const { results } = await env.DB.prepare(`SELECT DISTINCT owner FROM projects UNION SELECT DISTINCT owner FROM packages WHERE owner IS NOT NULL`).all<{
-    owner: string;
-  }>();
-  const before = new Date(Date.now() - keepMs).toISOString();
-  for (const r of results) {
-    await ask(env, r.owner, { op: 'expire', before, reserved: new Date(Date.now() - RESERVE_MS).toISOString() });
-    await syncPackages(env, r.owner);
-  }
-  await env.DB.batch([env.DB.prepare(`DELETE FROM snapshot_chunks`), env.DB.prepare(`DELETE FROM room_chunks`)]);
+/** The daily cron: puts every publisher's space's packages in line with D1 (the Marketplace is D1's). What rooms let
+ * go and lapsed reservations each space lets go by its own alarm (Space.alarm). */
+export async function reconcile(env: Env) {
+  const { results } = await env.DB.prepare(`SELECT DISTINCT owner FROM packages WHERE owner IS NOT NULL`).all<{ owner: string }>();
+  for (const r of results) await syncPackages(env, r.owner);
 }

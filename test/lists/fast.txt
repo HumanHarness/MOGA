@@ -12,10 +12,12 @@ test/bundles.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-view.test.ts
+test/carry-over.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
+test/cloud-renders.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
@@ -36,6 +38,8 @@ test/diag.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
+test/e2ee-live.test.ts
+test/e2ee.test.ts
 test/effects-lint.test.ts
 test/element-colors.test.ts
 test/element-history.test.ts
@@ -69,10 +73,14 @@ test/history-list.test.ts
 test/history.test.ts
 test/home-account.test.ts
 test/hub-admins.test.ts
+test/hub-at-rest.test.ts
+test/hub-billing-dodo.test.ts
 test/hub-billing-live.test.ts
 test/hub-billing.test.ts
 test/hub-browser-sign-in.test.ts
 test/hub-counts.test.ts
+test/hub-keyring.test.ts
+test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
@@ -95,6 +103,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/launch.test.ts
+test/ledger.test.ts
 test/library-sort.test.ts
 test/library.test.ts
 test/limits.test.ts
@@ -119,8 +128,8 @@ test/media-state.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
 test/motion-components.test.ts
-test/move-projects.test.ts
 test/near.test.ts
+test/note-where.test.ts
 test/notes.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
@@ -138,9 +147,11 @@ test/presence-cloud.test.ts
 test/presence-where.test.ts
 test/presence.test.ts
 test/preview-framing.test.ts
+test/preview-steady-lint.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
 test/progress-follow.test.ts
+test/progress-lists-lint.test.ts
 test/project-delete.test.ts
 test/project-link.test.ts
 test/project-now.test.ts
@@ -155,6 +166,8 @@ test/region.test.ts
 test/registry.test.ts
 test/reply-mentions.test.ts
 test/review.test.ts
+test/room-keep.test.ts
+test/room-meta.test.ts
 test/room-share.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts
@@ -163,6 +176,10 @@ test/search-words.test.ts
 test/send-keys.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
+test/shapes.test.ts
+test/space-audit.test.ts
+test/space-personal.test.ts
+test/space-projects.test.ts
 test/state-tables.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
@@ -182,6 +199,7 @@ test/undo.test.ts
 test/usage.test.ts
 test/used-in.test.ts
 test/value-tune.test.ts
+test/wait-feedback.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts

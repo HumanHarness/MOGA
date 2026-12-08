@@ -19,6 +19,7 @@ import path from 'node:path';
 import { inflateSync } from 'fflate';
 import { download, downloadGroup, type Download } from './download.ts';
 import { authed } from './hub-session.ts';
+import { openFile, trySealOf } from './seal.ts';
 
 /** Files under media/ this size or larger come after the project. */
 export const LATER_MIN = 256 * 1024;
@@ -186,10 +187,8 @@ async function bytesOf(x: Later, label: string, project: string, signal: AbortSi
       }),
     );
   }
-  const bytes = Buffer.concat(parts);
-  if (bytes.length !== x.size || crypto.createHash('sha256').update(bytes).digest('hex') !== s.sha256.replace(/^sha256-/, ''))
-    throw new Error(`${x.path} did not arrive whole; try again`);
-  return bytes;
+  // one's own end-to-end encrypted project's chunks come sealed (seal.ts); openFile takes plain ones as they are
+  return openFile(parts, { size: x.size, sha256: `sha256-${s.sha256.replace(/^sha256-/, '')}` }, 'cloud' in s ? trySealOf(project) : null, x.path);
 }
 
 /** A zip entry's bytes from its local header and data: unpacked and checked against its size and CRC. */

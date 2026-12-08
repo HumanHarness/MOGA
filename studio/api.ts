@@ -124,6 +124,10 @@ export type Note = {
   verdict?: 'good' | 'bad';
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
   mark?: boolean;
+  /** Kept for the batch the person hands an agent at once (handFeedback): no agent sees it yet. */
+  held?: boolean;
+  /** Handed to the built-in agent: no agent outside MOGA sees it. */
+  toChat?: boolean;
   /** The conversation on the note: fixes (with the change each made) and follow-ups. */
   thread?: { id?: string; author: 'person' | 'agent'; by?: Who; text: string; at: string; commit?: string; status?: 'resolved' | 'open' | 'accepted' }[];
   /** How many of its messages this person has not read (inbox, mark_read). */
@@ -165,6 +169,8 @@ export type Timeline = {
     type: string;
     /** A component layer drawing one of the project's own components: its tag (what pack_component packs). */
     component?: string;
+    /** A group (an inline composition): its own colour label and icon. */
+    group?: { label?: string; icon?: string };
     /** name: what the element is called (unique in its composition), when it has one. */
     parts: { scene: string; layer: string; name?: string; start: number; end: number }[];
   }[];
@@ -209,6 +215,8 @@ export type Info = {
   id: string;
   dir: string;
   name: string;
+  /** A few lines on what the project is for (project_settings). */
+  about?: string;
   /** label and icon: what the composition was given (ui/labels.ts reads them, with the defaults). */
   compositions: { name: string; title: string; duration: number; label?: string; icon?: string }[];
   assets: string[];
@@ -274,7 +282,7 @@ export type Ref = {
 };
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in

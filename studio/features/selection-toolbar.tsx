@@ -3,22 +3,20 @@
 // panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
 // have): the path on one line (the group and the composition it is in, a frame or a stretch), the picked elements and
 // what is drawn next to them on the frame, one row of cards to go in and out of the pick (nearby.tsx); then the
-// stretch's ends as wide as the row leaves them, hide, focus, quote and
-// close; then the words, send (to the agent, which queues it) and thumbs. With the stretch, that is how several elements
+// stretch's ends as wide as the row leaves them, hide, focus and
+// close; then the words, 批注 (kept for the batch handed to an agent: hand-feedback.tsx) and thumbs. With the stretch, that is how several elements
 // over a time range are picked. Moved by its own surface (any part no control takes: ui/floating.tsx surface), raised
 // while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
-import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { computed, effect, reduceMotion, signal, Text, untracked, View, type ViewRef } from 'nsh';
 import { TOUCH } from '../ui/touch';
-import { Hint, IconButton, VerdictSplit } from '../ui/button';
+import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
-import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
-import { Icon } from '../ui/icon';
 import { spot } from '../ui/spot';
-import { Button as Press, RichEditor } from 'nsh/base';
-import { composition, launching, selection } from '../store';
+import { RichEditor } from 'nsh/base';
+import { launching, selection, timeline } from '../store';
 import {
   canSubmit,
   draft,
@@ -27,8 +25,6 @@ import {
   levels,
   pickedHidden,
   pickedTracks,
-  quoteSelection,
-  quotePreviewed,
   subject,
   setSayInput,
   submit,
@@ -38,17 +34,17 @@ import {
   toggleHide,
   writing,
 } from './feedback';
-import { RangeBar } from './preview-feedback';
+import { TimeChips } from './time-chips';
 import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing } from './toolbar-size';
 import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
-import { colorsOf } from './preview-stage';
-import { ColorDots } from '../ui/color-dots';
 import { CropToggle } from './crop-trim';
-import { keyLabel } from '../shortcuts';
-import { elementIcon, elementLabel } from './labels';
-import { LOOK } from '../ui/labels';
+import { compositionIcon, compositionLabel, elementLook } from './labels';
+import { DEFAULT_LABEL, LOOK, type Label } from '../ui/labels';
+import type { IconName } from '../ui/icons';
+import { Chip } from '../ui/chip';
+import { KIND_ICON } from './assets-library';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
 import { t as tr } from 'nsh/i18n';
@@ -64,29 +60,30 @@ const SIZE = TOUCH ? 'lg' : 'sm';
 /** Send and the thumbs, beside the words: as tall as the words' one line (44), so the row lines up. */
 const WORDS_H = 'lg';
 
-/** What the toolbar's send does with the words: 'note' (the default) only saves the note, for an agent to read through
- * MCP (inbox, list_notes: the composition, the elements, the moment or stretch, what was said and what it @-mentions);
- * 'quote' also quotes it in the chat's composer; 'send' also sends the chat's message at once, with every quote gathered
- * there. The default is the button's own half and the send key (the chat's: Enter, or Ctrl/⌘+Enter, Enter then starting
- * a line); the menu half makes another the default, marked 默认 there. The others have no key. Kept on this device. */
-type SendMode = SayMode;
-const MODES: SendMode[] = ['note', 'quote', 'send'];
-const SEND_KEY = 'moga.toolbar-say';
-const sendMode = signal<SendMode>('note');
-void Storage.getItem(SEND_KEY).then((v) => MODES.includes(v as SendMode) && sendMode.set(v as SendMode));
-const setSendMode = (v: SendMode) => {
-  sendMode.set(v);
-  void Storage.setItem(SEND_KEY, v);
-};
-type Key = Parameters<typeof tr>[0];
-const MODE_LOOK: Record<SendMode, { title: Key; button: Key; icon: 'message-square-plus' | 'quote' | 'send' }> = {
-  note: { title: 'toolbar.send_note', button: 'toolbar.send_note_button', icon: 'message-square-plus' },
-  quote: { title: 'toolbar.send_quote', button: 'toolbar.send_quote_button', icon: 'quote' },
-  send: { title: 'toolbar.send_send', button: 'toolbar.send_send_button', icon: 'send' },
-};
-/** note keeps it; quote keeps it and quotes it in the composer; send also sends it into the open conversation. What
- * the words @-mention goes with it. */
-const say = (m: SendMode, mentions: string[]) => submit(m, mentions);
+/** What the toolbar's send does with the words: it keeps the note in the batch the person hands an agent at once, by
+ * 交给 Agent under the play bar (hand-feedback.tsx), the built-in one or one of their own over MCP. */
+const say = (m: SayMode, mentions: string[]) => submit(m, mentions);
+
+/** The levels that are only time: the range bar shows them. */
+const TIME_LEVELS = new Set(['frame', 'pick-moment', 'range', 'pick-range']);
+
+/** A level in the icon and colour the Studio draws what it is with everywhere: an element or a nested composition in its kind's (elementLook), an asset, a reference video or
+ * a composition as the library draws it. */
+function levelLook(l: { key: string; label: string; element?: string }): { icon: IconName; look?: Label } {
+  if (l.key === 'layers') return { icon: 'layers' };
+  if (l.key === 'layer' || l.key === 'scene') {
+    const e = elementLook(l.element ?? l.label);
+    return { icon: e.icon, look: e.label };
+  }
+  if (l.key === 'track') {
+    const e = elementLook(timeline()?.tracks.find((t) => t.track === l.label)?.parts[0]?.layer ?? l.label);
+    return { icon: e.icon, look: e.label };
+  }
+  const tl = timeline();
+  if (tl?.asset) return { icon: KIND_ICON.asset };
+  if (tl?.reference) return { icon: KIND_ICON.reference, look: 'clay' };
+  return { icon: compositionIcon(l.label), look: compositionLabel(l.label) };
+}
 
 export function SelectionToolbar() {
   const size = signal({ w: 0, h: 0 });
@@ -118,15 +115,14 @@ export function SelectionToolbar() {
   const textW = signal(0); // the words on one line
   const wantWide = computed(() => draft().includes('\n') || (oneLine() > 0 && textW() > oneLine() - FIELD_PAD));
   const wide = signal(false);
-  // the elements themselves are the 已选 row's chips: the path keeps where they are (the group, the composition, a frame
-  // or a stretch), never a second list of them
-  const shownLevels = computed(() =>
-    !subject() && elementsOf(selection()).length ? levels().filter((l) => l.key !== 'layer' && l.key !== 'layers') : levels(),
-  );
+  // no path of levels: what is picked is its cards, and its time the range bar. Only when no element is picked (批注's
+  // subject, a frame, a nested composition, a track, the whole film) does one chip say what it is about
+  const picksNone = computed(() => !!subject() || !elementsOf(selection()).length);
+  const about = computed(() => (picksNone() ? levels().find((l) => !TIME_LEVELS.has(l.key)) : undefined));
   let words: ViewRef | undefined;
   // @ in the words opens the palette to pick what it names, which goes in as chips (say-mentions.tsx); the send key says
   // it in the default mode
-  const m = mentionEditor(draft, () => void say(sendMode(), m.mentions()));
+  const m = mentionEditor(draft, () => void say('note', m.mentions()));
   setSayInput({ focus: () => m.ed.focus(), clear: m.clear });
   // the guide types into the words the way a person does, a letter more each time
   const draftSpot = spot('toolbar-draft', undefined, { value: () => draft(), type: m.type });
@@ -160,50 +156,37 @@ export function SelectionToolbar() {
           >
             {/* the empty surface: pressed and dragged, the toolbar follows, inside the window */}
             <Ground lift={lift} round="rounded-(--radius-xl)" testID="toolbar-ground" />
+            {/* the band above the cards: nothing but the surface, the place to take the toolbar by (what tests drag) */}
+            <View class="absolute inset-x-0 top-0 h-(--space-6)" style={LABEL} testID="toolbar-top" />
             <View class="flex-1 gap-(--space-3) px-(--space-2) pt-(--space-2)" style={PASS} testID="toolbar-picked">
-              {/* what is picked: its path, and every element in it, on one line (each level cut short with …), so a pick
-              that grows never changes the toolbar's size or moves the chips under it */}
-              <View class="min-w-0 flex-row items-center gap-(--space-2) overflow-hidden" style={PASS} testID="toolbar-path">
-                {shownLevels().map((l, i) => {
-                  // the picked element, or the nested composition it is in, outlined on the preview while hovered or held
-                  const shown = l.element ?? (l.key === 'scene' ? l.label : undefined);
-                  const p = shown ? peek(() => drawnOf([shown])) : undefined;
+              {/* what it is about when no element is picked: one chip in the icon the Studio draws it with everywhere,
+              its kind (画面, 素材, 合成…) in its hint; held or hovered, a nested composition is outlined on the preview */}
+              <If when={about()}>
+                {(level) => {
+                  const shown = () => level().element ?? (level().key === 'scene' ? level().label : undefined);
+                  const p = peek(() => (shown() ? drawnOf([shown()!]) : null));
                   return (
-                    <>
-                      {i ? (
-                        <Text
-                          class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
-                          style={LABEL}
-                          testID={`toolbar-path-gap-${i}`}
-                        >
-                          ›
-                        </Text>
-                      ) : null}
-                      <Press
-                        {...p?.hover}
-                        {...p?.press}
-                        onPress={l.go}
-                        selected={l.active}
-                        class={`${TOUCH ? 'h-11' : 'h-8'} min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
-                        accessibilityLabel={`${l.detail} ${l.label}`}
-                        testID={`level-${l.key}`}
-                      >
-                        <Text class="shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
-                        {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
-                        {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
-                        <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                          {l.label}
-                        </Text>
-                        {l.element ? <ColorDots colors={colorsOf()[l.element]} testID={`level-${l.key}-colors`} /> : null}
-                      </Press>
-                    </>
+                    <View class="flex-row" style={PASS}>
+                      <View class="shrink" {...p.hover}>
+                        <Chip
+                          label={level().label}
+                          icon={levelLook(level()).icon}
+                          ink={LOOK[levelLook(level()).look ?? DEFAULT_LABEL].ink}
+                          size={TOUCH ? 'lg' : 'sm'}
+                          hint={`${level().detail} ${level().label}`}
+                          onPressDown={p.press.onPressDown}
+                          onPressUp={p.press.onPressUp}
+                          testID={`level-${level().key}`}
+                        />
+                      </View>
+                    </View>
                   );
-                })}
-              </View>
+                }}
+              </If>
               {/* what is picked, and what sits next to it on the frame: one row of cards (批注's subject is one whole:
-              none) */}
-              <If when={!subject()}>
-                <View class="flex-1" style={PASS} onLayout={(e) => wrapH.set(e.bounds.size.height)} testID="toolbar-cards-area">
+              none), running out to the toolbar's sides so the cards past its edge show there is more to swipe to */}
+              <If when={!picksNone()}>
+                <View class="-mx-(--space-6) flex-1" style={PASS} onLayout={(e) => wrapH.set(e.bounds.size.height)} testID="toolbar-cards-area">
                   <PickRows rows={rows()} onRowH={rowH.set} />
                 </View>
               </If>
@@ -211,13 +194,14 @@ export function SelectionToolbar() {
             {/* where it is and how to look at it (stretch, hide, focus, quote, close); the words, send and the thumbs */}
             <View class="gap-(--space-2)" style={PASS}>
               <View class="flex-row items-center gap-(--space-2)" style={PASS}>
-                {/* the stretch's ends, as wide as the row leaves it */}
-                <View class="min-w-0 flex-1">
-                  <RangeBar compact fill id="toolbar-range" />
+                {/* when it is about: its start, and an end once one is added (time-chips.tsx) */}
+                <View class="min-w-0 flex-1 flex-row">
+                  <TimeChips id="toolbar-range" />
                 </View>
                 <If when={!subject() && pickedTracks().length}>
                   <IconButton
-                    icon={pickedHidden() ? 'eye-off' : 'eye'}
+                    // what a press does, as play shows pause while it plays: hide (eye crossed out), or show again
+                    icon={pickedHidden() ? 'eye' : 'eye-off'}
                     label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
                     size={SIZE}
                     selected={pickedHidden()}
@@ -227,7 +211,7 @@ export function SelectionToolbar() {
                 </If>
                 <If when={!subject() && (selection()?.layer || pickedTracks().length)}>
                   <IconButton
-                    icon="scan"
+                    icon="scan-eye"
                     label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
                     size={SIZE}
                     selected={isFocused()}
@@ -237,15 +221,6 @@ export function SelectionToolbar() {
                 </If>
                 <If when={!subject()}>
                   <CropToggle />
-                </If>
-                <If when={composition()}>
-                  <IconButton
-                    icon="quote"
-                    label={`${tr('preview.quote_to_chat')} (${keyLabel('cite')})`}
-                    size={SIZE}
-                    onPress={() => (subject() ? quotePreviewed() : quoteSelection(selection()))}
-                    testID="toolbar-quote"
-                  />
                 </If>
                 <IconButton
                   icon="x"
@@ -303,25 +278,14 @@ export function SelectionToolbar() {
                   style={PASS}
                   testID="toolbar-actions"
                 >
-                  {/* send: what it does is chosen on its menu half, the keys named there */}
-                  <SplitButton
-                    label={tr(MODE_LOOK[sendMode()].button)}
-                    icon={MODE_LOOK[sendMode()].icon}
-                    disabled={!canSubmit()}
-                    onPress={() => void say(sendMode(), m.mentions())}
-                    items={MODES.map((m) => ({
-                      value: m,
-                      title: tr(MODE_LOOK[m].title),
-                      icon: MODE_LOOK[m].icon,
-                      ...(m === sendMode() ? { badge: tr('toolbar.send_default') } : {}),
-                    }))}
-                    value={sendMode()}
-                    onChange={(v) => setSendMode(v as SendMode)}
+                  {/* send: keeps the note for the batch */}
+                  <Button
+                    label={tr('toolbar.send_note_button')}
+                    icon="message-square-plus"
                     size={WORDS_H}
-                    menuLabel={tr('toolbar.send_mode')}
-                    align="end"
+                    disabled={!canSubmit()}
+                    onPress={() => void say('note', m.mentions())}
                     testID="toolbar-send"
-                    menuTestID="toolbar-send-mode"
                   />
                   <VerdictSplit
                     value={verdict()}

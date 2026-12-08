@@ -96,7 +96,7 @@ export const TRANSITIONS: Record<TransitionType, string> = {
   'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
 };
 /** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
+/** shape: a box (fill, radius, stroke) with no path; or an SVG path (props d, in a w × h box), or the path of a kind (ellipse, polygon with sides, star with sides points and inner radius 0–1, corners rounded by radius px; core/shapes.ts), stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
@@ -270,6 +270,8 @@ export type Note = {
   layers?: string[];
   /** A track: every element showing the same asset (or the same inline element id). */
   track?: string;
+  /** A region drawn on the frame, in composition pixels. */
+  region?: { x: number; y: number; w: number; h: number };
   verdict?: 'good' | 'bad';
   tags?: string[];
   /** What else it points at (@ in the Studio), each kind:id: element:<composition>/<id>, note:<id>, … */
@@ -289,6 +291,10 @@ export type Note = {
   anchor?: { offset: number; version: string; in?: string };
   /** Every change an agent made for it, and what the person made of each: the one kept is what fixed it. */
   attempts?: Attempt[];
+  /** Kept for the batch a person hands an agent at once (hand_feedback): no agent sees it until then. */
+  held?: boolean;
+  /** Handed to the built-in agent (into its chat): no agent outside MOGA sees it. */
+  toChat?: boolean;
   mark?: boolean;
 };
 /**

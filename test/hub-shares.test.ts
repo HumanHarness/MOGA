@@ -3,6 +3,7 @@
 // a lapsed plan or an organization's policy pauses it on the next open; reset and stop end it; a signed-in visitor copies
 // it; MOGA takes one down; a live-synced room is shown when it is newer than the newest save. Against the Worker in this
 // process, with a stand-in for the rooms.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -22,9 +23,10 @@ const env: Env = {
   DB: d1(),
   BLOBS: r2(),
   HUB_ADMIN_TOKEN: 'secret',
-  // each project's room keeps its link and counts (room-share.ts); what it holds of a live-synced project is the test's
-  ROOMS: localRooms((name) => rooms.get(name) ?? { rev: 0, at: null, files: {} }),
 };
+// each project's room keeps its record and saves (room-meta.ts), its link and counts (room-share.ts); what it holds of a
+// live-synced project is the test's
+env.ROOMS = localRooms((name) => rooms.get(name) ?? { rev: 0, at: null, files: {} }, env);
 const { server, url } = await serve(env);
 after(() => server.close());
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -50,7 +52,7 @@ const caller =
 
 /** Signs a person in: their user row, and a session in their own space (which starts their Plus trial). */
 async function person(id: string, name: string) {
-  await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, '', '')`).bind(id, name).run();
+  await seedPerson(env, id, name, null);
   const token = tokenOf(id);
   await session(env, id, 'login', createHash('sha256').update(token).digest('hex'));
   return caller(token);

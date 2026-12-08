@@ -30,9 +30,10 @@
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
+import { profileOf } from './people.ts';
 import { fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
 import { billingRoute, cancelOrder, openOrgCheckout, type OrgBuy } from './billing-pay.ts';
-import { orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
+import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
@@ -56,15 +57,15 @@ async function view(env: Env, id: string, u: URL) {
   const members = v.members ?? [];
   const people = new Map<string, { name: string; email: string | null; avatar: string | null }>();
   if (members.length) {
-    const { results } = await env.DB.prepare(`SELECT id, name, email, avatar FROM users WHERE id IN (${members.map(() => '?').join(',')})`)
-      .bind(...members.map((m) => m.user))
-      .all<{ id: string; name: string; email: string | null; avatar: string | null }>();
-    for (const r of results)
-      people.set(r.id, {
-        name: r.name,
-        email: r.email,
-        avatar: r.avatar && /^https?:/.test(r.avatar) ? r.avatar : r.avatar ? `${u.origin}/v1/avatars/${r.id}` : null,
-      });
+    // each member's profile, from their own space (people.ts)
+    const got = await Promise.all(members.map(async (m) => [m.user, await profileOf(env, m.user)] as const));
+    for (const [id, r] of got)
+      if (r)
+        people.set(id, {
+          name: r.name,
+          email: r.email,
+          avatar: r.avatar && /^https?:/.test(r.avatar) ? r.avatar : r.avatar ? `${u.origin}/v1/avatars/${id}` : null,
+        });
   }
   const invitations = await pendingInvitations(env, id);
   const state = orgStateOf(o);
@@ -219,10 +220,11 @@ async function removeMember(env: Env, who: Who, id: string, user: string, u: URL
  * member's WorkOS membership and the organization at WorkOS go (a 404 is gone already), its people let go of it, and
  * an empty owner marks it deleted, so a WorkOS membership left behind does not bring it back. */
 async function remove(env: Env, who: Who, id: string): Promise<Response> {
-  const owns = await env.DB.prepare(`SELECT (SELECT count(*) FROM projects WHERE owner = ?) + (SELECT count(*) FROM packages WHERE owner = ?) AS n`)
-    .bind(id, id)
-    .first<{ n: number }>();
-  if (owns?.n) return fail(409, `it still owns ${owns.n} projects and packages; delete or move them first`);
+  // its cloud projects are in its space's list (space-projects.ts), its packages in D1
+  const listed = (await listAsk(env, id, { op: 'projects' })).count;
+  const pkgs = await env.DB.prepare(`SELECT count(*) AS n FROM packages WHERE owner = ?`).bind(id).first<{ n: number }>();
+  const owns = { n: listed + Number(pkgs?.n ?? 0) };
+  if (owns.n) return fail(409, `it still owns ${owns.n} projects and packages; delete or move them first`);
   const gone = await teardown(env, who, id, 'deleted');
   return gone instanceof Response ? gone : json({ id, deleted: true }, 200, 'no-store');
 }

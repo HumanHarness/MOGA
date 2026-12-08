@@ -5,9 +5,9 @@
 import crypto from 'node:crypto';
 import type { Note } from '../../core/types.ts';
 import type { Context } from '../context.ts';
-import { asNote, fixOf, onFeedback, statusOf, trackElements } from '../feedback.ts';
+import { asNote, fixOf, onFeedback, readerKind, statusOf, trackElements } from '../feedback.ts';
 import * as history from '../history.ts';
-import { inbox, listNotes, markRead, reply, whoOf, withIds } from '../inbox.ts';
+import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
 import { type Operation } from '../operation.ts';
 import { MG } from '../project.ts';
@@ -30,7 +30,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     name: 'list_notes',
     fr: 'FR7',
     description:
-      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
+      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread), and where it points (where: the moment and frame, the nested composition on screen and the time in it, what it is about and each element's type, name, JSON Pointer, nesting and time; the same the Studio's agent is given). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
     input: {
       type: 'object',
       properties: {
@@ -52,7 +52,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     fr: 'FR7',
     writes: true,
     description:
-      "What is new for you in the review notes since you last looked: notes a person (or another agent) opened, replied to, reopened or accepted while you worked, each with only the new messages (new; fresh: the note itself is new), who wrote each (from: person or agent; who: their name or program and device), where it is (composition, t, element) and whose move it is (awaiting). Newest first; reading marks them read (peek: leave them unread). Call it after a batch of edits, and whenever an edit's answer says inbox: n. Answer a note with note { id, text } (or resolve: true once fixed), then go on. all: the past inbox, every note with its whole thread, read or not; q finds notes by their words.",
+      "What is new for you in the review notes since you last looked: notes a person (or another agent) opened, replied to, reopened or accepted while you worked, each with only the new messages (new; fresh: the note itself is new), who wrote each (from: person or agent; who: their name or program and device), where it is (composition, t, element; where: the same full location list_notes gives) and whose move it is (awaiting). Newest first; reading marks them read (peek: leave them unread). Call it after a batch of edits, and whenever an edit's answer says inbox: n; wait_feedback waits for the next. Answer a note with note { id, text } (or resolve: true once fixed), then go on. all: the past inbox, every note with its whole thread, read or not; q finds notes by their words.",
     input: {
       type: 'object',
       properties: {
@@ -66,6 +66,69 @@ export const NOTE_OPERATIONS: Operation[] = [
     run: (ctx, i) => {
       if (i.composition) ctx.project.get('compositions', i.composition);
       return history.exclusive(ctx.project, () => inbox(ctx, i));
+    },
+  },
+  {
+    name: 'wait_feedback',
+    fr: 'FR7',
+    writes: true,
+    description:
+      "Wait for a person's feedback: returns as soon as a note has something new for you (a new note, a reply, a fix reopened or accepted), with what inbox gives (and marks it read), or after seconds with timeout: true and no notes. Call it when your work is done and you are waiting on the person, then answer what came and wait again. seconds: default 50 (under most clients' 60 s limit on a call), at most 600.",
+    input: {
+      type: 'object',
+      properties: {
+        composition: { ...S.composition, description: 'Only feedback on this composition' },
+        seconds: { type: 'integer', minimum: 1, maximum: 600, description: 'Most seconds to wait (default 50)' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Most notes (default 20)' },
+      },
+    },
+    run: (ctx, i) => {
+      if (i.composition) ctx.project.get('compositions', i.composition);
+      const scope = { ...(i.composition ? { composition: i.composition } : {}), ...(i.limit ? { limit: i.limit } : {}) };
+      return waitFeedback(ctx, i, () => history.exclusive(ctx.project, () => inbox(ctx, scope)));
+    },
+  },
+  {
+    name: 'hand_feedback',
+    fr: 'FR7',
+    writes: true,
+    description:
+      'A person hands the notes they kept for a batch (add_note held) over: every held note (on one composition, or ids) shows at once, as new, so wait_feedback returns the whole batch. to chat hands them to the built-in agent alone, into its chat; no agent outside MOGA sees those.',
+    input: {
+      type: 'object',
+      properties: {
+        composition: { ...S.composition, description: 'Only the notes on this composition' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Only these notes (one sent on its own)' },
+        to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
+      },
+    },
+    run: (ctx, i) => {
+      if (i.composition) ctx.project.get('compositions', i.composition);
+      return history.exclusive(ctx.project, async () => {
+        const lib = new Library(ctx.project);
+        const held = lib
+          .examples({ ...(i.composition ? { composition: i.composition } : {}), all: true })
+          .filter((e) => e.held && (!i.ids?.length || i.ids.includes(e.id)));
+        // no agent could see it, so none has read it: it comes to each as new
+        for (const e of held) {
+          delete e.held;
+          if (i.to === 'chat') e.toChat = true;
+          lib.save(e);
+        }
+        return { handed: held.length, ids: held.map((e) => e.id) };
+      });
+    },
+  },
+  {
+    name: 'feedback_state',
+    fr: 'FR7',
+    idempotent: true,
+    description:
+      "What the Studio's 交给 Agent shows: the agents waiting in wait_feedback now (their program), and which of the person's handed notes on a composition an agent has read.",
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
+    run: (ctx, i) => {
+      ctx.project.get('compositions', i.composition);
+      return feedbackState(ctx.project, i.composition);
     },
   },
   {
@@ -112,7 +175,14 @@ export const NOTE_OPERATIONS: Operation[] = [
         element: { type: 'string', description: 'The element (or nested composition) the note is about' },
         elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
         track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
+          description: 'A region drawn on the frame it is about (composition pixels)',
+        },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
+        held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
@@ -144,12 +214,14 @@ export const NOTE_OPERATIONS: Operation[] = [
         ...(i.element ? { layer: i.element } : {}),
         ...(elements.length ? { layers: elements } : {}),
         ...(i.track ? { track: i.track } : {}),
+        ...(i.region ? { region: i.region } : {}),
         t,
         ...(to !== undefined ? { from: t, to } : {}),
         note: i.text,
         author: i.author || (me.kind === 'agent' ? 'agent' : 'human'),
         by: me,
         status: 'open',
+        ...(i.held && me.kind === 'person' ? { held: true } : {}),
         ...(i.verdict ? { verdict: i.verdict } : {}),
         ...(i.mentions?.length ? { mentions: [...new Set(i.mentions as string[])] } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
@@ -294,6 +366,6 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       'Read this before changing a composition: every note as a thread (what the person said, what each fix changed field by field, their verdict, follow-ups) and the values accepted fixes set. Move forward from it: do not undo an earlier fix on your own; when the person asks for an older value, do it.',
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
     positional: ['composition'],
-    run: (ctx, i) => trail(ctx.project, i.composition),
+    run: (ctx, i) => trail(ctx.project, i.composition, readerKind(whoOf(ctx))),
   },
 ];

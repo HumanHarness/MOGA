@@ -3,17 +3,31 @@
 // lists these right after the package and Hub operations, so they sit together on every surface.
 import type { Operation } from '../operation.ts';
 import * as cloud from '../cloud.ts';
+import { RENDER_ANYWHERE, RENDER_OPERATIONS } from './cloud-renders.ts';
 import * as sync from '../cloud-sync.ts';
 import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
 import { ORG_OPERATIONS } from './orgs.ts';
 import { SHARE_OPERATIONS } from './shares.ts';
+import { E2EE_OPERATIONS } from './e2ee.ts';
 import { listProjects, openProject } from '../projects.ts';
 import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
 
 /** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one.
  * So does setting a person's plan (staff), which has nothing to do with a project. */
-export const ACCOUNT_ANYWHERE = ['hub_sign_in', 'hub_sign_in_check', 'hub_sign_out', 'hub_me', 'cloud_projects', 'cloud_open', 'hub_plan'];
+export const ACCOUNT_ANYWHERE = [
+  'hub_sign_in',
+  'hub_sign_in_check',
+  'hub_sign_out',
+  'hub_me',
+  'cloud_projects',
+  'cloud_open',
+  'e2ee_status',
+  'e2ee_setup',
+  'e2ee_unlock',
+  'hub_plan',
+  ...RENDER_ANYWHERE,
+];
 
 export const CLOUD_OPERATIONS: Operation[] = [
   {
@@ -199,6 +213,8 @@ export const CLOUD_OPERATIONS: Operation[] = [
     run: (ctx, i) =>
       live.leaveCloud(i.id, [ctx.project.dir, ...listProjects().flatMap((e) => (e.missing ? [] : [e.dir]))], () => cloud.deleteCloudProject(i.id)),
   },
+  ...RENDER_OPERATIONS,
   ...ORG_OPERATIONS,
   ...SHARE_OPERATIONS,
+  ...E2EE_OPERATIONS,
 ];

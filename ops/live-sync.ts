@@ -12,6 +12,7 @@ import { liveMediaFrom } from './media-away.ts';
 import { hubUrl, token } from './hub.ts';
 import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
+import { sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
@@ -141,24 +142,37 @@ export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
  * fetches another device's when it plays or exports it, liveBring). */
 /** How a live-synced copy moves media through the Hub (sync.md#media): room in the space first, then the chunks; a
  * file that does not fit says so on its entry through `say` (sync.md#media-quota), cleared once it fits. */
-export function hubMedia(room: string, say: (rel: string, upload: MediaUpload | null) => Promise<void>, lazy = false, share?: string): MediaMover {
+export function hubMedia(
+  room: string,
+  say: (rel: string, upload: MediaUpload | null) => Promise<void>,
+  lazy = false,
+  share?: string,
+  dir?: string,
+): MediaMover {
   return {
+    // an end-to-end encrypted project's bytes go sealed (seal.ts); sealOf refuses before anything is sent when this
+    // device cannot seal them, so they never go plain
     upload: (abs, rel, f, progress) =>
-      reserveFile(room, f)
-        .then(
-          () => say(rel, null),
-          (e: Error & { full?: { need?: number } }) => {
-            if (e.full) void say(rel, { device: thisDevice().name, state: 'over-quota', ...(e.full.need ? { need: e.full.need } : {}) });
-            throw e;
-          },
+      Promise.resolve()
+        .then(() => (dir ? sealOf(dir) : null))
+        .then((seal) =>
+          reserveFile(room, f)
+            .then(
+              () => say(rel, null),
+              (e: Error & { full?: { need?: number } }) => {
+                if (e.full) void say(rel, { device: thisDevice().name, state: 'over-quota', ...(e.full.need ? { need: e.full.need } : {}) });
+                throw e;
+              },
+            )
+            .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size), seal })),
         )
-        .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size) }))
         .then(() => {}),
     fetch: (rel, f, progress) => {
       let done = 0;
       const onBytes = (n: number) => progress?.((done += n));
+      const seal = dir ? trySealOf(dir) : null;
       // a shared view reads by its link's token, not the person's own access to the room
-      return share ? fetchFile(`share=${share}`, rel, f, { onBytes }) : fetchBytes(room, rel, f, { onBytes });
+      return share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal });
     },
     lazy,
   };
@@ -243,7 +257,7 @@ function begin(dir: string, room: string): LiveSync {
     token,
     ...(view ? { share: view.token } : {}),
     connect: () => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room))),
-    media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token) : undefined,
+    media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token, dir) : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
     holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
     device: thisDevice(),

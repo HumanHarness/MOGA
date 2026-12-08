@@ -2,7 +2,8 @@
 // refuses in the same step that takes room. Against SpaceCore over node:sqlite, as hub/local.ts runs it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { d1, spaces } from '../hub/local.ts';
+import { d1, ledgers, spaces } from '../hub/local.ts';
+import { chunkRow } from '../hub/ledger.ts';
 import type { Env } from '../hub/worker.ts';
 import type { Answer, Ask } from '../hub/space.ts';
 
@@ -68,21 +69,23 @@ test("a person's sessions are kept in their own space: kept, checked, ended", as
   assert.equal((await ask({ op: 'session', hash: 'h' })).ok, false);
 });
 
-// D1's count of the spaces holding each chunk, which the sweep reads instead of a row per chunk a save or a room uses
+// The chunk ledger's count of the spaces holding each chunk (hub/ledger.ts), which the sweep reads instead of a row per
+// chunk a save or a room uses; the chunks were on the Hub before the ledger (D1's legacy_chunks, taken by each shard)
 const H = (n: number) => `sha256-${String(n).repeat(64).slice(0, 64)}`;
 async function counted() {
   const DB = d1();
   const t = new Date(0).toISOString();
-  for (const n of [1, 2, 3]) await DB.prepare(`INSERT INTO chunks (hash, size, created_at) VALUES (?, 10, ?)`).bind(H(n), t).run();
-  const spaces = async (n: number) =>
-    (await DB.prepare(`SELECT spaces, released_at FROM chunks WHERE hash = ?`).bind(H(n)).first<{ spaces: number; released_at: string | null }>())!;
-  return { DB, spaces };
+  for (const n of [1, 2, 3]) await DB.prepare(`INSERT INTO legacy_chunks (hash, size, created_at) VALUES (?, 10, ?)`).bind(H(n), t).run();
+  const env = { DB } as Env;
+  env.LEDGERS = ledgers(env);
+  const spaces = async (n: number) => (await chunkRow(env, H(n)))!;
+  return { env, spaces };
 }
 
 test('D1 counts each space holding a chunk once, however many of its scopes use it, and marks when none does', async () => {
-  const { DB, spaces } = await counted();
-  const ana = space('user_ana', { DB });
-  const bo = space('user_bo', { DB });
+  const { env, spaces } = await counted();
+  const ana = space('user_ana', env);
+  const bo = space('user_bo', env);
   await ana({ op: 'reset', scopes: {} });
   await bo({ op: 'reset', scopes: {} });
   await ana({ op: 'link', scope: 's:a', items: [item(H(1), 10), item('pkg:x', 3)] });
@@ -93,20 +96,20 @@ test('D1 counts each space holding a chunk once, however many of its scopes use 
   assert.equal((await spaces(1)).spaces, 2, 'still used by s:b');
   await ana({ op: 'unlink', scope: 's:b' });
   await bo({ op: 'unlink', scope: 's:c' });
-  assert.deepEqual([(await spaces(1)).spaces, !!(await spaces(1)).released_at], [0, true]);
+  assert.deepEqual([(await spaces(1)).spaces, !!(await spaces(1)).released], [0, true]);
 });
 
 test('a link refused over the quota leaves the count where it was', async () => {
-  const { DB, spaces } = await counted();
-  const ana = space('user_ana', { DB });
+  const { env, spaces } = await counted();
+  const ana = space('user_ana', env);
   await ana({ op: 'reset', scopes: {} });
   assert.equal((await ana({ op: 'link', scope: 's:a', items: [item(H(2), 10)], limit: 5 })).ok, false);
   assert.equal((await spaces(2)).spaces, 0);
 });
 
 test("a room's file let go is kept, readable, until it expires; one that comes back is in use again", async () => {
-  const { DB, spaces } = await counted();
-  const ana = space('user_ana', { DB });
+  const { env, spaces } = await counted();
+  const ana = space('user_ana', env);
   await ana({ op: 'reset', scopes: {} });
   await ana({ op: 'link', scope: 'r:p', items: [item(H(3), 10)] });
   assert.equal((await ana({ op: 'unlink', scope: 'r:p', hashes: [H(3)], keep: true })).used, 0, 'outside the quota');
@@ -120,8 +123,8 @@ test("a room's file let go is kept, readable, until it expires; one that comes b
 });
 
 test('a space built from what D1 kept before counts what it holds, once', async () => {
-  const { DB, spaces } = await counted();
-  const ana = space('user_ana', { DB });
+  const { env, spaces } = await counted();
+  const ana = space('user_ana', env);
   const gone = [{ project: 'p', hash: H(2), at: new Date().toISOString() }];
   await ana({ op: 'reset', scopes: { 's:a': [item(H(1), 10)] }, gone });
   await ana({ op: 'reset', scopes: { 's:a': [item(H(1), 10)] }, gone });
@@ -131,8 +134,8 @@ test('a space built from what D1 kept before counts what it holds, once', async 
 });
 
 test('a reservation counts in the quota, is refused when it does not fit, and lapses a day after its last chunk', async () => {
-  const { DB, spaces } = await counted();
-  const ana = space('user_ana', { DB });
+  const { env, spaces } = await counted();
+  const ana = space('user_ana', env);
   await ana({ op: 'reset', scopes: { 's:a': [item(H(1), 10)] } });
   assert.equal((await ana({ op: 'reserve', scope: 'u:p:x', items: [item(H(2), 10)], limit: 15 })).ok, false, '10 + 10 > 15');
   assert.equal((await ana({ op: 'used' })).used, 10);
@@ -160,8 +163,8 @@ test('the room linking a reserved file lets the reservation go, and counts its b
 });
 
 test("a deleted project's reservations go at once, linked or not, and give their quota back", async () => {
-  const { DB, spaces } = await counted();
-  const ana = space('user_ana', { DB });
+  const { env, spaces } = await counted();
+  const ana = space('user_ana', env);
   await ana({ op: 'reset', scopes: {} });
   await ana({ op: 'reserve', scope: 'u:p:x', items: [item(H(4), 10)], limit: null });
   await ana({ op: 'reserve', scope: 'u:p:y', items: [item(H(5), 5)], limit: null });

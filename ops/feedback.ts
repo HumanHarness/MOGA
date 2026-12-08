@@ -4,7 +4,7 @@
 import { isMark, Library, trackOf, type Example } from './library.ts';
 import { docLayers, groupOf, layerLive, layersOf, migrate } from '../core/core.ts';
 import type { Project } from './project.ts';
-import type { Note } from '../core/types.ts';
+import type { Note, Who } from '../core/types.ts';
 
 /** Open: something to do about it. A mark said nothing of it: a bad one is open until a rule guards it. */
 export const statusOf = (e: Example): 'open' | 'resolved' => e.status ?? (e.verdict === 'bad' && !e.guard ? 'open' : 'resolved');
@@ -24,6 +24,7 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.layer ? { layer: e.layer } : {}),
     ...(e.layers?.length ? { layers: e.layers } : {}),
     ...(e.track ? { track: e.track } : {}),
+    ...(e.region ? { region: e.region } : {}),
     ...(e.verdict ? { verdict: e.verdict } : {}),
     ...(e.mentions?.length ? { mentions: e.mentions } : {}),
     ...(e.refines ? { refines: e.refines } : {}),
@@ -33,15 +34,23 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.keep ? { keep: e.keep } : {}),
     ...(e.anchor ? { anchor: e.anchor } : {}),
     ...(e.attempts?.length ? { attempts: e.attempts } : {}),
+    ...(e.held ? { held: true } : {}),
+    ...(e.toChat ? { toChat: true } : {}),
     ...(isMark(e) ? { mark: true } : {}),
   };
 }
 
-/** Every piece of feedback on a composition, as notes, oldest first. */
-export function notesOf(p: Project, composition: string): (Note & { mark?: boolean })[] {
+/** Who reads feedback: the person (all of it), the built-in agent (none the person still holds), or an agent outside
+ * MOGA over MCP or the CLI (nor what the person handed the built-in one). */
+export type NoteReader = 'person' | 'chat' | 'outside';
+export const readerKind = (w: Who): NoteReader => (w.kind !== 'agent' ? 'person' : w.chat ? 'chat' : 'outside');
+export const hiddenFrom = (e: Example, r: NoteReader) => r !== 'person' && (!!e.held || (r === 'outside' && !!e.toChat));
+
+/** Every piece of feedback on a composition, as notes, oldest first, as `reader` may see them (hiddenFrom). */
+export function notesOf(p: Project, composition: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
   return new Library(p)
     .examples({ composition, all: true })
-    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference')
+    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !hiddenFrom(e, reader))
     .map(asNote);
 }
 
@@ -90,19 +99,6 @@ export function elementsAbout(
     })
     .map((l) => l.id);
   return { ids, picked: false };
-}
-
-/**
- * Where a moment falls on one element's own clock (or a nested composition's), as an attribute of what points at it: a
- * note about that one alone (`element`), as 批注 in its tab makes (docs/decisions/studio.md#comment-previewed). '' when
- * it is about several, none, or one the composition does not have.
- */
-export function ownClock(p: Project, composition: string, at: { t: number; layer?: string; layers?: string[] }): string {
-  const one = at.layer && !at.layers?.length ? at.layer : undefined;
-  if (!one) return '';
-  const c = p.compiled({ composition });
-  const own = layersOf(c).find((l) => l.id === one) ?? c.groups.find((g) => g.id === one);
-  return own ? ` time-in-element="${Math.max(0, at.t - own.start).toFixed(3)}"` : '';
 }
 
 /**

@@ -134,6 +134,12 @@
       "url": "https://github.com/modelcontextprotocol/typescript-sdk"
     },
     {
+      "name": "@noble/ciphers",
+      "version": "2.4.0",
+      "license": "MIT",
+      "url": "https://github.com/paulmillr/noble-ciphers"
+    },
+    {
       "name": "@noble/hashes",
       "version": "2.4.0",
       "license": "MIT",
