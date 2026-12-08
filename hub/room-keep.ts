@@ -5,7 +5,7 @@
 // out.
 import type { Env } from './base.ts';
 import type { Kept, ProjectMeta } from './room-meta.ts';
-import { chunkSizes } from './space.ts';
+import { chunkSizes, claimChunk, landChunk } from './ledger.ts';
 import { formatFile, isBytes, type Files } from '../core/sync-patch.ts';
 
 type Bytes = { $bytes: { size: number; sha256: string; chunks: string[] } };
@@ -25,13 +25,12 @@ export async function keepRoom(env: Env, m: ProjectMeta, files: Files): Promise<
     const bytes = new TextEncoder().encode(formatFile(rel, v));
     const sha = `sha256-${hex(await crypto.subtle.digest('SHA-256', bytes))}`;
     if (bytes.length) {
+      // as projects.ts putChunk sends one: claimed, written, then its size kept; while the sweep is taking it, the room's
+      // alarm tries again (thrown)
+      const busy = new Error(`the sweep is taking ${sha}; kept on the next alarm`);
+      if (!(await claimChunk(env, sha))) throw busy;
       await env.BLOBS.put(`chunks/${sha.slice(7)}`, bytes, { httpMetadata: { contentType: 'application/octet-stream' } });
-      // as projects.ts putChunk keeps one: a reserved chunk's row (size 0) gets its size
-      await env.DB.prepare(
-        `INSERT INTO chunks (hash, size, created_at) VALUES (?, ?, ?) ON CONFLICT (hash) DO UPDATE SET size = excluded.size WHERE chunks.size = 0`,
-      )
-        .bind(sha, bytes.length, t)
-        .run();
+      if (!(await landChunk(env, sha, bytes.length))) throw busy;
       sizes.set(sha, bytes.length);
     }
     entries[rel] = { size: bytes.length, sha256: sha, chunks: bytes.length ? [sha] : [] };

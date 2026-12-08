@@ -31,11 +31,11 @@
 //                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 import { LEGACY_HELD, legacyOwnedBy } from './legacy.ts';
-import { chunkSizes, holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
+import { holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
+import { chunkSizes, claimChunk, landChunk, sweepChunks } from './ledger.ts';
 import { ORG_ID } from './orgs.ts';
 import { mb, projectLimit, projectsOf, quotaOf } from './plans.ts';
 
-export { chunkSizes };
 import { fail, imageType, json, MAX_COVER, now, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { sharedChunk } from './shares.ts';
@@ -180,15 +180,16 @@ async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
   const got = 'sha256-' + [...digest].map((x) => x.toString(16).padStart(2, '0')).join('');
   if (got !== hash) return fail(400, `the chunk is ${got}, not ${hash}`);
+  // its row claimed before the bytes are written, so the sweep never deletes them after; refused while the sweep is
+  // taking it (ledger.ts, formal/ledger Claim): sent again in a moment, it lands
+  if (!(await claimChunk(env, hash))) return busy();
   await env.BLOBS.put(`chunks/${hash.slice(7)}`, bytes, { httpMetadata: { contentType: 'application/octet-stream' } });
   // a reserved chunk already has its row (size 0, counted by its space): it gets its size now
-  await env.DB.prepare(
-    `INSERT INTO chunks (hash, size, created_at) VALUES (?, ?, ?) ON CONFLICT (hash) DO UPDATE SET size = excluded.size WHERE chunks.size = 0`,
-  )
-    .bind(hash, bytes.length, now())
-    .run();
+  if (!(await landChunk(env, hash, bytes.length))) return busy();
   return json({ hash, size: bytes.length }, 201, 'no-store');
 }
+
+const busy = () => json({ error: 'the Hub is cleaning up this chunk; send it again in a moment', retry: true }, 503, 'no-store');
 
 async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<Response> {
   // a piece of a bundle's media file: anyone's, while a listed version with that content is on the Hub
@@ -247,24 +248,29 @@ async function create(env: Env, req: Request, u: URL, who: Who): Promise<Respons
 /** The cloud projects a space keeps, as its plan counts them: live ones (not being deleted). */
 const countIn = async (env: Env, space: string) => (await listAsk(env, space, { op: 'projects' })).count;
 
-/** Deletes chunks no space and no package holds, an hour after they were uploaded or let go (a save may still be
- * sending its manifest, a publish its package, a copy its change); a room's deleted file stays held 30 days (space.ts). */
-async function sweep(env: Env) {
-  const hour = new Date(Date.now() - 3_600_000).toISOString();
-  const { results } = await env.DB.prepare(
-    `SELECT hash FROM chunks WHERE spaces = 0 AND created_at < ? AND (released_at IS NULL OR released_at < ?)
-     AND hash NOT IN (SELECT hash FROM package_chunks) AND hash NOT IN (${LEGACY_HELD}) LIMIT 500`,
-  )
-    .bind(hour, hour)
-    .all<{ hash: string }>();
-  if (!results.length) return;
-  await env.BLOBS.delete(results.map((r) => `chunks/${r.hash.slice(7)}`));
-  for (let i = 0; i < results.length; i += 90) {
-    const part = results.slice(i, i + 90).map((r) => r.hash);
-    await env.DB.prepare(`DELETE FROM chunks WHERE hash IN (${part.map(() => '?').join(',')})`)
-      .bind(...part)
-      .run();
-  }
+/** Deletes chunks no space and no package holds, an hour after they were uploaded, touched or let go (a save may still be
+ * sending its manifest, a publish its package, a copy its change), shard by shard of the chunk ledger (ledger.ts
+ * sweepChunks): the daily cron. D1 spares the ones a package lists or a project not yet carried over uses; a room's
+ * deleted file stays held 30 days (space.ts). */
+export async function sweep(env: Env, now = Date.now()) {
+  await sweepChunks(
+    env,
+    async (hashes) => {
+      const keep = new Set<string>();
+      for (let i = 0; i < hashes.length; i += 90) {
+        const part = hashes.slice(i, i + 90);
+        const marks = part.map(() => '?').join(',');
+        const { results } = await env.DB.prepare(
+          `SELECT hash FROM package_chunks WHERE hash IN (${marks}) UNION SELECT hash FROM (${LEGACY_HELD}) WHERE hash IN (${marks})`,
+        )
+          .bind(...part, ...part)
+          .all<{ hash: string }>();
+        for (const r of results) keep.add(r.hash);
+      }
+      return keep;
+    },
+    now,
+  );
 }
 
 const conflict = (latest: unknown) =>
@@ -324,6 +330,8 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
         'no-store',
       );
     if (r.error === 'moved') return fail(409, 'the project moved while it was saved; save again');
+    if (r.error === 'missing')
+      return json({ error: `${r.missing!.length} chunks are not on the Hub yet; send them first`, missing: r.missing }, 409, 'no-store');
     return fail(410, DELETED.error);
   }
   // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was. Its
@@ -343,7 +351,6 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
       }
     } else await listAsk(env, space, { op: 'project_set', id: String(p.id), set: { name: manifest.name, latest: id, size, updated: t } });
   }
-  ctx.waitUntil(sweep(env));
   return json({ project: p.id, snapshot: id, size, files, used: await spaceUsed(env, space), quota, dropped: r.dropped?.length ?? 0 }, 201, 'no-store');
 }
 
@@ -415,6 +422,7 @@ async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<R
   const r = await moveIn(env, String(p.id), to, quota);
   if (r.error === 'quota')
     return json({ error: `it needs more room than ${mb(quota ?? 0)} leaves there; free some first`, used: r.used, quota }, 413, 'no-store');
+  if (r.error === 'missing') return fail(503, 'some of its media is being cleaned up on the Hub; move it again in a minute');
   if (r.error) return fail(410, DELETED.error);
   return json(own((await load(env, String(p.id)))!, u.origin), 200, 'no-store');
 }
@@ -423,7 +431,6 @@ async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<R
  * alarm, carries on one that stopped half way. */
 async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
   const snapshots = await letGo(env, p);
-  ctx.waitUntil(sweep(env));
   return json({ id: p.id, deleted: true, snapshots }, 200, 'no-store');
 }
 
@@ -464,6 +471,7 @@ async function reserveUpload(env: Env, req: Request, p: Row): Promise<Response> 
     await release(env, owner, String(p.id));
     return fail(410, DELETED.error);
   }
+  if (r.missing) return fail(503, 'the Hub is cleaning up a chunk of this file; send it again in a minute');
   if (!r.ok) {
     const need = r.used + r.adds - (quota ?? 0);
     return json(

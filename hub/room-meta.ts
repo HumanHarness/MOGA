@@ -48,7 +48,7 @@ export type MetaAsk =
   | { op: 'life'; id: string; life: ProjectLife }
   /** moves it to space `to`: its saves' scopes and its room's, within the quota there */
   | { op: 'move'; id: string; to: string; quota: number | null };
-export type MetaAnswer = { meta: ProjectMeta | null; error?: string; used?: number; snaps?: Snap[]; dropped?: string[] };
+export type MetaAnswer = { meta: ProjectMeta | null; error?: string; used?: number; snaps?: Snap[]; dropped?: string[]; missing?: string[] };
 
 /** How long a project made and never saved is kept (docs/decisions/sync.md#create): its maker saves it in seconds. */
 export const UNSAVED_MS = 86_400_000;
@@ -208,6 +208,8 @@ export class MetaCore {
     if (!a.snap.public && !a.force && a.base !== undefined && (a.base ?? null) !== had.latest) return { meta: had, error: 'conflict' };
     if (had.owner !== a.owner) return { meta: had, error: 'moved' };
     const took = await link(env, had.owner, `s:${a.snap.id}`, a.items, a.quota);
+    // a chunk the sweep took since the save checked it (ledger.ts): sent again, then saved again
+    if (took.missing) return { meta: had, error: 'missing', missing: took.missing };
     if (!took.ok) return { meta: had, error: 'quota', used: took.used + took.adds };
     const all = [a.snap, ...(await this.snaps())];
     const meta = a.snap.public ? had : { ...had, name: a.name, latest: a.snap.id, updated: a.snap.created };
@@ -239,7 +241,7 @@ export class MetaCore {
           // it does not fit there: what was copied goes, and it stays where it was
           for (const s of all) await unlink(env, a.to, s);
           m = await keep({ ...m, also: (m.also ?? []).filter((x) => x !== a.to) });
-          return { meta: m, error: 'quota', used: r.used };
+          return { meta: m, error: r.missing ? 'missing' : 'quota', used: r.used };
         }
       }
       // the new space lists it (space-projects.ts), as the old one did; one not saved yet is listed by its first save

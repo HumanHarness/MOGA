@@ -5,7 +5,7 @@
     "ops/registry.ts": 3860,
     "runtime/runtime.ts": 1039,
     "agent/chat.ts": 1048,
-    "studio/features/export.tsx": 1036,
+    "studio/features/export.tsx": 1033,
     "ops/render.ts": 894,
     "studio/store.ts": 815,
     "core/core.ts": 879,

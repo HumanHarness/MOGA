@@ -8,6 +8,7 @@
 //
 // legacy_links stays: an old public link's URL (sh_<22 letters>) names no room, and it is the one index that finds it.
 import type { Env } from './base.ts';
+import { chunkSizes } from './ledger.ts';
 
 /** An old public link: sh_ and its secret, with no room in it. */
 export const LEGACY_LINK = /^sh_([a-z2-7]{22})$/;
@@ -63,17 +64,17 @@ export async function legacyProject(env: Env, id: string): Promise<LegacyProject
     .first<LegacyShare>();
   const rows = (
     await env.DB.prepare(
-      `SELECT 's:' || sc.snapshot AS scope, sc.hash, c.size FROM legacy_snapshot_chunks sc JOIN chunks c ON c.hash = sc.hash
-       WHERE sc.snapshot IN (SELECT id FROM legacy_snapshots WHERE project = ?)
+      `SELECT 's:' || snapshot AS scope, hash FROM legacy_snapshot_chunks WHERE snapshot IN (SELECT id FROM legacy_snapshots WHERE project = ?)
        UNION ALL
-       SELECT 'r:' || rc.project, rc.hash, c.size FROM legacy_room_chunks rc JOIN chunks c ON c.hash = rc.hash
-       WHERE rc.project = ? AND rc.deleted_at IS NULL`,
+       SELECT 'r:' || project, hash FROM legacy_room_chunks WHERE project = ? AND deleted_at IS NULL`,
     )
       .bind(id, id)
-      .all<{ scope: string; hash: string; size: number }>()
+      .all<{ scope: string; hash: string }>()
   ).results;
+  // their sizes as the chunk ledger has them (it takes D1's old rows first): one whose bytes are gone is left out
+  const sizes = await chunkSizes(env, [...new Set(rows.map((r) => r.hash))]);
   const scopes: Record<string, Item[]> = {};
-  for (const r of rows) (scopes[r.scope] ??= []).push({ hash: r.hash, size: Number(r.size) });
+  for (const r of rows) if (sizes.has(r.hash)) (scopes[r.scope] ??= []).push({ hash: r.hash, size: sizes.get(r.hash)! });
   return { ...p, snaps, share: share ?? null, scopes };
 }
 

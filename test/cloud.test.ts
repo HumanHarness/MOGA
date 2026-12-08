@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
+import { chunkRow } from '../hub/ledger.ts';
+import { sweep } from '../hub/projects.ts';
 import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -131,21 +133,14 @@ test('a cloud project is not made public here (a project package is); delete giv
 test('a chunk no space holds is deleted an hour after it was let go, and not before', async () => {
   as(ana);
   const notes = 'sha256-' + crypto.createHash('sha256').update('one more file').digest('hex');
-  const row = () => env.DB.prepare(`SELECT spaces, released_at FROM chunks WHERE hash = ?`).bind(notes).first<{ spaces: number; released_at: string }>();
+  const row = () => chunkRow(env, notes);
   assert.equal((await row())?.spaces, 0, 'the deleted project was the only one holding it');
-  const sweepAfterASave = async () => {
-    const dir = tmpProject();
-    const saved = await run(dir, 'cloud_save');
-    await run(dir, 'cloud_delete', { id: saved.project });
-    await new Promise((r) => setTimeout(r, 200));
-  };
-  await env.DB.prepare(`UPDATE chunks SET created_at = '2000-01-01T00:00:00.000Z' WHERE hash = ?`).bind(notes).run();
-  await sweepAfterASave();
+  await sweep(env);
   assert.ok(await row(), 'let go just now: kept');
-  await env.DB.prepare(`UPDATE chunks SET released_at = '2000-01-01T00:00:00.000Z' WHERE hash = ?`).bind(notes).run();
-  await sweepAfterASave();
-  assert.equal(await row(), null);
-  assert.ok(!bucket.keys().includes(`chunks/${notes.slice(7)}`));
+  assert.ok(bucket.keys().includes(`chunks/${notes.slice(7)}`));
+  await sweep(env, Date.now() + 2 * 3_600_000);
+  assert.equal(await row(), null, 'an hour on: its row goes');
+  assert.ok(!bucket.keys().includes(`chunks/${notes.slice(7)}`), 'and its bytes');
 });
 
 test('the Hub refuses a manifest that writes outside its project or lies about its chunks', async () => {

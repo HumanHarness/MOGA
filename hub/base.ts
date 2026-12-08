@@ -57,6 +57,8 @@ export type Env = {
   };
   /** the spaces whose storage the Hub counts, one Durable Object per person (later per organization) (space.ts) */
   SPACES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  /** the chunk ledger: how many spaces hold each chunk, a shard per hash prefix (ledger.ts) */
+  LEDGERS?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
   /** each package's tally of downloads and module loads, written to D1 once a minute (tally.ts) */
   TALLIES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
   /** Waffo Pancake Test Mode billing (billing.ts): enabled only when WAFFO_TEST_MODE is "1" or "true". */
