@@ -24,6 +24,7 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.layer ? { layer: e.layer } : {}),
     ...(e.layers?.length ? { layers: e.layers } : {}),
     ...(e.track ? { track: e.track } : {}),
+    ...(e.region ? { region: e.region } : {}),
     ...(e.verdict ? { verdict: e.verdict } : {}),
     ...(e.mentions?.length ? { mentions: e.mentions } : {}),
     ...(e.refines ? { refines: e.refines } : {}),
@@ -90,19 +91,6 @@ export function elementsAbout(
     })
     .map((l) => l.id);
   return { ids, picked: false };
-}
-
-/**
- * Where a moment falls on one element's own clock (or a nested composition's), as an attribute of what points at it: a
- * note about that one alone (`element`), as 批注 in its tab makes (docs/decisions/studio.md#comment-previewed). '' when
- * it is about several, none, or one the composition does not have.
- */
-export function ownClock(p: Project, composition: string, at: { t: number; layer?: string; layers?: string[] }): string {
-  const one = at.layer && !at.layers?.length ? at.layer : undefined;
-  if (!one) return '';
-  const c = p.compiled({ composition });
-  const own = layersOf(c).find((l) => l.id === one) ?? c.groups.find((g) => g.id === one);
-  return own ? ` time-in-element="${Math.max(0, at.t - own.start).toFixed(3)}"` : '';
 }
 
 /**

@@ -8,6 +8,7 @@
 // What each reader has read is `library/reads.json`, { <reader>: { <note id>: <time read> } }: it syncs per property
 // like the rest of the library (ops/sync-kinds.ts), so two devices of one person agree, and two readers never undo
 // each other's marks. It is no part of the version history: reading changes nothing in the film.
+import { whereOfNote } from './where.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -203,7 +204,7 @@ export async function listNotes(ctx: Caller, i: NoteQuery) {
   return notes
     .map((e) => ({ e, unread: unreadOf(e, me, reads).length, awaiting: awaitingOf(e) }))
     .filter((x) => (!i.status || statusOf(x.e) === i.status) && (!i.unread || x.unread > 0) && (!i.awaiting || x.awaiting === i.awaiting))
-    .map((x) => ({ ...asNote(x.e), composition: x.e.composition!, awaiting: x.awaiting, unread: x.unread }));
+    .map((x) => ({ ...asNote(x.e), composition: x.e.composition!, where: whereOfNote(ctx.project, x.e), awaiting: x.awaiting, unread: x.unread }));
 }
 
 /** How many notes still being worked on have something the caller has not read. */
@@ -240,6 +241,7 @@ export async function inbox(ctx: Caller, i: { composition?: string; q?: string; 
       ...(e.layers?.length ? { elements: e.layers } : {}),
       ...(e.track ? { track: e.track } : {}),
       ...(e.mentions?.length ? { mentions: e.mentions } : {}),
+      where: whereOfNote(ctx.project, e),
       note: said(all[0]!),
       status: statusOf(e),
       ...(e.review ? { review: e.review } : {}),

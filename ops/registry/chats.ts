@@ -146,6 +146,7 @@ export const CHAT_OPERATIONS: Operation[] = [
               to: S.t,
               region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
               layers: { type: 'array', items: { type: 'string' } },
+              track: { type: 'string' },
               id: { type: 'string' },
             },
           },

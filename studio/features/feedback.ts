@@ -390,7 +390,9 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             t: span().from,
             ...(span().to > span().from ? { to: span().to } : {}),
             scene: about ? about.scene : s.scene,
-            layer: about ? about.element : s.layer,
+            // a nested composition picked whole: the note is on it, not on the film
+            layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)),
+            ...(!about && s.region ? { region: s.region } : {}),
             ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
             ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
           },
@@ -417,7 +419,8 @@ scopeEffect(() => {
 export function quoteSelection(s: Selection | null) {
   const t = s?.t ?? s?.from ?? playhead();
   const to = s?.to !== undefined && s.to > t ? s.to : undefined;
-  const layers = s?.layer ? [s.layer] : (s?.layers ?? []);
+  // a nested composition picked whole is the element it is about, as a note on it records
+  const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? []);
   quote({
     kind: 'moment',
     composition: composition(),
@@ -425,6 +428,7 @@ export function quoteSelection(s: Selection | null) {
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
     ...(s?.region ? { region: s.region } : {}),
     ...(layers.length ? { layers } : {}),
+    ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
   });
 }
 

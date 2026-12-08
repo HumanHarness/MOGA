@@ -455,7 +455,7 @@ export async function markExample(sel: Selection, verdict: 'good' | 'bad', note:
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
 export async function addNote(
-  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string },
+  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string; region?: Region },
   text: string,
   rating: Rating = {},
 ) {
@@ -468,6 +468,7 @@ export async function addNote(
     ...(at.layer ? { element: at.layer } : {}),
     ...(at.layers?.length ? { elements: at.layers } : {}),
     ...(at.track ? { track: at.track } : {}),
+    ...(at.region ? { region: at.region } : {}),
     text,
     ...extras(rating),
   });

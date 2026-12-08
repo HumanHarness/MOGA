@@ -30,7 +30,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     name: 'list_notes',
     fr: 'FR7',
     description:
-      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
+      "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread), and where it points (where: the moment and frame, the nested composition on screen and the time in it, what it is about and each element's type, name, JSON Pointer, nesting and time; the same the Studio's agent is given). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
     input: {
       type: 'object',
       properties: {
@@ -52,7 +52,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     fr: 'FR7',
     writes: true,
     description:
-      "What is new for you in the review notes since you last looked: notes a person (or another agent) opened, replied to, reopened or accepted while you worked, each with only the new messages (new; fresh: the note itself is new), who wrote each (from: person or agent; who: their name or program and device), where it is (composition, t, element) and whose move it is (awaiting). Newest first; reading marks them read (peek: leave them unread). Call it after a batch of edits, and whenever an edit's answer says inbox: n. Answer a note with note { id, text } (or resolve: true once fixed), then go on. all: the past inbox, every note with its whole thread, read or not; q finds notes by their words.",
+      "What is new for you in the review notes since you last looked: notes a person (or another agent) opened, replied to, reopened or accepted while you worked, each with only the new messages (new; fresh: the note itself is new), who wrote each (from: person or agent; who: their name or program and device), where it is (composition, t, element; where: the same full location list_notes gives) and whose move it is (awaiting). Newest first; reading marks them read (peek: leave them unread). Call it after a batch of edits, and whenever an edit's answer says inbox: n. Answer a note with note { id, text } (or resolve: true once fixed), then go on. all: the past inbox, every note with its whole thread, read or not; q finds notes by their words.",
     input: {
       type: 'object',
       properties: {
@@ -112,6 +112,12 @@ export const NOTE_OPERATIONS: Operation[] = [
         element: { type: 'string', description: 'The element (or nested composition) the note is about' },
         elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
         track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
+          description: 'A region drawn on the frame it is about (composition pixels)',
+        },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
@@ -144,6 +150,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         ...(i.element ? { layer: i.element } : {}),
         ...(elements.length ? { layers: elements } : {}),
         ...(i.track ? { track: i.track } : {}),
+        ...(i.region ? { region: i.region } : {}),
         t,
         ...(to !== undefined ? { from: t, to } : {}),
         note: i.text,
