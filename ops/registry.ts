@@ -58,7 +58,7 @@ import {
   type Codebase,
 } from './codebases.ts';
 import { notesOf } from './feedback.ts';
-import { unreadOn } from './inbox.ts';
+import { notesFor, unreadOn } from './inbox.ts';
 import {
   componentFiles,
   componentsDir,
@@ -1240,7 +1240,7 @@ export const OPERATIONS: Operation[] = [
         tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
-        notes: i.composition ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition))) : [],
+        notes: i.composition ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesFor(ctx, i.composition))) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
         ...(whole ? { element: whole } : {}),
@@ -1276,6 +1276,7 @@ export const OPERATIONS: Operation[] = [
         elements: { type: 'array', items: { type: 'string' }, description: 'Elements inside the region' },
         note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
         mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
+        held: { type: 'boolean', description: "A person's mark kept for a batch: no agent sees it until hand_feedback" },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
 
         author: { type: 'string', default: 'human' },
@@ -1289,9 +1290,8 @@ export const OPERATIONS: Operation[] = [
     },
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      // kept as the library keeps it: an element is a layer there
       const { still, clip, element, elements, ...rest } = i;
-      if (rest.scope === 'element') rest.scope = 'layer';
+      if (rest.scope === 'element') rest.scope = 'layer'; // as the library keeps it: an element is a layer there
       if (element !== undefined) rest.layer = element;
       if (elements !== undefined) rest.layers = elements;
       if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
@@ -3830,7 +3830,7 @@ export const registry = {
         ? [await change(), after()]
         : [await op.run(ctx, i, prepared), null];
     if (now) {
-      const r = reminder(before, now, notesOf(ctx.project, comp!));
+      const r = reminder(before, now, notesFor(ctx, comp!));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
     }
     // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that

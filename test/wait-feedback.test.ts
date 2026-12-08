@@ -34,3 +34,25 @@ test('wait_feedback returns when a person leaves a note, and times out with noth
   // it read them: the next wait finds nothing new
   assert.equal((await run(agent, 'wait_feedback', { seconds: 1 })).timeout, true);
 });
+
+test('notes a person holds reach no agent until they hand the batch over, then all at once', async () => {
+  await run(agent, 'inbox', { all: true });
+  const a = await run(person, 'add_note', { composition: 'teaser', t: 1, text: '第一条', held: true });
+  const b = await run(person, 'add_note', { composition: 'teaser', t: 2, text: '第二条', held: true });
+  assert.equal(a.held, true);
+  // the person sees them; an agent sees none of them anywhere
+  assert.ok((await run(person, 'list_notes', { composition: 'teaser' })).some((n: any) => n.id === a.id));
+  assert.ok(!(await run(agent, 'list_notes', { composition: 'teaser' })).some((n: any) => n.id === a.id));
+  assert.ok(!(await run(agent, 'timeline', { composition: 'teaser' })).notes.some((n: any) => n.id === b.id));
+  assert.ok(!(await run(agent, 'trail', { composition: 'teaser' })).notes.some((n: any) => n.id === b.id));
+  assert.equal((await run(agent, 'wait_feedback', { seconds: 1 })).timeout, true);
+  // an agent cannot hold its own notes
+  const own = await run(agent, 'add_note', { composition: 'teaser', t: 3, text: '查一下', held: true });
+  assert.equal(own.held, undefined);
+
+  const waiting = run(agent, 'wait_feedback', { seconds: 20 });
+  await new Promise((ok) => setTimeout(ok, 300));
+  assert.deepEqual((await run(person, 'hand_feedback', { composition: 'teaser' })).handed, 2);
+  const got = await waiting;
+  assert.deepEqual(got.notes.map((x: any) => x.id).sort(), [a.id, b.id].sort());
+});

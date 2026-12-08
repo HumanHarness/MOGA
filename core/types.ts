@@ -289,6 +289,8 @@ export type Note = {
   anchor?: { offset: number; version: string; in?: string };
   /** Every change an agent made for it, and what the person made of each: the one kept is what fixed it. */
   attempts?: Attempt[];
+  /** Kept for the batch a person hands an agent at once (hand_feedback): no agent sees it until then. */
+  held?: boolean;
   mark?: boolean;
 };
 /**

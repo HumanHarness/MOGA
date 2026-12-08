@@ -83,6 +83,8 @@ export type Example = {
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
   anchor?: { offset: number; version: string; in?: string };
   attempts?: Attempt[];
+  /** A person's note kept for the batch they hand an agent at once (hand_feedback): agents see none of it until then. */
+  held?: boolean;
 };
 /** A mark: feedback that keeps a snapshot of what it judged (a comment has none). */
 export const isMark = (e: Example) => e.snapshot !== undefined && e.snapshot !== null;

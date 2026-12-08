@@ -65,9 +65,9 @@ export function reminder(before: Doc | null, after: Doc, notes: Note[]): string 
 }
 
 /** The story of a composition for an agent: each note's thread with what each change did, its review and what is kept. */
-export function trail(p: Project, composition: string) {
+export function trail(p: Project, composition: string, agent = false) {
   const doc = p.get('compositions', composition);
-  const notes = notesOf(p, composition);
+  const notes = notesOf(p, composition, agent);
   const file = `compositions/${composition}.json`;
   const change = (id: string) => {
     const c = history.get(p, id);

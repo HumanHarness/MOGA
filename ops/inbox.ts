@@ -14,7 +14,7 @@ import path from 'node:path';
 import type { NoteReply, Who } from '../core/types.ts';
 import { thisDevice } from './device.ts';
 import { session } from './hub.ts';
-import { asNote, statusOf } from './feedback.ts';
+import { asNote, notesOf, statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
 import { matching } from './search-index.ts';
 import type { Project } from './project.ts';
@@ -154,10 +154,10 @@ function said(m: Message) {
 }
 
 /** Every piece of feedback on compositions in the project (or one): comments and good or bad marks. */
-function notesIn(p: Project, composition?: string): Example[] {
+function notesIn(p: Project, composition?: string, me?: Who): Example[] {
   return new Library(p)
     .examples({ ...(composition ? { composition } : {}), all: true })
-    .filter((e) => !!e.composition && e.scope !== 'asset' && e.scope !== 'reference');
+    .filter((e) => !!e.composition && e.scope !== 'asset' && e.scope !== 'reference' && !(e.held && me?.kind === 'agent'));
 }
 
 /** The notes whose words (the note, its replies, who wrote them, what it is on) hold every one of q's, by the search
@@ -198,7 +198,7 @@ export type NoteQuery = {
 export async function listNotes(ctx: Caller, i: NoteQuery) {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
-  let notes = notesIn(ctx.project, i.composition);
+  let notes = notesIn(ctx.project, i.composition, me);
   if (i.q) notes = await holding(ctx.project, notes, i.q);
   return notes
     .map((e) => ({ e, unread: unreadOf(e, me, reads).length, awaiting: awaitingOf(e) }))
@@ -210,7 +210,7 @@ export async function listNotes(ctx: Caller, i: NoteQuery) {
 export function unreadCount(ctx: Caller): number {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
-  return notesIn(ctx.project).filter((e) => active(e) && unreadOf(e, me, reads).length > 0).length;
+  return notesIn(ctx.project, undefined, me).filter((e) => active(e) && unreadOf(e, me, reads).length > 0).length;
 }
 
 /**
@@ -221,7 +221,7 @@ export function unreadCount(ctx: Caller): number {
 export async function inbox(ctx: Caller, i: { composition?: string; q?: string; all?: boolean; peek?: boolean; limit?: number }) {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
-  let notes = notesIn(ctx.project, i.composition);
+  let notes = notesIn(ctx.project, i.composition, me);
   if (i.q) notes = await holding(ctx.project, notes, i.q);
   const rows = notes
     .map((e) => ({ e, news: unreadOf(e, me, reads), all: messagesOf(e) }))
@@ -292,3 +292,6 @@ export async function waitFeedback(
     await new Promise((ok) => setTimeout(ok, 1000));
   }
 }
+
+/** A composition's notes as the caller may see them: an agent none a person still holds for a batch. */
+export const notesFor = (ctx: Caller, composition: string) => notesOf(ctx.project, composition, whoOf(ctx).kind === 'agent');

@@ -36,6 +36,7 @@ import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
 import { StageRefresh } from './stage-refresh';
 import { dragTime, PlayBar } from './preview-time';
+import { HandFeedback } from './hand-feedback';
 import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
@@ -743,6 +744,10 @@ export function PreviewPane() {
                             />
                           </If>
                         </View>
+                      </If>
+                      {/* the batch of notes for the person's own agent, handed over at once (hand-feedback.tsx) */}
+                      <If when={!viewOnlyNow()}>
+                        <HandFeedback />
                       </If>
                       {/* undo and redo the project's last change, as their keys do (none where it only views); their keys on hover */}
                       <If when={!viewOnlyNow()}>

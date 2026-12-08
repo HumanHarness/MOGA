@@ -33,15 +33,16 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.keep ? { keep: e.keep } : {}),
     ...(e.anchor ? { anchor: e.anchor } : {}),
     ...(e.attempts?.length ? { attempts: e.attempts } : {}),
+    ...(e.held ? { held: true } : {}),
     ...(isMark(e) ? { mark: true } : {}),
   };
 }
 
-/** Every piece of feedback on a composition, as notes, oldest first. */
-export function notesOf(p: Project, composition: string): (Note & { mark?: boolean })[] {
+/** Every piece of feedback on a composition, as notes, oldest first; for an agent, none a person still holds. */
+export function notesOf(p: Project, composition: string, agent = false): (Note & { mark?: boolean })[] {
   return new Library(p)
     .examples({ composition, all: true })
-    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference')
+    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !(agent && e.held))
     .map(asNote);
 }
 

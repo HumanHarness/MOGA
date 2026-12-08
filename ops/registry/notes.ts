@@ -89,6 +89,27 @@ export const NOTE_OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'hand_feedback',
+    fr: 'FR7',
+    writes: true,
+    description:
+      'A person hands an agent the notes they kept for a batch (add_note held): every held note (on one composition, or every one) shows to agents at once, as new in their inbox, so wait_feedback returns the whole batch.',
+    input: { type: 'object', properties: { composition: { ...S.composition, description: 'Only the notes on this composition' } } },
+    run: (ctx, i) => {
+      if (i.composition) ctx.project.get('compositions', i.composition);
+      return history.exclusive(ctx.project, async () => {
+        const lib = new Library(ctx.project);
+        const held = lib.examples({ ...(i.composition ? { composition: i.composition } : {}), all: true }).filter((e) => e.held);
+        // no agent could see it, so none has read it: it comes to each as new
+        for (const e of held) {
+          delete e.held;
+          lib.save(e);
+        }
+        return { handed: held.length, ids: held.map((e) => e.id) };
+      });
+    },
+  },
+  {
     name: 'mark_read',
     fr: 'FR7',
     writes: true,
@@ -133,6 +154,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
         track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
+        held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
@@ -170,6 +192,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         author: i.author || (me.kind === 'agent' ? 'agent' : 'human'),
         by: me,
         status: 'open',
+        ...(i.held && me.kind === 'person' ? { held: true } : {}),
         ...(i.verdict ? { verdict: i.verdict } : {}),
         ...(i.mentions?.length ? { mentions: [...new Set(i.mentions as string[])] } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
@@ -314,6 +337,6 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       'Read this before changing a composition: every note as a thread (what the person said, what each fix changed field by field, their verdict, follow-ups) and the values accepted fixes set. Move forward from it: do not undo an earlier fix on your own; when the person asks for an older value, do it.',
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
     positional: ['composition'],
-    run: (ctx, i) => trail(ctx.project, i.composition),
+    run: (ctx, i) => trail(ctx.project, i.composition, whoOf(ctx).kind === 'agent'),
   },
 ];
