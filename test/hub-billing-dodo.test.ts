@@ -1,5 +1,5 @@
 // Dodo Payments personal subscriptions (hub/billing-dodo.ts, hub/sub-life.ts provider, hub/plans.ts): off until its
-// config is complete and never for live_mode; a new checkout goes to Dodo only behind DODO_CHECKOUT and its allowlist,
+// config is complete, live_mode only when named and kept apart as `dodo:live_mode`; a new checkout goes to Dodo only behind DODO_CHECKOUT and its allowlist,
 // else to Waffo; the webhook verifies the Standard Webhooks signature over the raw body, business, server-side binding
 // (the checkout id in metadata, then the subscription id) and mapped product, applies each event once, never lets a
 // late one bring a canceled subscription back, and a full refund ends the plan and stops the renewal at Dodo.
@@ -120,9 +120,15 @@ const subData = (id: string, o: Record<string, unknown> = {}) => ({
   ...o,
 });
 
-test('Dodo is off until its config is complete, and never takes live_mode', () => {
-  assert.ok(dodoConfig(DODO as Env));
-  assert.equal(dodoConfig({ ...DODO, DODO_PAYMENTS_ENVIRONMENT: 'live_mode' } as Env), null);
+test('Dodo is off until its config is complete; live_mode only when named, with its own env and API', () => {
+  const test = dodoConfig({ ...DODO, DODO_PAYMENTS_ENVIRONMENT: undefined, DODO_API: undefined } as Env);
+  assert.equal(test?.env, 'dodo:test_mode');
+  assert.equal(test?.apiBase, 'https://test.dodopayments.com');
+  const live = dodoConfig({ ...DODO, DODO_PAYMENTS_ENVIRONMENT: 'live_mode', DODO_API: undefined } as Env);
+  assert.equal(live?.mode, 'live_mode');
+  assert.equal(live?.env, 'dodo:live_mode');
+  assert.equal(live?.apiBase, 'https://live.dodopayments.com');
+  assert.equal(dodoConfig({ ...DODO, DODO_PAYMENTS_ENVIRONMENT: 'production' } as Env), null);
   assert.equal(dodoConfig({ ...DODO, DODO_PAYMENTS_WEBHOOK_KEY: 'not-a-secret' } as Env), null);
   assert.equal(dodoConfig({ ...DODO, DODO_BUSINESS_ID: undefined } as Env), null);
   assert.equal(dodoConfig({ ...DODO, DODO_PRODUCTS: JSON.stringify({ ...PRODUCTS, studio_yearly: PRODUCTS.pro_yearly }) } as Env), null);

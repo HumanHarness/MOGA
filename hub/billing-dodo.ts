@@ -1,12 +1,12 @@
 // Dodo Payments personal subscriptions (docs/decisions/hub.md#billing-dodo): cards, Apple Pay and Google Pay for the
 // same six live subscriptions Waffo sells (billing-live.ts), as a second provider beside it. Dodo is the Merchant of
-// Record. Test Mode only for now: a config naming live_mode is no config, until the flow is proven on UAT.
+// Record. The mode is test_mode unless DODO_PAYMENTS_ENVIRONMENT says live_mode; its env keeps the two modes' data apart.
 //   POST /v1/billing/checkout   served here instead of by Waffo when DODO_CHECKOUT is on for this person
 //   POST /v1/billing/cancel     served here when the person's subscription is Dodo's: it renews no more
 //   POST /v1/billing/portal     served here when the person's subscription is Dodo's: Dodo's customer portal
 //   POST /v1/webhooks/dodo      verify the Standard Webhooks signature over the raw body, business, server-side
 //                               binding and mapped product, then apply the event in the person's space, each once
-// It shares Waffo's live tables (billing_live_checkouts, billing_live_events, env `dodo:test_mode`, store the Dodo
+// It shares Waffo's live tables (billing_live_checkouts, billing_live_events, env `dodo:<mode>`, store the Dodo
 // business id) and the person's live record (live_sub, provider 'dodo'), so the plan math (plans.ts) is the same.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
@@ -16,15 +16,16 @@ import { PERSONAL_OFFERS, SKU_KEYS, lookOf, normalizeTimestamp, skuKey, skuParts
 
 export const DODO_PRODUCT_ID = /^pdt_[A-Za-z0-9]+$/;
 export const DODO_BUSINESS_ID = /^bus_[A-Za-z0-9]+$/;
-const TEST_API = 'https://test.dodopayments.com';
+type DodoMode = 'test_mode' | 'live_mode';
+const DODO_APIS: Record<DodoMode, string> = { test_mode: 'https://test.dodopayments.com', live_mode: 'https://live.dodopayments.com' };
 /** Standard Webhooks' tolerance: each delivery attempt is signed afresh, so an old timestamp is a replay. */
 export const DODO_WEBHOOK_TOLERANCE_S = 5 * 60;
 
 export type DodoConfig = {
-  /** the Dodo mode; only test_mode while this provider is being proven */
-  mode: 'test_mode';
+  /** the Dodo mode: test_mode unless DODO_PAYMENTS_ENVIRONMENT names live_mode */
+  mode: DodoMode;
   /** the binding env in billing_live_checkouts and the mode in billing_live_events */
-  env: 'dodo:test_mode';
+  env: `dodo:${DodoMode}`;
   apiBase: string;
   apiKey: string;
   webhookKey: Buffer;
@@ -33,10 +34,10 @@ export type DodoConfig = {
   byProductId: Map<string, { plan: PaidPlan; interval: BillingInterval }>;
 };
 
-/** This Hub's Dodo config; null unless every part is set and well formed, and always null for live_mode. */
+/** This Hub's Dodo config; null unless every part is set and well formed. An unset mode is test_mode; any other is none. */
 export function dodoConfig(env: Env): DodoConfig | null {
   const mode = (env.DODO_PAYMENTS_ENVIRONMENT ?? 'test_mode').trim();
-  if (mode !== 'test_mode') return null;
+  if (mode !== 'test_mode' && mode !== 'live_mode') return null;
   const apiKey = env.DODO_PAYMENTS_API_KEY?.trim() ?? '';
   const secret = env.DODO_PAYMENTS_WEBHOOK_KEY?.trim() ?? '';
   const businessId = env.DODO_BUSINESS_ID?.trim() ?? '';
@@ -57,7 +58,16 @@ export function dodoConfig(env: Env): DodoConfig | null {
     bySku[k] = id;
     byProductId.set(id, skuParts(k));
   }
-  return { mode, env: 'dodo:test_mode', apiBase: (env.DODO_API?.trim() || TEST_API).replace(/\/$/, ''), apiKey, webhookKey, businessId, bySku, byProductId };
+  return {
+    mode,
+    env: `dodo:${mode}`,
+    apiBase: (env.DODO_API?.trim() || DODO_APIS[mode]).replace(/\/$/, ''),
+    apiKey,
+    webhookKey,
+    businessId,
+    bySku,
+    byProductId,
+  };
 }
 
 const on = (v: string | undefined) => v === 'on' || v === '1' || v === 'true';
