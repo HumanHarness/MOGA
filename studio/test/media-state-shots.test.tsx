@@ -26,9 +26,9 @@ test(`media still coming, in the preview and the library (${scheme})`, async () 
   await app.waitFor('id:media-wait', { timeout: 10000 });
   await app.wait(1500);
   await app.screenshot(out('2-file-waits'));
-  // the composition plays a song still coming: the preview says so, with how far it has got
+  // the composition plays a song still coming: the preview's header says so, with how far it has got
   await app.press('id:open-composition-promo');
-  await app.waitFor('id:media-note', { timeout: 15000 });
+  await app.waitFor('id:media-chip', { timeout: 15000 });
   await app.wait(2500);
   await app.screenshot(out('1-composition-waits'));
   // once it is in, its tab plays it
@@ -36,9 +36,9 @@ test(`media still coming, in the preview and the library (${scheme})`, async () 
   await app.waitFor('id:stage-ready', { timeout: 150000 });
   await app.wait(1500);
   await app.screenshot(out('3-file-in'));
-  // and the composition draws what it waited on: the note is gone
+  // and the composition draws what it waited on: the chip is gone
   await app.press('id:tab-handle-composition-promo');
-  await app.waitUntil(() => !app.shows('id:media-note'), { timeout: 150000 });
+  await app.waitUntil(() => !app.shows('id:media-chip'), { timeout: 150000 });
   await app.wait(2000);
   await app.screenshot(out('4-composition-in'));
 }, 400000);
