@@ -113,7 +113,7 @@ for (const size of SIZES)
         await app.waitFor('id:toolbar-cards', { timeout: 5000 });
         await app.wait(800);
         expect(inPick(app, 'demo-card')).toBe(true);
-        // the path does not say the pick again: the 已选 row does
+        // no chip says the pick again: the 已选 row does
         expect(app.shows('id:level-layer')).toBe(false);
         const offered = DEMO.filter((id) => offeredNow(app, id));
         expect(offered.length).toBeGreaterThan(0);
@@ -141,12 +141,12 @@ for (const size of SIZES)
         for (const id of offered) expect(offeredNow(app, id)).toBe(true);
         expect(bounds(app, rest)).toEqual(before);
 
-        // the path stays on one line however many are picked
+        // the toolbar keeps its size however many are picked
+        const tall = app.layout('id:selection-toolbar')!.height;
         for (const id of offered) await app.press(`id:toolbar-nearby-${id}`);
         await app.wait(800);
         for (const id of offered) expect(inPick(app, id)).toBe(true);
-        const path = app.layout('id:toolbar-path')!;
-        expect(path.height).toBeLessThan(48);
+        expect(app.layout('id:selection-toolbar')!.height).toBe(tall);
         await app.screenshot(shot('nearby-all'));
       } finally {
         await app.keyboard.press('escape');

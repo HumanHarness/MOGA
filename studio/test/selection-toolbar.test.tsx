@@ -85,16 +85,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:toolbar-draft');
     await app.waitUntil(() => actions().y < field().y + field().height, { timeout: 3000 });
 
-    // its own surface moves it (here a › of its path, no control), never out of the window, and it is kept there
-    await app.waitFor('id:toolbar-path-gap-1', { timeout: 5000 });
+    // its own surface moves it (here the band above the cards, no control), never out of the window, and it is kept there
+    await app.waitFor('id:toolbar-top', { timeout: 5000 });
     const before = app.layout('id:selection-toolbar')!;
-    await app.drag('id:toolbar-path-gap-1', { x: -2000, y: -2000 });
+    await app.drag('id:toolbar-top', { x: -2000, y: -2000 });
     const moved = app.layout('id:selection-toolbar')!;
     expect(moved.x).toBe(0);
     expect(moved.y).toBe(0);
     expect(before.y > 0).toBe(true);
     await app.waitUntil(() => !!app.storage()['moga.toolbar-at'], { timeout: 3000 });
-    await app.drag('id:toolbar-path-gap-1', { x: 300, y: 200 });
+    await app.drag('id:toolbar-top', { x: 300, y: 200 });
     const again = app.layout('id:selection-toolbar')!;
     expect(again.x).toBe(300);
     expect(again.y).toBe(200);
