@@ -1,0 +1,272 @@
+{
+  "media:click-button-down-07": {
+    "text": "Thick, satisfying button press, 0.09 s, for a primary call-to-action being pressed · 厚实有手感的按钮按下声，0.09 秒，用于主要操作按钮被按下 · #click #button #press #thick #cta #confirm",
+    "of": "b6ef6f7af58d8b5c",
+    "at": "2026-12-08T15:10:11.380Z"
+  },
+  "media:click-crisp-02": {
+    "text": "Crisp, bright tick of a click, 0.06 s, for a precise selection or a small toggle · 清脆明亮的点击，0.06 秒，用于精确选中或小开关 · #click #crisp #bright #select #precise #ui",
+    "of": "19235707a666e78f",
+    "at": "2026-12-08T15:10:11.383Z"
+  },
+  "media:click-glass-06": {
+    "text": "Light glassy tap with a short ring, 0.2 s, for a frosted card or a glass button · 带短暂余韵的玻璃轻敲，0.2 秒，用于磨砂卡片或玻璃按钮 · #click #glass #light #ring #card #button",
+    "of": "48fe499c70df3ab9",
+    "at": "2026-12-08T15:10:11.385Z"
+  },
+  "media:click-mouse-03": {
+    "text": "Mouse button press and release, 0.09 s, for an on-screen pointer clicking · 鼠标按下与松开，0.09 秒，用于画面中的指针点击 · #click #mouse #pointer #press #release #cursor",
+    "of": "2f32594684898c55",
+    "at": "2026-12-08T15:10:11.386Z"
+  },
+  "media:click-select-08": {
+    "text": "Click with a tiny tonal blip, 0.08 s, for selecting an item in a list or a menu · 带细小音调的点击，0.08 秒，用于在列表或菜单中选中一项 · #click #select #tonal #menu #list #ui",
+    "of": "93c1cf679587edcd",
+    "at": "2026-12-08T15:10:11.389Z"
+  },
+  "media:click-soft-ui-01": {
+    "text": "Soft, rounded interface click, 0.06 s, for a tap on a button or a cursor press · 柔和圆润的界面点击，0.06 秒，用于按钮轻点或光标按下 · #click #soft #ui #tap #button #cursor",
+    "of": "14076f51b588ea1e",
+    "at": "2026-12-08T15:10:11.393Z"
+  },
+  "media:click-toggle-04": {
+    "text": "Solid latching switch click, 0.07 s, for a toggle flipping on or a setting changing · 扎实的拨动开关卡扣声，0.07 秒，用于开关打开或设置切换 · #click #toggle #switch #latch #setting #on",
+    "of": "ff5071c85a86ecd5",
+    "at": "2026-12-08T15:10:11.394Z"
+  },
+  "media:click-wood-05": {
+    "text": "Warm woodblock knock, 0.06 s, for a tactile, organic tap or a step in a sequence · 温暖的木鱼式敲击，0.06 秒，用于有触感的轻敲或序列中的一步 · #click #wood #warm #knock #organic #step",
+    "of": "8eaaa8a7579096db",
+    "at": "2026-12-08T15:10:11.396Z"
+  },
+  "media:ding-error-05": {
+    "text": "Two soft falling notes, 0.7 s, for an error, a wrong input or a gentle \"no\" · 两个柔和的下行音，0.7 秒，用于错误、输入有误或温和的否定 · #ding #error #wrong #negative #falling #warning",
+    "of": "3c19377ac9f05958",
+    "at": "2026-12-08T15:10:27.313Z"
+  },
+  "media:ding-glass-04": {
+    "text": "High crystal ding, 1.3 s, for a sparkle on a glass surface or a premium detail · 高亮的水晶叮声，1.3 秒，用于玻璃质感上的闪光或高级细节 · #ding #glass #crystal #high #sparkle #premium",
+    "of": "676215fa88304718",
+    "at": "2026-12-08T15:10:27.315Z"
+  },
+  "media:ding-notification-01": {
+    "text": "Clear single bell ding, 1.3 s, for a notification, a message arriving or a highlight · 清亮的单声铃叮，1.3 秒，用于通知、消息到达或重点强调 · #ding #notification #bell #message #alert #highlight",
+    "of": "a8227d7e9b3a9fc2",
+    "at": "2026-12-08T15:10:27.318Z"
+  },
+  "media:ding-soft-bell-03": {
+    "text": "Warm, gentle bell with a long soft ring, 2.2 s, for a calm reveal or the end of a section · 温暖柔和、余韵悠长的钟声，2.2 秒，用于平静的揭示或段落结束 · #ding #soft #warm #calm #reveal #ending",
+    "of": "e1a8f7f5907d3831",
+    "at": "2026-12-08T15:10:27.321Z"
+  },
+  "media:ding-sparkle-06": {
+    "text": "Quick rising run of tiny bells, 1.3 s, for a magic moment, stars or a shiny highlight · 一串快速上行的细小铃音，1.3 秒，用于魔法时刻、星光或闪亮的强调 · #ding #sparkle #magic #shimmer #stars #arpeggio",
+    "of": "f09e11e2b9109ac5",
+    "at": "2026-12-08T15:10:27.323Z"
+  },
+  "media:ding-success-02": {
+    "text": "Two rising mallet notes, bright and friendly, 1.1 s, for a task done, a check mark or a saved state · 两个上行的木槌音，明亮友好，1.1 秒，用于任务完成、打勾或保存成功 · #ding #success #done #check #confirm #positive",
+    "of": "4c76c0208967d832",
+    "at": "2026-12-08T15:10:27.325Z"
+  },
+  "media:impact-boom-01": {
+    "text": "Deep round boom with a short room tail, 1.6 s, for a title slamming in or a big reveal · 深沉圆润的轰鸣，带短暂空间尾音，1.6 秒，用于标题重重砸入或大揭示 · #impact #boom #deep #title #reveal #big",
+    "of": "6ba6869f6db7b2c6",
+    "at": "2026-12-08T15:10:37.627Z"
+  },
+  "media:impact-cinematic-05": {
+    "text": "Huge layered hit with a long hall tail, 3.4 s, for a trailer title card or the climax of a film · 巨大的多层重击，带悠长大厅尾音，3.4 秒，用于预告片标题卡或影片高潮 · #impact #cinematic #trailer #huge #climax #title",
+    "of": "383b6ee9c68da823",
+    "at": "2026-12-08T15:10:37.629Z"
+  },
+  "media:impact-logo-sting-07": {
+    "text": "Bright hit with a shimmering bell chord, 2.3 s, for a logo reveal or an end card · 明亮的打击伴随闪烁的钟和弦，2.3 秒，用于标志揭示或片尾卡 · #impact #logo #sting #bright #chord #end-card",
+    "of": "0eab539a897961f2",
+    "at": "2026-12-08T15:10:37.630Z"
+  },
+  "media:impact-metal-04": {
+    "text": "Struck metal plate with a ringing tail, 1.6 s, for an industrial title or a hard-edged logo · 敲击金属板并带鸣响尾音，1.6 秒，用于工业风标题或硬朗的标志 · #impact #metal #clang #ring #industrial #logo",
+    "of": "347dbabd870a63dd",
+    "at": "2026-12-08T15:10:37.634Z"
+  },
+  "media:impact-punchy-02": {
+    "text": "Tight, punchy hit, 0.6 s, for a cut on the beat or a word landing · 紧实有力的打击，0.6 秒，用于卡点剪辑或文字落定 · #impact #punchy #tight #beat #cut #word",
+    "of": "e983bb84aa37f8f0",
+    "at": "2026-12-08T15:10:37.639Z"
+  },
+  "media:impact-slam-06": {
+    "text": "Wooden door-like slam in a small room, 0.8 s, for a panel snapping shut or a hard stop · 小房间里木门般的猛力关闭声，0.8 秒，用于面板猛然合上或急停 · #impact #slam #door #wood #shut #stop",
+    "of": "57d7b3510d76952f",
+    "at": "2026-12-08T15:10:37.645Z"
+  },
+  "media:impact-soft-thud-03": {
+    "text": "Muffled soft thud, 0.4 s, for a card, photo or panel settling onto the page · 沉闷柔和的闷响，0.4 秒，用于卡片、照片或面板落在页面上 · #impact #soft #thud #land #card #settle",
+    "of": "18e554571b80108b",
+    "at": "2026-12-08T15:10:37.649Z"
+  },
+  "media:impact-stamp-08": {
+    "text": "Short firm stamp on a desk, 0.5 s, for a seal, an \"approved\" badge or a word stamped on screen · 在桌面上短促有力的盖章声，0.5 秒，用于印章、“已批准”徽标或文字盖印上屏 · #impact #stamp #firm #seal #badge #approved",
+    "of": "d46a397486c0994f",
+    "at": "2026-12-08T15:10:37.656Z"
+  },
+  "media:pop-bright-02": {
+    "text": "Small bright pop with a touch of room, 0.2 s, for a notification dot or a sticker landing · 带一点空间感的明亮小啵声，0.2 秒，用于提示红点或贴纸落下 · #pop #bright #small #notification #sticker",
+    "of": "8ab0e3e5c7aefe45",
+    "at": "2026-12-08T15:09:58.971Z"
+  },
+  "media:pop-bubble-03": {
+    "text": "Wet bubble pop with a quick upward bloop, 0.18 s, for a bubble, a chat message or a playful entrance · 湿润的气泡啵声，带快速上扬，0.18 秒，用于气泡、聊天消息或俏皮的入场 · #pop #bubble #playful #chat #message #wet",
+    "of": "ab76af4b08cc6c01",
+    "at": "2026-12-08T15:09:58.973Z"
+  },
+  "media:pop-cork-06": {
+    "text": "Hollow cork-like pop, 0.18 s, for a reveal that opens or a lid coming off · 空洞的瓶塞啵声，0.18 秒，用于打开式揭示或盖子弹开 · #pop #cork #hollow #open #reveal #lid",
+    "of": "d9ff4b67a004927d",
+    "at": "2026-12-08T15:09:58.975Z"
+  },
+  "media:pop-low-04": {
+    "text": "Deep, plump pop, 0.2 s, for a large button or a shape scaling in · 低沉饱满的啵声，0.2 秒，用于大按钮或图形放大出现 · #pop #low #deep #button #scale-in #shape",
+    "of": "017a99f9744b68ad",
+    "at": "2026-12-08T15:09:58.977Z"
+  },
+  "media:pop-soft-01": {
+    "text": "Round, soft mouth-like pop, 0.15 s, for a dot, badge or icon appearing · 圆润柔和的啵声，0.15 秒，用于圆点、徽标或图标出现 · #pop #soft #round #appear #badge #icon",
+    "of": "771a464a010bf7fa",
+    "at": "2026-12-08T15:09:58.979Z"
+  },
+  "media:pop-trio-05": {
+    "text": "Three soft pops rising in pitch, 0.4 s, for three items appearing in a stagger · 音高递升的三个柔和啵声，0.4 秒，用于三个元素依次出现 · #pop #trio #stagger #sequence #list #appear",
+    "of": "0ed2a4d1b47a4c57",
+    "at": "2026-12-08T15:09:58.981Z"
+  },
+  "media:riser-noise-01": {
+    "text": "Airy noise sweeping up to a sharp stop, 2.1 s, to build into a reveal or a hard cut · 向上扫频并骤停的气声，2.1 秒，用于推向揭示或硬切 · #riser #noise #build #sweep #reveal #cut",
+    "of": "3096518b6802a8f3",
+    "at": "2026-12-08T15:11:42.138Z"
+  },
+  "media:riser-shepard-05": {
+    "text": "Smooth, seemingly endless rising tone, 3.2 s, for a long build or an ascending camera move · 平滑而仿佛无止境上升的音调，3.2 秒，用于长铺垫或镜头上升 · #riser #shepard #endless #smooth #ascending #camera",
+    "of": "a71a7beeb2b3fe9f",
+    "at": "2026-12-08T15:11:42.141Z"
+  },
+  "media:riser-short-04": {
+    "text": "Quick swell of air and tone, 1.0 s, to lift into the next shot or a pop-up · 空气与音调的快速增强，1.0 秒，用于抬升到下一个镜头或弹出元素 · #riser #short #quick #lift #swell #pop-up",
+    "of": "4c9e5ac4b631829b",
+    "at": "2026-12-08T15:11:42.144Z"
+  },
+  "media:riser-sub-swell-06": {
+    "text": "Deep rumble swelling up under rising air, 2.0 s, to build into a drop or an impact · 低沉隆隆声在上升气流下涌起，2.0 秒，用于推向重拍或撞击 · #riser #sub #rumble #deep #build #drop",
+    "of": "390c1e98c9b2ffb2",
+    "at": "2026-12-08T15:11:42.146Z"
+  },
+  "media:riser-tension-03": {
+    "text": "Pulsing tone that speeds up and climbs, 3.2 s, for suspense before a big moment · 脉冲音越来越快、越来越高，3.2 秒，用于重要时刻前的悬念 · #riser #tension #pulse #suspense #accelerate #build",
+    "of": "dd7596e38ff0d8f9",
+    "at": "2026-12-08T15:11:42.149Z"
+  },
+  "media:riser-tonal-02": {
+    "text": "Detuned synth tone gliding up and opening, 2.7 s, for a build before a title or logo lands · 失谐合成音滑升并逐渐打开，2.7 秒，用于标题或标志落定前的铺垫 · #riser #tonal #synth #build #title #logo",
+    "of": "a55860adb6feb114",
+    "at": "2026-12-08T15:11:42.152Z"
+  },
+  "media:swoosh-cloth-04": {
+    "text": "Soft fabric swish, 0.5 s, for a menu or a sheet sliding out · 柔软的布料摆动声，0.5 秒，用于菜单或面板滑出 · #swoosh #cloth #soft #fabric #menu #sheet",
+    "of": "83dca2ecd8968b9f",
+    "at": "2026-12-08T15:10:49.459Z"
+  },
+  "media:swoosh-double-flick-06": {
+    "text": "Two tiny flicks in quick succession, 0.3 s, for a pair of items or a quick shake · 连续两下细小甩动，0.3 秒，用于成对元素或快速晃动 · #swoosh #double #flick #small #shake #pair",
+    "of": "1f4576418062c9d1",
+    "at": "2026-12-08T15:10:49.463Z"
+  },
+  "media:swoosh-quick-down-02": {
+    "text": "Short swoosh that darkens as it falls, 0.3 s, for something dropping or closing · 越来越暗的短促下落嗖声，0.3 秒，用于下落或收起 · #swoosh #quick #down #falling #drop #close",
+    "of": "e2fc4b131008e714",
+    "at": "2026-12-08T15:10:49.465Z"
+  },
+  "media:swoosh-quick-up-01": {
+    "text": "Short swoosh that brightens as it goes, 0.3 s, for something flicked upward or popping open · 越来越亮的短促嗖声，0.3 秒，用于向上甩出或弹开 · #swoosh #quick #up #rising #flick #open",
+    "of": "c254e7b4be38d1f6",
+    "at": "2026-12-08T15:10:49.469Z"
+  },
+  "media:swoosh-swipe-soft-05": {
+    "text": "Gentle finger-swipe swoosh, 0.4 s, for a carousel or a page swiping sideways · 轻柔的手指划动声，0.4 秒，用于轮播或页面横向滑动 · #swoosh #swipe #soft #carousel #page #ui",
+    "of": "b7d81b7394dd9134",
+    "at": "2026-12-08T15:10:49.472Z"
+  },
+  "media:swoosh-whip-03": {
+    "text": "Very fast whip of air, 0.4 s, for a whip pan or a snappy swap · 极快的鞭状气流，0.4 秒，用于甩镜或利落的切换 · #swoosh #whip #fast #snappy #whip-pan #swap",
+    "of": "7a62711c33a6b563",
+    "at": "2026-12-08T15:10:49.475Z"
+  },
+  "media:tick-clock-01": {
+    "text": "One tick and one tock of a small clock, 0.5 s, for a timer, a deadline or time passing · 小钟的一声滴一声答，0.5 秒，用于计时、截止时间或时间流逝 · #tick #clock #tick-tock #timer #time #deadline",
+    "of": "749450dea251967e",
+    "at": "2026-12-08T15:10:16.632Z"
+  },
+  "media:tick-counter-04": {
+    "text": "Fast run of ticks that speeds up then settles, 1.0 s, under a number counting up · 先加速后放缓的一串快速滴答，1.0 秒，衬在数字滚动增长之下 · #tick #counter #number #count-up #run #stat",
+    "of": "746e6edf91455539",
+    "at": "2026-12-08T15:10:16.636Z"
+  },
+  "media:tick-metronome-03": {
+    "text": "Woody metronome tock, 0.09 s, for a beat, a countdown step or a rhythmic cut · 木质节拍器敲击，0.09 秒，用于节拍、倒计时一步或节奏剪辑 · #tick #metronome #wood #beat #countdown #rhythm",
+    "of": "26c3c45b5ca1ea2c",
+    "at": "2026-12-08T15:10:16.642Z"
+  },
+  "media:tick-soft-02": {
+    "text": "Single soft, dry tick, 0.06 s, for a step of a progress bar or a subtle beat · 单个轻柔干净的滴答，0.06 秒，用于进度条的一格或细微节拍 · #tick #soft #single #progress #beat #subtle",
+    "of": "372a51b558f2df52",
+    "at": "2026-12-08T15:10:16.645Z"
+  },
+  "media:whoosh-deep-04": {
+    "text": "Low, full-bodied whoosh, 1.3 s, for a big shape or a full-screen panel sweeping past · 低沉饱满的呼啸，1.3 秒，用于大图形或整屏面板扫过 · #whoosh #deep #low #heavy #panel #sweep",
+    "of": "f72b2a87c9b2651b",
+    "at": "2026-12-08T15:09:48.271Z"
+  },
+  "media:whoosh-double-06": {
+    "text": "Two quick passes, there and back, 1.1 s, for an element that swings out and returns · 一去一回两次快速掠过，1.1 秒，用于元素甩出又回位 · #whoosh #double #back-and-forth #swing #return",
+    "of": "db723c85e28e0fb6",
+    "at": "2026-12-08T15:09:48.272Z"
+  },
+  "media:whoosh-fast-bright-02": {
+    "text": "Crisp bright whoosh with airy top, 0.7 s, for a quick title fly-in · 清脆明亮、带高频气声的呼啸，0.7 秒，用于标题快速飞入 · #whoosh #fast #bright #title #fly-in",
+    "of": "ec479e83d9f65444",
+    "at": "2026-12-08T15:09:48.274Z"
+  },
+  "media:whoosh-fast-soft-01": {
+    "text": "Short airy whoosh, 0.8 s, for a slide-in or a card entering · 短促轻柔的风声，0.8 秒，用于滑入或卡片进场 · #whoosh #fast #soft #slide #enter #card",
+    "of": "6896bcb60719a4ec",
+    "at": "2026-12-08T15:09:48.275Z"
+  },
+  "media:whoosh-heavy-09": {
+    "text": "Weighty whoosh with a sub layer, 1.5 s, for a big headline or a scene swinging in · 带低频层的厚重呼啸，1.5 秒，用于大标题或场景整体甩入 · #whoosh #heavy #sub #big #headline #scene",
+    "of": "9595c44c661f98bc",
+    "at": "2026-12-08T15:09:48.276Z"
+  },
+  "media:whoosh-reverse-07": {
+    "text": "Air that swells and is sucked in to a sharp stop, 1.1 s, to lead into a cut or a reveal · 气流渐强后被骤然吸入停止，1.1 秒，用于引向剪切点或揭示 · #whoosh #reverse #suck #build #cut #reveal",
+    "of": "4ccdaf6e89127758",
+    "at": "2026-12-08T15:09:48.280Z"
+  },
+  "media:whoosh-short-tight-05": {
+    "text": "Tight, close whoosh, 0.4 s, for a snappy UI element sliding into place · 紧凑贴耳的短呼啸，0.4 秒，用于界面元素利落地滑到位 · #whoosh #short #tight #ui #snap #slide",
+    "of": "56887b86658b39ef",
+    "at": "2026-12-08T15:09:48.280Z"
+  },
+  "media:whoosh-slow-airy-03": {
+    "text": "Slow breathy pass of air, 1.8 s, for a gentle camera move or a large panel drifting in · 缓慢的气流掠过，1.8 秒，用于轻柔的镜头移动或大面板缓缓移入 · #whoosh #slow #airy #camera #drift #gentle",
+    "of": "d783957561fedcb7",
+    "at": "2026-12-08T15:09:48.281Z"
+  },
+  "media:whoosh-tonal-08": {
+    "text": "Whoosh with a soft Doppler tone in it, 1.1 s, for an icon or logo flying past · 带柔和多普勒音调的呼啸，1.1 秒，用于图标或标志飞过 · #whoosh #tonal #doppler #fly-by #logo #icon",
+    "of": "52d77c66d77bcc06",
+    "at": "2026-12-08T15:09:48.282Z"
+  },
+  "media:whoosh-wind-pass-10": {
+    "text": "Long soft gust of wind, 2.2 s, under a slow pan across a landscape or a long scroll · 悠长柔和的一阵风，2.2 秒，衬在缓慢横摇或长滚动之下 · #whoosh #wind #long #soft #pan #scroll #ambient",
+    "of": "d963fa9cf7b8ff24",
+    "at": "2026-12-08T15:09:48.283Z"
+  }
+}

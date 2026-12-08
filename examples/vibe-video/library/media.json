@@ -1,0 +1,1470 @@
+{
+  "click-button-down-07": {
+    "path": "media/sfx/click/click-button-down-07.ogg",
+    "bytes": 2533,
+    "hash": "66aff67df5df99f5",
+    "from": {
+      "package": "@moga/sfx-click",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Button press",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "click-crisp-02": {
+    "path": "media/sfx/click/click-crisp-02.ogg",
+    "bytes": 1657,
+    "hash": "d70c589363508316",
+    "from": {
+      "package": "@moga/sfx-click",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Crisp click",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "click-glass-06": {
+    "path": "media/sfx/click/click-glass-06.ogg",
+    "bytes": 3472,
+    "hash": "251435602a42064a",
+    "from": {
+      "package": "@moga/sfx-click",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Glass tap",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "click-mouse-03": {
+    "path": "media/sfx/click/click-mouse-03.ogg",
+    "bytes": 2165,
+    "hash": "f36525848d1b6911",
+    "from": {
+      "package": "@moga/sfx-click",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Mouse click",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "click-select-08": {
+    "path": "media/sfx/click/click-select-08.ogg",
+    "bytes": 2239,
+    "hash": "11d1ac12f19c1e44",
+    "from": {
+      "package": "@moga/sfx-click",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Select click",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "click-soft-ui-01": {
+    "path": "media/sfx/click/click-soft-ui-01.ogg",
+    "bytes": 2002,
+    "hash": "a8a83fe95037bcdb",
+    "from": {
+      "package": "@moga/sfx-click",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Soft UI click",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "click-toggle-04": {
+    "path": "media/sfx/click/click-toggle-04.ogg",
+    "bytes": 1996,
+    "hash": "6fc0aee94d2c46cd",
+    "from": {
+      "package": "@moga/sfx-click",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Toggle switch",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "click-wood-05": {
+    "path": "media/sfx/click/click-wood-05.ogg",
+    "bytes": 1910,
+    "hash": "f6f0985c321e3a25",
+    "from": {
+      "package": "@moga/sfx-click",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Wooden click",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "ding-error-05": {
+    "path": "media/sfx/ding/ding-error-05.ogg",
+    "bytes": 14064,
+    "hash": "ffbc08b5f9589426",
+    "from": {
+      "package": "@moga/sfx-ding",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Error tone",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "ding-glass-04": {
+    "path": "media/sfx/ding/ding-glass-04.ogg",
+    "bytes": 21376,
+    "hash": "69047a7cd7ece75c",
+    "from": {
+      "package": "@moga/sfx-ding",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Glass ding",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "ding-notification-01": {
+    "path": "media/sfx/ding/ding-notification-01.ogg",
+    "bytes": 20666,
+    "hash": "988fa4b0f33c4e74",
+    "from": {
+      "package": "@moga/sfx-ding",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Notification ding",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "ding-soft-bell-03": {
+    "path": "media/sfx/ding/ding-soft-bell-03.ogg",
+    "bytes": 35864,
+    "hash": "4a2c4ffb52d413cf",
+    "from": {
+      "package": "@moga/sfx-ding",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Soft bell",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "ding-sparkle-06": {
+    "path": "media/sfx/ding/ding-sparkle-06.ogg",
+    "bytes": 22427,
+    "hash": "b092694de022d25a",
+    "from": {
+      "package": "@moga/sfx-ding",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Sparkle chime",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "ding-success-02": {
+    "path": "media/sfx/ding/ding-success-02.ogg",
+    "bytes": 17051,
+    "hash": "3434f50195093c51",
+    "from": {
+      "package": "@moga/sfx-ding",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Success chime",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "impact-boom-01": {
+    "path": "media/sfx/impact/impact-boom-01.ogg",
+    "bytes": 18369,
+    "hash": "3e82e5f11cdcf0e4",
+    "from": {
+      "package": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Deep boom",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "impact-cinematic-05": {
+    "path": "media/sfx/impact/impact-cinematic-05.ogg",
+    "bytes": 46947,
+    "hash": "fff4896efe462004",
+    "from": {
+      "package": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Cinematic hit",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "impact-logo-sting-07": {
+    "path": "media/sfx/impact/impact-logo-sting-07.ogg",
+    "bytes": 35443,
+    "hash": "e04d2af2b76ba484",
+    "from": {
+      "package": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Logo sting",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "impact-metal-04": {
+    "path": "media/sfx/impact/impact-metal-04.ogg",
+    "bytes": 20548,
+    "hash": "d7b6e240bf602e34",
+    "from": {
+      "package": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Metal hit",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "impact-punchy-02": {
+    "path": "media/sfx/impact/impact-punchy-02.ogg",
+    "bytes": 7443,
+    "hash": "2a688a5e373e2ae4",
+    "from": {
+      "package": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Punchy hit",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "impact-slam-06": {
+    "path": "media/sfx/impact/impact-slam-06.ogg",
+    "bytes": 8797,
+    "hash": "e8b5ec94310655f3",
+    "from": {
+      "package": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Slam",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "impact-soft-thud-03": {
+    "path": "media/sfx/impact/impact-soft-thud-03.ogg",
+    "bytes": 8170,
+    "hash": "8a0c92cd95daff4b",
+    "from": {
+      "package": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Soft thud",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "impact-stamp-08": {
+    "path": "media/sfx/impact/impact-stamp-08.ogg",
+    "bytes": 5800,
+    "hash": "72965c9794f0bc97",
+    "from": {
+      "package": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Stamp",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "p0": {
+    "path": "media/photos/p0.jpg",
+    "bytes": 75734,
+    "hash": "564247daed6cd48e",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Alejandro Escamilla",
+        "source": "https://unsplash.com/photos/yC-Yzbqy7PY",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1015": {
+    "path": "media/photos/p1015.jpg",
+    "bytes": 170945,
+    "hash": "218506f4bed7287e",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Alexey Topolyanskiy",
+        "source": "https://unsplash.com/photos/-oWyJoSqBRM",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1016": {
+    "path": "media/photos/p1016.jpg",
+    "bytes": 188239,
+    "hash": "8aaf12ca38969ff6",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Philippe Wuyts",
+        "source": "https://unsplash.com/photos/_h7aBovKia4",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1018": {
+    "path": "media/photos/p1018.jpg",
+    "bytes": 125216,
+    "hash": "8bdac98604394b0b",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Andrew Ridley",
+        "source": "https://unsplash.com/photos/Kt5hRENuotI",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1019": {
+    "path": "media/photos/p1019.jpg",
+    "bytes": 69700,
+    "hash": "b119e1a2e014c5a4",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Patrick Fore",
+        "source": "https://unsplash.com/photos/V6s1cmE39XM",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1022": {
+    "path": "media/photos/p1022.jpg",
+    "bytes": 64859,
+    "hash": "a5b9f87eb7f5836e",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Vashishtha Jogi",
+        "source": "https://unsplash.com/photos/bClr95glx6k",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1029": {
+    "path": "media/photos/p1029.jpg",
+    "bytes": 168678,
+    "hash": "86a55518b6861fe4",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "freddie marriage",
+        "source": "https://unsplash.com/photos/utwYoEu9SU8",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1036": {
+    "path": "media/photos/p1036.jpg",
+    "bytes": 136107,
+    "hash": "9a44f23179b251c1",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Wolfgang Lutz",
+        "source": "https://unsplash.com/photos/yOujaSETXlo",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1039": {
+    "path": "media/photos/p1039.jpg",
+    "bytes": 209075,
+    "hash": "7810619a176e904b",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Andrew Coelho",
+        "source": "https://unsplash.com/photos/VB-w_3dnyvI",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1041": {
+    "path": "media/photos/p1041.jpg",
+    "bytes": 106352,
+    "hash": "2dfb61af7aef23b4",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Tim Marshall",
+        "source": "https://unsplash.com/photos/yEOCA6oiVqg",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1042": {
+    "path": "media/photos/p1042.jpg",
+    "bytes": 223232,
+    "hash": "4249219c75f37697",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Jeremy Thomas",
+        "source": "https://unsplash.com/photos/rMmibFe4czY",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1043": {
+    "path": "media/photos/p1043.jpg",
+    "bytes": 236179,
+    "hash": "984d33cde0984705",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Christian Joudrey",
+        "source": "https://unsplash.com/photos/mWRR1xj95hg",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1048": {
+    "path": "media/photos/p1048.jpg",
+    "bytes": 167103,
+    "hash": "c888087da66a6726",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Anthony DELANOIX",
+        "source": "https://unsplash.com/photos/b5POxb2aL9o",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1053": {
+    "path": "media/photos/p1053.jpg",
+    "bytes": 218793,
+    "hash": "1e973b9c66d2f771",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Anna Popović",
+        "source": "https://unsplash.com/photos/x7HJdJZqplo",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1060": {
+    "path": "media/photos/p1060.jpg",
+    "bytes": 77572,
+    "hash": "243cc1a814c82a1c",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Karl Fredrickson",
+        "source": "https://unsplash.com/photos/TYIzeCiZ_60",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1067": {
+    "path": "media/photos/p1067.jpg",
+    "bytes": 111663,
+    "hash": "032c1122c7bdda79",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Kevin Young",
+        "source": "https://unsplash.com/photos/-icmOdYWXuQ",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1069": {
+    "path": "media/photos/p1069.jpg",
+    "bytes": 63142,
+    "hash": "8c9c6962aef1764e",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Marat Gilyadzinov",
+        "source": "https://unsplash.com/photos/wpTWYBll4_w",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1074": {
+    "path": "media/photos/p1074.jpg",
+    "bytes": 91978,
+    "hash": "3038f6f856feac4c",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Samuel Scrimshaw",
+        "source": "https://unsplash.com/photos/sseiVD2XsOk",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1078": {
+    "path": "media/photos/p1078.jpg",
+    "bytes": 175397,
+    "hash": "357861c7a9f79a00",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Vladimir Kudinov",
+        "source": "https://unsplash.com/photos/KBX9XHk266s",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1079": {
+    "path": "media/photos/p1079.jpg",
+    "bytes": 178675,
+    "hash": "1dbc00c2f27ac1a7",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Kamesh Vedula",
+        "source": "https://unsplash.com/photos/ISL7czxIP-k",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1080": {
+    "path": "media/photos/p1080.jpg",
+    "bytes": 187185,
+    "hash": "001bafaadef12229",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "veeterzy",
+        "source": "https://unsplash.com/photos/OJJIaFZOeX4",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p1082": {
+    "path": "media/photos/p1082.jpg",
+    "bytes": 60095,
+    "hash": "5bca6e70475b16fb",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Lukas Budimaier",
+        "source": "https://unsplash.com/photos/JzkgpML_8XI",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p158": {
+    "path": "media/photos/p158.jpg",
+    "bytes": 88116,
+    "hash": "124c7a9b73825b04",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Daniel Robert",
+        "source": "https://unsplash.com/photos/MRxD-J9-4ps",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p160": {
+    "path": "media/photos/p160.jpg",
+    "bytes": 34961,
+    "hash": "e95c821c09bd42f4",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Thom",
+        "source": "https://unsplash.com/photos/Zdcq3iKly6g",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p175": {
+    "path": "media/photos/p175.jpg",
+    "bytes": 96201,
+    "hash": "d0ba8c92172351a6",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "petradr",
+        "source": "https://unsplash.com/photos/8hgm6mKK04U",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p249": {
+    "path": "media/photos/p249.jpg",
+    "bytes": 89460,
+    "hash": "12c6da070cae44fc",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Anders Jildén",
+        "source": "https://unsplash.com/photos/nrLtvA05jk8",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p250": {
+    "path": "media/photos/p250.jpg",
+    "bytes": 75642,
+    "hash": "2c1e842b0c12eac8",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Nicola Perantoni",
+        "source": "https://unsplash.com/photos/irUQaBK3ydI",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p274": {
+    "path": "media/photos/p274.jpg",
+    "bytes": 114863,
+    "hash": "758601c3e7bc195d",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Wojtek Witkowski",
+        "source": "https://unsplash.com/photos/h7rOzTmGxWE",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p304": {
+    "path": "media/photos/p304.jpg",
+    "bytes": 68995,
+    "hash": "828495dde5ad559e",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Drew Patrick Miller",
+        "source": "https://unsplash.com/photos/_o6AAx9dl_Y",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p312": {
+    "path": "media/photos/p312.jpg",
+    "bytes": 68211,
+    "hash": "7efd6400431d4c39",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Sonja Langford",
+        "source": "https://unsplash.com/photos/RQHzRELE2Ss",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p39": {
+    "path": "media/photos/p39.jpg",
+    "bytes": 37289,
+    "hash": "5b7628760962786c",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Luke Chesser",
+        "source": "https://unsplash.com/photos/pFqrYbhIAXs",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p56": {
+    "path": "media/photos/p56.jpg",
+    "bytes": 49099,
+    "hash": "ec9ae29840451394",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Sebastian Muller",
+        "source": "https://unsplash.com/photos/VLdaxYyXJvw",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p58": {
+    "path": "media/photos/p58.jpg",
+    "bytes": 126657,
+    "hash": "dcf5d050ededa701",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Tony Naccarato",
+        "source": "https://unsplash.com/photos/-kEr-QltARg",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "p96": {
+    "path": "media/photos/p96.jpg",
+    "bytes": 46068,
+    "hash": "740a9ad334213a0c",
+    "info": {
+      "use": "photo",
+      "credit": {
+        "author": "Pawel Kadysz",
+        "source": "https://unsplash.com/photos/CuFYW1c97w8",
+        "title": "Unsplash photo (Unsplash License)"
+      }
+    }
+  },
+  "pop-bright-02": {
+    "path": "media/sfx/pop/pop-bright-02.ogg",
+    "bytes": 4187,
+    "hash": "148c8daa1b207f3f",
+    "from": {
+      "package": "@moga/sfx-pop",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Bright pop",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "pop-bubble-03": {
+    "path": "media/sfx/pop/pop-bubble-03.ogg",
+    "bytes": 3309,
+    "hash": "89e3903a707f7313",
+    "from": {
+      "package": "@moga/sfx-pop",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Bubble pop",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "pop-cork-06": {
+    "path": "media/sfx/pop/pop-cork-06.ogg",
+    "bytes": 2800,
+    "hash": "45aca03ff909dd39",
+    "from": {
+      "package": "@moga/sfx-pop",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Cork pop",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "pop-low-04": {
+    "path": "media/sfx/pop/pop-low-04.ogg",
+    "bytes": 3848,
+    "hash": "1f37d61e02fea687",
+    "from": {
+      "package": "@moga/sfx-pop",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Low pop",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "pop-soft-01": {
+    "path": "media/sfx/pop/pop-soft-01.ogg",
+    "bytes": 2988,
+    "hash": "08682e472f254776",
+    "from": {
+      "package": "@moga/sfx-pop",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Soft pop",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "pop-trio-05": {
+    "path": "media/sfx/pop/pop-trio-05.ogg",
+    "bytes": 7340,
+    "hash": "a099b0a9a1830ee9",
+    "from": {
+      "package": "@moga/sfx-pop",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Pop trio",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "riser-noise-01": {
+    "path": "media/sfx/riser/riser-noise-01.ogg",
+    "bytes": 18962,
+    "hash": "4abf4c4e9d14061e",
+    "from": {
+      "package": "@moga/sfx-riser",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Noise riser",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "riser-shepard-05": {
+    "path": "media/sfx/riser/riser-shepard-05.ogg",
+    "bytes": 54033,
+    "hash": "f07dfef8aecdc742",
+    "from": {
+      "package": "@moga/sfx-riser",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Endless riser",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "riser-short-04": {
+    "path": "media/sfx/riser/riser-short-04.ogg",
+    "bytes": 9731,
+    "hash": "adcefbbb915d64c0",
+    "from": {
+      "package": "@moga/sfx-riser",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Short riser",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "riser-sub-swell-06": {
+    "path": "media/sfx/riser/riser-sub-swell-06.ogg",
+    "bytes": 17521,
+    "hash": "adc999ae841eb047",
+    "from": {
+      "package": "@moga/sfx-riser",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Sub swell",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "riser-tension-03": {
+    "path": "media/sfx/riser/riser-tension-03.ogg",
+    "bytes": 48740,
+    "hash": "e233d1856b1f92e1",
+    "from": {
+      "package": "@moga/sfx-riser",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Tension pulse riser",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "riser-tonal-02": {
+    "path": "media/sfx/riser/riser-tonal-02.ogg",
+    "bytes": 29597,
+    "hash": "1d6dd0c4eb6e7042",
+    "from": {
+      "package": "@moga/sfx-riser",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Tonal riser",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "swoosh-cloth-04": {
+    "path": "media/sfx/swoosh/swoosh-cloth-04.ogg",
+    "bytes": 4656,
+    "hash": "818430c2bdca455c",
+    "from": {
+      "package": "@moga/sfx-swoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Cloth swish",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "swoosh-double-flick-06": {
+    "path": "media/sfx/swoosh/swoosh-double-flick-06.ogg",
+    "bytes": 3950,
+    "hash": "7fdfbb268d6ffc9c",
+    "from": {
+      "package": "@moga/sfx-swoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Double flick",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "swoosh-quick-down-02": {
+    "path": "media/sfx/swoosh/swoosh-quick-down-02.ogg",
+    "bytes": 3425,
+    "hash": "4c90820269c65422",
+    "from": {
+      "package": "@moga/sfx-swoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Quick falling swoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "swoosh-quick-up-01": {
+    "path": "media/sfx/swoosh/swoosh-quick-up-01.ogg",
+    "bytes": 3449,
+    "hash": "485de8886fd493fb",
+    "from": {
+      "package": "@moga/sfx-swoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Quick rising swoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "swoosh-swipe-soft-05": {
+    "path": "media/sfx/swoosh/swoosh-swipe-soft-05.ogg",
+    "bytes": 4076,
+    "hash": "3cb5bac3248a4f65",
+    "from": {
+      "package": "@moga/sfx-swoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Soft swipe",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "swoosh-whip-03": {
+    "path": "media/sfx/swoosh/swoosh-whip-03.ogg",
+    "bytes": 5009,
+    "hash": "6775028e498ab194",
+    "from": {
+      "package": "@moga/sfx-swoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Whip swoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "tick-clock-01": {
+    "path": "media/sfx/tick/tick-clock-01.ogg",
+    "bytes": 9525,
+    "hash": "84aab52769049d80",
+    "from": {
+      "package": "@moga/sfx-tick",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Clock tick-tock",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "tick-counter-04": {
+    "path": "media/sfx/tick/tick-counter-04.ogg",
+    "bytes": 18784,
+    "hash": "b881f1ac191891be",
+    "from": {
+      "package": "@moga/sfx-tick",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Counter ticks",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "tick-metronome-03": {
+    "path": "media/sfx/tick/tick-metronome-03.ogg",
+    "bytes": 2302,
+    "hash": "fcd26f45d66531a7",
+    "from": {
+      "package": "@moga/sfx-tick",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Metronome tock",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "tick-soft-02": {
+    "path": "media/sfx/tick/tick-soft-02.ogg",
+    "bytes": 1713,
+    "hash": "57c2c57b27aeb3db",
+    "from": {
+      "package": "@moga/sfx-tick",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Soft tick",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-deep-04": {
+    "path": "media/sfx/whoosh/whoosh-deep-04.ogg",
+    "bytes": 13095,
+    "hash": "d0eecebe492af8f8",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Deep whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-double-06": {
+    "path": "media/sfx/whoosh/whoosh-double-06.ogg",
+    "bytes": 10969,
+    "hash": "18137836d265d88b",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Double whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-fast-bright-02": {
+    "path": "media/sfx/whoosh/whoosh-fast-bright-02.ogg",
+    "bytes": 7242,
+    "hash": "675facc444ccb1d1",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Fast bright whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-fast-soft-01": {
+    "path": "media/sfx/whoosh/whoosh-fast-soft-01.ogg",
+    "bytes": 8812,
+    "hash": "a2c7c37f7ab6fa0c",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Fast soft whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-heavy-09": {
+    "path": "media/sfx/whoosh/whoosh-heavy-09.ogg",
+    "bytes": 14758,
+    "hash": "6bafafa2b5546083",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Heavy whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-reverse-07": {
+    "path": "media/sfx/whoosh/whoosh-reverse-07.ogg",
+    "bytes": 10457,
+    "hash": "6c7fa0548f00bc6d",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Reverse whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-short-tight-05": {
+    "path": "media/sfx/whoosh/whoosh-short-tight-05.ogg",
+    "bytes": 3719,
+    "hash": "d21be3b92fb57520",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Short tight whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-slow-airy-03": {
+    "path": "media/sfx/whoosh/whoosh-slow-airy-03.ogg",
+    "bytes": 17327,
+    "hash": "000bfa88346f0628",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Slow airy whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-tonal-08": {
+    "path": "media/sfx/whoosh/whoosh-tonal-08.ogg",
+    "bytes": 11449,
+    "hash": "dc7be5326c5eb0a5",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Tonal whoosh",
+        "license": "CC0-1.0"
+      }
+    }
+  },
+  "whoosh-wind-pass-10": {
+    "path": "media/sfx/whoosh/whoosh-wind-pass-10.ogg",
+    "bytes": 20733,
+    "hash": "e67d06d7b71bbf6d",
+    "from": {
+      "package": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "license": "CC0-1.0"
+    },
+    "info": {
+      "use": "sfx",
+      "credit": {
+        "author": "MOGA",
+        "source": "https://trymoga.app",
+        "title": "Wind pass",
+        "license": "CC0-1.0"
+      }
+    }
+  }
+}
