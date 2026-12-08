@@ -85,6 +85,20 @@ export function redirectOk(s: string): boolean {
   return /^[a-z][a-z0-9+.-]*:$/.test(u.protocol) && !['javascript:', 'data:', 'file:', 'vbscript:', 'blob:', 'about:'].includes(u.protocol);
 }
 
+/** Whether a redirect URI asked for is one registered: the same string, or a loopback address on any port (RFC 8252
+ * 7.3: a CLI such as Claude Code registers http://localhost/callback and listens on whichever port is free). */
+export function sameRedirect(registered: string, asked: string): boolean {
+  if (registered === asked) return true;
+  try {
+    const a = new URL(registered);
+    const b = new URL(asked);
+    const loop = (u: URL) => u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    return loop(a) && loop(b) && a.hostname === b.hostname && a.pathname === b.pathname && a.search === b.search;
+  } catch {
+    return false;
+  }
+}
+
 /** A registered client's id: its redirect URIs and name, signed. */
 async function clientId(secret: string, c: Client): Promise<string> {
   const body = b64u(enc.encode(JSON.stringify(c)));
@@ -106,9 +120,14 @@ async function clientOf(secret: string, id: string): Promise<Client | null> {
   }
   if (!id.startsWith('https://')) return null;
   try {
-    const r = await fetch(id, { headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5000) });
+    // 'manual', not 'error': a Worker's fetch throws on redirect: 'error', which refused every metadata document
+    const r = await fetch(id, {
+      headers: { accept: 'application/json', 'user-agent': 'MOGA-Hub-OAuth/1.0' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+    });
     const text = await r.text();
-    if (!r.ok || text.length > MAX_METADATA) return null;
+    if (r.status !== 200 || text.length > MAX_METADATA) return null;
     const m = JSON.parse(text) as { client_id?: string; redirect_uris?: unknown; client_name?: unknown };
     // the document names itself: one served for another client id is not this one's
     if (m.client_id !== id || !Array.isArray(m.redirect_uris) || !m.redirect_uris.every((x) => typeof x === 'string' && redirectOk(x))) return null;
@@ -215,7 +234,7 @@ async function authorize(u: URL, env: Env, secret: string): Promise<Response> {
   // until the redirect URI is known to be the client's, nothing goes back to it (RFC 6749 4.1.2.1)
   if (!client) return page(400, 'This app is not registered with MOGA. Add the MOGA connector again.');
   const redirect = q.get('redirect_uri') ?? (client.redirect_uris.length === 1 ? client.redirect_uris[0]! : '');
-  if (!client.redirect_uris.includes(redirect)) return page(400, 'This app asked to return to an address it did not register.');
+  if (!client.redirect_uris.some((r) => sameRedirect(r, redirect))) return page(400, 'This app asked to return to an address it did not register.');
   const back = (error: string, description: string) => {
     const to = new URL(redirect);
     to.searchParams.set('error', error);
