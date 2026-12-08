@@ -5,6 +5,8 @@
 //
 // The room also keeps the project's record (hub/room-meta.ts: whose it is, whether it is live; never read in D1) and its
 // public link with its visits counted (hub/room-share.ts), asked by the Worker at POST /meta and /share in its turn.
+// The Hub's MCP server (mcp-projects.ts) edits the project too, at POST /apply: what an operation it ran for a signed-in
+// person changed, applied as one more copy's change.
 //
 // A viewer is anyone holding a project's public link (hub/shares.ts): it says hello { share: <token> } with no token of a
 // person, takes no device of the plan's, hears the project's files and each change to them, without the parts its owner
@@ -58,11 +60,8 @@ import {
   presenceList,
   type Applied,
   type Ask,
-  type Change,
   type Files,
   type FromRoom,
-  type Origin,
-  type Over,
   type ToRoom,
 } from '../core/sync-patch.ts';
 
@@ -77,6 +76,10 @@ import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { SHARE_TOKEN, ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
+import { applyFor, type Applies, type Applying } from './room-apply.ts';
+import { legacyChanges, origin, overs, PATH, valid } from './room-check.ts';
+
+export { legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
 import type { SharePart } from '../ops/package-format.ts';
 
@@ -118,8 +121,6 @@ export const MAX_MESSAGE = 8 * 1024 * 1024;
 const COPY = /^[A-Za-z0-9_-]{8,64}$/;
 /** A copy's id not heard of for this long is let go (ms): a copy back after that is a new one to the room. */
 export const SEEN_FOR = 30 * 24 * 3600 * 1000;
-/** A path the room keeps: relative, inside the project, no `..`. */
-const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\0]{1,300}$/;
 
 export class RoomCore {
   private loaded: Promise<void> | null = null;
@@ -306,80 +307,10 @@ export class RoomCore {
   }
 }
 
-/** Changes a copy from before can apply: each that names a prop-keyed array's items (`@<prop>`) becomes the whole array
- * as the room's files have it now (just after them), or its removal; the same array said once. */
-export function legacyChanges(changes: Change[], files: Files): Change[] {
-  const out: Change[] = [];
-  const said = new Set<string>();
-  for (const c of changes) {
-    if (!byProp(c)) {
-      out.push(c);
-      continue;
-    }
-    const at = c.path.findIndex((s) => s.startsWith('@'));
-    const path = at < 0 ? c.path : c.path.slice(0, at);
-    const key = JSON.stringify([c.file, path]);
-    if (said.has(key)) continue;
-    said.add(key);
-    const value = valueAt(files[c.file], path);
-    out.push(value === undefined ? { file: c.file, path, del: true } : { file: c.file, path, value: structuredClone(value) });
-  }
-  return out;
-}
-/** The value at path in a file (`#<id>` an item of an id-keyed array). */
-function valueAt(v: unknown, path: string[]): unknown {
-  for (const s of path) {
-    if (Array.isArray(v) && s.startsWith('#')) v = v.find((x) => x && typeof x === 'object' && (x as { id?: unknown }).id === s.slice(1));
-    else if (v && typeof v === 'object' && !Array.isArray(v)) v = (v as Record<string, unknown>)[s];
-    else return undefined;
-  }
-  return v;
-}
-
 /** The name a hello's answer gave the copy (its id, or its socket's), for what it says next; none when turned away. */
 export function joinedAs(out: Out[]): string | undefined {
   for (const { msg } of out) if (msg.t === 'state' || msg.t === 'catchup') return msg.you;
   return undefined;
-}
-
-/** A change's origin as a copy sent it, when it has the shape of one (at most 50 commits). */
-function origin(v: unknown): Origin | undefined {
-  if (!v || typeof v !== 'object') return undefined;
-  const o = v as Origin;
-  if (!o.device || typeof o.device.id !== 'string' || typeof o.device.name !== 'string' || !Array.isArray(o.commits)) return undefined;
-  const commits = o.commits
-    .filter((c) => c && typeof c.op === 'string' && typeof c.message === 'string' && c.author && (c.author.kind === 'agent' || c.author.kind === 'person'))
-    .slice(-50);
-  return { device: { id: o.device.id.slice(0, 64), name: o.device.name.slice(0, 80) }, commits };
-}
-
-function valid(c: unknown): c is Change {
-  if (!c || typeof c !== 'object') return false;
-  const x = c as Record<string, unknown>;
-  if (typeof x.file !== 'string' || !PATH.test(x.file)) return false;
-  if (!Array.isArray(x.path) || !x.path.every((s) => typeof s === 'string')) return false;
-  return 'value' in x || x.del === true || (Array.isArray(x.order) && x.order.every((s) => typeof s === 'string'));
-}
-
-/** The values a change says it set over newer ones (sync.md#offline), checked and passed on as said; at most 500. */
-function overs(v: unknown): Over[] | undefined {
-  if (!Array.isArray(v) || !v.length) return undefined;
-  const ok = v.filter(
-    (o): o is Over =>
-      !!o &&
-      typeof o === 'object' &&
-      typeof o.file === 'string' &&
-      PATH.test(o.file) &&
-      Array.isArray(o.path) &&
-      o.path.every((s: unknown) => typeof s === 'string'),
-  );
-  return ok.slice(0, 500).map((o) => ({
-    file: o.file,
-    path: o.path,
-    ...(o.device && typeof o.device.id === 'string' && typeof o.device.name === 'string'
-      ? { device: { id: o.device.id, name: o.device.name.slice(0, 80) } }
-      : {}),
-  }));
 }
 
 /** A public link's viewer on a socket: its token, the parts its link shows, when it was last checked (ms). */
@@ -543,6 +474,14 @@ export class Room {
       return Response.json({ ...(await this.core.view()), at: (await this.state.storage.get<string>('at')) ?? null });
     // the Hub deleting the project (projects.ts remove): every copy told and closed, the storage emptied
     if (at === '/purge' && req.method === 'POST') return Response.json(await this.purge());
+    // an operation the Hub's MCP server ran on the project for a signed-in person (mcp-projects.ts): applied as one
+    // more copy's change, in the room's turn, and sent to every copy
+    if (at === '/apply' && req.method === 'POST') {
+      const a = (await req.json()) as Applying;
+      const run = this.turn.then(() => this.apply(a));
+      this.turn = run.catch(() => {});
+      return Response.json(await run);
+    }
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
     const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(at)?.[1];
@@ -563,6 +502,15 @@ export class Room {
   }
 
   alarm = () => this.meta.alarm();
+
+  /** Applies changes the Hub made for a signed-in person (room-apply.ts) and sends them to every copy. */
+  private async apply(a: Applying): Promise<Applies> {
+    const m = await this.meta.get();
+    if (!m || m.life !== 'live') return { error: DELETED.error };
+    const { out, said } = await applyFor(this.core, a);
+    await this.fanOut(out);
+    return said;
+  }
 
   /** Empties the room of a deleted project (project-life.ts, step 3), in its turn: a message already under way, which
    * may have read the project as live, ends first, so nothing is linked under the project after its space lets go. Each
@@ -697,17 +645,22 @@ export class Room {
       // before its project: whether this copy only views (and after a reconnect, whether it edits again)
       out.unshift({ to: a.copy ?? a.id, msg: { t: 'read', limit: a.read ? ((await this.limit()) ?? 0) : null } });
     }
-    for (const { to, msg, legacy } of out) {
+    for (const o of out) {
+      if (o.to === 'all') await this.fanOut([o]);
+      else ws.send(a.keys ? JSON.stringify(o.msg) : JSON.stringify(o.legacy ?? o.msg));
+    }
+  }
+
+  /** Sends what the room decided to every copy that joined (a copy from before, what it can apply) and every viewer. */
+  private async fanOut(out: Out[]) {
+    for (const { msg, legacy } of out) {
       const text = JSON.stringify(msg);
       const old = legacy ? JSON.stringify(legacy) : text;
-      if (to !== 'all') ws.send(a.keys ? text : old);
-      else
-        for (const s of this.state.getWebSockets()) {
-          // only copies that joined hear the project's changes; a copy from before, what it can apply
-          const x = s.deserializeAttachment() as { who: Who | null; keys?: boolean; view?: Viewer };
-          if (x.who) s.send(x.keys ? text : old);
-          else if (x.view && msg.t === 'applied') await this.toViewer(s, x as { view: Viewer }, msg);
-        }
+      for (const s of this.state.getWebSockets()) {
+        const x = s.deserializeAttachment() as { who: Who | null; keys?: boolean; view?: Viewer };
+        if (x.who) s.send(x.keys ? text : old);
+        else if (x.view && msg.t === 'applied') await this.toViewer(s, x as { view: Viewer }, msg);
+      }
     }
   }
 

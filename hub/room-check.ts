@@ -1,0 +1,77 @@
+// What a room takes from a copy (room.ts): a change, where it came from and what it set over newer values, each checked
+// for the shape the room keeps; and, for a copy from before keyframes changed alone, changes it can apply.
+import { byProp, type Change, type Files, type Origin, type Over } from '../core/sync-patch.ts';
+
+/** A path the room keeps: relative, inside the project, no `..`. */
+export const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\0]{1,300}$/;
+
+/** Changes a copy from before can apply: each that names a prop-keyed array's items (`@<prop>`) becomes the whole array
+ * as the room's files have it now (just after them), or its removal; the same array said once. */
+export function legacyChanges(changes: Change[], files: Files): Change[] {
+  const out: Change[] = [];
+  const said = new Set<string>();
+  for (const c of changes) {
+    if (!byProp(c)) {
+      out.push(c);
+      continue;
+    }
+    const at = c.path.findIndex((s) => s.startsWith('@'));
+    const path = at < 0 ? c.path : c.path.slice(0, at);
+    const key = JSON.stringify([c.file, path]);
+    if (said.has(key)) continue;
+    said.add(key);
+    const value = valueAt(files[c.file], path);
+    out.push(value === undefined ? { file: c.file, path, del: true } : { file: c.file, path, value: structuredClone(value) });
+  }
+  return out;
+}
+/** The value at path in a file (`#<id>` an item of an id-keyed array). */
+function valueAt(v: unknown, path: string[]): unknown {
+  for (const s of path) {
+    if (Array.isArray(v) && s.startsWith('#')) v = v.find((x) => x && typeof x === 'object' && (x as { id?: unknown }).id === s.slice(1));
+    else if (v && typeof v === 'object' && !Array.isArray(v)) v = (v as Record<string, unknown>)[s];
+    else return undefined;
+  }
+  return v;
+}
+
+/** A change's origin as a copy sent it, when it has the shape of one (at most 50 commits). */
+export function origin(v: unknown): Origin | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Origin;
+  if (!o.device || typeof o.device.id !== 'string' || typeof o.device.name !== 'string' || !Array.isArray(o.commits)) return undefined;
+  const commits = o.commits
+    .filter((c) => c && typeof c.op === 'string' && typeof c.message === 'string' && c.author && (c.author.kind === 'agent' || c.author.kind === 'person'))
+    .slice(-50);
+  return { device: { id: o.device.id.slice(0, 64), name: o.device.name.slice(0, 80) }, commits };
+}
+
+export function valid(c: unknown): c is Change {
+  if (!c || typeof c !== 'object') return false;
+  const x = c as Record<string, unknown>;
+  if (typeof x.file !== 'string' || !PATH.test(x.file)) return false;
+  if (!Array.isArray(x.path) || !x.path.every((s) => typeof s === 'string')) return false;
+  return 'value' in x || x.del === true || (Array.isArray(x.order) && x.order.every((s) => typeof s === 'string'));
+}
+
+/** The values a change says it set over newer ones (sync.md#offline), checked and passed on as said; at most 500. */
+export function overs(v: unknown): Over[] | undefined {
+  if (!Array.isArray(v) || !v.length) return undefined;
+  const ok = v.filter(
+    (o): o is Over =>
+      !!o &&
+      typeof o === 'object' &&
+      typeof o.file === 'string' &&
+      PATH.test(o.file) &&
+      Array.isArray(o.path) &&
+      o.path.every((s: unknown) => typeof s === 'string'),
+  );
+  return ok.slice(0, 500).map((o) => ({
+    file: o.file,
+    path: o.path,
+    ...(o.device && typeof o.device.id === 'string' && typeof o.device.name === 'string'
+      ? { device: { id: o.device.id, name: o.device.name.slice(0, 80) } }
+      : {}),
+  }));
+}
+

@@ -8,6 +8,10 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { d1, fakeWorkos, r2, rooms, serve } from '../hub/local.ts';
 import type { Env } from '../hub/base.ts';
+import { useEngine } from '../hub/engine.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const workos = await fakeWorkos({ id: 'user_ana', email: 'ana@example.com', first_name: 'Ana' });
 after(() => workos.server.close());
@@ -16,7 +20,13 @@ const sha = 'a'.repeat(64);
 // what each room holds: set by the test once it knows the project's id
 const held = new Map<string, unknown>();
 const env = { DB: d1(), BLOBS: r2(), WORKOS_CLIENT_ID: 'client_test', WORKOS_API: workos.url, MCP_OAUTH_SECRET: 'test-secret' } as Env;
-env.ROOMS = rooms((name) => held.get(name) ?? { rev: 0, at: null, files: {} }, env) as never;
+env.ROOMS = rooms((name) => held.get(name) ?? null, env) as never;
+// the engine from its source, its projects on the disk in a folder of the test's (in the Worker: hub/.engine, in memory)
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-mcp-'));
+process.env.MOGA_HOME = path.join(tmp, 'home');
+process.env.MOGA_ENGINE_ROOT = path.join(tmp, 'calls');
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+useEngine(await import('../hub/engine/run.ts'));
 const { server, url: base } = await serve(env);
 after(() => server.close());
 
@@ -84,7 +94,10 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18' });
   assert.equal(init.body.result.serverInfo.name, 'moga');
   const tools = (await rpc(token, 'tools/list')).body.result.tools as { name: string; annotations: Record<string, boolean> }[];
-  for (const t of tools) assert.ok(t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false, `${t.name} says it only reads`);
+  for (const t of tools.filter((t) => ['list_projects', 'open_project', 'read_file', 'list_media', 'open_in_moga', 'get_composition', 'search_components'].includes(t.name)))
+    assert.ok(t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false, `${t.name} says it only reads`);
+  for (const t of tools.filter((t) => ['create_project', 'edit_elements', 'put_composition', 'run'].includes(t.name)))
+    assert.equal(t.annotations.readOnlyHint, false, `${t.name} says it changes`);
   assert.ok(['list_projects', 'open_project', 'read_file', 'list_media', 'open_in_moga', 'search_components'].every((n) => tools.some((t) => t.name === n)));
 
   assert.match((await tool(token, 'list_projects')).content[0].text, /No cloud projects yet/);
@@ -185,4 +198,41 @@ test('a client may name itself by the URL of its metadata document (CIMD)', asyn
   const docUrl = `http://127.0.0.1:${(doc.address() as { port: number }).port}/client.json`;
   const q = new URLSearchParams({ response_type: 'code', client_id: docUrl, redirect_uri: REDIRECT, code_challenge: 'x'.repeat(43) });
   assert.equal((await fetch(`${base}/oauth/authorize?${q}`, { redirect: 'manual' })).status, 400, 'a client id URL is https');
+});
+
+test('an agent makes a cloud project and edits it with MOGA\'s own operations; every change lands in its room', async () => {
+  const token = await signIn();
+  const made = (await tool(token, 'create_project', { name: 'Launch' })).structuredContent;
+  assert.match(made.project, /^pj/);
+  assert.equal(made.web, `https://app.trymoga.app/?project=${made.project}`);
+  const open = (await tool(token, 'open_project', { project: made.project })).structuredContent;
+  assert.deepEqual(
+    open.compositions.map((c: { name: string; width: number; fps: number }) => [c.name, c.width, c.fps]),
+    [['main', 1920, 30]],
+    'its main composition, as new_project makes it',
+  );
+  assert.equal(open.name, 'Launch');
+
+  // the same operation, name and schema as `moga mcp` has, with the project's id added
+  const tools = (await rpc(token, 'tools/list')).body.result.tools as { name: string; inputSchema: { required: string[] } }[];
+  assert.deepEqual(tools.find((t) => t.name === 'new_composition')!.inputSchema.required, ['project', 'name']);
+  const before = open.rev;
+  const r = (await tool(token, 'new_composition', { project: made.project, name: 'title', duration: 3, format: 'vertical' })).structuredContent;
+  assert.ok(r.rev > before, 'the room applied it');
+  const title = JSON.parse((await tool(token, 'read_file', { project: made.project, path: 'compositions/title.json' })).content[0].text);
+  assert.deepEqual([title.meta.width, title.meta.height, title.meta.duration], [1080, 1920, 3]);
+  // a read changes nothing
+  const got = (await tool(token, 'get_composition', { project: made.project, name: 'title' })).structuredContent;
+  assert.equal(got.meta.duration, 3);
+  assert.equal((await tool(token, 'open_project', { project: made.project })).structuredContent.rev, r.rev);
+  // a bad input is the operation's own error, as on a computer
+  assert.match((await tool(token, 'new_composition', { project: made.project, name: 'x', duration: 'no' })).content[0].text, /duration must be number/);
+  // the rest through load_tools and run; what needs a machine says where it runs
+  const names = (await tool(token, 'load_tools')).structuredContent.operations as string[];
+  assert.ok(names.includes('set_format') && !names.includes('render'));
+  await tool(token, 'run', { project: made.project, op: 'set_format', input: { composition: 'title', fps: 60 } });
+  assert.equal(JSON.parse((await tool(token, 'read_file', { project: made.project, path: 'compositions/title.json' })).content[0].text).meta.fps, 60);
+  assert.match((await tool(token, 'run', { project: made.project, op: 'render', input: {} })).content[0].text, /open_in_moga/);
+  // someone else's project is none of theirs to change
+  assert.equal((await tool(token, 'new_composition', { project: 'pjsomeoneelse00000000001', name: 'x' })).isError, true);
 });
