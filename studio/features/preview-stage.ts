@@ -22,6 +22,7 @@ import {
 } from '../store';
 import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
+import { drawWhenLetGo } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
@@ -673,9 +674,9 @@ scopeEffect(() => {
 scopeEffect(() => {
   if (ready()) post({ type: 'solo', ...looking() });
 });
-// while it plays, the stage keeps the time and the playhead follows it
+// while it plays, the stage keeps the time and the playhead follows it; paused, it draws its frame (frame-owed.ts)
 scopeEffect(() => {
-  if (ready() && !playing()) post({ type: 'frame', t: playhead() });
+  if (ready() && !playing()) drawWhenLetGo(playhead(), (t) => !untracked(playing) && post({ type: 'frame', t }));
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */

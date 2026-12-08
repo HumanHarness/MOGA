@@ -9,6 +9,7 @@ import { IconButton } from '../ui/button';
 import { CircularProgress } from '../ui/progress';
 import { composition } from '../store';
 import { bakeCount, bakedShare, bakeThenPlay, stalling, waiting } from './bake-buffer';
+import { frameOwed } from './frame-owed';
 
 export function BakePlayButton() {
   if (!BAKES) return null;
@@ -32,18 +33,23 @@ export function BakePlayButton() {
 }
 
 /** "12 / 55 s": the seconds bake, then play has baked and the seconds it waits for, while it waits; while playing stalls
- * on seconds not baked yet, why ("Not baked yet"). Laid over the room
+ * on seconds not baked yet, why ("Not baked yet"); while a drag holds the frame back (frameOwed), that it comes once
+ * let go. Laid over the room
  * at the left of the row's right group, and only where that room fits it (`room`), so showing it moves nothing;
  * elsewhere the ring alone shows how far it is. */
 export function BakeCount(props: { room: boolean }) {
   return (
-    <If when={BAKES && props.room && (bakeCount() || stalling())}>
+    <If when={BAKES && props.room && (bakeCount() || stalling() || frameOwed())}>
       <View class="absolute left-0 top-0 bottom-0 justify-center pl-(--space-1)" style={{ pointerEvents: 'none' }}>
         <Text
           class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground line-clamp-1"
-          testID={bakeCount() ? 'bake-count' : 'bake-stall'}
+          testID={bakeCount() ? 'bake-count' : stalling() ? 'bake-stall' : 'frame-owed'}
         >
-          {bakeCount() ? tr('preview.bake_count', { done: bakeCount()?.done ?? 0, total: bakeCount()?.total ?? 0 }) : tr('preview.bake_stall')}
+          {bakeCount()
+            ? tr('preview.bake_count', { done: bakeCount()?.done ?? 0, total: bakeCount()?.total ?? 0 })
+            : stalling()
+              ? tr('preview.bake_stall')
+              : tr('preview.frame_owed')}
         </Text>
       </View>
     </If>

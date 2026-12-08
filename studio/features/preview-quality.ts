@@ -21,7 +21,7 @@ export const RESOLUTIONS: readonly Resolution[] = ['full', 'half'];
 
 /** The web version in WebKit (Safari, and every browser on an iPad or iPhone): the preview's stage shares the page's
  * thread there (no out-of-process frames), so what its blur costs, live or baking, the UI pays. */
-const sharedThread =
+export const sharedThread =
   platform.os === 'web' &&
   typeof navigator !== 'undefined' &&
   /AppleWebKit/.test(navigator.userAgent) &&
