@@ -7,7 +7,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
-import { d1, r2, serve } from '../hub/local.ts';
+import { d1, r2, rooms as localRooms, serve } from '../hub/local.ts';
 import { orgAsk, session } from '../hub/space.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,13 +22,8 @@ const env: Env = {
   DB: d1(),
   BLOBS: r2(),
   HUB_ADMIN_TOKEN: 'secret',
-  ROOMS: {
-    idFromName: (name: string) => name,
-    get: (id: unknown) => ({
-      fetch: async () =>
-        new Response(JSON.stringify(rooms.get(String(id)) ?? { rev: 0, at: null, files: {} }), { headers: { 'content-type': 'application/json' } }),
-    }),
-  },
+  // each project's room keeps its link and counts (room-share.ts); what it holds of a live-synced project is the test's
+  ROOMS: localRooms((name) => rooms.get(name) ?? { rev: 0, at: null, files: {} }),
 };
 const { server, url } = await serve(env);
 after(() => server.close());
@@ -114,7 +109,7 @@ test('a paid owner shares the project as it is now: the work always, the parts t
   const made = await share(ana, id);
   assert.equal(made.status, 201);
   const token = made.body.token as string;
-  assert.match(token, /^sh_[a-z2-7]{22}$/);
+  assert.match(token, new RegExp(`^sh_${id}\\.[a-z2-7]{22}$`), 'the room (here: the project id) and a secret');
   assert.deepEqual([made.body.path, made.body.state, made.body.include], [`/s/${token}`, 'live', []]);
 
   const seen = await anyone(`/v1/shares/${token}`);
@@ -203,7 +198,7 @@ test('a lapsed plan pauses the link on its next open, and paying again brings ba
   assert.equal((await anyone(`/v1/shares/${token}`)).status, 200);
 });
 
-test('reset ends the old link and stop ends it', async () => {
+test('reset ends the old link and stop ends it; sharing again makes a new one, never the ended one', async () => {
   const id = await project(ana);
   await save(ana, id, { 'moga.json': '{"c":1}' });
   const token = (await share(ana, id)).body.token;
@@ -213,6 +208,39 @@ test('reset ends the old link and stop ends it', async () => {
   assert.equal((await anyone(`/v1/shares/${reset.body.token}`)).status, 200);
   assert.equal((await ana(`/v1/projects/${id}/share`, { method: 'DELETE' })).body.shared, false);
   assert.equal((await anyone(`/v1/shares/${reset.body.token}`)).status, 404);
+  const again = (await share(ana, id)).body.token;
+  assert.ok(![token, reset.body.token].includes(again));
+  assert.equal((await anyone(`/v1/shares/${reset.body.token}`)).status, 404);
+  assert.equal((await anyone(`/v1/shares/${again}`)).status, 200);
+});
+
+test("a link's visits are counted in its room for its owner: opens, and visitors once a day; the owner's own opens are not", async () => {
+  const id = await project(ana);
+  await save(ana, id, { 'moga.json': '{"v":1}' });
+  const token = (await share(ana, id)).body.token as string;
+  const open = (ip: string, as: Call = anyone) =>
+    fetch(`${url}/v1/shares/${token}`, { headers: { 'cf-connecting-ip': ip, ...(as === ana ? { authorization: `Bearer ${tokenOf('user_ana')}` } : {}) } });
+  await Promise.all([open('203.0.113.1'), open('203.0.113.1'), open('203.0.113.2')]);
+  await open('203.0.113.9', ana);
+  await bo(`/v1/shares/${token}`);
+  // the counts land after the answer (waitUntil): wait for the room to have them
+  let info: any;
+  for (let i = 0; i < 50; i++) {
+    info = (await ana(`/v1/projects/${id}/share`)).body;
+    if (info.views >= 4) break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(info.views, 4, 'three anonymous opens and Bo; not Ana, whose project it is');
+  assert.equal(info.days.length, 1);
+  assert.deepEqual([info.days[0].opens, info.days[0].visitors], [4, 3], 'one visitor opening twice at once counts once');
+  // a wrong secret on the right room opens nothing and counts nothing
+  const wrong = token.replace(/\.[a-z2-7]+$/, '.' + 'a'.repeat(22));
+  assert.equal((await anyone(`/v1/shares/${wrong}`)).status, 404);
+  assert.equal((await anyone(`/v1/shares/sh_nope.${'a'.repeat(22)}`)).status, 404);
+  // stopping the link lets its counts go with it
+  await ana(`/v1/projects/${id}/share`, { method: 'DELETE' });
+  const fresh = (await share(ana, id)).body;
+  assert.deepEqual([fresh.views, fresh.days], [0, []]);
 });
 
 test('a signed-in visitor may copy what a link shows, when its owner lets them', async () => {
@@ -298,7 +326,7 @@ test('the operations: cloud_share gives the url, cloud_share_info and cloud_unsh
   await assert.rejects(run('cloud_share'), /save it first/);
   await run('cloud_save');
   const made = await run('cloud_share', { include: ['chats'] });
-  assert.match(made.url, /^https:\/\/app\.trymoga\.app\/s\/sh_[a-z2-7]{22}$/);
+  assert.match(made.url, /^https:\/\/app\.trymoga\.app\/s\/sh_[A-Za-z0-9]{8,64}\.[a-z2-7]{22}$/);
   assert.deepEqual([made.state, made.include], ['live', ['chats']]);
   assert.equal((await anyone(`/v1/shares/${made.token}`)).status, 200);
   assert.equal((await run('cloud_share_info')).url, made.url);

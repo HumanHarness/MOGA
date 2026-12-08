@@ -414,6 +414,7 @@
         "hub/project-life.ts",
         "hub/move-projects.ts",
         "hub/shares.ts",
+        "hub/room-share.ts",
         "ops/cloud.ts",
         "ops/cloud-share.ts",
         "ops/media-state.ts",

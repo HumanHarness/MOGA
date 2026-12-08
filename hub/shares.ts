@@ -16,6 +16,11 @@
 // MOGA takes down any link (taken_down, with a reason its owner reads). Turning on, changing, resetting, stopping and every
 // policy change are kept in the audit trail, whoever did them.
 //
+// Where a link lives: in its project's room (hub/room-share.ts), not in D1. The link names the room by its Durable Object
+// id and proves itself with a secret (`sh_<room id>.<secret>`), so opening one reads no table to find it and writes none:
+// the room checks the secret and counts the visit, for its owner alone. A room exists for every cloud project, synced live
+// or not; deleting the project empties its room, link and counts with it.
+//
 //   GET    /v1/projects/<id>/share                  the link as its owner sees it, and whether it may be shared (member)
 //   POST   /v1/projects/<id>/share { include?, allow_copy?, allow_download?, start? }  share the project, or change what the link shows
 //   DELETE /v1/projects/<id>/share                  stop sharing: the link ends
@@ -28,7 +33,7 @@
 //   GET    /v1/orgs/<id>/policy                     an organization's sharing policy                         (member)
 //   PUT    /v1/orgs/<id>/policy { public_share }    off, admins or members                                   (admin)
 //   PUT    /v1/admin/shares/<token> { reason }      MOGA takes a link down (reason) or puts it back (null)   (MOGA)
-import { fail, governs, json, now, OWNER, publisherOf, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { fail, governs, json, OWNER, publisherOf, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { audit } from './audit.ts';
 import { ORG_ID, orgQuota } from './orgs.ts';
 import { planOf } from './plans.ts';
@@ -36,12 +41,11 @@ import { orgAsk, reads, type OrgProfile } from './space.ts';
 import { may, whoIs } from './who.ts';
 import { chunksOf, isBytes, type Change, type Files } from '../core/sync-patch.ts';
 import { portableConfigOf, SHARE_PARTS, sharePartOf, type SharePart } from '../ops/package-format.ts';
+import { SHARE_TOKEN, tokenOf, type ShareAsk, type ShareRec, type ShareStats } from './room-share.ts';
 
-const TOKEN = /^sh_[a-z2-7]{22}$/;
 const PROJECT_ID = /^pj[a-z2-7]{20}$/;
 export const POLICIES = ['off', 'admins', 'members'] as const;
 export type Policy = (typeof POLICIES)[number];
-const newToken = () => 'sh_' + [...crypto.getRandomValues(new Uint8Array(22))].map((b) => 'abcdefghijklmnopqrstuvwxyz234567'.charAt(b & 31)).join('');
 
 /** Why a space's projects cannot be shared publicly now, or who in it may share them. */
 export type Shareable = { ok: true; by: 'members' | 'admins' } | { ok: false; reason: 'plan' | 'policy'; error: string };
@@ -60,19 +64,45 @@ export async function shareable(env: Env, owner: string): Promise<Shareable> {
   return { ok: true, by: 'members' };
 }
 
-const shareOf = (env: Env, project: string) => env.DB.prepare(`SELECT * FROM shares WHERE project = ?`).bind(project).first<Row>();
-const byToken = (env: Env, token: string) => (TOKEN.test(token) ? env.DB.prepare(`SELECT * FROM shares WHERE token = ?`).bind(token).first<Row>() : null);
+// ---- the room that keeps a link -----------------------------------------------------------------------------------
 
-/** A project is deleted: its link goes with it. */
-export const dropShare = (env: Env, project: string) => env.DB.prepare(`DELETE FROM shares WHERE project = ?`).bind(project).run();
+type Rooms = NonNullable<Env['ROOMS']>;
+const rooms = (env: Env): Rooms => {
+  if (!env.ROOMS) throw new Error('this Hub has no rooms: public links live in them');
+  return env.ROOMS;
+};
+/** A project's room id, as its link names it. */
+const roomIdOf = (env: Env, project: string) => String(rooms(env).idFromName(project));
+async function ask<T>(env: Env, id: unknown, a: ShareAsk): Promise<T> {
+  const r = await rooms(env)
+    .get(id)
+    .fetch(new Request('https://room/share', { method: 'POST', body: JSON.stringify(a) }));
+  if (!r.ok) throw new Error(`room: ${r.status} ${await r.text()}`);
+  return (await r.json()) as T;
+}
+const askProject = <T>(env: Env, project: string, a: ShareAsk) => ask<T>(env, rooms(env).idFromName(project), a);
+
+/** The room a link names and the secret it holds; null for anything that is not a link of this Hub's. */
+function parse(env: Env, token: string): { id: unknown; secret: string } | null {
+  const m = SHARE_TOKEN.exec(token);
+  if (!m || !env.ROOMS) return null;
+  try {
+    return { id: env.ROOMS.idFromString ? env.ROOMS.idFromString(m[1]!) : env.ROOMS.idFromName(m[1]!), secret: m[2]! };
+  } catch {
+    return null;
+  }
+}
+
+/** The link a token names, as its room keeps it, and the project the room holds (null: no such link, or ended). */
+async function byToken(env: Env, token: string): Promise<{ share: ShareRec; project: string; secret: string; id: unknown } | null> {
+  const t = parse(env, token);
+  if (!t) return null;
+  const r = await ask<{ share: ShareRec | null; project?: string | null }>(env, t.id, { op: 'check', secret: t.secret });
+  return r.share && r.project ? { share: r.share, project: r.project, secret: t.secret, id: t.id } : null;
+}
 
 // ---- what a link shows -------------------------------------------------------------------------------------------
 
-/** The parts a link shows besides the work, as kept in shares.include. */
-export const partsOf = (include: unknown): SharePart[] =>
-  String(include ?? '')
-    .split(',')
-    .filter((x): x is SharePart => (SHARE_PARTS as readonly string[]).includes(x));
 const kept = (path: string, include: SharePart[]) => {
   const part = sharePartOf(path);
   return part === 'work' || (!!part && include.includes(part));
@@ -167,59 +197,67 @@ export async function shown(env: Env, p: Row, include: SharePart[], fresh = fals
   return v;
 }
 
+const projectRow = (env: Env, id: string) => env.DB.prepare(`SELECT * FROM projects WHERE id = ? AND deleting_at IS NULL`).bind(id).first<Row>();
+
 /** Whether a link is live: there, not taken down, and its project's space may share now. The project, when it is. */
-async function live(env: Env, token: string): Promise<{ share: Row; project: Row } | null> {
+async function live(env: Env, token: string): Promise<{ share: ShareRec; project: Row } | null> {
   const s = await byToken(env, token);
-  if (!s || s.taken_down) return null;
-  const p = await env.DB.prepare(`SELECT * FROM projects WHERE id = ? AND deleting_at IS NULL`).bind(s.project).first<Row>();
+  if (!s || s.share.taken_down) return null;
+  const p = await projectRow(env, s.project);
   if (!p || !(await shareable(env, String(p.owner))).ok) return null;
-  return { share: s, project: p };
+  return { share: s.share, project: p };
 }
 
 /** Whether a chunk is one of the files a live link shows (GET /v1/chunks/<hash>?share=<token>). */
 export async function sharedChunk(env: Env, token: string, hash: string): Promise<boolean> {
   const l = await live(env, token);
   if (!l) return false;
-  const v = await shown(env, l.project, partsOf(l.share.include));
+  const v = await shown(env, l.project, l.share.include);
   if (!v?.chunks.has(hash)) return false;
   return reads(env, String(l.project.owner), [`s:${String(l.project.latest)}`, `r:${String(l.project.id)}`], hash, String(l.project.id));
 }
 
-/** Whether a link lets someone follow this room read-only now (room.ts, on a viewer's hello and every minute after). */
-export async function viewerMay(env: Env, token: string, project: string): Promise<SharePart[] | null> {
-  const l = await live(env, token).catch(() => null);
-  return l && l.project.id === project ? partsOf(l.share.include) : null;
+/** Whether the link a room keeps lets someone follow it read-only now (room.ts, on a viewer's hello and every minute
+ * after; the room checked the secret itself): the parts it shows, or null. */
+export async function viewerMay(env: Env, share: ShareRec | null, project: string): Promise<SharePart[] | null> {
+  if (!share || share.taken_down) return null;
+  const p = await projectRow(env, project).catch(() => null);
+  return p && (await shareable(env, String(p.owner))).ok ? share.include : null;
 }
 
 // ---- the owner's side --------------------------------------------------------------------------------------------
 
-/** The link as its owner sees it. */
+/** The link as its owner sees it, with its counts (theirs alone: MOGA reads none of them). */
 async function ownView(env: Env, p: Row) {
-  const s = await shareOf(env, String(p.id));
+  const r = await askProject<{ share: ShareRec | null } & ShareStats>(env, String(p.id), { op: 'get' });
+  const s = r.share;
   const can = await shareable(env, String(p.owner));
   const allowed = can.ok ? { allowed: true, by: can.by } : { allowed: false, reason: can.reason, error: can.error };
   if (!s) return { project: p.id, shared: false, ...allowed };
+  const token = tokenOf(roomIdOf(env, String(p.id)), s.secret);
   return {
     project: p.id,
     shared: true,
-    token: s.token,
-    path: `/s/${String(s.token)}`,
-    allow_copy: !!s.allow_copy,
-    allow_download: !!s.allow_download,
-    start: s.start ?? null,
-    include: partsOf(s.include),
+    token,
+    path: `/s/${token}`,
+    allow_copy: s.allow_copy,
+    allow_download: s.allow_download,
+    start: s.start,
+    include: s.include,
     state: s.taken_down ? 'taken_down' : can.ok ? 'live' : 'paused',
     ...(s.taken_down ? { taken_down: s.taken_down } : {}),
-    views: s.views,
-    created: s.created_at,
-    updated: s.updated_at,
+    // opens by anyone outside the project's space since the link was turned on, and per UTC day the last 30 days
+    views: r.views,
+    days: r.days,
+    created: s.created,
+    updated: s.updated,
     ...allowed,
   };
 }
 
 async function project(env: Env, who: Who | null, id: string): Promise<Row | Response> {
   if (!who) return fail(401, 'sign in first');
-  const p = PROJECT_ID.test(id) ? await env.DB.prepare(`SELECT * FROM projects WHERE id = ? AND deleting_at IS NULL`).bind(id).first<Row>() : null;
+  const p = PROJECT_ID.test(id) ? await projectRow(env, id) : null;
   if (!p || !may(who, String(p.owner))) return fail(404, 'no such project');
   return p;
 }
@@ -241,47 +279,30 @@ async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response
     return fail(400, `include: any of ${SHARE_PARTS.join(', ')} (the work itself is always shown)`);
   if (b.start !== undefined && b.start !== null && (typeof b.start !== 'string' || b.start.length > 200)) return fail(400, 'start: a composition name');
   if (!p.latest && !(await roomNow(env, String(p.id)))) return fail(409, 'save the project to the cloud first: a link shows its cloud copy');
-  const had = await shareOf(env, String(p.id));
-  const t = now();
-  const token = (had?.token as string | undefined) ?? newToken();
-  await env.DB.prepare(
-    `INSERT INTO shares (token, project, created_by, allow_copy, allow_download, start, include, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (project) DO UPDATE SET created_by = excluded.created_by, allow_copy = excluded.allow_copy,
-       allow_download = excluded.allow_download, start = excluded.start,
-       include = excluded.include, updated_at = excluded.updated_at`,
-  )
-    .bind(
-      token,
-      p.id,
-      who.by ?? who.id,
-      (b.allow_copy ?? (had ? !!had.allow_copy : true)) ? 1 : 0,
-      (b.allow_download ?? !!had?.allow_download) ? 1 : 0,
-      b.start !== undefined ? b.start : ((had?.start as string | null | undefined) ?? null),
-      (b.include ? [...new Set(b.include)].sort() : partsOf(had?.include)).join(','),
-      t,
-      t,
-    )
-    .run();
-  await audit(env, who, had ? 'share.update' : 'share', String(p.id), { token, space: p.owner }, true);
-  return json(await ownView(env, p), had ? 200 : 201, 'no-store');
+  const set = {
+    ...(b.allow_copy !== undefined ? { allow_copy: !!b.allow_copy } : {}),
+    ...(b.allow_download !== undefined ? { allow_download: !!b.allow_download } : {}),
+    ...(b.start !== undefined ? { start: b.start } : {}),
+    ...(b.include ? { include: b.include as SharePart[] } : {}),
+  };
+  const r = await askProject<{ share: ShareRec; created: boolean }>(env, String(p.id), { op: 'set', project: String(p.id), by: who.by ?? who.id, set });
+  const token = tokenOf(roomIdOf(env, String(p.id)), r.share.secret);
+  await audit(env, who, r.created ? 'share' : 'share.update', String(p.id), { token, space: p.owner }, true);
+  return json(await ownView(env, p), r.created ? 201 : 200, 'no-store');
 }
 
 async function stop(env: Env, who: Who, p: Row): Promise<Response> {
-  const had = await shareOf(env, String(p.id));
   // stopping is always allowed to whoever may work on the project: a stricter policy never traps a link open
-  if (had) {
-    await dropShare(env, String(p.id));
-    await audit(env, who, 'share.stop', String(p.id), { token: had.token, space: p.owner }, true);
-  }
+  const r = await askProject<{ had: ShareRec | null }>(env, String(p.id), { op: 'stop' });
+  if (r.had) await audit(env, who, 'share.stop', String(p.id), { token: tokenOf(roomIdOf(env, String(p.id)), r.had.secret), space: p.owner }, true);
   return json(await ownView(env, p), 200, 'no-store');
 }
 
 async function reset(env: Env, who: Who, p: Row): Promise<Response> {
-  const had = await shareOf(env, String(p.id));
-  if (!had) return fail(404, 'this project has no public link');
-  const token = newToken();
-  await env.DB.prepare(`UPDATE shares SET token = ?, updated_at = ? WHERE project = ?`).bind(token, now(), p.id).run();
-  await audit(env, who, 'share.reset', String(p.id), { was: had.token, token, space: p.owner }, true);
+  const r = await askProject<{ share: ShareRec | null; was?: string }>(env, String(p.id), { op: 'reset', by: who.by ?? who.id });
+  if (!r.share) return fail(404, 'this project has no public link');
+  const room = roomIdOf(env, String(p.id));
+  await audit(env, who, 'share.reset', String(p.id), { was: tokenOf(room, r.was!), token: tokenOf(room, r.share.secret), space: p.owner }, true);
   return json(await ownView(env, p), 200, 'no-store');
 }
 
@@ -291,20 +312,23 @@ const noindex = (r: Response) => (r.headers.set('x-robots-tag', 'noindex, nofoll
 
 /** What anyone opening a link sees: the project's name, who made it, and its files now. */
 async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Promise<Response> {
-  const s = await byToken(env, token);
-  if (!s) return noindex(fail(404, 'no such link; it may have been stopped or reset'));
+  const found = await byToken(env, token);
+  if (!found) return noindex(fail(404, 'no such link; it may have been stopped or reset'));
+  const s = found.share;
   if (s.taken_down) return noindex(json({ error: 'MOGA took this link down', state: 'taken_down', reason: s.taken_down }, 410, 'no-store'));
   const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM projects p LEFT JOIN users u ON u.id = p.owner WHERE p.id = ? AND p.deleting_at IS NULL`)
-    .bind(s.project)
+    .bind(found.project)
     .first<Row>();
   if (!p) return noindex(fail(404, 'no such link'));
   const can = await shareable(env, String(p.owner));
   if (!can.ok) return noindex(json({ error: "the owner's link is paused", state: 'paused', reason: can.reason }, 410, 'no-store'));
-  const v = await shown(env, p, partsOf(s.include), true);
+  const v = await shown(env, p, s.include, true);
   if (!v) return noindex(fail(404, 'this project has nothing in the cloud yet'));
   const org = ORG_ID.test(String(p.owner)) ? (await orgAsk(env, String(p.owner), { op: 'org' })).org : null;
   const asker = await whoIs(req, env);
-  if (!asker || !may(asker, String(p.owner))) ctx.waitUntil(env.DB.prepare(`UPDATE shares SET views = views + 1 WHERE token = ?`).bind(token).run());
+  // a visit counted for the owner, in the link's room (once a day per visitor; the room checks the secret again as it counts)
+  if (!asker || !may(asker, String(p.owner)))
+    ctx.waitUntil(ask(env, found.id, { op: 'count', secret: found.secret, ip: req.headers.get('cf-connecting-ip') ?? '' }).catch(() => {}));
   return noindex(
     json(
       {
@@ -316,13 +340,13 @@ async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Pr
         // a live-synced project: the viewer follows its room with hello { share: token } from this revision on
         ...(v.source === 'room' ? { room: `${u.origin.replace(/^http/, 'ws')}/v1/rooms/${String(p.id)}`, rev: v.rev } : {}),
         updated: v.updated,
-        include: partsOf(s.include),
+        include: s.include,
         files: v.files,
         chunks: `${u.origin}/v1/chunks/{hash}?share=${token}`,
-        allow_copy: !!s.allow_copy,
+        allow_copy: s.allow_copy,
         // may the viewer download the whole project, media included, as one .moga file (off unless its owner allows it)
-        allow_download: !!s.allow_download,
-        start: s.start ?? null,
+        allow_download: s.allow_download,
+        start: s.start,
       },
       200,
       'no-store',
@@ -337,10 +361,10 @@ async function copy(env: Env, token: string): Promise<Response> {
   const l = await live(env, token);
   if (!l) return fail(404, 'no such link, or it is paused');
   if (!l.share.allow_copy) return fail(403, 'its owner does not let this project be copied');
-  const v = await shown(env, l.project, partsOf(l.share.include), true);
+  const v = await shown(env, l.project, l.share.include, true);
   if (!v) return fail(404, 'this project has nothing in the cloud yet');
   const size = Object.values(v.files).reduce<number>((n, f) => n + (isBytes(f) ? f.$bytes.size : 0), 0);
-  return json({ token, project: l.project.id, name: l.project.name, include: partsOf(l.share.include), size, files: v.files }, 200, 'no-store');
+  return json({ token, project: l.project.id, name: l.project.name, include: l.share.include, size, files: v.files }, 200, 'no-store');
 }
 
 async function policy(env: Env, req: Request, who: Who | null, org: string): Promise<Response> {
@@ -361,14 +385,15 @@ async function policy(env: Env, req: Request, who: Who | null, org: string): Pro
 
 async function takeDown(env: Env, req: Request, who: Who | null, token: string): Promise<Response> {
   if (!who || !governs(who)) return fail(403, 'only MOGA takes a link down');
-  const s = await byToken(env, token);
-  if (!s) return fail(404, 'no such link');
+  const t = parse(env, token);
+  if (!t) return fail(404, 'no such link');
   const b = (await req.json().catch(() => ({}))) as { reason?: string | null };
   const reason = b.reason === null ? null : String(b.reason ?? '').trim() || null;
   if (b.reason !== null && !reason) return fail(400, 'reason: why it is taken down (null puts it back)');
-  await env.DB.prepare(`UPDATE shares SET taken_down = ? WHERE token = ?`).bind(reason, token).run();
-  await audit(env, who, reason ? 'share.takedown' : 'share.restore', String(s.project), { token, reason }, true);
-  return json({ token, project: s.project, taken_down: reason }, 200, 'no-store');
+  const r = await ask<{ share: ShareRec | null; project?: string | null }>(env, t.id, { op: 'down', secret: t.secret, reason });
+  if (!r.share) return fail(404, 'no such link');
+  await audit(env, who, reason ? 'share.takedown' : 'share.restore', String(r.project), { token, reason }, true);
+  return json({ token, project: r.project, taken_down: reason }, 200, 'no-store');
 }
 
 /** Answers a request about public links, or null when it is about something else. */

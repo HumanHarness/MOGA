@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import worker, { type D1, type Env, type R2 } from './worker.ts';
 import { SpaceCore, SpaceHost, type Ask, type Sql } from './space.ts';
 import { TallyCore, type TallyAsk } from './tally.ts';
+import { memoryStore, ShareCore, type ShareAsk } from './room-share.ts';
 
 const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
 
@@ -93,10 +94,45 @@ export const tallies = (env: Env) =>
     },
   );
 
+/** The rooms, as far as a Hub on Node keeps them: each project's public link and its counts (room-share.ts), and what a
+ * link reads of a live-synced project (`view`: no live sync here unless a test says what a room holds). A room's id is
+ * its project's id. */
+export const rooms = (view: (name: string) => unknown = () => ({ rev: 0, at: null, files: {} })) => {
+  const all = new Map<string, ShareCore>();
+  const turns = new Map<string, Promise<unknown>>();
+  return {
+    all,
+    idFromName: (name: string) => name as unknown,
+    idFromString: (id: string) => id as unknown,
+    get: (id: unknown) => ({
+      fetch: async (req: Request) => {
+        const name = String(id);
+        const at = new URL(req.url).pathname;
+        if (at === '/view') return Response.json(view(name));
+        if (at === '/purge') {
+          all.delete(name);
+          return Response.json({ closed: 0 });
+        }
+        if (at !== '/share') return Response.json({ error: 'live sync is not available on this Hub' }, { status: 503 });
+        if (!all.has(name)) all.set(name, new ShareCore(memoryStore()));
+        const a = (await req.json()) as ShareAsk;
+        // one ask at a time per room, as a Durable Object answers them
+        const run = (turns.get(name) ?? Promise.resolve()).then(() => all.get(name)!.answer(a, name));
+        turns.set(
+          name,
+          run.catch(() => {}),
+        );
+        return Response.json(await run);
+      },
+    }),
+  };
+};
+
 /** Serves the Worker on 127.0.0.1 (port 0 picks a free one); `pending` holds its waitUntil work. */
 export async function serve(env: Env, port = 0) {
   env.SPACES ??= spaces(env);
   env.TALLIES ??= tallies(env);
+  env.ROOMS ??= rooms();
   const pending: Promise<unknown>[] = [];
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];

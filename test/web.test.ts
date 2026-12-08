@@ -157,7 +157,7 @@ test("a public link (/s/<token>) is the Studio's own page, its scripts loaded fr
       ),
     },
   };
-  const res = await worker.fetch(new Request('https://app.trymoga.app/s/sh_abcdefghijklmnopqrstuv?c=main'), env as never);
+  const res = await worker.fetch(new Request(`https://app.trymoga.app/s/sh_${'a'.repeat(64)}.abcdefghijklmnopqrstuv?c=main`), env as never);
   assert.deepEqual(asked, ['/']);
   assert.equal(res.headers.get('x-robots-tag'), 'noindex');
   // its relative scripts load from the root, not from /s/: the page starts

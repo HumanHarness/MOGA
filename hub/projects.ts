@@ -40,7 +40,7 @@ import { mb, quotaOf } from './plans.ts';
 export { chunkSizes };
 import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
-import { dropShare, sharedChunk } from './shares.ts';
+import { sharedChunk } from './shares.ts';
 import { DELETED, lifeOf, moveProject, RESUME_AFTER_MS } from './project-life.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
@@ -476,7 +476,8 @@ async function letGo(env: Env, p: Row): Promise<number> {
     life = moveProject(life, 'deleting', id);
     await env.DB.prepare(`UPDATE projects SET deleting_at = ? WHERE id = ?`).bind(now(), id).run();
   } else life = moveProject(life, 'deleting', id);
-  // 2. the room: its copies told "deleted" and closed, its storage emptied, after a message already under way
+  // 2. the room: its copies told "deleted" and closed, its storage emptied (its public link and counts with it), after a
+  // message already under way
   if (env.ROOMS) {
     const r = await env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(new Request('https://room/purge', { method: 'POST' }));
     if (!r.ok) throw new Error(`the room did not empty (${r.status}); deleting again carries on`);
@@ -491,7 +492,6 @@ async function letGo(env: Env, p: Row): Promise<number> {
   await unlink(env, String(p.owner), `r:${id}`, undefined, true);
   // its uploads' reservations too: their quota comes back now, and a chunk sent for one is no longer held
   await release(env, String(p.owner), id);
-  await dropShare(env, id).catch(() => {});
   if (p.cover) await env.BLOBS.delete(String(p.cover));
   // 4. the row goes last
   moveProject(life, 'gone', id);
