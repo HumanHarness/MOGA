@@ -9,7 +9,8 @@
 //   checkpoints  every `--every` steps, the pick let go and the page left alone: in 2 s idle it changes the DOM at
 //                most `idleDomPerSecond` times a second, runs at most `idleLongMs` of long work and asks for no
 //                expensive operation (nothing redraws in a loop); memory (the JS heap after a collection, the page
-//                processes' RSS) grew at most `heapGrowthMB` / `rssGrowthMB` since the first checkpoint
+//                processes' RSS) stays at most `heapGrowthMB` / `rssGrowthMB` above the first checkpoints over the
+//                last three, and the page processes never hold more than `rssMB`
 // A failure keeps the run: out/ui-fuzz/<browser>-<seed>/repro.json (the steps taken, which `--replay` runs again
 // exactly), report.json (every step's cost) and failure.png; it then tries the last `--tail` steps alone from a fresh
 // Studio and, when they fail the same way, keeps them as repro.min.json.
@@ -113,19 +114,25 @@ export async function fuzz(opts: {
         fail(step, 'idle-redraws', `left alone, the page changed its DOM ${idle.domPerSecond} times a second (most in ${idle.busiest})`);
       if (idle.longMs > L.idleLongMs) fail(step, 'idle-long-work', `left alone, the page ran ${idle.longMs} ms of long main-thread work in 2 s`);
       if (expensive(ops) > L.idleExpensiveOps) fail(step, 'idle-work', `left alone, the Studio asked for ${JSON.stringify(ops)}`);
-      // memory is measured from the second checkpoint on: the first steps load what a session holds anyway (the
-      // compositions opened, the stage's pages, the frames baked)
-      const warm = checkpoints[1] ?? checkpoints[0]!;
-      const first = warm.sample;
+      // a leak is memory that stays up: the lowest of the last three checkpoints against the highest of the first two
+      // (the first steps load what a session holds anyway: the compositions opened, the stage's pages, frames baked),
+      // so memory taken while baking and given back is not one
       if (L.rssMB != null && sample.rssMB != null && sample.rssMB > L.rssMB) fail(step, 'memory', `the page processes hold ${sample.rssMB} MB`);
-      if (L.heapGrowthMB != null && sample.heapMB != null && first.heapMB != null && sample.heapMB - first.heapMB > L.heapGrowthMB)
-        fail(
-          step,
-          'heap-growth',
-          `the JS heap grew ${(sample.heapMB - first.heapMB).toFixed(0)} MB since step ${warm.step} (${first.heapMB} → ${sample.heapMB} MB)`,
-        );
-      if (L.rssGrowthMB != null && sample.rssMB != null && first.rssMB != null && sample.rssMB - first.rssMB > L.rssGrowthMB)
-        fail(step, 'memory-growth', `the page's memory grew ${sample.rssMB - first.rssMB} MB since step ${warm.step} (${first.rssMB} → ${sample.rssMB} MB)`);
+      if (checkpoints.length >= 5) {
+        const warm = checkpoints.slice(0, 2).map((c) => c.sample);
+        const last = checkpoints.slice(-3).map((c) => c.sample);
+        const grew = (pick: (x: Sample) => number | null) => {
+          const base = Math.max(...warm.map(pick).map((v) => v ?? 0));
+          const now = Math.min(...last.map(pick).map((v) => v ?? Infinity));
+          return { base, now, by: Number.isFinite(now) && base ? now - base : 0 };
+        };
+        const h = grew((x) => x.heapMB);
+        if (L.heapGrowthMB != null && h.by > L.heapGrowthMB)
+          fail(step, 'heap-growth', `the JS heap stayed ${h.by.toFixed(0)} MB up over the last three checkpoints (${h.base} → at least ${h.now} MB)`);
+        const m = grew((x) => x.rssMB);
+        if (L.rssGrowthMB != null && m.by > L.rssGrowthMB)
+          fail(step, 'memory-growth', `the page's memory stayed ${m.by} MB up over the last three checkpoints (${m.base} → at least ${m.now} MB)`);
+      }
       checkSample(step, sample);
     };
     const checkSample = (step: number, x: Sample) => {
