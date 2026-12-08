@@ -8,7 +8,7 @@
 // favorites), so it works signed out. A card's cover or title opens it over the list: a package's page
 // (market-detail.tsx: its items, each to open in turn) or an item's (market-item-detail.tsx: playing, large). Its rail
 // switch opens it straight away, where the library's 在线 section is a scope switch away.
-import { cleanup, effect, Scroll, signal, Text, untracked, View } from 'nsh';
+import { cleanup, effect, Scroll, signal, Text, untracked, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -30,7 +30,7 @@ import { startPublishWhole } from './publish';
 /** `page`: the Home's 素材市场, a page of its own and as wide as the window: the order as segmented buttons beside the
  * search, the kind chips in their colour labels (the picked one solid), the cards on a raised fill, as trymoga.app/market
  * draws them. In the rail's panel, narrow: the order in a menu, the chips plain with their icons in their colours. */
-export function MarketPane(props: { page?: boolean } = {}) {
+export function MarketPane(props: { page?: boolean; head?: JSX.Element } = {}) {
   // what is typed, and what was searched for: Enter searches, and a field cleared goes back to every package
   const typed = signal('');
   const query = signal('');
@@ -75,6 +75,8 @@ export function MarketPane(props: { page?: boolean } = {}) {
   ];
   return (
     <View class="flex-1 gap-(--space-2)" testID="market">
+      {/* the page's title, under the detail views: one opened names itself there instead */}
+      {props.head}
       <View class={`gap-(--space-3) ${props.page ? 'px-(--space-7)' : 'px-(--space-4)'}`}>
         <View class="flex-row items-center gap-(--space-2)">
           <View class="min-w-0 flex-1">
@@ -173,9 +175,10 @@ export function MarketPane(props: { page?: boolean } = {}) {
           open={open}
           onItem={openItem(null)}
           onTag={(t) => (pick(filter() === 'project' || filter() === 'bundle' ? filter() : 'all'), tag.set(t))}
+          page={props.page}
         />
       ) : null}
-      {item() ? <MarketItemDetail item={item} from={itemFrom() ?? undefined} onPackage={(c) => open.set(c)} /> : null}
+      {item() ? <MarketItemDetail item={item} from={itemFrom() ?? undefined} onPackage={(c) => open.set(c)} page={props.page} /> : null}
     </View>
   );
 }
