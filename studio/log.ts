@@ -46,8 +46,9 @@ export function noteError(ev: string, err: unknown, data?: Record<string, unknow
         .toUpperCase();
   }
   note('error', ev, { ok: false, ref: e.ref, msg: e.message, ...(data ? { data } : {}) });
-  // an error that reached MOGA was counted there; one only the Studio met is counted here
-  if (fresh)
+  // An error that reached MOGA was counted there. A failed analytics request is kept locally, but
+  // reporting that failure through the same request would start another report every time it fails.
+  if (fresh && ev !== 'studio.op.track')
     try {
       report?.(e, ev);
     } catch {

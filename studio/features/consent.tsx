@@ -38,8 +38,9 @@ export async function setFeedbackText(enabled: boolean, share: Partial<Share> = 
   analytics.set(await op<Analytics>('set_feedback_text', { enabled, ...share }));
 }
 
-/** Records a usage event; MOGA drops it unless the person said yes. */
+/** Records usage only after opt-in. The engine checks consent again before any upload. */
 export function track(event: string, props: Record<string, unknown> = {}) {
+  if (analytics()?.enabled !== true) return;
   void op('track', { event, props }).catch(() => {});
 }
 
