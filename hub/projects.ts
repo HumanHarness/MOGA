@@ -14,7 +14,8 @@
 //   PUT    /v1/chunks/<sha256-hex>              one chunk, at most CHUNK bytes, checked against its hash (signed in)
 //   GET    /v1/chunks/<sha256-hex>?project=<id> a chunk of a public snapshot (anyone) or of your own project; Range
 //   GET    /v1/chunks/<sha256-hex>?package=<hash>  a piece of a listed package's media file (anyone); Range
-//   POST   /v1/projects { name }                a new cloud project                                    (signed in)
+//   POST   /v1/projects { name }                a new cloud project; 403 { limit: 'projects', projects, max } past the
+//                                        plan's count of cloud projects (Free: 3, plans.ts projectsOf)       (signed in)
 //   GET    /v1/projects?q=&sort=&official=&limit=&offset=  public projects: sort updated (default, newest published),
 //                                        hot (opens in the last 7 days), rising (the gain over the week before) or opens
 //   GET    /v1/projects/<id>                    a public project; its owner also sees its snapshots and the latest
@@ -28,14 +29,15 @@
 //   POST   /v1/projects/<id>/cover              its cover: a PNG, JPEG or WebP as the body, up to 2 MB  (owner)
 //   DELETE /v1/projects/<id>/cover
 //   (public links to a project, /v1/projects/<id>/share and /v1/shares/<token>: shares.ts)
-//   GET    /v1/me/projects[?space=<org>|all]    your cloud projects, with what you use and may keep    (signed in)
+//   GET    /v1/me/projects[?space=<org>|all]    your cloud projects, with what you use and may keep (bytes, and
+//                                        max_projects / counted: cloud projects)                      (signed in)
 //   POST   /v1/projects/<id>/reserve { sha256, size }  room for one file of its live-synced room before its first
 //                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 import { dayOf, RISING_FLOOR } from './listing.ts';
 import { chunkSizes, exportScopes, holds, link, reads, release, reserve, spaceUsed, unlink } from './space.ts';
 import { ORG_ID } from './orgs.ts';
-import { mb, quotaOf } from './plans.ts';
+import { mb, projectLimit, projectsOf, quotaOf } from './plans.ts';
 
 export { chunkSizes };
 import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, type Ctx, type Env, type Row, type Who } from './base.ts';
@@ -237,8 +239,22 @@ async function create(env: Env, req: Request, u: URL, who: Who): Promise<Respons
   if (!may(who, space)) return fail(403, 'you are not in that organization');
   const id = newId('pj');
   const t = now();
-  await env.DB.prepare(`INSERT INTO projects (id, owner, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`).bind(id, space, name, t, t).run();
-  return json(own((await load(env, id))!, u.origin), 201, 'no-store');
+  // Free keeps 3 cloud projects (docs/decisions/hub.md#project-limit): counted and inserted in one statement, so two
+  // saves at once cannot both take the last place
+  const max = await projectsOf(env, who, space);
+  await env.DB.prepare(`INSERT INTO projects (id, owner, name, created_at, updated_at) SELECT ?, ?, ?, ?, ? WHERE ? IS NULL OR (${COUNT}) < ?`)
+    .bind(id, space, name, t, t, max, space, max)
+    .run();
+  const made = await load(env, id);
+  if (!made) return projectLimit(max ?? 0, await countIn(env, space));
+  return json(own(made, u.origin), 201, 'no-store');
+}
+
+/** The cloud projects a space keeps, as its plan counts them: live ones (not being deleted) that did not move into the
+ * Marketplace as a package. */
+const COUNT = `SELECT count(*) FROM projects WHERE owner = ? AND deleting_at IS NULL AND package IS NULL`;
+async function countIn(env: Env, space: string) {
+  return Number((await env.DB.prepare(`SELECT (${COUNT}) AS n`).bind(space).first<{ n: number }>())?.n ?? 0);
 }
 
 /** Deletes chunks no space and no package holds, an hour after they were uploaded or let go (a save may still be
@@ -426,6 +442,9 @@ async function mine(env: Env, u: URL, who: Who): Promise<Response> {
       projects: results.map((r) => own(r, u.origin)),
       used: await spaceUsed(env, space),
       quota: await quotaOf(env, space === who.id ? who : { id: space, admin: false }),
+      // how many cloud projects that space may keep (Free: 3), and how many count against it; null: no limit
+      max_projects: await projectsOf(env, who, space),
+      counted: await countIn(env, space),
     },
     200,
     'no-store',
@@ -441,6 +460,12 @@ async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<R
   if (!to || to === from) return fail(400, 'space: the space to move it to (your id or an organization of yours)');
   if (!may(who, to)) return fail(403, 'you are not in that organization');
   if (ORG_ID.test(from) && !may(who, from, 'admin')) return fail(403, "only an organization's admin takes a project out of it");
+  // taken out of an organization into a person's own space, it counts there as a new one would
+  const max = await projectsOf(env, who, to);
+  if (max !== null) {
+    const have = await countIn(env, to);
+    if (have >= max) return projectLimit(max, have);
+  }
   // a room's files let go in the last 30 days stay in the old space until they expire there
   const { results: snaps } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(p.id).all<{ id: string }>();
   const scopes = await exportScopes(env, from, [...snaps.map((s) => `s:${s.id}`), `r:${String(p.id)}`]);

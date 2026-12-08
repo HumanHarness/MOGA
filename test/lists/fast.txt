@@ -76,6 +76,7 @@ test/hub-counts.test.ts
 test/hub-org-billing.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
+test/hub-project-limit.test.ts
 test/hub-review.test.ts
 test/hub-shares.test.ts
 test/hub-space.test.ts

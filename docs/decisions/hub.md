@@ -301,20 +301,22 @@ Open: whether Waffo takes a plan change to the same product with another price (
 
 Enforced by: [lifecycle](../../test/org-life.test.ts), [paying for an organization](../../test/hub-org-billing.test.ts), [organizations](../../test/hub-orgs.test.ts).
 
-## Plans: storage and devices at once, a 14-day Plus trial, organizations by the seat
+## Plans: storage, cloud projects and devices at once, a 14-day Plus trial, organizations by the seat
 
-<a id="plans"></a>What a space may keep and on how many devices its projects are edited at once is its plan (`hub/plans.ts`, decided with the pricing in the subscription pricing doc):
+<a id="plans"></a>What a space may keep, how many cloud projects, and on how many devices its projects are edited at once is its plan (`hub/plans.ts`, decided with the pricing in the subscription pricing doc):
 
-| Person | Space  | Devices at once |
-| ------ | ------ | --------------- |
-| Free   | 1 GB   | 1               |
-| Plus   | 10 GB  | 3               |
-| Pro    | 100 GB | 5               |
-| Studio | 500 GB | 10              |
+| Person | Space  | Cloud projects | Devices at once |
+| ------ | ------ | -------------- | --------------- |
+| Free   | 1 GB   | 3              | 1               |
+| Plus   | 10 GB  | no limit       | 3               |
+| Pro    | 100 GB | no limit       | 5               |
+| Studio | 500 GB | no limit       | 10              |
 
-Every new account is on Plus for 14 days from its first sign-in, with no card, then on Free; the trial is kept in the person's space (`meta.plan`: plan, until, trial, grants), so `hub_me` says which plan is in effect and until when. Free keeps cloud saves but edits on one device at a time: multi-device editing is what the first paid plan buys.
+<a id="project-limit"></a>Free keeps at most 3 cloud projects in a person's own space (decided 2026-12-08, as Figma's free plan keeps 3 files in a shared project while drafts are unlimited). Projects on a computer are never counted: local work stays free and unlimited, and only what MOGA keeps for someone is. The Hub refuses a new cloud project past the limit (`POST /v1/projects`, and a project moved out of an organization into a person's own space) with 403 `{ limit: 'projects', projects, max }`, counting and inserting in one statement so two saves at once cannot both take the last place; it counts the projects not being deleted and not moved into the Marketplace. `GET /v1/me/projects` says `max_projects` and `counted`. Projects kept from before stay: a trial that ends or a plan let go with 5 cloud projects keeps all 5, saved, live-synced and opened as before, and only a sixth is refused until one is deleted or the plan is paid again (decided 2026-12-08: taking away a person's work, or making it read-only, for a plan change is worse than a few projects over a limit, and storage is still capped by the quota). An organization has no count: it pays by the seat. In the Studio the rail's cloud panel says so before the person presses 开启云端同步 (the count beside the space used, and at the limit 升级 and 管理云端工程 in place of the switch), and any refusal from elsewhere (auto sync, an agent's `cloud_save`) is said once as a notice with 升级 (`studio/features/read-only.tsx`).
 
-How it is said to people: local work is free, always; the cloud is what is paid for, because it runs on MOGA's infrastructure. Free keeps projects in the cloud and edits each on one device at a time; a paid plan buys editing on several devices at once (another computer, a phone's browser, an agent signed in to the account on another machine) and [public links](#public-shares). The desktop app and the agents it serves through its own MCP are one device.
+Every new account is on Plus for 14 days from its first sign-in, with no card, then on Free; the trial is kept in the person's space (`meta.plan`: plan, until, trial, grants), so `hub_me` says which plan is in effect and until when. Free keeps up to 3 cloud projects and edits each on one device at a time: more cloud projects and multi-device editing are what the first paid plan buys.
+
+How it is said to people: local work is free, always; the cloud is what is paid for, because it runs on MOGA's infrastructure. Free keeps up to 3 projects in the cloud and edits each on one device at a time; a paid plan buys editing on several devices at once (another computer, a phone's browser, an agent signed in to the account on another machine) and [public links](#public-shares). The desktop app and the agents it serves through its own MCP are one device.
 
 No organization is free: Team gives 100 GB a seat (at least 1 seat), Enterprise 200 GB a seat (at least 20); its storage is pooled and it may edit on 3 devices a seat.
 
@@ -328,7 +330,7 @@ Devices at once are counted per live-synced room: a device joining a project's r
 
 Who runs the Hub besides MOGA's own token: a person with the role `org-moga-admin` in MOGA's own WorkOS organization (`HUB_ADMIN_ORG`), given and taken away on that organization's members page in the WorkOS dashboard. WorkOS stays the one place that says who is who, and a role there is managed and audited like any other. The Hub reads it at each sign-in, and WorkOS's webhook (`POST /v1/workos/events`, signed with `WORKOS_WEBHOOK_SECRET`) reads it again as soon as a membership is made, changed or removed; every ten minutes it is read again anyway, in case an event is lost. The same event also brings a person's organizations up to date. Signed in as themselves, in the app or through its MCP, they do what the token does for people: review uploads, see the people, mark them trusted, set plans, seats and quotas (`governs` in `hub/base.ts`). Everywhere else they stay themselves: their own profile, their own space and their own plan.
 
-Enforced by: [plans](../../test/hub-plans.test.ts), [organizations](../../test/hub-orgs.test.ts).
+Enforced by: [plans](../../test/hub-plans.test.ts), [the cloud project limit](../../test/hub-project-limit.test.ts), [organizations](../../test/hub-orgs.test.ts).
 
 <a id="billing-test"></a>
 
