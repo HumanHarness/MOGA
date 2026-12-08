@@ -39,7 +39,9 @@ import { frameGate } from './value-tune';
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
 /** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
-export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number] };
+/** An element near a pick; `t`: over a stretch, the frame its box is from. `At`: a note's moment or stretch. */
+export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
+export type At = { from: number; to?: number };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
@@ -753,15 +755,15 @@ export function hit(t: number, region: Region, to?: number, path?: [number, numb
   return r;
 }
 
-/** What the stage draws nearest to these elements on the frame shown, nearest first; asked in line with the hits. */
-export function near(layers: string[], max?: number) {
+/** What the stage draws nearest to these elements on the frame shown or over `at`, nearest first; asked in line with the hits. */
+export function near(layers: string[], max?: number, at?: At) {
   const w = here();
   const ask = () =>
     new Promise<Near[]>((resolve) =>
       w.run(() => {
         if (!untracked(ready)) return resolve([]);
         st().nearWaiter = resolve;
-        post({ type: 'near', layers, ...(max ? { max } : {}) });
+        post({ type: 'near', layers, ...(max ? { max } : {}), ...(at ? { t: at.from, to: at.to } : {}) });
         setTimeout(() => resolve([]), 3000);
       }),
     );
@@ -770,15 +772,15 @@ export function near(layers: string[], max?: number) {
   return r;
 }
 
-/** Every element and nested composition drawn on the frame shown, with its box (gap 0); asked in line with the hits. */
-export function drawn() {
+/** Every element and nested composition drawn on the frame shown (or at `at`'s start), with its box (gap 0); in line with the hits. */
+export function drawn(at?: At) {
   const w = here();
   const ask = () =>
     new Promise<Near[]>((resolve) =>
       w.run(() => {
         if (!untracked(ready)) return resolve([]);
         st().drawnWaiter = resolve;
-        post({ type: 'drawn' });
+        post({ type: 'drawn', ...(at ? { t: at.from } : {}) });
         setTimeout(() => resolve([]), 3000);
       }),
     );

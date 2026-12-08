@@ -35,10 +35,11 @@
 //                                                            document's own again
 //   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
 //                                                            again); hidden layers stay hidden either way
-//   → { type: "near", layers, max? }                        ← { type: "near", near: [{ element, scene, box, gap }] }: what is
-//                                                            drawn nearest to those layers on the frame shown (core/near.ts)
-//   → { type: "drawn" }                                     ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
-//                                                            and nested composition drawn on the frame shown, with its box
+//   → { type: "near", layers, max?, t?, to? }               ← { type: "near", near: [{ element, scene, box, gap, t? }] }: what
+//                                                            is drawn nearest to those layers on the frame shown, at t, or
+//                                                            over t–to (smallest gap; t: its box's frame) (core/near.ts)
+//   → { type: "drawn", t? }                                 ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
+//                                                            and nested composition drawn on the frame shown (or at t)
 //                                                          ← { type: "sound", voices, at } while playing where this frame may
 //                                                            not start sound (an iPad: the tap was in the app): the app
 //                                                            plays the voices on the clock started at `at` (Date.now(),
@@ -52,7 +53,7 @@ import * as diag from './diag.ts';
 import { handSoundTo, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, type Outline } from './region.ts';
-import { groundsLast, nearest } from '../core/near.ts';
+import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { setMotionLevel } from './depth.ts';
@@ -90,7 +91,7 @@ type Msg = {
    */
   flat?: boolean;
   t?: number;
-  /** A hit's last frame: the layers in the region on any frame from `t` to it. */
+  /** A hit's or near's last frame: the layers in the region (or near the pick) on any frame from `t` to it. */
   to?: number;
   region?: { x: number; y: number; w: number; h: number };
   /** A hit's outline as drawn from where the drag began (composition pixels; `region` is its box): runtime/region.ts. */
@@ -352,6 +353,21 @@ function drawnNow() {
     if (box) drawn.push({ element: name, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box, ...aboutOf(l) });
   }
   return drawn;
+}
+/** At most this many frames of a stretch are read for what is near a pick, spread evenly from its start to its end. */
+const NEAR_FRAMES = 60;
+/** What `read` finds on the frames a message is about: the frame shown, the one at `t`, or those from `t` to `to` (every
+ * frame, at most NEAR_FRAMES, both ends among them), then back to the frame on screen. */
+function atFrames<T>(m: Msg, read: () => T): { times: number[]; frames: T[] } {
+  if (typeof m.t !== 'number') return { times: [t], frames: [read()] };
+  const from = m.t;
+  const to = typeof m.to === 'number' && m.to > from ? m.to : from;
+  const n = Math.min(NEAR_FRAMES, Math.floor((to - from) * (window.MOGA.compiled.meta.fps || 30) + 1e-6) + 1);
+  const times = Array.from({ length: n }, (_, i) => (n > 1 ? from + ((to - from) * i) / (n - 1) : from));
+  if (n === 1 && Math.abs(from - t) < 1e-6) return { times, frames: [read()] };
+  const frames = times.map((at) => (window.renderFrame(at), read()));
+  window.renderFrame(t);
+  return { times, frames };
 }
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
@@ -654,20 +670,23 @@ async function handle(m: Msg) {
     const scene = ordered[0]?.scene ?? '';
     reply({ type: 'pick', hover: !!m.hover, scene, layers: ordered.map(({ layer, box }) => ({ layer, box })) });
   } else if (m.type === 'near') {
-    // what is drawn on the frame shown nearest to the picked elements (core/near.ts): the selection toolbar offers it
+    // what is drawn nearest to the picked elements (core/near.ts): the selection toolbar offers it, on the note's own
+    // time (`t`, or `t` to `to`), not the playhead's: a note is about its moment or its stretch wherever play goes
     const meta = window.MOGA.compiled.meta;
-    const drawn = drawnNow();
-    const near = nearest(drawn, m.layers ?? [], { w: meta.width, h: meta.height }, m.max);
+    const { times, frames } = atFrames(m, drawnNow);
+    const near = nearestOver(frames, m.layers ?? [], { w: meta.width, h: meta.height }, m.max);
     reply({
       type: 'near',
-      near: near.map((n) => {
-        const { scene, text, size } = drawn.find((d) => d.element === n.element)!;
-        return { ...n, scene, ...(text ? { text } : {}), ...(size ? { size } : {}) };
+      near: near.map(({ frame, ...n }) => {
+        const { scene, text, size } = frames[frame]!.find((d) => d.element === n.element)!;
+        return { ...n, scene, ...(text ? { text } : {}), ...(size ? { size } : {}), ...(times.length > 1 ? { t: times[frame] } : {}) };
       }),
     });
   } else if (m.type === 'drawn') {
-    // every element and nested composition drawn on the frame shown, with its box: the Studio's element list outlines
-    // the one under the pointer
+    // every element and nested composition drawn on the frame shown (or at `t`, a note's start), with its box: the
+    // Studio's element list outlines the one under the pointer
+    const at = typeof m.t === 'number' && Math.abs(m.t - t) > 1e-6 ? m.t : null;
+    if (at !== null) window.renderFrame(at);
     const k = scale();
     const groups: { element: string; scene: string; box: Box }[] = [];
     for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
@@ -676,7 +695,9 @@ async function handle(m: Msg) {
       const box = drawnBox(g, k);
       if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
     }
-    reply({ type: 'drawn', drawn: [...drawnNow(), ...groups] });
+    const drawn = [...drawnNow(), ...groups];
+    if (at !== null) window.renderFrame(t);
+    reply({ type: 'drawn', drawn });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;

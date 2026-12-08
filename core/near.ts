@@ -53,6 +53,15 @@ export function groundsLast<T extends { box: NearBox }>(under: T[], frame: { w: 
  * the frame: nothing is near it.
  */
 export function nearest(drawn: { element: string; box: NearBox }[], picked: string[], frame: { w: number; h: number }, max = NEAR_MAX): NearOne[] {
+  return ranked(drawn, picked, frame)
+    .map((n) => ({ element: n.element, box: n.box, gap: n.gap }))
+    .slice(0, Math.max(0, max));
+}
+
+type Ranked = { element: string; box: NearBox; gap: number; ground: boolean };
+const order = (a: Ranked, b: Ranked) => +a.ground - +b.ground || a.gap - b.gap || a.box.w * a.box.h - b.box.w * b.box.h;
+
+function ranked(drawn: { element: string; box: NearBox }[], picked: string[], frame: { w: number; h: number }): Ranked[] {
   const on = new Set(picked);
   const at = around(drawn.filter((d) => on.has(d.element)).map((d) => d.box));
   if (!at) return [];
@@ -64,7 +73,32 @@ export function nearest(drawn: { element: string; box: NearBox }[], picked: stri
       return share(d.box, frame.w, frame.h) > 0;
     })
     .map((d) => ({ element: d.element, box: d.box, gap: Math.round(gap(at, d.box)), ground: isGround(d.box, frame) }))
-    .sort((a, b) => +a.ground - +b.ground || a.gap - b.gap || a.box.w * a.box.h - b.box.w * b.box.h)
-    .map((n) => ({ element: n.element, box: n.box, gap: n.gap }))
-    .slice(0, Math.max(0, max));
+    .sort(order);
+}
+
+/**
+ * The elements nearest to the picked ones over a stretch of frames (a note's start to its end, in time order): each
+ * ranked by the smallest gap it has on any of them, with its box (and `frame`, the index of the frame it is taken from)
+ * from the first frame it is drawn near the pick on, so a card shows it as the note's start shows it whenever it can.
+ * One frame is `nearest` on that frame. What a note is about does not move with the playhead: these are its own frames
+ * (docs/decisions/studio.md#selection-model).
+ */
+export function nearestOver(
+  frames: { element: string; box: NearBox }[][],
+  picked: string[],
+  frame: { w: number; h: number },
+  max = NEAR_MAX,
+): (NearOne & { frame: number })[] {
+  const best = new Map<string, Ranked & { frame: number }>();
+  frames.forEach((drawn, i) => {
+    for (const n of ranked(drawn, picked, frame)) {
+      const had = best.get(n.element);
+      if (!had) best.set(n.element, { ...n, frame: i });
+      else if (n.gap < had.gap) best.set(n.element, { ...had, gap: n.gap });
+    }
+  });
+  return [...best.values()]
+    .sort(order)
+    .slice(0, Math.max(0, max))
+    .map((n) => ({ element: n.element, box: n.box, gap: n.gap, frame: n.frame }));
 }
