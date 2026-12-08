@@ -118,11 +118,11 @@ export const paletteOpen = scoped(false);
  * focus as the palette opened, else at the end, and keeps the focus for typing on. */
 export const citing = scoped<Ref | null>(null);
 const noticeTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined }));
-export function tell(text: string, action?: Notice['action']) {
+export function tell(text: string, action?: Notice['action'], stay = false /* until pressed or replaced */) {
   const s = here();
   notice.set({ text, action });
   clearTimeout(noticeTimer().id);
-  noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
+  if (!stay) noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
 }
 export { tellError } from './error-notice';
 export const mode = computed<'light' | 'dark'>(() => (colorScheme() === 'dark' ? 'dark' : 'light'));

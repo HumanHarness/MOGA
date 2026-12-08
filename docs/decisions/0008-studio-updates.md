@@ -25,6 +25,11 @@ Use `nsh/updater`. The Studio (`studio/features/update.tsx`) runs a quiet `promp
 6 hours, and a check the person asks for from 检查更新… in the macOS app menu and from Settings → 版本与更新.
 NSH's own prompt does the rest. A development run and the web target never update (`shellInfo().version` is null).
 
+The web version (an open tab or an installed web app) is whatever the site serves, so a reload is its update. The build
+names its version (a hash of the built site) in the page and in `/version.json`, never cached; the Studio asks for it
+when the page comes back to the front and every half hour, and when it differs the snack bar says MOGA 有新版本了 with
+刷新, and stays until pressed (`studio/features/web-update.ts`).
+
 `studio/nsh.json` `"updater"` names the source and the public key of the manifest. The source is this
 repository's own GitHub Releases (`"github": "humanharness/moga"`), which is public so that installed apps can read
 them without a token; drafts and prereleases are never offered. `scripts/studio-release.ts` does the release: `keys` (once: the update key in `~/.config/moga/keys`,
