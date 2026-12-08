@@ -19,7 +19,7 @@ import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
 import { LABEL, PASS } from '../ui/floating';
-import { working } from '../background';
+import { pressing, working } from '../background';
 import { here } from '../scope';
 import { elementsOf, span, toggleLayer } from './feedback';
 import { drawn, hovered, near, type Near } from './preview-stage';
@@ -222,18 +222,21 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   const ask = (ls: string[], grow: boolean, at: { from: number; to: number }) => {
     const n = ++asked;
     clearTimeout(wait);
-    wait = setTimeout(
-      () =>
-        void Promise.all([near(ls, undefined, at), drawn(at)]).then(([r, all]) =>
-          w.run(() => {
-            if (n !== asked) return;
-            found.set(grow ? merged(untracked(found), r) : r);
-            seen.set(Object.fromEntries(all.map((d) => [d.element, d])));
-            recut();
-          }),
-        ),
-      120,
-    );
+    // what is near at another time than the frame shown is a frame the stage draws to answer (and a second one with an
+    // end): not at each step of a drag of the note's start or end, only once it is let go
+    const fire = () => {
+      if (n !== asked) return;
+      if (pressing()) return void (wait = setTimeout(fire, 200));
+      void Promise.all([near(ls, undefined, at), drawn(at)]).then(([r, all]) =>
+        w.run(() => {
+          if (n !== asked) return;
+          found.set(grow ? merged(untracked(found), r) : r);
+          seen.set(Object.fromEntries(all.map((d) => [d.element, d])));
+          recut();
+        }),
+      );
+    };
+    wait = setTimeout(fire, 120);
   };
   // asked again when the pick changes or the note's start or end moves, never as the playhead moves on its own (nor
   // while the stage plays); the still, of the note's start, only when the pick, the start or the theme changes: the
