@@ -78,8 +78,8 @@ test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-project-limit.test.ts
 test/hub-review.test.ts
-test/hub-sign-out.test.ts
 test/hub-shares.test.ts
+test/hub-sign-out.test.ts
 test/hub-space.test.ts
 test/hub-tags.test.ts
 test/hub-thumbs.test.ts
