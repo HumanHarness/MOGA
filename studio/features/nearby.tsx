@@ -8,7 +8,7 @@
 // leaves it and the card stays where it is (the last one picked stays: taking it out would close the toolbar and its
 // words); what is near the grown pick comes after the rest, so the row only grows while a person picks from it. A pick
 // made anywhere else (the frame, the element list) or its start or end dragged to another frame asks for the row again;
-// the playhead moving alone does not. With an end, an element counts by its smallest gap on any frame of the stretch. Hovered, or held by a
+// the playhead moving alone does not. With an end, what is near the start or the end is offered (its smallest gap of the two). Hovered, or held by a
 // finger, a card outlines its element on the preview (peek.ts). With the toolbar's stretch this is how several elements
 // and a time range are picked without a timeline.
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View } from 'nsh';

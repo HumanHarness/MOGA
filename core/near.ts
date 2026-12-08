@@ -77,7 +77,7 @@ function ranked(drawn: { element: string; box: NearBox }[], picked: string[], fr
 }
 
 /**
- * The elements nearest to the picked ones over a stretch of frames (a note's start to its end, in time order): each
+ * The elements nearest to the picked ones over several frames (a note's start and its end, in time order): each
  * ranked by the smallest gap it has on any of them, with its box (and `frame`, the index of the frame it is taken from)
  * from the first frame it is drawn near the pick on, so a card shows it as the note's start shows it whenever it can.
  * One frame is `nearest` on that frame. What a note is about does not move with the playhead: these are its own frames

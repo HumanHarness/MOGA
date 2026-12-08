@@ -37,7 +37,7 @@
 //                                                            again); hidden layers stay hidden either way
 //   → { type: "near", layers, max?, t?, to? }               ← { type: "near", near: [{ element, scene, box, gap, t? }] }: what
 //                                                            is drawn nearest to those layers on the frame shown, at t, or
-//                                                            over t–to (smallest gap; t: its box's frame) (core/near.ts)
+//                                                            at t and to (smallest gap; t: its box's frame) (core/near.ts)
 //   → { type: "drawn", t? }                                 ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
 //                                                            and nested composition drawn on the frame shown (or at t)
 //                                                          ← { type: "sound", voices, at } while playing where this frame may
@@ -354,17 +354,15 @@ function drawnNow() {
   }
   return drawn;
 }
-/** At most this many frames of a stretch are read for what is near a pick, spread evenly from its start to its end. */
-const NEAR_FRAMES = 60;
-/** What `read` finds on the frames a message is about: the frame shown, the one at `t`, or those from `t` to `to` (every
- * frame, at most NEAR_FRAMES, both ends among them), then back to the frame on screen. */
+/** What `read` finds on the frames a message is about: the frame shown, the one at `t`, or with `to` those two ends
+ * alone (a note's stretch is about its picked elements over all of it: only its ends are worth measuring nearness on),
+ * then back to the frame on screen. */
 function atFrames<T>(m: Msg, read: () => T): { times: number[]; frames: T[] } {
   if (typeof m.t !== 'number') return { times: [t], frames: [read()] };
   const from = m.t;
   const to = typeof m.to === 'number' && m.to > from ? m.to : from;
-  const n = Math.min(NEAR_FRAMES, Math.floor((to - from) * (window.MOGA.compiled.meta.fps || 30) + 1e-6) + 1);
-  const times = Array.from({ length: n }, (_, i) => (n > 1 ? from + ((to - from) * i) / (n - 1) : from));
-  if (n === 1 && Math.abs(from - t) < 1e-6) return { times, frames: [read()] };
+  const times = to > from ? [from, to] : [from];
+  if (times.length === 1 && Math.abs(from - t) < 1e-6) return { times, frames: [read()] };
   const frames = times.map((at) => (window.renderFrame(at), read()));
   window.renderFrame(t);
   return { times, frames };
