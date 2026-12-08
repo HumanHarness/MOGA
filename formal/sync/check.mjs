@@ -24,6 +24,23 @@ const EXPECT = {
   ReadOpen: 'ReadersChangeNothing violated',
   // a room that lets every hello in goes past the plan's limit
   NoLimit: 'DeviceLimit violated',
+  // the room fails once while handling a change (bytes() or its write threw): it puts its files back and answers
+  // "retry", and the copy says hello again; every rule still holds, the room's memory is its storage (InStorage), and
+  // no copy waits for good (Answered)
+  Fails: 'pass',
+  // a room that fails with no answer at all: the copy's watchdog says hello again, but an undo of the change it waited
+  // on, made meanwhile, goes over another copy's later value. Why the room answers "retry" and does not rely on it
+  Silent: 'Kept violated',
+  // before: the room kept the failed change in memory, unnumbered and unsent, so copies that joined after saw it and
+  // those before did not, and a restart lost it
+  Ghost: 'Agree or InStorage violated',
+  // two drops in a row while a change is on its way (the first hello's answer lost too): the copy still knows the room
+  // never applied it, since the answer says the last number applied, not the fence
+  TwoDrops: 'pass',
+  // before: the answer said the fence the first hello raised, so the copy took its change as applied and never sent it
+  FencedLast: 'Kept violated',
+  // a room that answers nothing, with no watchdog on the copy: it waits for good, and its edits never leave it
+  NoWatchdog: 'Answered violated',
 };
 
 check(here, 'Room', EXPECT);
