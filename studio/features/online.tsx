@@ -99,6 +99,8 @@ export type Online = {
   open?: Signal<HubCard | null>;
   /** After a package came in (the empty conversation then offers to use it). */
   onImported?: (c: HubCard) => void;
+  /** Goes into a project 打开工程 brought in (the start screen's way: it gives way to the project); else goTo. */
+  enter?: (id: string) => unknown;
   q: () => string;
   /** Which search is the latest: an answer to an earlier one is dropped. */
   asked: { n: number };
@@ -203,13 +205,14 @@ async function importCard(o: Online, c: HubCard) {
   }
 }
 
-/** Opens a project from the Marketplace as a new project of one's own and goes there; this one is left as it was. */
+/** Opens a project from the Marketplace as a new project of one's own and goes there; this one is left as it was. From
+ * the start screen's 素材市场 it goes in as a project row does (o.enter), so the start screen gives way to it. */
 async function openCard(o: Online, c: HubCard) {
   const w = here();
   o.importing.set(c.name);
   try {
     const p = await openProjectFromHub(c);
-    if (p) await w.run(() => goTo(p.id));
+    if (p) await w.run(() => (o.enter ? o.enter(p.id) : goTo(p.id)));
   } finally {
     w.run(() => o.importing.set(''));
   }
@@ -485,6 +488,7 @@ type OnlineProps = {
   limit?: number;
   open?: Signal<HubCard | null>;
   onImported?: (c: HubCard) => void;
+  enter?: (id: string) => unknown;
 };
 
 /** One list of the Hub's packages matching q (the words searched for: the Marketplace's and the library's fields search
@@ -507,6 +511,7 @@ export function useOnline(props: OnlineProps): Online {
     loadingMore: signal(false),
     open: props.open,
     onImported: props.onImported,
+    enter: props.enter,
     q: props.q,
     asked: { n: 0 },
   };
