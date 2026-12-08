@@ -340,3 +340,35 @@ test('element_params says which adjustment elements grade an element: after it i
   await run('add_code', { composition: 'c', into: 'w', id: 'over', html: '<script>window.seek = () => {}</script>', params: PARAMS });
   assert.deepEqual(await graded('over'), ['outer']);
 });
+
+test("an adjustment element's grade is its values: tuned where it rests and keyframed like any other", async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('new_composition', { name: 'c' });
+  await run('add_adjustment', { composition: 'c', id: 'grade', saturation: 0.4 });
+  const at = () => run('element_params', { composition: 'c', element: 'grade' });
+  const r = await at();
+  // no LUT, no LUT strength
+  assert.deepEqual(
+    r.params.map((p: { name: string }) => p.name),
+    ['opacity', 'exposure', 'contrast', 'saturation', 'temperature', 'tint'],
+  );
+  const sat = r.params.find((p: { name: string }) => p.name === 'saturation');
+  assert.deepEqual([sat.prop, sat.type, sat.min, sat.max, sat.value, sat.keyable], ['saturation', 'number', 0, 2, 0.4, true]);
+  assert.equal(r.params.find((p: { name: string }) => p.name === 'opacity').value, 1);
+  // a LUT adds its strength
+  assert.ok(paramsOf('adjustment', { lut: '/media/luts/x.cube' }).some((p) => p.name === 'lutMix'));
+  // set where it rests, then keyframed at two moments
+  await run('set_param', { composition: 'c', element: 'grade', name: 'exposure', value: 0.5 });
+  await run('set_param', { composition: 'c', element: 'grade', name: 'saturation', value: 0, t: 0 });
+  await run('set_param', { composition: 'c', element: 'grade', name: 'saturation', value: 1, t: 1 });
+  const after = await at();
+  assert.equal(after.params.find((p: { name: string }) => p.name === 'exposure').value, 0.5);
+  assert.deepEqual(
+    after.params.find((p: { name: string }) => p.name === 'saturation').stops.map((s: { t: number; v: number }) => [s.t, s.v]),
+    [
+      [0, 0],
+      [1, 1],
+    ],
+  );
+});

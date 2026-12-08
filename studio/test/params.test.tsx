@@ -118,6 +118,14 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.texts().some((t) => t.includes('cool-grade'))).toBe(true);
       expect(app.shows('id:param-graded-angle')).toBe(false);
       await app.screenshot(out(`params-graded-${colorScheme}`));
+
+      // the adjustment element's own tab: the whole picture graded, and its grade as values to tune and keyframe
+      await app.keyboard.press('shift+f3');
+      await app.waitFor('id:param-row-saturation', { timeout: 15000 });
+      await app.wait(1500);
+      for (const n of ['opacity', 'exposure', 'contrast', 'saturation', 'temperature', 'tint']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
+      expect(app.shows('id:param-key-toggle-saturation')).toBe(true);
+      await app.screenshot(out(`params-grade-${colorScheme}`));
     } finally {
       await app.keyboard.press('f7');
       await app.wait(1500);

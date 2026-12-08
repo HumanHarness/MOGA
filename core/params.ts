@@ -107,9 +107,39 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
       });
     });
   }
+  if (type === 'adjustment') return adjustmentParams(props);
   if (type === 'component' && schema)
     return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
   return [];
+}
+
+/** An adjustment element's grade as the values a person tunes, each keyframed as its own prop (core/grade.ts gradeOf
+ * reads them, with these ranges and resting values); its LUT's strength only when it has a LUT. */
+const ADJUSTMENT: { name: string; label: string; min: number; max: number; step: number; unit?: string; rest: number; lut?: true }[] = [
+  { name: 'opacity', label: 'Strength', min: 0, max: 1, step: 0.01, rest: 1 },
+  { name: 'lutMix', label: 'LUT strength', min: 0, max: 1, step: 0.01, rest: 1, lut: true },
+  { name: 'exposure', label: 'Exposure', min: -4, max: 4, step: 0.05, unit: 'EV', rest: 0 },
+  { name: 'contrast', label: 'Contrast', min: -1, max: 1, step: 0.01, rest: 0 },
+  { name: 'saturation', label: 'Saturation', min: 0, max: 2, step: 0.01, rest: 1 },
+  { name: 'temperature', label: 'Temperature', min: -1, max: 1, step: 0.01, rest: 0 },
+  { name: 'tint', label: 'Tint', min: -1, max: 1, step: 0.01, rest: 0 },
+];
+function adjustmentParams(props: Record<string, unknown>): Param[] {
+  const lut = typeof props.lut === 'string' && props.lut !== '';
+  return ADJUSTMENT.filter((a) => !a.lut || lut).map((a) =>
+    clean({
+      name: a.name,
+      prop: a.name,
+      label: a.label,
+      type: 'number',
+      min: a.min,
+      max: a.max,
+      step: a.step,
+      unit: a.unit,
+      value: typeof props[a.name] === 'number' ? props[a.name] : a.rest,
+      keyable: true,
+    }),
+  );
 }
 
 /** A segment's ease as a stop says it: a bezier as its four numbers, anything else as written. */
