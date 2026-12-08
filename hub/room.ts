@@ -72,6 +72,7 @@ export { legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
 import { keepRoom } from './room-keep.ts';
 import type { SharePart } from '../ops/package-format.ts';
+import { dataKeys, sealedStorage } from './at-rest.ts';
 
 /** What the room says, and to whom ('all', or a copy's name); legacy: the same said to a copy from before, which cannot
  * read a prop's keyframes changed alone (a hello without `keys`). */
@@ -382,6 +383,8 @@ export class Room {
     const Pair = (globalThis as { WebSocketRequestResponsePair?: new (req: string, res: string) => unknown }).WebSocketRequestResponsePair;
     if (Pair) state.setWebSocketAutoResponse?.(new Pair('{"t":"ping"}', '{"t":"pong"}'));
     const s = state.storage;
+    // the project, its change log and agent asks are sealed with HUB_DATA_KEY (at-rest.ts)
+    const sealed = sealedStorage(s, dataKeys(env));
     // the room's alarm carries on a deletion that stopped half way (project-delete.ts), and a day after the project was
     // made keeps what the room holds as its first save, or lets it go, should its maker never have saved it (room-keep.ts)
     const meta = (this.meta = new MetaCore(s, env, {
@@ -398,20 +401,20 @@ export class Room {
       ownerOf: async () => ((m) => (m?.life === 'live' ? m.owner : false))(await meta.get()),
       async load() {
         const files: Files = {};
-        for (const [k, v] of await s.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
-        const asks = [...(await s.list<Ask>({ prefix: 'a:' })).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
+        for (const [k, v] of await sealed.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
+        const asks = [...(await sealed.list<Ask>({ prefix: 'a:' })).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
         // a copy id not heard of for SEEN_FOR is let go: a tab or an app run each have one, and they come and go
         const seen: Record<string, Seen> = {};
         const old: string[] = [];
-        for (const [k, v] of await s.list<Seen>({ prefix: 's:' }))
+        for (const [k, v] of await sealed.list<Seen>({ prefix: 's:' }))
           if (Date.now() - v.at > SEEN_FOR) old.push(k);
           else seen[k.slice(2)] = v;
-        if (old.length) await s.delete(old);
-        return { rev: (await s.get<number>('rev')) ?? 0, owner: (await s.get<string>('owner')) ?? null, files, asks, seen };
+        if (old.length) await sealed.delete(old);
+        return { rev: (await sealed.get<number>('rev')) ?? 0, owner: (await sealed.get<string>('owner')) ?? null, files, asks, seen };
       },
       async ask(id, ask) {
-        if (ask) await s.put({ [`a:${id}`]: ask });
-        else await s.delete([`a:${id}`]);
+        if (ask) await sealed.put({ [`a:${id}`]: ask });
+        else await sealed.delete([`a:${id}`]);
       },
       async save(rev, owner, files, applied, seen) {
         const gone = Object.keys(files)
@@ -419,7 +422,7 @@ export class Room {
           .map((f) => `f:${f}`);
         // the change LOG revisions back is let go as this one is kept
         if (applied && rev > LOG) gone.push(`l:${logKey(rev - LOG)}`);
-        await s.put({
+        await sealed.put({
           rev,
           // when the project last changed here, so a public link shows the room or the newest save, whichever is newer
           ...(applied || Object.keys(files).length ? { at: new Date().toISOString() } : {}),
@@ -432,10 +435,10 @@ export class Room {
               .map(([f, v]) => [`f:${f}`, v]),
           ),
         });
-        if (gone.length) await s.delete(gone);
+        if (gone.length) await sealed.delete(gone);
       },
       async since(rev) {
-        const out = [...(await s.list<Applied>({ prefix: 'l:', start: `l:${logKey(rev + 1)}` })).values()];
+        const out = [...(await sealed.list<Applied>({ prefix: 'l:', start: `l:${logKey(rev + 1)}` })).values()];
         return out[0]?.rev === rev + 1 ? out : null;
       },
     };

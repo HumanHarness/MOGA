@@ -49,6 +49,10 @@
   // it, signing in answers 503. MCP_OAUTH_SECRET (any long random string) seals what the OAuth for MCP clients keeps
   // nowhere (hub/oauth.ts); without it /oauth/* answers 503. WorkOS must allow the redirect URI <hub>/oauth/callback.
   // OPENAI_APPS_CHALLENGE: the token ChatGPT's app directory asks to find at /.well-known/openai-apps-challenge.
+  // HUB_DATA_KEY: the key everything in R2 and every room's project is encrypted with (hub/at-rest.ts,
+  // docs/decisions/hub.md#at-rest); `openssl rand -base64 32`, kept in MOGA's password manager too: losing it loses the data.
+  // Once set, its id goes in vars as HUB_DATA_KEY_ID, so a Hub without it fails loudly. Changing it: the one before goes
+  // in HUB_DATA_KEY_OLD until scripts/hub-seal-blobs.ts has sealed everything with the new one.
   // HUB_ADMIN_ORG: MOGA's own WorkOS organization; its members with the role org-moga-admin run the Hub (workos.ts)
   "vars": { "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR", "HUB_ADMIN_ORG": "org_01M9615CD6PACQR82AS0C1RZA7" },
 }
