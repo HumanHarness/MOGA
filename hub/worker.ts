@@ -89,7 +89,7 @@ import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from '.
 import { chunkSizes, projectRoute } from './projects.ts';
 import { shareRoute } from './shares.ts';
 import { session } from './space.ts';
-import { signedInAdmin, type WorkosUser } from './workos.ts';
+import { endBrowserSessions, signedInAdmin, type WorkosUser } from './workos.ts';
 import { orgRoute, planOf } from './orgs.ts';
 import { asMogaRefused, may, SESSION, spaceOf, whoIs } from './who.ts';
 import { audit, auditRoute } from './audit.ts';
@@ -614,8 +614,12 @@ function favoritePath(pathname: string): string | null {
 async function logout(env: Env, req: Request): Promise<Response> {
   const t = (req.headers.get('authorization') ?? '').slice(7).trim();
   const user = SESSION.exec(t)?.[1];
-  if (user && env.SPACES) await session(env, user, 'logout', await hex(t));
-  else
+  if (user && env.SPACES) {
+    await session(env, user, 'logout', await hex(t));
+    // the browser's WorkOS sign-in goes too, so signing in again can be someone else (workos.ts endBrowserSessions)
+    // (only a session that is signed in gets here: logout comes after whoIs)
+    await endBrowserSessions(env, user).catch((e: Error) => console.error(`workos sign-out ${user}: ${e.message}`));
+  } else
     await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`)
       .bind(await hex(t))
       .run();
