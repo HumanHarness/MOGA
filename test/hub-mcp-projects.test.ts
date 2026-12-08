@@ -85,7 +85,7 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
   assert.equal(init.body.result.serverInfo.name, 'moga');
   const tools = (await rpc(token, 'tools/list')).body.result.tools as { name: string; annotations: Record<string, boolean> }[];
   for (const t of tools) assert.ok(t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false, `${t.name} says it only reads`);
-  assert.ok(['list_projects', 'open_project', 'read_file', 'list_media', 'edit_with_moga', 'search_components'].every((n) => tools.some((t) => t.name === n)));
+  assert.ok(['list_projects', 'open_project', 'read_file', 'list_media', 'open_in_moga', 'search_components'].every((n) => tools.some((t) => t.name === n)));
 
   assert.match((await tool(token, 'list_projects')).content[0].text, /No cloud projects yet/);
   const made = (await (
@@ -129,9 +129,10 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
   assert.match((await tool(token, 'read_file', { project: made.id, path: 'compositions/main.json' })).content[0].text, /"duration": 10/);
   assert.match((await tool(token, 'read_file', { project: made.id, path: 'media/coffee.mp4' })).content[0].text, /is a media file/);
   assert.equal((await tool(token, 'read_file', { project: made.id, path: 'nope.json' })).isError, true);
-  const how = (await tool(token, 'edit_with_moga', { project: made.id })).content[0].text;
-  assert.match(how, new RegExp(`cloud_open \\{ id: "${made.id}" \\}`));
-  assert.match(how, /MOGA_HUB_URL=http:\/\/127/, 'another Hub is named');
+  const open2 = (await tool(token, 'open_in_moga', { project: made.id, composition: 'main', t: 2.5 })).structuredContent;
+  assert.equal(open2.web, `https://app.trymoga.app/?project=${made.id}&c=main&t=2.5`);
+  assert.equal(open2.desktop, `moga://open?project=${made.id}&c=main&t=2.5`);
+  assert.equal((await tool(token, 'open_in_moga', { project: made.id, composition: 'nope' })).isError, true);
 
   // someone else's project reads as none
   assert.match((await tool(token, 'open_project', { project: 'pjsomeoneelse00000000001' })).content[0].text, /no cloud project/);

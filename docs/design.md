@@ -105,5 +105,5 @@ fix DPs in order DP1 → DP17 and each FR can be adjusted without breaking the o
 | **FR14** | X |  |  |  |  |  |  |  |  |  |  |  | **X** | X |  |  |  |
 | **FR15** | X |  |  |  |  |  |  |  |  |  |  |  |  | **X** |  |  |  |
 | **FR16** | X |  |  |  |  |  |  |  |  |  |  |  | X | X | **X** |  |  |
-| **FR17** | X |  |  |  |  |  |  |  |  |  |  |  | X | X | X | **X** |  |
+| **FR17** | X | X |  |  |  |  |  |  |  |  |  |  | X | X | X | **X** |  |
 | **FR9** | X | X | X | X |  | X |  | X | X | X | X | X |  | X | X | X | **X** |

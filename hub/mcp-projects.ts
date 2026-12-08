@@ -6,14 +6,15 @@
 //
 // Reads need no copy of the project: the room's documents (Room /view) and its record (room-meta.ts) are the project
 // as every copy has it. Every read checks the record is live and that the person may act for its owner (who.ts may),
-// as a copy joining the room does. An edit is MOGA's own, on a computer that runs it as one more copy in the room:
-// edit_with_moga says how.
+// as a copy joining the room does. An edit is MOGA's own: open_in_moga gives the link that opens the project in MOGA
+// (the browser, the app), where its Agent edits it as one more copy in the room.
 import { cors, type Env, type Who } from './base.ts';
 import { call as hubCall, TOOLS as HUB_TOOLS, VERSIONS, type Route } from './mcp.ts';
 import { challenge, MCP_PROJECTS } from './oauth.ts';
 import { liveMeta } from './room-meta.ts';
 import { may, whoIs } from './who.ts';
 import { isBytes, type Files } from '../core/sync-patch.ts';
+import { placeLinks } from '../core/place-link.ts';
 
 type Rpc = { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: Record<string, unknown> };
 
@@ -58,12 +59,20 @@ export const PROJECT_TOOLS = [
     annotations: read("List a cloud project's media"),
   },
   {
-    name: 'edit_with_moga',
-    title: 'Edit a cloud project with MOGA',
+    name: 'open_in_moga',
+    title: 'Open a cloud project in MOGA',
     description:
-      'How to edit, check and render a cloud project: MOGA runs as an MCP server on a computer (this one, a cloud sandbox, Claude Code, Codex) and joins the project as one more copy, so every edit shows on every device at once. Answers the commands for that, for this project. Call it when the person wants a change made, not only looked at.',
-    inputSchema: { type: 'object', properties: { project: PROJECT_ARG }, required: ['project'] },
-    annotations: read('Edit a cloud project with MOGA'),
+      "Links that open a cloud project in MOGA, for the person to edit it there: in the browser (any computer they sign in on, or the browser built into Claude's or ChatGPT's desktop app) or in the MOGA app, at a composition and a moment if given. MOGA's own Agent edits, checks and renders there, and every change reaches every open copy at once. Call it when the person wants a change made, not only looked at; give them the link.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: PROJECT_ARG,
+        composition: { type: 'string', description: 'The composition to show in front, as open_project lists it.' },
+        t: { type: 'number', description: 'Where the playhead stands, in seconds.' },
+      },
+      required: ['project'],
+    },
+    annotations: read('Open a cloud project in MOGA'),
   },
 ] as const;
 
@@ -75,7 +84,7 @@ const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: 
 const data = (v: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(v, null, 2) }], structuredContent: v });
 
 const INSTRUCTIONS = `MOGA makes motion videos that people and agents edit as data. This server reaches the person's cloud projects: each is one document that every open copy of it (the MOGA app, a browser, an agent) edits at once.
-Start with list_projects, then open_project for what a project holds and read_file for a composition or any document. list_media says what each media file is and whether its bytes are in the cloud. These tools read; to change a project, call edit_with_moga for how to run MOGA itself on a computer. search_components, get_component, search_media and get_tokens search MOGA Hub's public components and media.`;
+Start with list_projects, then open_project for what a project holds and read_file for a composition or any document. list_media says what each media file is and whether its bytes are in the cloud. These tools read; when the person wants a change made, open_in_moga gives the link that opens the project in MOGA, whose own Agent edits it. search_components, get_component, search_media and get_tokens search MOGA Hub's public components and media.`;
 
 /** A project the person may read, as its room has it now; a string says why not. */
 async function project(env: Env, who: Who, id: unknown): Promise<{ id: string; name: string; owner: string; rev: number; files: Files } | string> {
@@ -136,23 +145,20 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
       projects: b.projects.map((p) => ({ id: p.id, name: p.name, space: p.space === who.id ? 'yours' : p.space, updated: p.updated })),
     });
   }
-  if (name === 'edit_with_moga') {
+  if (name === 'open_in_moga') {
     const p = await project(env, who, a.project);
     if (typeof p === 'string') return text(p, true);
-    return text(`To edit "${p.name}" (${p.id}), run MOGA where you have a shell (Node 22 or later), as an MCP server:
-
-  claude mcp add moga -- npx -y moga-studio mcp        (Claude Code)
-  codex mcp add moga -- npx -y moga-studio mcp         (Codex)
-  or any MCP client: command npx, args [-y, moga-studio, mcp]
-
-Then, with its tools:
-  1. hub_sign_in, and have the person confirm the code it shows (then hub_sign_in_check)
-  2. cloud_open { id: "${p.id}" }: the project, joined to its room, so each edit reaches every open copy at once
-  3. edit with its operations (edit_elements, set_param, …), check with lint and look, render once at the end
-
-With no shell here, tell the person: open the project in the MOGA app or at app.trymoga.app and ask its Agent, or connect MOGA to Claude Code, Codex or a cloud thread that has a computer.${
-      origin !== 'https://hub.trymoga.app' ? `\n\nThis Hub is ${origin}: set MOGA_HUB_URL=${origin} in the server's environment.` : ''
-    }`);
+    const c = typeof a.composition === 'string' && a.composition ? a.composition : undefined;
+    if (c && !(`compositions/${c}.json` in p.files)) return text(`${c}: no such composition in ${p.name}; open_project lists them`, true);
+    const t = typeof a.t === 'number' && Number.isFinite(a.t) && a.t >= 0 ? a.t : undefined;
+    const links = placeLinks({ project: p.id, ...(c ? { tab: { kind: 'composition' as const, name: c } } : {}), ...(t !== undefined ? { t } : {}) });
+    return data({
+      project: p.id,
+      name: p.name,
+      web: links.web,
+      desktop: links.desktop,
+      how: `Give the person the web link: it opens "${p.name}" in MOGA in any browser, the one built into Claude's or ChatGPT's desktop app included, signed in as them; MOGA's Agent there edits, checks and renders it. The desktop link opens it in the MOGA app on their computer. An agent with a shell of its own can instead run MOGA as an MCP server (npx -y moga-studio mcp), sign in with hub_sign_in and open it with cloud_open { id: "${p.id}" }.`,
+    });
   }
   if (name === 'open_project' || name === 'read_file' || name === 'list_media') {
     const p = await project(env, who, a.project);
