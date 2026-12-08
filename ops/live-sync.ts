@@ -10,7 +10,7 @@ import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, fetchBytes, fetchFile, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
+import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, fetchBytes, fetchFile, firstSaveRunning, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
 import { sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
@@ -514,7 +514,11 @@ export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; delete
   if (live) return live;
   const k = keptLink(dir);
   if (!room || k?.state === 'left') return { state: 'off', ...(k?.state === 'left' ? { deleted: k.at } : {}) };
-  const status: SyncStatus = { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 };
+  // its first save still on its way (新建工程 in the cloud, a turn-on): the room is joined once it lands (cloud_save,
+  // setLiveSync), so it is getting there, not offline
+  const status: SyncStatus = firstSaveRunning(dir)
+    ? { room, state: 'connecting', rev: 0, joining: true }
+    : { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 };
   // a CLI command or an agent's MCP server only edits the files (sync.md, "On a computer"): it cannot see the room, so
   // it says who can instead of reading as a project that lost its connection
   return host.on
