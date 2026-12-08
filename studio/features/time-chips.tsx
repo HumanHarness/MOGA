@@ -30,7 +30,8 @@ export function TimeChips(props: { id: string }) {
       <View class="shrink-0" tooltip={<Hint>{tr('range.start', { at: secs(span().from) })}</Hint>}>
         <Chip
           label={secs(span().from)}
-          icon="clock"
+          // a moment is a time on the clock; with an end, it is where the stretch starts, the end's mirror
+          icon={hasEnd() ? 'arrow-left-to-line' : 'clock'}
           ink={START.ink}
           size={size}
           hint={tr('range.start', { at: secs(span().from) })}
