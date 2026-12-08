@@ -14,7 +14,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { keptLink, LEAVING_STALE_MS, moveLink, PROJECT_LINK, unmade } from '../ops/project-link.ts';
-import { deleteUnmade, linkState, leftCloud, liveSyncStatus, leaveCloud, readOnlyWhy } from '../ops/live-sync.ts';
+import { deleteUnmade, host, keepLive, linkState, leftCloud, liveDirs, liveSyncStatus, leaveCloud, readOnlyWhy } from '../ops/live-sync.ts';
+import { unbind } from '../ops/cloud.ts';
 import { idOf } from '../ops/projects.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -198,4 +199,22 @@ test('a cloud project opens in the folder bound to it, never in one a stale bind
   const dirOf = (id: string) => projects.find((p: { id: string }) => p.id === id)?.dir;
   assert.equal(dirOf(room), dir);
   assert.equal(dirOf(theirs), other);
+});
+
+test('a project saved to the cloud for the first time joins its room at once in the host, as the web version has no tick to find it', async () => {
+  const dir = tmpProject();
+  host.on = true;
+  try {
+    // 新建工程 in the cloud: made on this computer, then cloud_save (studio/features/home-new.tsx)
+    const { project } = await run(dir, 'cloud_save');
+    assert.equal(linkState(dir), 'live');
+    assert.ok(liveDirs().includes(dir), 'its room is joined, not left for a reload to find');
+    assert.notEqual((liveSyncStatus(dir) as { state: string }).state, 'offline', 'the rail does not say offline');
+    // let it go: no longer bound, the host's tick stops it
+    unbind(dir, project);
+    keepLive(() => [dir])();
+    assert.ok(!liveDirs().includes(dir));
+  } finally {
+    host.on = false;
+  }
 });
