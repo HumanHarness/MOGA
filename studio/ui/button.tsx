@@ -7,6 +7,7 @@ import { menuShowing } from './menu';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
 import { progressFrames } from './progress';
+import { KeyCap } from './keycap';
 
 type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger';
 const SURFACE: Record<Variant, string> = {
@@ -45,6 +46,8 @@ export function Button(props: {
   split?: boolean | 'end';
   disabled?: boolean;
   onPress?: () => void;
+  /** The key that presses it, drawn on it after the label (ui/keycap.tsx), instead of words about it elsewhere. */
+  shortcut?: string;
   testID?: string;
 }) {
   // the trailing half (\`split="end"\`) mirrors it: its right corners round, its left ones against the leading half
@@ -79,6 +82,7 @@ export function Button(props: {
       >
         {props.label}
       </Text>
+      {props.shortcut ? <KeyCap k={props.shortcut} on={v() === 'filled' ? 'primary' : 'surface'} testID={props.testID && `${props.testID}-key`} /> : null}
     </BaseButton>
   );
 }

@@ -1,8 +1,9 @@
 // The selection toolbar resized like a window, by any of its four corners ([decision](../../docs/decisions/studio.md#floating-surfaces)).
 // Its size is kept on this device (moga.toolbar-size) and comes back the next time it opens; until a person sizes it,
 // it is wider in a wider window and shows two rows of cards in a tall one. The height it is given goes to the 已选/附近
-// cards: as many rows as fit, the row still scrolling sideways. Let go, the height snaps to the rows it shows.
-import { signal, Storage, View, type GestureResponderEvent } from 'nsh';
+// cards: as many rows as fit, the row still scrolling sideways. Let go, the height snaps to the rows it shows; it is the
+// most the toolbar takes, so fewer cards make it shorter. A rounded bracket shows at a corner while the pointer is near it.
+import { Canvas, signal, Storage, token, View, type GestureResponderEvent } from 'nsh';
 import { inContent } from '../ui/zoom';
 import { TOUCH } from '../ui/touch';
 import { cornerCursor } from '../ui/cursors';
@@ -40,12 +41,25 @@ export const forget = () => {
 };
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
-/** A corner's grip: a finger's size on a touch screen. */
-const GRIP = TOUCH ? 32 : 20;
+/** A corner's grip: a finger's size on a touch screen. It reaches past the toolbar's edge (`OUT`), so the pointer finds
+ * it coming from outside, and only a little way in, off the controls. */
+const GRIP = TOUCH ? 48 : 36;
+const OUT = TOUCH ? 12 : 8;
+/** The bracket drawn in a corner: this far outside the toolbar's edge, as thick, its curve the toolbar's corner
+ * (--radius-xl) grown by that gap, so it follows the toolbar round like a focus frame. */
+const GAP = 4;
+const STROKE = 3;
+const CURVE = 28 + GAP;
+/** How far the bracket runs from the corner along each edge: past the grip, over the toolbar (it takes no presses). */
+const SPAN = OUT + CURVE + 12;
+
+/** Whether a corner is being dragged: the toolbar keeps the height being dragged out until the corner is let go. */
+export const sizing = signal(false);
 
 /**
  * The four corners. `now` is the toolbar's size as drawn, `fixed` the height of everything but the cards, `rowH` one
- * row of cards: the height snaps to whole rows when let go, never under one row.
+ * row of cards: the height snaps to whole rows when let go, never under one row. A corner shows its bracket while the
+ * pointer is near it, or while it is held; on a touch screen (no pointer) all four show while the toolbar is raised.
  */
 export function ResizeCorners(props: {
   float: ReturnType<typeof floating>;
@@ -55,6 +69,7 @@ export function ResizeCorners(props: {
   shown: () => boolean;
 }) {
   const live = signal<Corner | null>(null);
+  const near = signal<Corner | null>(null);
   let from = { px: 0, py: 0, x: 0, b: 0, w: 0, h: 0 };
   let lastTap = 0;
   const minH = () => props.fixed() + props.rowH();
@@ -73,6 +88,7 @@ export function ResizeCorners(props: {
       }
       lastTap = t;
       live.set(c);
+      sizing.set(true);
     },
     onResponderMove: (raw: GestureResponderEvent) => {
       if (live() !== c) return;
@@ -95,6 +111,7 @@ export function ResizeCorners(props: {
   const done = () => {
     if (!live()) return;
     live.set(null);
+    sizing.set(false);
     const s = kept();
     if (!s || s.h == null) return;
     // snap to the rows that fit, from the bottom edge for the top corners and from the top for the bottom ones
@@ -106,31 +123,71 @@ export function ResizeCorners(props: {
     props.float.keep();
   };
   const at: Record<Corner, object> = {
-    tl: { left: 0, top: 0 },
-    tr: { right: 0, top: 0 },
-    bl: { left: 0, bottom: 0 },
-    br: { right: 0, bottom: 0 },
+    tl: { left: -OUT, top: -OUT },
+    tr: { right: -OUT, top: -OUT },
+    bl: { left: -OUT, bottom: -OUT },
+    br: { right: -OUT, bottom: -OUT },
   };
+  const showing = (c: Corner) => live() === c || (TOUCH ? props.shown() : near() === c);
   return (
     <>
+      {/* the brackets under the grips, taking no presses: a press near a corner is always the grip's */}
+      {(['tl', 'tr', 'bl', 'br'] as Corner[]).map((c) => (
+        <If when={showing(c)}>
+          <View class="absolute" style={{ ...at[c], width: SPAN, height: SPAN, pointerEvents: 'none' }}>
+            <Bracket corner={c} held={live() === c} />
+          </View>
+        </If>
+      ))}
       {(['tl', 'tr', 'bl', 'br'] as Corner[]).map((c) => (
         <View
           {...grip(c)}
-          class="absolute items-center justify-center"
+          onMouseEnter={() => near.set(c)}
+          onMouseLeave={() => near() === c && near.set(null)}
+          class="absolute"
           style={{ ...at[c], width: GRIP, height: GRIP, cursor: cornerCursor(c) }}
           accessibilityLabel={tr('toolbar.resize')}
           testID={`toolbar-corner-${c}`}
-        >
-          {/* a dot where the corner can be taken, while the toolbar is raised or a corner held */}
-          <If when={props.shown() || live() === c}>
-            <View
-              class={`rounded-(--radius-full) ${live() === c ? 'bg-primary' : 'bg-on-primary-container/40'}`}
-              style={{ width: 6, height: 6, pointerEvents: 'none' }}
-            />
-          </If>
-        </View>
+        />
       ))}
     </>
+  );
+}
+
+/** One corner of a frame just outside the toolbar: its curve and a short straight run along each edge. Drawn, not a
+ * border (the Studio draws no lines round boxes): in the primary colour, a little thicker while it is held. */
+function Bracket(props: { corner: Corner; held: boolean }) {
+  return (
+    <Canvas
+      style={{ width: SPAN, height: SPAN }}
+      draw={(cx, size) => {
+        const { width: w, height: h } = size;
+        cx.clearRect(0, 0, w, h);
+        cx.save();
+        // drawn as the top-left corner, mirrored into the others
+        if (props.corner === 'tr' || props.corner === 'br') {
+          cx.translate(w, 0);
+          cx.scale(-1, 1);
+        }
+        if (props.corner === 'bl' || props.corner === 'br') {
+          cx.translate(0, h);
+          cx.scale(1, -1);
+        }
+        const o = OUT - GAP;
+        const r = CURVE;
+        cx.lineWidth = props.held ? STROKE + 1 : STROKE;
+        cx.lineCap = 'round';
+        cx.strokeStyle = token('primary') as string;
+        cx.beginPath();
+        cx.moveTo(o, h - STROKE);
+        cx.lineTo(o, o + r);
+        cx.arcTo(o, o, o + r, o, r);
+        cx.lineTo(w - STROKE, o);
+        cx.stroke();
+        cx.restore();
+      }}
+      testID={`toolbar-corner-${props.corner}-bracket`}
+    />
   );
 }
 

@@ -84,7 +84,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(600);
     await app.screenshot(out(`mention-${colorScheme}`));
     await app.press('id:pick-confirm');
-    await app.waitUntil(() => (app.value('id:toolbar-draft') ?? '').endsWith('@headline @cta '), { timeout: 3000 });
+    // each goes in as a chip, its icon and its name (the note's words say @headline @cta where they are)
+    await app.waitUntil(() => app.shows('id:toolbar-draft >> text:headline') && app.shows('id:toolbar-draft >> text:cta'), { timeout: 3000 });
     expect(app.shows('id:palette')).toBe(false);
     await app.type('id:toolbar-draft', '的阴影');
     await app.wait(200);

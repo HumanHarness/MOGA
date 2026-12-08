@@ -55,6 +55,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.wait(800);
     expect(bar().width).toBe(big.width);
+    // and, with as many cards as before, the same height: the height dragged out is the most it takes, and it is
+    // that tall while the cards fill it
+    expect(Math.abs(bar().height - big.height) <= 1).toBe(true);
 
     // a double press on a corner: back to the default
     await app.drag('id:toolbar-corner-br', { x: 0, y: 0 });

@@ -7,6 +7,7 @@
 // hovered or highlighted, always on a touch screen) and a menu on a right click or a held finger.
 import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
+import { KeyCap } from '../ui/keycap';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
@@ -105,6 +106,8 @@ export function Results(props: {
   empty?: string;
   /** Picking several (@ in a note): whether each is checked, drawn as a check in place of the quote button. */
   checked?: (key: string) => boolean;
+  /** The key that checks the highlighted card, drawn on it beside its check. */
+  checkKey?: string;
 }) {
   const width = signal(0);
   const offset = signal(0);
@@ -160,6 +163,7 @@ export function Results(props: {
                   menu={props.menu}
                   refs={props.refs}
                   checked={props.checked}
+                  checkKey={props.checkKey}
                 />
               )
             }
@@ -195,6 +199,7 @@ function Found(props: {
   menu: (i: number) => MenuEntries;
   refs: ViewRef[];
   checked?: (key: string) => boolean;
+  checkKey?: string;
 }) {
   const box = signal<{ y: number; h: number } | null>(null);
   const hovered = signal(false);
@@ -220,8 +225,11 @@ function Found(props: {
   const on = () => !!props.checked?.(e().key);
   const quote = () =>
     props.checked ? (
-      <View class={`h-7 w-7 items-center justify-center rounded-(--radius-full) ${on() ? 'bg-primary' : ''}`} testID={`pick-check-${e().key}`}>
-        <Icon name={on() ? 'check' : 'circle'} size={on() ? 16 : 20} tone={on() ? 'primary-foreground' : 'muted-foreground'} />
+      <View class="flex-row items-center gap-(--space-2)">
+        {props.checkKey && props.selected() ? <KeyCap k={props.checkKey} testID={`pick-check-key-${e().key}`} /> : null}
+        <View class={`h-7 w-7 items-center justify-center rounded-(--radius-full) ${on() ? 'bg-primary' : ''}`} testID={`pick-check-${e().key}`}>
+          <Icon name={on() ? 'check' : 'circle'} size={on() ? 16 : 20} tone={on() ? 'primary-foreground' : 'muted-foreground'} />
+        </View>
       </View>
     ) : props.citable(e()) ? (
       <View class={TOUCH || hovered() || props.selected() ? '' : 'opacity-0'}>
