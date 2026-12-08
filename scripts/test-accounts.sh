@@ -220,12 +220,13 @@ STAFF_HOME="${STAFF_MOGA_HOME:-$HOME/.moga}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-moga() { MOGA_HUB_URL="$HUB" node cli/moga.ts "$@"; }
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+moga() { MOGA_HUB_URL="$HUB" node "$REPO/cli/moga.ts" "$@"; }
 # A device sign-in into the MOGA home $1: opens the browser, waits until it is confirmed (10 minutes at most).
 signin() {
   local dev url code
   mkdir -p "$1"
-  dev="$(MOGA_HOME="$1" moga hub_sign_in 2>/dev/null)"
+  dev="$(MOGA_HOME="$1" moga hub_sign_in)" || { warn "Could not start the sign-in: the error is just above."; return 1; }
   url="$(printf '%s' "$dev" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).verification_uri_complete))')"
   code="$(printf '%s' "$dev" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).device_code))')"
   open_url "$url"
@@ -243,11 +244,12 @@ banner "MOGA test accounts ($TARGET: $HUB)"
 
 stage "You, signed in as a person who runs the Hub"
 say "Setting the accounts' plans needs your own sign-in here (org-moga-admin in MOGA's WorkOS organization)."
-if staff hub_me 2>/dev/null | grep -q '"staff": true'; then
+me="$(staff hub_me)" || { warn "MOGA's command line failed here: the error is just above."; exit 1; }
+if printf '%s' "$me" | grep -q '"staff": true'; then
   step "You are signed in, and you run the Hub."
 else
   step "Not signed in here yet: sign in as yourself in the browser that opens (Google, GitHub or email)."
-  signin "$STAFF_HOME"
+  signin "$STAFF_HOME" || exit 1
   staff hub_me 2>/dev/null | grep -q '"staff": true' || { warn "Signed in, but not as a person who runs $HUB (org-moga-admin). Stopping."; exit 1; }
   step "Signed in, and you run the Hub."
 fi
