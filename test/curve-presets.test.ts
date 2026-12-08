@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
+import { personalAsk } from '../hub/space.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { checkPresetEase, merge } from '../ops/curve-preset-format.ts';
@@ -92,16 +93,14 @@ test('signed in, they go with the account: another computer has them, a deletion
   two();
   assert.deepEqual(names(await run('curve_presets')), ['Glide out'], 'the deletion reached the second');
   // the Hub kept the deletion as a mark, so a computer that still has the old copy does not bring it back
-  const rows = await env.DB.prepare(`SELECT name, deleted FROM curve_presets WHERE user_id = 'user_ana' ORDER BY name`).all<{
-    name: string;
-    deleted: number;
-  }>();
+  const kept = (await personalAsk(env, 'user_ana', { op: 'presets' })).presets!;
   assert.deepEqual(
-    rows.results.map((r) => [r.name, r.deleted]),
+    kept.map((p) => [p.name, !!p.deleted]).sort(),
     [
-      ['Glide out', 0],
-      ['Snap', 1],
+      ['Glide out', false],
+      ['Snap', true],
     ],
+    'kept in her space (space-personal.ts)',
   );
 });
 
@@ -119,8 +118,8 @@ test('presets made signed out go to the account once signed in; another account 
   fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ hub: url, token: tokenOf('user_ana'), user: { id: 'user_ana', name: 'Ana' } }));
   process.env.MOGA_HOME = dir;
   assert.deepEqual(names(await run('curve_presets')), ['Glide out']);
-  const rows = await env.DB.prepare(`SELECT COUNT(*) AS n FROM curve_presets WHERE user_id = 'user_ana' AND name = 'Made offline'`).first<{ n: number }>();
-  assert.equal(rows?.n, 0);
+  const kept = (await personalAsk(env, 'user_ana', { op: 'presets' })).presets!;
+  assert.equal(kept.filter((p) => p.name === 'Made offline').length, 0);
 });
 
 test('the Hub keeps the later copy, checks what it is sent, and keeps none for MOGA or nobody', async () => {
