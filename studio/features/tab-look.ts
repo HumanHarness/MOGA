@@ -39,7 +39,7 @@ export const tabIcon = (t: Pick<Tab, 'kind' | 'name'> & { compare?: unknown }): 
       ? compositionIcon(t.name)
       : t.kind === 'media'
         ? isSound(t.name)
-          ? 'mic'
+          ? 'music'
           : 'image'
         : t.kind === 'doc'
           ? t.name.startsWith('layer:')

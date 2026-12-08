@@ -20,10 +20,11 @@ const TYPE_ICON: Record<string, IconName> = {
   shape: 'shapes',
   component: 'component',
   code: 'file-code',
-  html: 'file-code',
+  // a frozen piece of a website (a page captured once), not code that runs
+  html: 'globe',
   adjustment: 'sliders-horizontal',
   video: 'video',
-  audio: 'mic',
+  audio: 'music',
 };
 /** A timeline track's icon: its element kind's, or the icon of the composition a nested element shows. */
 export const iconOfTrack = (t: { type: string; composition?: string | null }): IconName =>

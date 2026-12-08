@@ -108,7 +108,7 @@ export const MEDIA: { id: Media; label: string; icon: IconName }[] = [
     get label() {
       return tr('library.media.audio');
     },
-    icon: 'mic',
+    icon: 'music',
   },
   {
     id: 'subtitle',

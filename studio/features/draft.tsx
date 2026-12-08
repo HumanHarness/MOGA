@@ -65,7 +65,7 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
     const look = refLook(d.ref);
     return {
       label: d.ref.label ?? d.ref.id,
-      icon: sound ? 'mic' : (look.icon ?? REF_ICON[d.ref.kind]),
+      icon: sound ? 'music' : (look.icon ?? REF_ICON[d.ref.kind]),
       tone: 'neutral',
       ...(look.ink ? { ink: look.ink } : {}),
     };

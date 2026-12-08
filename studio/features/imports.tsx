@@ -501,7 +501,7 @@ export const fraction = (j: Job): number | null =>
 const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   video: 'film',
   image: 'image',
-  audio: 'mic',
+  audio: 'music',
   subtitle: 'type',
   lut: 'palette',
   asset: 'shapes',
@@ -518,7 +518,7 @@ export function iconOf(j: Job): IconName {
   const ext = j.name.split('.').pop()?.toLowerCase() ?? '';
   if (/^(mp4|mov|webm|m4v|mkv)$/.test(ext)) return 'film';
   if (/^(png|jpe?g|gif|webp|svg|avif)$/.test(ext)) return 'image';
-  if (/^(mp3|wav|m4a|aac|ogg|flac)$/.test(ext)) return 'mic';
+  if (/^(mp3|wav|m4a|aac|ogg|flac)$/.test(ext)) return 'music';
   if (/^(srt|vtt|ass)$/.test(ext)) return 'type';
   if (ext === 'json') return 'shapes';
   if (/^(pdf|docx|txt)$/.test(ext)) return 'file-text';
