@@ -3,12 +3,13 @@
 // itself still reads everything, so this is not end-to-end encryption (ops/seal.ts is): it protects what leaks or is
 // copied away from Cloudflare's storage, not what the running Hub is asked for.
 //
-// R2: AES-256-CTR, one key per object (HMAC of HUB_DATA_KEY and the object's key) and a random nonce per write, so an
-// object keeps its size and a ranged read decrypts on its own. Content-addressed objects keep their names: the same
+// R2: envelope encryption. Each write gets its own random data key (AES-256-CTR, so an object keeps its size and a
+// ranged read decrypts on its own); the data key, wrapped with HUB_DATA_KEY (AES-256-GCM, bound to the object's key), is
+// kept in the object's metadata. Changing HUB_DATA_KEY wraps the data keys again and never re-encrypts the bytes. Content-addressed objects keep their names: the same
 // bytes still make the same chunk, and dedup goes on. Objects written before the key are read as they are, until the
 // Hub writes them again (sealOld, POST /v1/admin/seal-blobs).
 // The key can change: the new one goes in HUB_DATA_KEY and the one before in HUB_DATA_KEY_OLD. Writes use the new key,
-// reads take either (each sealed thing names its key's id), and sealOld writes again what the old one sealed.
+// reads take either (each sealed thing names its key's id), and sealOld wraps again what the old one wrapped.
 // A room's storage: AES-256-GCM per value, bound to the value's key; plain values from before are sealed as read.
 import { audit } from './audit.ts';
 import { fail, json, type Env, type R2 } from './base.ts';
@@ -119,7 +120,33 @@ function opening(key: CryptoKey, nonce: Uint8Array, from: number, skip: number):
   });
 }
 
-/** Seals again, with the key in use, each of these objects that R2 holds plain or sealed with an older key; how many. */
+const wrapIv = 12;
+/** A data key wrapped with HUB_DATA_KEY for the object `k` (it opens for that object only). */
+async function wrapKey(secret: string, k: string, dek: Uint8Array): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(wrapIv));
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(k) }, await aes(secret, 'AES-GCM', 'kek'), dek as Uint8Array<ArrayBuffer>),
+  );
+  const out = new Uint8Array(wrapIv + ct.length);
+  out.set(iv);
+  out.set(ct, wrapIv);
+  return b64(out);
+}
+async function unwrapRaw(secret: string, k: string, wrapped: string): Promise<Uint8Array> {
+  const b = unb64(wrapped);
+  return new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: b.subarray(0, wrapIv), additionalData: te.encode(k) },
+      await aes(secret, 'AES-GCM', 'kek'),
+      b.subarray(wrapIv),
+    ),
+  );
+}
+const unwrapKey = async (secret: string, k: string, wrapped: string) =>
+  crypto.subtle.importKey('raw', (await unwrapRaw(secret, k, wrapped)) as Uint8Array<ArrayBuffer>, { name: 'AES-CTR' }, false, ['encrypt', 'decrypt']);
+
+/** Seals with the key in use each of these objects that R2 holds plain, and wraps again the data key of each one an
+ * older key wrapped (its bytes copied as they are); how many it changed. */
 type SealOld = (keys: string[]) => Promise<number>;
 /** What sealedR2 adds: sealing again, and the id of the key in use (what is sealed with anything else is old). */
 export type Sealing = { sealOld: SealOld; keyNow: () => Promise<string> };
@@ -131,9 +158,12 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null): RawR2 & Partial<Seal
   // a wrong key fails each read and write that awaits it, not the Worker
   ids.catch(() => {});
   const sealed = async (k: string, v: Uint8Array, o?: Parameters<R2['put']>[2]) => {
+    const dek = crypto.getRandomValues(new Uint8Array(32));
     const nonce = crypto.getRandomValues(new Uint8Array(8));
-    const bytes = await ctr(await aes(keys.now, 'AES-CTR', 'r2', k), nonce, 0, v);
-    return r2.put(k, bytes, { ...o, customMetadata: { ...o?.customMetadata, sealed: 'v1', kid: (await ids).now, nonce: b64(nonce) } });
+    const key = await crypto.subtle.importKey('raw', dek, { name: 'AES-CTR' }, false, ['encrypt']);
+    const bytes = await ctr(key, nonce, 0, v);
+    const meta = { sealed: 'v1', kid: (await ids).now, nonce: b64(nonce), dek: await wrapKey(keys.now, k, dek) };
+    return r2.put(k, bytes, { ...o, customMetadata: { ...o?.customMetadata, ...meta } });
   };
   // a binding's methods live on its prototype: each is named, none spread
   const wrapped: RawR2 & Sealing = {
@@ -156,7 +186,7 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null): RawR2 & Partial<Seal
       }
       const secret = (await ids).keys.get(m.kid!);
       if (!secret) throw new Error(`R2 ${k} was sealed with another HUB_DATA_KEY (${m.kid})`);
-      const key = await aes(secret, 'AES-CTR', 'r2', k);
+      const key = await unwrapKey(secret, k, m.dek!);
       const nonce = unb64(m.nonce!);
       const body = got.body;
       return {
@@ -169,11 +199,23 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null): RawR2 & Partial<Seal
     keyNow: async () => (await ids).now,
     async sealOld(names) {
       let n = 0;
+      const { now, keys: known } = await ids;
       for (const k of names) {
-        const o = await wrapped.get(k);
-        if (!o || o.customMetadata?.kid === (await ids).now) continue;
-        const { sealed: _s, kid: _k, nonce: _n, ...own } = o.customMetadata ?? {};
-        await sealed(k, new Uint8Array(await o.arrayBuffer()), { httpMetadata: o.httpMetadata, customMetadata: own });
+        const o = await r2.get(k);
+        const m = o?.customMetadata;
+        if (!o || m?.kid === now) continue;
+        if (m?.sealed !== 'v1') {
+          await sealed(k, new Uint8Array(await o.arrayBuffer()), { httpMetadata: o.httpMetadata, customMetadata: m });
+        } else {
+          // only the data key is wrapped again: the bytes stay as they are
+          const old = known.get(m.kid!);
+          if (!old) throw new Error(`R2 ${k} was sealed with another HUB_DATA_KEY (${m.kid})`);
+          const dek = await unwrapRaw(old, k, m.dek!);
+          await r2.put(k, new Uint8Array(await o.arrayBuffer()), {
+            httpMetadata: o.httpMetadata,
+            customMetadata: { ...m, kid: now, dek: await wrapKey(keys.now, k, dek) },
+          });
+        }
         n++;
       }
       return n;

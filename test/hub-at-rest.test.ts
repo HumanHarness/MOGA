@@ -208,7 +208,11 @@ test('the key changes without anyone losing a thing: the old one still opens, se
   await sealedR2(bucket, rotated).put('chunks/b', plain);
   const both = sealedR2(bucket, rotated);
   assert.deepEqual(Buffer.from(await bytesOf(await both.get('chunks/a', { range: { offset: 20, length: 50 } }))), plain.subarray(20, 70));
+  const before = Buffer.from(bucket.raw('chunks/a')!);
+  const wrappedBefore = (await bucket.get('chunks/a'))!.customMetadata!.dek;
   assert.equal(await both.sealOld!(['chunks/a', 'chunks/b']), 1, 'only what the old key sealed is sealed again');
+  assert.deepEqual(Buffer.from(bucket.raw('chunks/a')!), before, 'changing the key wraps the data key again; the bytes stay');
+  assert.notEqual((await bucket.get('chunks/a'))!.customMetadata!.dek, wrappedBefore);
   const onlyNew = sealedR2(bucket, { now: NEW, old: [] });
   assert.deepEqual(Buffer.from(await bytesOf(await onlyNew.get('chunks/a'))), plain);
   assert.equal((await bucket.get('chunks/a'))!.customMetadata!.kid, await keyId(NEW));
@@ -235,4 +239,14 @@ test('a deploy that lost the key or got another one fails loudly instead of seal
   const right = sealedR2(r2(), dataKeys({ HUB_DATA_KEY: KEY, HUB_DATA_KEY_ID: id }));
   await right.put('chunks/x', new Uint8Array(4));
   assert.equal((await bytesOf(await right.get('chunks/x'))).length, 4);
+});
+
+test('a wrapped data key opens only for its own object', async () => {
+  const bucket = r2();
+  const blobs = sealedR2(bucket, K);
+  await blobs.put('covers/a.webp', new Uint8Array([1, 2, 3]));
+  await blobs.put('covers/b.webp', new Uint8Array([4, 5, 6]));
+  const a = (await bucket.get('covers/a.webp'))!.customMetadata!;
+  await bucket.put('covers/b.webp', bucket.raw('covers/b.webp')!, { customMetadata: { ...(await bucket.get('covers/b.webp'))!.customMetadata!, dek: a.dek! } });
+  await assert.rejects(blobs.get('covers/b.webp').then((o) => o!.arrayBuffer()));
 });
