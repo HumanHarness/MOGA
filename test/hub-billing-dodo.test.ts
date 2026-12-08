@@ -371,3 +371,30 @@ test('a subscription starting sends active, updated and renewed at the same time
   const rows = await env.DB.prepare(`SELECT outcome FROM billing_live_events WHERE order_id = 'sub_start1' AND outcome = 'stale'`).all();
   assert.equal(rows.results.length, 0);
 });
+
+test("cancelling at once in Dodo's portal still keeps the paid period; a full refund alone ends it at once", async () => {
+  const { addUser, deliver } = await makeHub(DODO);
+  const gus = await addUser('user_dnow1');
+  const chk = await gus('/v1/billing/checkout', { body: { plan: 'pro', interval: 'monthly' } });
+  const meta = { moga_checkout_id: chk.body.checkout_id };
+  await deliver('subscription.active', subData('sub_now1', { metadata: meta }), { timestamp: '2099-03-10T08:30:00.000Z' });
+  // Dodo's next_billing_date still ahead: kept until then
+  const now1 = await deliver('subscription.cancelled', subData('sub_now1', { status: 'cancelled', cancelled_at: '2099-03-12T00:00:00Z' }), {
+    timestamp: '2099-03-12T00:00:00.000Z',
+  });
+  assert.deepEqual([now1.body.outcome, now1.body.status, now1.body.until], ['applied', 'canceling', '2099-04-10T08:30:00.000Z']);
+  const p = await plan(gus);
+  assert.deepEqual([p.plan, p.billing.status], ['pro', 'canceling']);
+
+  // no next_billing_date at all: the period the record already holds
+  const hal = await addUser('user_dnow2');
+  const chk2 = await hal('/v1/billing/checkout', { body: { plan: 'plus', interval: 'monthly' } });
+  const d2 = (o: Record<string, unknown>) =>
+    subData('sub_now2', { product_id: PRODUCTS.plus_monthly, metadata: { moga_checkout_id: chk2.body.checkout_id }, ...o });
+  await deliver('subscription.active', d2({}), { timestamp: '2099-03-10T08:30:00.000Z' });
+  const now2 = await deliver('subscription.cancelled', d2({ status: 'cancelled', next_billing_date: null }), { timestamp: '2099-03-12T00:00:00.000Z' });
+  assert.deepEqual([now2.body.status, now2.body.until], ['canceling', '2099-04-10T08:30:00.000Z']);
+  assert.equal((await plan(hal)).plan, 'plus');
+  // the term's end makes it canceled
+  assert.equal((await deliver('subscription.expired', d2({ status: 'expired' }), { timestamp: '2099-04-10T08:31:00.000Z' })).body.status, 'canceled');
+});

@@ -315,6 +315,12 @@ async function apply(
   return { outcome, sub: ans.liveSub ?? null };
 }
 
+/** The end of the period the person's record says this subscription paid for, while it is still ahead. */
+async function paidPeriodEnd(env: Env, user: string, subscriptionId: string): Promise<string | null> {
+  const sub = (await planAsk(env, user)).liveSub ?? null;
+  return sub && sub.orderId === subscriptionId && sub.periodEnd && sub.periodEnd > now() ? sub.periodEnd : null;
+}
+
 /** POST /v1/webhooks/dodo */
 export async function receiveDodoWebhook(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'POST') return fail(405, 'method not allowed');
@@ -394,11 +400,20 @@ export async function receiveDodoWebhook(req: Request, env: Env): Promise<Respon
   // a plan changed in Dodo's dashboard or portal, or a currency MOGA does not sell: left to MOGA
   if (str(data.product_id) && str(data.product_id) !== b.product_id) return done('unhandled', subscriptionId, b);
   if (str(data.currency) && str(data.currency) !== 'USD') return done('unhandled', subscriptionId, b);
-  const eventType = dodoSubEventType(type, data);
+  let eventType = dodoSubEventType(type, data);
   if (!eventType) return done('ignored', subscriptionId, b);
   // a subscription once canceled stays so: a late event never brings it back
   if (b.status === 'canceled' && eventType !== 'subscription.canceled') return done('stale', subscriptionId, b);
-  const periodEnd = normalizeTimestamp(data.next_billing_date);
+  let periodEnd = normalizeTimestamp(data.next_billing_date);
+  // cancelled at once (the "cancel now" of Dodo's portal) still keeps the period it paid for, as every cancel in MOGA
+  // does: only a full refund ends a plan at once (above)
+  if (eventType === 'subscription.canceled' && str(data.status) === 'cancelled' && type !== 'subscription.expired' && type !== 'subscription.failed') {
+    const paidUntil = periodEnd && periodEnd > now() ? periodEnd : await paidPeriodEnd(env, b.user_id, subscriptionId);
+    if (paidUntil) {
+      eventType = 'subscription.canceling';
+      periodEnd = paidUntil;
+    }
+  }
   if ((eventType === 'subscription.activated' || eventType === 'subscription.renewed') && !periodEnd) return fail(400, 'missing next_billing_date');
   const { outcome, sub } = await apply(env, cfg, b, {
     dedupKey: `${cfg.env}:${cfg.businessId}:${type}:${eventId}`,
