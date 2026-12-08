@@ -24,6 +24,13 @@ Why: a sound beside the picture in `meta` was a second timeline with its own fie
 
 Enforced by: `test/migrate.test.ts` (the sound track and its mix, an audio element draws nothing), the `add_sound` test, and the render goldens, which did not change.
 
+<a id="own-sound"></a>
+A video element plays its own sound (its file's, 原声), as a clip does in an editor: compiling puts it on the same sound track (`meta.sounds`, marked `video`) from where its footage plays (its start plus `props.start`, `in` seconds into the file) for as long as it shows, at its `volume` (keyframed as a volume curve; `fadeIn`, `fadeOut`), and leaves it out when `muted`, at volume 0, or when the footage plays at another speed (`rate`, or a keyframed `in`), which sound at its own speed would leave behind. A file with no sound adds nothing. The timeline draws it with its video, not as a track; the params panel tunes it (volume, mute).
+
+Why: a person expects a video they place to be heard, and a second audio element of the same file would have to be moved, trimmed and nested with the video by hand: WeftCut pairs a linked audio layer with each video it imports, which works only because its links move both together, and MOGA has no links. Carried by the element, the sound cannot fall out of step with its picture.
+
+Enforced by: `test/video-sound.test.ts` (compiled sound, muted, rate, volume curve, timeline, params, and `sound/twice` for an audio element that repeats it) and `test/video-sound-render.test.ts` (a film of footage, music, effects, pictures and components, its render and its preview measured: every sound within a frame of where it belongs).
+
 ## 3. Every tool names an element `element`
 
 <a id="element-arguments"></a>

@@ -35,8 +35,12 @@ One thing a composition shows or plays, with its own start and end in that compo
 _Avoid_: layer, track, item, node
 
 **Video element**:
-An element that plays footage from the project's media.
+An element that plays footage from the project's media, with its own sound.
 _Avoid_: footage layer, clip
+
+**Own sound**:
+The sound a video element's file carries, played with it in the Studio and in renders (原声): from where its footage plays, for as long as it shows, at its `volume` (keyframed as a volume curve), silent with `muted`. Never added again as an audio element.
+_Avoid_: original audio, linked audio, embedded track; 视频音频
 
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
@@ -289,7 +293,7 @@ The plot under the play bar's track in an element's tab: the picked value's keyf
 _Avoid_: graph editor, curve editor
 
 **Volume curve**:
-An audio element's volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
+An audio element's (or a video element's own sound's) volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
 _Avoid_: envelope, automation
 
 **Param**:

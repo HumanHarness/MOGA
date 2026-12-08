@@ -87,7 +87,7 @@ function componentParam(name: string, s: PropSchema & Record<string, unknown>, p
 const clean = (p: Param): Param => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Param;
 
 /** The values a person tunes on an element: a code element's declared params, a component's schema props (by the
- * schema's order, each with its group), none for any other kind. */
+ * schema's order, each with its group), a video's sound, none for any other kind. */
 export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>, luts: string[] = []): Param[] {
   if (type === 'code') {
     const declared = (props.params ?? {}) as Record<string, CodeParam>;
@@ -109,10 +109,30 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
     });
   }
   if (type === 'adjustment') return adjustmentParams(props, luts);
+  if (type === 'video') return videoParams(props);
   if (type === 'shape' || type === 'rect') return shapeParams(props);
   if (type === 'component' && schema)
     return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
   return [];
+}
+
+/** A video's own sound as the values a person tunes: its volume (1 = as recorded, keyframed for a duck or a swell) and
+ * whether it is muted (switched, not keyframed). core.ts videoSound reads them. */
+function videoParams(props: Record<string, unknown>): Param[] {
+  return [
+    {
+      name: 'volume',
+      prop: 'volume',
+      label: 'Volume',
+      type: 'number',
+      min: 0,
+      max: 2,
+      step: 0.01,
+      value: typeof props.volume === 'number' ? props.volume : 1,
+      keyable: true,
+    },
+    { name: 'muted', prop: 'muted', label: 'Mute', type: 'boolean', value: props.muted === true, keyable: false },
+  ];
 }
 
 /** An adjustment element's grade as the values a person tunes, each keyframed as its own prop (core/grade.ts gradeOf

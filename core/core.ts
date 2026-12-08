@@ -419,6 +419,29 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
     return { id: CAMERA_ID, type: 'shape', group, props, anim: [...moved, ...keyed], start: startFrame / fps, end: endFrame / fps, startFrame, endFrame };
   }
 
+  /** A video element's own sound (its original sound, as an editor's clip has), on the sound track beside the audio
+   * elements: from the element's start (plus its props.start) for as long as it shows, `in` seconds into the file, at
+   * its volume or keyframed volume. None when it is muted, at volume 0, or plays at another speed (rate, or `in`
+   * keyframed to fast-forward), which sound at its own speed would leave behind the picture. */
+  function videoSound(cl: CompiledLayer, startFrame: number, endFrame: number): Sound | null {
+    const p = cl.props;
+    const src = String(p.src ?? '');
+    if (!src || p.muted === true) return null;
+    if ((p.rate !== undefined && Number(p.rate) !== 1) || cl.anim.some((g) => g.prop === 'in' || g.prop === 'rate' || g.prop === 'start')) return null;
+    const begin = Math.max(0, Number(p.start) || 0);
+    const dur = Math.max(0, (endFrame - startFrame) / fps - begin);
+    if (!(dur > 0)) return null;
+    const sound: Sound = { src, id: cl.id, video: true, at: startFrame / fps + begin, in: Math.max(0, Number(p.in) || 0), dur };
+    for (const k of ['volume', 'fadeIn', 'fadeOut'] as const) if (typeof p[k] === 'number') sound[k] = p[k];
+    const keyed = cl.anim.filter((g) => g.prop === 'volume');
+    if (keyed.length) {
+      sound.gain = volumeEnvelope(keyed, (p.volume ?? 1) as Value, dur, tokens, meta.theme, begin);
+      delete sound.volume;
+      if (sound.gain.every(([, v]) => v === 0)) return null;
+    } else if (sound.volume === 0) return null;
+    return sound;
+  }
+
   function layer(l: Layer, group: string, startFrame: number, endFrame: number): CompiledLayer {
     const a = l.use ? assets[l.use] : null;
     const props = restingAttrs({ ...LAYER_DEFAULTS, ...(a && a.props), ...l.props }, [...((a && a.anim) || []), ...(l.anim || [])], doc.components);
@@ -526,7 +549,10 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
         if (sound.src) sounds.push(sound);
       } else {
         g.children.push({ layer: l.id });
-        g.layers.push(layer(l, id, s, e));
+        const cl = layer(l, id, s, e);
+        g.layers.push(cl);
+        const own = cl.type === 'video' ? videoSound(cl, s, e) : null;
+        if (own) sounds.push(own);
       }
     }
   }
@@ -796,12 +822,13 @@ export { pathAt } from './pointer-path.ts';
 import { pathAt } from './pointer-path.ts';
 
 /** Points of a sound's keyframed volume (seconds from its start, level), SOUND_RATE a second and
- * only where it bends, so a mixer joins them with straight lines and hears the curve. */
+ * only where it bends, so a mixer joins them with straight lines and hears the curve. `from`: the element's seconds
+ * where the sound starts (a video's props.start), since its keyframes count from the element's start. */
 const SOUND_RATE = 60;
-export function volumeEnvelope(segs: CompiledSegment[], base: Value, dur: number, tokens: Tokens, theme: string): [number, number][] {
+export function volumeEnvelope(segs: CompiledSegment[], base: Value, dur: number, tokens: Tokens, theme: string, from = 0): [number, number][] {
   const n = Math.max(1, Math.ceil(dur * SOUND_RATE));
   const at = (k: number) => Math.min(dur, k / SOUND_RATE);
-  const vs = Array.from({ length: n + 1 }, (_, k) => Math.max(0, Number(keyedAt(segs, base, at(k), tokens, theme)) || 0));
+  const vs = Array.from({ length: n + 1 }, (_, k) => Math.max(0, Number(keyedAt(segs, base, from + at(k), tokens, theme)) || 0));
   const out: [number, number][] = [];
   for (let k = 0; k <= n; k++) {
     // a point between two it lies on the line of adds nothing

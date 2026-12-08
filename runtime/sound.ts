@@ -178,6 +178,7 @@ export class Sounds {
     const opened = await Promise.all(
       plan.map(async (v) => {
         const s = v.stream ? await SoundStream.open(ctx, v.stream) : null;
+        if (s === 'silent') return null;
         if (s) {
           await s.window(s.winOf(Math.round(v.skip * s.meta.rate)));
           return s;

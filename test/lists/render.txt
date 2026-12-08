@@ -24,4 +24,5 @@ test/shape-kinds-render.test.ts
 test/solo-grade.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
+test/video-sound-render.test.ts
 test/web-ime.test.ts

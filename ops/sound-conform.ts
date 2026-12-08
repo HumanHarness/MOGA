@@ -42,7 +42,9 @@ export function conformSound(dir: string, f: string): Promise<Conformed> {
     c.on('close', (code) => {
       if (code) {
         fs.rmSync(tmp, { force: true });
-        return fail(new Error(`ffmpeg: ${err.trim() || `exit ${code}`}`));
+        // a video with no sound of its own: no samples, kept as such so it is not decoded again
+        if (/does not contain any stream|matches no streams/i.test(err)) fs.writeFileSync(tmp, '');
+        else return fail(new Error(`ffmpeg: ${err.trim() || `exit ${code}`}`));
       }
       fs.renameSync(tmp, pcm);
       addedToClip(out, fs.statSync(pcm).size);
