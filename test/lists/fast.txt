@@ -155,6 +155,7 @@ test/region.test.ts
 test/registry.test.ts
 test/reply-mentions.test.ts
 test/review.test.ts
+test/room-meta.test.ts
 test/room-share.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts

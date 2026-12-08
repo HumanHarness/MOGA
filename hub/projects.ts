@@ -35,7 +35,7 @@
 //                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 import { dayOf, RISING_FLOOR } from './listing.ts';
-import { chunkSizes, exportScopes, holds, link, reads, release, reserve, spaceUsed, unlink } from './space.ts';
+import { chunkSizes, holds, link, reads, release, reserve, spaceUsed, unlink } from './space.ts';
 import { ORG_ID } from './orgs.ts';
 import { mb, projectLimit, projectsOf, quotaOf } from './plans.ts';
 
@@ -44,6 +44,7 @@ import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutab
 import { may, whoIs } from './who.ts';
 import { sharedChunk } from './shares.ts';
 import { DELETED, lifeOf, moveProject, RESUME_AFTER_MS } from './project-life.ts';
+import { moveIn, setLife, setMeta, spacesOf } from './room-meta.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const MAX_FILE = 2 * 1024 ** 3;
@@ -247,6 +248,8 @@ async function create(env: Env, req: Request, u: URL, who: Who): Promise<Respons
     .run();
   const made = await load(env, id);
   if (!made) return projectLimit(max ?? 0, await countIn(env, space));
+  // its record in its room (room-meta.ts), which says whose it is from now on; cut off before it, the first save writes it
+  await setMeta(env, id, { name, updated: t }, space);
   return json(own(made, u.origin), 201, 'no-store');
 }
 
@@ -335,9 +338,16 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   await env.DB.prepare(`INSERT INTO snapshots (id, project, size, files, public, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
     .bind(id, p.id, size, files, b?.public ? 1 : 0, t)
     .run();
-  // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was
-  if (!b?.public)
+  // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was. The
+  // room's record first (room-meta.ts), then D1's index
+  if (!b?.public) {
+    try {
+      await setMeta(env, String(p.id), { name: manifest.name, latest: id, updated: t }, owner);
+    } catch {
+      return fail(410, DELETED.error);
+    }
     await env.DB.prepare(`UPDATE projects SET latest = ?, size = ?, name = ?, updated_at = ? WHERE id = ?`).bind(id, size, manifest.name, t, p.id).run();
+  }
   // keep the KEEP newest and the published one
   const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ? ORDER BY created_at DESC, rowid DESC`).bind(p.id).all<{ id: string }>();
   const old = results
@@ -453,7 +463,7 @@ async function mine(env: Env, u: URL, who: Who): Promise<Response> {
 
 /** Moves a project to another space (yours, or an organization's you are in): its snapshots' and room's chunks are
  * counted there instead, refused when they would leave it over its quota. Taking one out of an organization needs its
- * admin. The bytes stay where they are in R2. */
+ * admin. The bytes stay where they are in R2, and the room stays the same: it is named by the project, not its owner. */
 async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<Response> {
   const to = String(((await req.json().catch(() => ({}))) as { space?: string }).space ?? '');
   const from = String(p.owner);
@@ -466,21 +476,21 @@ async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<R
     const have = await countIn(env, to);
     if (have >= max) return projectLimit(max, have);
   }
-  // a room's files let go in the last 30 days stay in the old space until they expire there
+  // in its room, in its turn (room-meta.ts MetaCore.move): its snapshots' and room's chunks counted there instead, the
+  // old space let go of; then D1's index follows. Cut off anywhere, moving it again finishes it
   const { results: snaps } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(p.id).all<{ id: string }>();
-  const scopes = await exportScopes(env, from, [...snaps.map((s) => `s:${s.id}`), `r:${String(p.id)}`]);
   const quota = await quotaOf(env, to === who.id ? who : { id: to, admin: false });
-  const taken: string[] = [];
-  for (const [scope, items] of Object.entries(scopes)) {
-    const r = await link(env, to, scope, items, quota);
-    if (!r.ok) {
-      for (const s of taken) await unlink(env, to, s);
-      return json({ error: `it needs more room than ${mb(quota ?? 0)} leaves there; free some first`, used: r.used, quota }, 413, 'no-store');
-    }
-    taken.push(scope);
-  }
-  await env.DB.prepare(`UPDATE projects SET owner = ?, updated_at = ? WHERE id = ?`).bind(to, now(), p.id).run();
-  for (const scope of taken) await unlink(env, from, scope);
+  const r = await moveIn(
+    env,
+    String(p.id),
+    to,
+    snaps.map((s) => `s:${s.id}`),
+    quota,
+  );
+  if (r.error === 'quota')
+    return json({ error: `it needs more room than ${mb(quota ?? 0)} leaves there; free some first`, used: r.used, quota }, 413, 'no-store');
+  if (r.error) return fail(410, DELETED.error);
+  await env.DB.prepare(`UPDATE projects SET owner = ?, updated_at = ? WHERE id = ?`).bind(to, r.meta!.updated, p.id).run();
   return json(own((await load(env, String(p.id)))!, u.origin), 200, 'no-store');
 }
 
@@ -495,31 +505,40 @@ async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
 
 async function letGo(env: Env, p: Row): Promise<number> {
   const id = String(p.id);
-  // 1. the row says deleting: a room's hello, a link of its media, a save and a read all stop here
+  // 1. D1's index says deleting: the lists leave it out, a save and a read stop, the daily cron finds it if this stops
   let life = lifeOf(p);
   if (life === 'live') {
     life = moveProject(life, 'deleting', id);
     await env.DB.prepare(`UPDATE projects SET deleting_at = ? WHERE id = ?`).bind(now(), id).run();
   } else life = moveProject(life, 'deleting', id);
-  // 2. the room: its copies told "deleted" and closed, its storage emptied (its public link and counts with it), after a
-  // message already under way
-  if (env.ROOMS) {
-    const r = await env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(new Request('https://room/purge', { method: 'POST' }));
-    if (!r.ok) throw new Error(`the room did not empty (${r.status}); deleting again carries on`);
-  }
-  // 3. the space lets go of it now (drop: not kept 30 days), and of its snapshots
+  // 2. the room's record says deleting, in its turn: a message under way that read it live ends first, and from then a
+  // hello, a link of its media and a public link all stop (room-meta.ts)
+  const was = await setLife(env, id, 'deleting');
+  if (was.error && was.meta?.life !== 'gone') throw new Error(was.error);
+  // 3. the room: its copies told "deleted" and closed, its storage emptied (its public link and counts with it) but
+  // for its record
+  const r = await env.ROOMS!.get(env.ROOMS!.idFromName(id)).fetch(new Request('https://room/purge', { method: 'POST' }));
+  if (!r.ok) throw new Error(`the room did not empty (${r.status}); deleting again carries on`);
+  // 4. the space lets go of it now (drop: not kept 30 days), and of its snapshots: every space its record names (a move
+  // cut off half way names two, formal/move/Move.tla), and the one D1 says
+  const owners = [...new Set([String(p.owner), ...spacesOf(was.meta)])];
   const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(id).all<{ id: string }>();
-  await dropSnapshots(
-    env,
-    String(p.owner),
-    results.map((r) => r.id),
-  );
-  await unlink(env, String(p.owner), `r:${id}`, undefined, true);
-  // its uploads' reservations too: their quota comes back now, and a chunk sent for one is no longer held
-  await release(env, String(p.owner), id);
+  for (const owner of owners) {
+    await dropSnapshots(
+      env,
+      owner,
+      results.map((r) => r.id),
+    );
+    await unlink(env, owner, `r:${id}`, undefined, true);
+    // its uploads' reservations too: their quota comes back now, and a chunk sent for one is no longer held
+    await release(env, owner, id);
+  }
   if (p.cover) await env.BLOBS.delete(String(p.cover));
-  // 4. the row goes last
+  // 5. the room's record says gone: it stays, so the room refuses everyone however long after
   moveProject(life, 'gone', id);
+  const gone = await setLife(env, id, 'gone');
+  if (gone.error) throw new Error(gone.error);
+  // 6. D1's row goes last
   await env.DB.batch([env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(id), env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(id)]);
   return results.length;
 }

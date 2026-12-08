@@ -743,7 +743,8 @@ test('several commits from another device are one commit here, by their author w
 });
 
 test("the Durable Object's storage keeps the last changes in order and lets older ones go", async () => {
-  const data = new Map<string, unknown>();
+  // the room's record of a live project (hub/room-meta.ts): a room with none lets nobody in
+  const data = new Map<string, unknown>([['meta', { id: 'pjlog000000000000000001', owner: 'u1', name: 'p', latest: null, updated: '', life: 'live' }]]);
   const storage = {
     get: async (k: string) => data.get(k),
     list: async (o: { prefix: string; start?: string }) =>

@@ -34,6 +34,7 @@
 //   PUT    /v1/orgs/<id>/policy { public_share }    off, admins or members                                   (admin)
 //   PUT    /v1/admin/shares/<token> { reason }      MOGA takes a link down (reason) or puts it back (null)   (MOGA)
 import { fail, governs, json, OWNER, publisherOf, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { liveMeta, rowOf, type ProjectMeta } from './room-meta.ts';
 import { audit } from './audit.ts';
 import { ORG_ID, orgQuota } from './orgs.ts';
 import { planOf } from './plans.ts';
@@ -94,11 +95,12 @@ function parse(env: Env, token: string): { id: unknown; secret: string } | null 
 }
 
 /** The link a token names, as its room keeps it, and the project the room holds (null: no such link, or ended). */
-async function byToken(env: Env, token: string): Promise<{ share: ShareRec; project: string; secret: string; id: unknown } | null> {
+async function byToken(env: Env, token: string): Promise<{ share: ShareRec; project: Row; secret: string; id: unknown } | null> {
   const t = parse(env, token);
   if (!t) return null;
-  const r = await ask<{ share: ShareRec | null; project?: string | null }>(env, t.id, { op: 'check', secret: t.secret });
-  return r.share && r.project ? { share: r.share, project: r.project, secret: t.secret, id: t.id } : null;
+  const r = await ask<{ share: ShareRec | null; meta?: ProjectMeta | null }>(env, t.id, { op: 'check', secret: t.secret });
+  // a link to a project being deleted opens nothing (project-life.ts)
+  return r.share && r.meta?.life === 'live' ? { share: r.share, project: rowOf(r.meta), secret: t.secret, id: t.id } : null;
 }
 
 // ---- what a link shows -------------------------------------------------------------------------------------------
@@ -197,15 +199,11 @@ export async function shown(env: Env, p: Row, include: SharePart[], fresh = fals
   return v;
 }
 
-const projectRow = (env: Env, id: string) => env.DB.prepare(`SELECT * FROM projects WHERE id = ? AND deleting_at IS NULL`).bind(id).first<Row>();
-
 /** Whether a link is live: there, not taken down, and its project's space may share now. The project, when it is. */
 async function live(env: Env, token: string): Promise<{ share: ShareRec; project: Row } | null> {
   const s = await byToken(env, token);
-  if (!s || s.share.taken_down) return null;
-  const p = await projectRow(env, s.project);
-  if (!p || !(await shareable(env, String(p.owner))).ok) return null;
-  return { share: s.share, project: p };
+  if (!s || s.share.taken_down || !(await shareable(env, String(s.project.owner))).ok) return null;
+  return { share: s.share, project: s.project };
 }
 
 /** Whether a chunk is one of the files a live link shows (GET /v1/chunks/<hash>?share=<token>). */
@@ -218,11 +216,10 @@ export async function sharedChunk(env: Env, token: string, hash: string): Promis
 }
 
 /** Whether the link a room keeps lets someone follow it read-only now (room.ts, on a viewer's hello and every minute
- * after; the room checked the secret itself): the parts it shows, or null. */
-export async function viewerMay(env: Env, share: ShareRec | null, project: string): Promise<SharePart[] | null> {
-  if (!share || share.taken_down) return null;
-  const p = await projectRow(env, project).catch(() => null);
-  return p && (await shareable(env, String(p.owner))).ok ? share.include : null;
+ * after; the room checked the secret itself and read its project's record): the parts it shows, or null. */
+export async function viewerMay(env: Env, share: ShareRec | null, project: ProjectMeta | null): Promise<SharePart[] | null> {
+  if (!share || share.taken_down || project?.life !== 'live') return null;
+  return (await shareable(env, project.owner).catch(() => ({ ok: false }))).ok ? share.include : null;
 }
 
 // ---- the owner's side --------------------------------------------------------------------------------------------
@@ -257,7 +254,8 @@ async function ownView(env: Env, p: Row) {
 
 async function project(env: Env, who: Who | null, id: string): Promise<Row | Response> {
   if (!who) return fail(401, 'sign in first');
-  const p = PROJECT_ID.test(id) ? await projectRow(env, id) : null;
+  const m = PROJECT_ID.test(id) ? await liveMeta(env, id) : null;
+  const p = m ? rowOf(m) : null;
   if (!p || !may(who, String(p.owner))) return fail(404, 'no such project');
   return p;
 }
@@ -316,15 +314,14 @@ async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Pr
   if (!found) return noindex(fail(404, 'no such link; it may have been stopped or reset'));
   const s = found.share;
   if (s.taken_down) return noindex(json({ error: 'MOGA took this link down', state: 'taken_down', reason: s.taken_down }, 410, 'no-store'));
-  const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM projects p LEFT JOIN users u ON u.id = p.owner WHERE p.id = ? AND p.deleting_at IS NULL`)
-    .bind(found.project)
-    .first<Row>();
-  if (!p) return noindex(fail(404, 'no such link'));
+  const p = found.project;
   const can = await shareable(env, String(p.owner));
   if (!can.ok) return noindex(json({ error: "the owner's link is paused", state: 'paused', reason: can.reason }, 410, 'no-store'));
   const v = await shown(env, p, s.include, true);
   if (!v) return noindex(fail(404, 'this project has nothing in the cloud yet'));
   const org = ORG_ID.test(String(p.owner)) ? (await orgAsk(env, String(p.owner), { op: 'org' })).org : null;
+  // a person's name and picture (TB5 moves them into their space: docs/decisions/hub.md#scaling)
+  const person = org ? null : await env.DB.prepare(`SELECT ${OWNER} FROM users u WHERE u.id = ?`).bind(p.owner).first<Row>();
   const asker = await whoIs(req, env);
   // a visit counted for the owner, in the link's room (once a day per visitor; the room checks the secret again as it counts)
   if (!asker || !may(asker, String(p.owner)))
@@ -335,7 +332,7 @@ async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Pr
         token,
         project: p.id,
         name: p.name,
-        publisher: org ? { name: org.name } : publisherOf(p, u.origin),
+        publisher: org ? { name: org.name } : publisherOf({ ...p, ...person }, u.origin),
         source: v.source,
         // a live-synced project: the viewer follows its room with hello { share: token } from this revision on
         ...(v.source === 'room' ? { room: `${u.origin.replace(/^http/, 'ws')}/v1/rooms/${String(p.id)}`, rev: v.rev } : {}),
