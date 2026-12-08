@@ -75,7 +75,7 @@ import { alive, devicesOf } from './plans.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
 import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
-import { SHARE_TOKEN, ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
+import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { resumeDeletion } from './project-delete.ts';
 import type { SharePart } from '../ops/package-format.ts';
@@ -517,11 +517,10 @@ export class Room {
     this.share = new ShareCore(s);
   }
 
-  /** The link a viewer's token names, when it is this room's and its secret is the link's now (taken down or not). */
-  private async linkOf(token: string): Promise<ShareRec | null> {
-    const m = SHARE_TOKEN.exec(token);
-    if (!m || (this.state.id && m[1] !== this.state.id.toString())) return null;
-    return ((await this.share.answer({ op: 'check', secret: m[2]! })) as { share: ShareRec | null }).share;
+  private inTurn<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.turn.then(fn);
+    this.turn = run.catch(() => {});
+    return run;
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -530,13 +529,12 @@ export class Room {
     const at = new URL(req.url).pathname;
     if ((at === '/meta' || at === '/share') && req.method === 'POST') {
       const a = (await req.json()) as MetaAsk | ShareAsk;
-      const run = this.turn.then(async () => {
+      const answer = async () => {
         if (at === '/meta') return this.meta.answer(a as MetaAsk);
         const out = (await this.share.answer(a as ShareAsk)) as { share?: ShareRec | null };
         return a.op === 'check' && out.share ? { ...out, meta: await this.meta.get() } : out;
-      });
-      this.turn = run.catch(() => {});
-      return Response.json(await run);
+      };
+      return Response.json(await this.inTurn(answer));
     }
     // the Hub's own read of the project for a public link (shares.ts); the Worker passes only WebSockets on to a room
     if (at === '/view' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket')
@@ -547,7 +545,8 @@ export class Room {
     // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
     const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(at)?.[1];
     // a room holding no live project lets nobody in (project-life.ts), and empties what it still holds but its record
-    const m = await this.meta.get();
+    // a project kept in D1 before rooms kept projects is taken first, in the room's turn (legacy.ts)
+    const m = (await this.meta.get()) ?? (name ? (await this.inTurn(() => this.meta.answer({ op: 'get', id: name }))).meta : null);
     if (!m || m.life !== 'live' || (name && name !== m.id)) {
       const [client, server] = new WebSocketPair();
       this.state.acceptWebSocket(server);
@@ -622,7 +621,7 @@ export class Room {
     if ((m.t === 'hello' && typeof m.share === 'string') || (a.view && m.t === 'resync')) {
       // a viewer: no person, no device, no edits; the project as its link shows it
       const token = m.t === 'hello' ? (m.share as string) : a.view!.token;
-      const include = this.env.DB ? await viewerMay(this.env, await this.linkOf(token), await this.meta.get()) : null;
+      const include = this.env.DB ? await viewerMay(this.env, await this.share.linkOf(token, this.state.id?.toString()), await this.meta.get()) : null;
       if (!include) {
         ws.serializeAttachment({ ...a, who: null, view: undefined });
         return ws.send(JSON.stringify({ t: 'error', error: 'this link no longer opens the project' } satisfies FromRoom));
@@ -767,7 +766,7 @@ export class Room {
    * not show come empty). Checked again once a minute: a stopped link, a lapsed plan or a stricter policy closes it. */
   private async toViewer(s: Socket, x: { view: Viewer }, msg: Applied) {
     if (Date.now() - x.view.checked > VIEWER_CHECK_MS) {
-      const include = await viewerMay(this.env, await this.linkOf(x.view.token), await this.meta.get());
+      const include = await viewerMay(this.env, await this.share.linkOf(x.view.token, this.state.id?.toString()), await this.meta.get());
       if (!include) {
         s.send(JSON.stringify({ t: 'error', error: 'this link no longer opens the project' } satisfies FromRoom));
         s.serializeAttachment({ ...x, view: undefined });

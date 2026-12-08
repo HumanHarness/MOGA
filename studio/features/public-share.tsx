@@ -338,5 +338,5 @@ export function CopySharedDialog(props: { onCopied: (p: ProjectEntry) => void })
 
 /** A link's token in an address (app.trymoga.app/s/<token>), or null. */
 export function linkedShare(href: string): string | null {
-  return /^\/s\/(sh_[A-Za-z0-9]{8,64}\.[a-z2-7]{22})\/?$/.exec(new URL(href).pathname)?.[1] ?? null;
+  return /^\/s\/(sh_(?:[A-Za-z0-9]{8,64}\.)?[a-z2-7]{22})\/?$/.exec(new URL(href).pathname)?.[1] ?? null;
 }

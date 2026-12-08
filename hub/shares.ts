@@ -35,7 +35,8 @@
 //   PUT    /v1/admin/shares/<token> { reason }      MOGA takes a link down (reason) or puts it back (null)   (MOGA)
 import { profileOf } from './people.ts';
 import { fail, governs, json, publisherOf, type Ctx, type Env, type Row, type Who } from './base.ts';
-import { liveMeta, rowOf, type ProjectMeta } from './room-meta.ts';
+import { liveMeta, metaOf, rowOf, type ProjectMeta } from './room-meta.ts';
+import { LEGACY_LINK, legacyLink } from './legacy.ts';
 import { audit } from './audit.ts';
 import { ORG_ID, orgQuota } from './orgs.ts';
 import { planOf } from './plans.ts';
@@ -84,8 +85,16 @@ async function ask<T>(env: Env, id: unknown, a: ShareAsk): Promise<T> {
 }
 const askProject = <T>(env: Env, project: string, a: ShareAsk) => ask<T>(env, rooms(env).idFromName(project), a);
 
-/** The room a link names and the secret it holds; null for anything that is not a link of this Hub's. */
-function parse(env: Env, token: string): { id: unknown; secret: string } | null {
+/** The room a link names and the secret it holds; null for anything that is not a link of this Hub's. A link made
+ * before rooms kept links (sh_<secret>) is found by D1's one index of them, its room given its project first (legacy.ts). */
+async function parse(env: Env, token: string): Promise<{ id: unknown; secret: string } | null> {
+  const old = LEGACY_LINK.exec(token);
+  if (old && env.ROOMS) {
+    const project = await legacyLink(env, token);
+    if (!project) return null;
+    await metaOf(env, project);
+    return { id: rooms(env).idFromName(project), secret: old[1]! };
+  }
   const m = SHARE_TOKEN.exec(token);
   if (!m || !env.ROOMS) return null;
   try {
@@ -97,7 +106,7 @@ function parse(env: Env, token: string): { id: unknown; secret: string } | null 
 
 /** The link a token names, as its room keeps it, and the project the room holds (null: no such link, or ended). */
 async function byToken(env: Env, token: string): Promise<{ share: ShareRec; project: Row; secret: string; id: unknown } | null> {
-  const t = parse(env, token);
+  const t = await parse(env, token);
   if (!t) return null;
   const r = await ask<{ share: ShareRec | null; meta?: ProjectMeta | null }>(env, t.id, { op: 'check', secret: t.secret });
   // a link to a project being deleted opens nothing (project-life.ts)
@@ -384,7 +393,7 @@ async function policy(env: Env, req: Request, who: Who | null, org: string): Pro
 
 async function takeDown(env: Env, req: Request, who: Who | null, token: string): Promise<Response> {
   if (!who || !governs(who)) return fail(403, 'only MOGA takes a link down');
-  const t = parse(env, token);
+  const t = await parse(env, token);
   if (!t) return fail(404, 'no such link');
   const b = (await req.json().catch(() => ({}))) as { reason?: string | null };
   const reason = b.reason === null ? null : String(b.reason ?? '').trim() || null;

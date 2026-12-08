@@ -12,6 +12,7 @@ test/bundles.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-view.test.ts
+test/carry-over.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat.test.ts

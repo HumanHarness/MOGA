@@ -128,9 +128,11 @@ function fakeRoom(life: 'live' | 'deleting' | 'gone' = 'live') {
     delete: async (ks: string[]) => ks.filter((k) => data.delete(k)).length,
     deleteAll: async () => data.clear(),
   };
+  // a room with no record asks D1 once whether it kept that project before rooms did (legacy.ts); nothing else
   const DB = {
-    prepare: () => {
-      throw new Error('the room reads no table to know its project');
+    prepare: (q: string) => {
+      if (!q.includes('FROM legacy_projects WHERE id')) throw new Error('the room reads no table to know its project');
+      return { bind: () => ({ first: async () => null }) };
     },
   };
   return { data, sockets, storage, DB };
