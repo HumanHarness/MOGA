@@ -33,6 +33,7 @@ export type { Job, JobStatus, Progress } from './render-jobs.ts';
 export type Theme = 'light' | 'dark';
 export type StagePage = Page & { errors: string[] };
 export type Still = { frame: number; t: number; file: string };
+export type DocStills = { theme?: Theme; outDir: string; scale?: number /* px a CSS px */; clip?: Crop };
 export type VideoResult = {
   out: string;
   /** The video's size in pixels. */
@@ -532,9 +533,8 @@ export class Renderer extends JobRunner {
     );
   }
 
-  // Frames of a document made on the spot (a component previewed on its own), not one kept in the project: a blank
-  // stage page loads it, and the page's script errors come back with the frames.
-  docStillsE(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Effect.Effect<{ files: Still[]; errors: string[] }, RenderError> {
+  // Frames of a document made on the spot (a component on its own) in a blank stage page, with the page's script errors.
+  docStillsE(doc: Doc, frames: number[], o: DocStills): Effect.Effect<{ files: Still[]; errors: string[] }, RenderError> {
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
         fs.mkdirSync(o.outDir, { recursive: true });
@@ -543,7 +543,7 @@ export class Renderer extends JobRunner {
         const b = yield* attempt('start browser', async () => checkGrading(await this.browser(), c));
         const p = yield* Effect.acquireRelease(
           attempt('open stage page', async () => {
-            const page = (await b.newPage({ viewport: { width: c.meta.width, height: c.meta.height } })) as StagePage;
+            const page = (await b.newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: o.scale ?? 1 })) as StagePage;
             page.errors = [];
             page.on('pageerror', (e) => page.errors.push(e.message));
             await page.goto(`${base}/runtime/stage.html`);
@@ -559,7 +559,7 @@ export class Renderer extends JobRunner {
           const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}.png`);
           yield* attempt(`still ${f}`, async () => {
             await p.evaluate((n) => window.renderFrameIndex(n), f);
-            await p.screenshot({ path: file });
+            await p.screenshot({ path: file, ...(o.clip ? { clip: { x: o.clip.x, y: o.clip.y, width: o.clip.w, height: o.clip.h } } : {}) });
           });
           files.push({ frame: f, t: f / c.meta.fps, file });
         }
@@ -569,7 +569,7 @@ export class Renderer extends JobRunner {
       }),
     );
   }
-  docStills(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
+  docStills(doc: Doc, frames: number[], o: DocStills): Promise<{ files: Still[]; errors: string[] }> {
     return this.run(this.docStillsE(doc, frames, o));
   }
 

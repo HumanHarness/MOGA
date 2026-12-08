@@ -12,6 +12,7 @@ import { d1, r2, serve } from '../hub/local.ts';
 import type { Env } from '../hub/worker.ts';
 import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes } from '../hub/space.ts';
+import { seedPerson, seedSession } from '../hub/people.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { hubMedia } from '../ops/live-sync.ts';
@@ -20,19 +21,17 @@ import * as seal from '../ops/seal.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const bucket = r2();
-const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret' };
+const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret', HUB_DATA_KEY: 'k'.repeat(40) }; // end-to-end sealed chunks are sealed again at rest
 const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
-process.env.MOGA_HUB_TOKEN = 'mh_ana';
+const TOKEN = `mh_user_ana.${'0'.repeat(64)}`;
+process.env.MOGA_HUB_TOKEN = TOKEN;
 after(() => server.close());
-const t = new Date().toISOString();
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES ('user_ana', 'Ana', ?, ?)`).bind(t, t).run();
-await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, 'user_ana', ?, ?)`)
-  .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), t, t)
-  .run();
+await seedPerson(env, 'user_ana', 'Ana', null);
+await seedSession(env, 'user_ana', TOKEN);
 const made = await fetch(`${url}/v1/projects`, {
   method: 'POST',
-  headers: { authorization: 'Bearer mh_ana', 'content-type': 'application/json' },
+  headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
   body: JSON.stringify({ name: 'Synced' }),
 });
 const ROOM = ((await made.json()) as { id: string }).id;
@@ -55,7 +54,7 @@ function memoryRoom() {
       if (applied) log.push(structuredClone(applied));
     },
     since: async (rev) => log.filter((a) => a.rev > rev),
-    bytes: (added, gone) => keepRoomBytes(env, ROOM, added, gone),
+    bytes: (added, gone) => keepRoomBytes(env, ROOM, 'user_ana', added, gone),
   });
   const joined = new Set<Socket>();
   let chain = Promise.resolve();

@@ -10,6 +10,10 @@ MOGA makes motion videos that people and agents edit as data, check against a pe
 A folder that holds compositions, assets, media, a taste and a library.
 _Avoid_: workspace, repo
 
+**About** (简介):
+A project's own few lines on what it is for and who it is for, set in its settings (工程设置, `project_settings`) and kept in `moga.json`. Publishing the project as a project package starts its description from them.
+_Avoid_: description (that is what someone wrote after looking at an item), summary, metadata
+
 **Composition**:
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
@@ -117,6 +121,10 @@ _Avoid_: password, master password, private key (there is no key pair yet)
 **Recovery key** (恢复密钥):
 The account key written out as 55 letters and digits in groups of five, the one way to open encrypted projects on another device (`e2ee_unlock`) or after every device is lost. MOGA never sees it and cannot recover it.
 _Avoid_: recovery code, backup code, seed phrase, mnemonic
+
+**Encryption at rest** (静态加密):
+What the Hub does to everything it keeps (media chunks, cloud saves, covers, a room's project and change log) before Cloudflare's storage holds it: it seals it with the Hub's own key, so a copy of the bucket or of a room's storage is unreadable without that key. The running Hub still reads it all; it is not end-to-end encryption, and nobody sets anything up for it ([decision](docs/decisions/hub.md#at-rest)).
+_Avoid_: E2EE, zero-knowledge (for this)
 
 **Private package**:
 A package a person published that only lives in their private space: it opens by its link (its page, its file) for them and for MOGA, but is in no list, search or hot tags, and its pages say noindex. Every upload starts private unless its publisher is trusted; it counts toward the private space's quota (1 GB) with their cloud saves.

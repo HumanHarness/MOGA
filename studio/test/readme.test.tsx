@@ -262,6 +262,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         // the call to action picked on the preview, its stretch set on the feedback card, then judged
         await pickOnFrame(app, SEEDED.cta);
         await shot(app, 'pick', lang, scheme, 1500);
+        await app.press('id:toolbar-range-add-end');
         await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
         await app.drag('id:toolbar-range-to', { x: -60 });
         await app.press('id:toolbar-bad');

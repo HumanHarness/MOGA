@@ -206,8 +206,11 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     still.stop();
     hovered.set(null);
   });
+  // the row takes its own touches (no PASS, unlike the toolbar's other views): iPad Safari never scrolls an overflowing
+  // view with pointer-events none, even when the finger lands on a card inside it (WebKit bug 183870), and turning it on
+  // only once the cards overflow is not enough there either (bug 218533). Its empty end no longer moves the toolbar.
   return (
-    <Scroll horizontal contentClass="gap-(--space-2)" style={PASS} testID="toolbar-cards">
+    <Scroll horizontal contentClass="gap-(--space-2) px-(--space-6)" testID="toolbar-cards">
       {dealt(cards(), cardW, props.rows ?? 1).map((row, i) => (
         <View class="flex-row gap-(--space-2)" style={PASS} onLayout={i === 0 ? (e) => props.onRowH?.(e.bounds.size.height) : undefined}>
           {row.map((n) => (
@@ -227,6 +230,8 @@ function PickCard(props: { card: Card; on: boolean; alone: boolean; still: strin
   const frame = () => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 });
   const cut = () => cutOf(n.box ?? { x: 0, y: 0, w: frame().w, h: frame().h }, frame());
   const about = () => aboutOf(n.element, n);
+  // the card in its kind's colour, as its box on the preview and its row in the element list; picked, on the primary
+  const look = () => LOOK[elementLabel(n.element)];
   // the last one picked stays: its press would close the toolbar. No tooltip: the card says it all, and one open over
   // the row kept Escape from letting the pick go
   const fixed = () => props.on && props.alone;
@@ -238,7 +243,7 @@ function PickCard(props: { card: Card; on: boolean; alone: boolean; still: strin
         {...p.press}
         selected={props.on}
         accessibilityLabel={hint()}
-        class={`gap-(--space-2) rounded-(--radius) p-(--space-2) ${props.on ? 'bg-primary' : 'bg-surface-container-low hover:bg-surface-container'}`}
+        class={`gap-(--space-2) rounded-(--radius) p-(--space-2) ${props.on ? 'bg-primary' : `${look().fillSoft} hover:${look().fill}`}`}
         style={{ width: cut().w + 8, cursor: fixed() ? undefined : POINTER }}
         testID={`toolbar-${props.on ? 'selected' : 'nearby'}-${n.element}`}
       >
@@ -248,13 +253,17 @@ function PickCard(props: { card: Card; on: boolean; alone: boolean; still: strin
           </If>
         </View>
         <View class="min-w-0 px-(--space-1)" style={LABEL}>
+          {/* its kind's icon by its name, as the element list, the preview's tabs and the path above draw it */}
+          <View class="min-w-0 flex-row items-center gap-(--space-1)">
+            <Icon name={elementIcon(n.element)} size={14} tone={props.on ? 'primary-foreground' : look().ink} />
+            <Text
+              class={`min-w-0 shrink truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${props.on ? 'text-primary-foreground' : look().on}`}
+            >
+              {name}
+            </Text>
+          </View>
           <Text
-            class={`truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${props.on ? 'text-primary-foreground' : 'text-foreground'}`}
-          >
-            {name}
-          </Text>
-          <Text
-            class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${props.on ? 'text-primary-foreground opacity-80' : 'text-muted-foreground'}`}
+            class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${props.on ? 'text-primary-foreground opacity-80' : `${look().on} opacity-80`}`}
             testID={`toolbar-card-about-${n.element}`}
           >
             {about() || ' '}

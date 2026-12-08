@@ -4,6 +4,7 @@
 // binding and mapped product, applies each event once and never lets a late one bring a canceled order back; what a
 // live subscription pays for is the person's plan (the higher of it and a plan MOGA set by hand), with GRACE_DAYS after
 // a failed renewal; Test Mode never reads or writes it. Ephemeral RSA keys and synthetic ids only.
+import { seedPerson } from '../hub/people.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -120,7 +121,7 @@ async function makeHub(extra: Partial<Env> = {}) {
   const { server, url } = await serve(env);
   after(() => server.close());
   async function addUser(id: string) {
-    await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, id, `${id}@example.com`).run();
+    await seedPerson(env, id, id, `${id}@example.com`);
     await session(env, id, 'login', createHash('sha256').update(tokenOf(id)).digest('hex'));
     await planAsk(env, id, { trial: '2020-01-01T00:00:00.000Z' });
     return (p: string, init: { body?: unknown; token?: string; method?: string } = {}) =>

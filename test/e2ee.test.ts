@@ -14,6 +14,7 @@ import { createContext } from '../ops/context.ts';
 import * as seal from '../ops/seal.ts';
 import * as web from '../web/src/node/crypto.ts';
 import { tmpProject } from './helpers.ts';
+import { seedPerson, seedSession } from '../hub/people.ts';
 import { STUDIO_ONLY } from '../agent/toolset.ts';
 import { redact } from '../core/log.ts';
 
@@ -26,12 +27,9 @@ const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
-const t = new Date().toISOString();
-const token = 'mh_ana';
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind('user_ana', 'Ana', t, t).run();
-await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-  .bind(crypto.createHash('sha256').update(token).digest('hex'), 'user_ana', t, t)
-  .run();
+const token = `mh_user_ana.${'0'.repeat(64)}`;
+await seedPerson(env, 'user_ana', 'Ana', null);
+await seedSession(env, 'user_ana', token);
 process.env.MOGA_HUB_TOKEN = token;
 
 const run = (dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, createContext(dir));

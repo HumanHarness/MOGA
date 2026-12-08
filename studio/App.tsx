@@ -21,10 +21,12 @@ import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
+import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import { PreviewPane } from './features/preview';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
+import { watchForNewBuild } from './features/web-update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import { loadCamera } from './features/camera';
@@ -382,6 +384,7 @@ const MIN_SIZE = (axis: 'row' | 'col') => (axis === 'row' ? 280 : 160);
 async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
+  watchForNewBuild();
   void loadCamera();
   // a web page's address names its project (features/place.ts), so each browser tab reloads into its own
   const id = incoming.local ?? (await Storage.getItem('moga.project').catch(() => null));
@@ -548,6 +551,8 @@ function App() {
         <TeamFlowDialog />
         <PublishDialog />
       </If>
+      {/* the 工程 menu's 工程设置…: this window's project, its name and about */}
+      <ProjectSettingsDialog />
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows (a phone says it in 批注, under its stage) */}
       <If when={!phone()}>

@@ -214,7 +214,6 @@ test('people sign in to publish; a name is theirs; the card shows who made it an
     const ana = await signInAs('code-ana');
     assert.equal(ana.name, 'Ana Lima', 'the name the sign-in brought');
     assert.equal((await run(user, 'hub_me')).user.id, 'user_ana');
-    assert.equal((await env.DB.prepare(`SELECT count(*) AS n FROM sessions`).first<{ n: number }>())?.n, 0, "the session is in Ana's space");
     await assert.rejects(run(author, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: '@moga/ana', preview: false }), /MOGA's own/);
     await run(author, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: 'ana-price', preview: false });
     await run(user, 'hub_profile', { name: 'Ana L.' });

@@ -31,8 +31,13 @@ export const toPlan = () => openSettingsAt('billing');
 /** MOGA's refusal of a change on a project that may not change (ops/live-sync.ts readOnlyWhy, ops/project.ts viewOnly). */
 const REFUSED = /^this project is open on \d+ devices? at once|organization may not edit now|is a view of a public link/;
 
-toldElsewhere.is = (e) => REFUSED.test(e.message);
+/** The Hub's refusal of a new cloud project past the plan's count (hub/plans.ts projectLimit, Free: 3). */
+const PROJECT_LIMIT = /plan keeps at most (\d+) cloud projects/;
+
+toldElsewhere.is = (e) => REFUSED.test(e.message) || PROJECT_LIMIT.test(e.message);
 opFailed.hear = (e, s) => {
+  const limit = PROJECT_LIMIT.exec(e.message);
+  if (limit) return void s.run(() => tell(tr('cloud.limit_refused', { max: Number(limit[1]) }), { label: tr('cloud.upgrade'), run: toPlan }));
   if (!REFUSED.test(e.message)) return;
   const org = /organization may not edit/.test(e.message);
   s.run(() =>

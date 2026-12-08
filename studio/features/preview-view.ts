@@ -6,8 +6,10 @@
 //   centred across. Down the body the frame may sit higher or lower than at 1× (it starts level with the body's top),
 //   so a zoom about a point low in the frame keeps that point where it is even while the frame is shorter than the
 //   body; it never sits below the body's top, and never shows less of its height than at 1×. Which part shows is the
-//   view's `centre`, kept so the frame always covers the mask. The stage page is laid out at the zoomed size, so what it draws stays sharp (it is DOM,
-//   not a picture), and picking, outlines and marquees keep working in the frame's own pixels.
+//   view's `centre`, kept so the frame always covers the mask. The stage page draws the frame at the zoomed size, so what it draws stays sharp (it is DOM,
+//   not a picture), but its web view is only the mask: it moves and scales the frame itself (runtime/host.ts "view"),
+//   so a web view that cannot tell what a native clip hides (WKWebView) keeps no pictures of what does not show.
+//   Picking, outlines and marquees keep working in the frame's own pixels.
 // - A touchpad pinch, or Ctrl/⌘ + a wheel (a mouse's notches or a touchpad's two fingers), zooms about the pointer: the
 //   frame point under it stays under it, even as the mask grows from the frame's box to the body.
 // - Zoomed in, two fingers on a touchpad move the picture the way they move, as a page scrolls under them.

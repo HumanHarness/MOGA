@@ -10,6 +10,13 @@ export function tune(over: Record<string, Record<string, unknown>> | null) {
   tuned = over ?? {};
 }
 
+/** The adjustment elements the Studio's solo or hide leaves out: they grade nothing (window.MOGA.ungrade). */
+let off: ((id: string) => boolean) | null = null;
+export function ungrade(f: ((id: string) => boolean) | null) {
+  off = f;
+}
+export const ungraded = (id: string) => !!off?.(id);
+
 /** An element's props at lt (seconds from its start) in composition c, any value tuned on it in their place, tokens
  * resolved as layerProps resolves them. */
 export function propsOf(l: CompiledLayer, lt: number, c: Compiled, theme: string): Record<string, any> {
@@ -25,3 +32,6 @@ export function params(p: Record<string, unknown>): Record<string, unknown> {
   for (const k in p) if (k.startsWith('param:')) out[k.slice(6)] = p[k];
   return out;
 }
+
+// a shape's path, from its kind (ellipse, polygon, star) or its own d
+export { drawsPath, pathOf } from '../core/shapes.ts';

@@ -100,7 +100,7 @@ const EXTENSIONS: Record<MissingFile['kind'], string[]> = {
   subtitle: 'srt vtt ass ssa'.split(' '),
   lut: ['cube'],
 };
-const ICON: Record<MissingFile['kind'], IconName> = { video: 'film', image: 'image', audio: 'mic', subtitle: 'captions', lut: 'palette' };
+const ICON: Record<MissingFile['kind'], IconName> = { video: 'film', image: 'image', audio: 'music', subtitle: 'captions', lut: 'palette' };
 
 /** Done with one: the project is read again (the library, the stage and this list follow). */
 async function settled(w: ReturnType<typeof here>, m: MissingFile, said: string) {

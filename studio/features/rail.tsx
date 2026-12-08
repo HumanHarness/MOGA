@@ -214,13 +214,13 @@ export function Rail() {
           </Press>
           {/* the panels in the order a person put them (at first those beside the conversation, then the preview and those
             that start under it): each shows from here, wherever it is */}
-          {railPanels().map((p) => (
-            <Switch p={p} />
-          ))}
+          <Each of={railPanels()} key={(p: PanelDef) => p.id}>
+            {(p: () => PanelDef) => <Switch p={p()} />}
+          </Each>
           <View class="flex-1" />
-          {bottom().map((p) => (
-            <Switch p={p} />
-          ))}
+          <Each of={bottom()} key={(p: PanelDef) => p.id}>
+            {(p: () => PanelDef) => <Switch p={p()} />}
+          </Each>
           {/* the web version points at the desktop app, above Settings */}
           {WEB ? <DownloadApp /> : null}
           {/* this project's cloud sync: where it stands, and pressed, the panel that manages it */}

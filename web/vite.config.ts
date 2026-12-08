@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { build, defineConfig, type Connect, type Plugin } from 'vite';
@@ -217,6 +218,28 @@ function immutable(dir: string): string {
     .join('');
 }
 
+/**
+ * The site's version: a hash of every file built into it (the page before its version goes in, the Studio's files, the
+ * scripts), so it changes with whatever a deploy changes and not with a rebuild of the same code. The page carries it
+ * (<meta name="moga-build">) and /version.json names the one the site serves now: an open tab or installed web app
+ * that runs another offers to reload (studio/features/web-update.ts).
+ */
+function buildId(dir: string): string {
+  const h = createHash('sha256');
+  const files = fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => path.relative(dir, path.join(f.parentPath, f.name)).split(path.sep).join('/'))
+    .filter((f) => f !== 'version.json')
+    .sort();
+  for (const f of files)
+    h.update(f)
+      .update('\0')
+      .update(fs.readFileSync(path.join(dir, f)))
+      .update('\0');
+  return h.digest('hex').slice(0, 16);
+}
+
 function studioPage(): Plugin {
   let boot = '';
   let out = '';
@@ -264,6 +287,12 @@ function studioPage(): Plugin {
           .replace(/<body([^>]*)>/, (b) => `${b}\n${bootTile(tile)}`)
           .replace(start[0], `<script type="application/json" data-nsh-start="${start[1]}"></script>\n<script type="module" src="/${boot}"></script>`),
       );
+      const build = buildId(out);
+      fs.writeFileSync(
+        page,
+        fs.readFileSync(page, 'utf8').replace(/<head[^>]*>/, (h) => `${h}\n<meta name="moga-build" content="${build}">`),
+      );
+      fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({ build }));
     },
   };
 }

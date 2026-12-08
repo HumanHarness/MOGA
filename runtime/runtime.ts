@@ -30,7 +30,7 @@ import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, served, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { loadFonts } from './fonts-load.ts';
-import { params, propsOf, tune } from './props.ts';
+import { drawsPath, params, pathOf, propsOf, tune, ungrade, ungraded } from './props.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
@@ -293,7 +293,7 @@ type Theme = 'light' | 'dark';
         if (l.props.src) e.dataset.src = String(l.props.src);
       }
       // a shape with a path draws it in SVG; one without is a box (fill, radius, stroke)
-      if (l.type === 'shape' && l.props.d !== undefined) {
+      if (l.type === 'shape' && drawsPath(l.props)) {
         const svg = document.createElementNS(SVG, 'svg');
         const path = document.createElementNS(SVG, 'path');
         path.setAttribute('pathLength', '1');
@@ -447,7 +447,7 @@ type Theme = 'light' | 'dark';
         const svg = e.firstElementChild as SVGSVGElement;
         svg.setAttribute('viewBox', `0 0 ${w || 1} ${h || 1}`);
         const path = svg.firstElementChild as SVGPathElement;
-        if (path.getAttribute('d') !== String(p.d || '')) path.setAttribute('d', String(p.d || ''));
+        if (path.getAttribute('d') !== pathOf(p, w, h)) path.setAttribute('d', pathOf(p, w, h));
         path.setAttribute('fill', p.fill || 'none');
         path.setAttribute('stroke', p.stroke || 'none');
         path.setAttribute('stroke-width', String(p.strokeWidth ?? 8));
@@ -710,11 +710,10 @@ type Theme = 'light' | 'dark';
     function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number, prev: Cam | null = null) {
       for (const l of scene.layers) {
         if (l.type === 'adjustment') {
-          const e = nodes.get(l.id)!;
-          // outside its window the pass still draws what is under it, ungraded
-          e.style.display = 'none';
-          const live = layerLive(l, scene, t);
-          const p = live ? layerProps(l, t - l.start, C, theme) : {};
+          // outside its window, or left out by a solo or hide (props.ts ungraded), the pass draws what is under it as it is
+          nodes.get(l.id)!.style.display = 'none';
+          const live = layerLive(l, scene, t) && !ungraded(l.id);
+          const p = live ? propsOf(l, t - l.start, C, theme) : {};
           passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
           continue;
         }
@@ -1008,6 +1007,7 @@ type Theme = 'light' | 'dark';
     load,
     setTheme,
     tune,
+    ungrade,
     play,
     pause,
     scrub,

@@ -14,7 +14,7 @@ import { asking, prefill } from '../store';
 import { startGuide } from './guide';
 import { scoped } from '../scope';
 import { reveal } from '../panels';
-import { OnlineCard, useOnline } from './online';
+import { OnlineCard, useOnline, type HubCard } from './online';
 
 /** How many of the Marketplace's packages the starter shows, and how wide each card is in its row. */
 const HOT = 8;
@@ -34,9 +34,9 @@ function MarketCards() {
     <View>
       {o.found()?.length ? (
         <Scroll horizontal contentClass="flex-row gap-(--space-2) pb-(--space-1)" testID="starter-market-list">
-          {o.found()!.map((c) => (
-            <OnlineCard o={o} c={c} width={CARD_W} fill="low" />
-          ))}
+          <Each of={o.found()!} key={(c: HubCard) => c.name}>
+            {(c: () => HubCard) => <OnlineCard o={o} c={c()} width={CARD_W} fill="low" />}
+          </Each>
         </Scroll>
       ) : null}
     </View>

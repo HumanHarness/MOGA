@@ -39,6 +39,21 @@ Why always on: the room is the one place that can hold a project to one editing 
 
 _Changed 2026-12-07, replacing "live sync is off by default, turned on per project or for every project": a switch per project and an account setting (`set_cloud_sync live`) are gone, and a project turned off before is live again once it is open in the app._
 
+<a id="create"></a>
+
+## Making a cloud project: listed only once its first save lands
+
+Decided 2026-12-08, after a project made by the Hub's MCP server ([remote MCP](#remote-mcp)) was listed but would not open ("this cloud project has no snapshot yet"). MOGA opens a cloud project from its newest save and then joins its room (`ops/cloud.ts` `cloudOpen`), so a project with no save opens nowhere. Every way to make one did it in two steps with a gap between them: the app, `cloud_save`, the CLI and `moga mcp` (`cloudSave`) make it (`POST /v1/projects`: its record and its place in its space's list), then send its chunks and save; the MCP server's `create_project` made it, wrote its room, then saved. A maker stopped between the steps (killed, offline, its quota refused, or a Worker cut off) left a project that every device of the space listed and none could open, counted against the plan's projects; the app deleted one only when it saw the error itself (`setLiveSync`, `deleteUnmade`).
+
+So:
+
+- **A project is listed, and counted, only by its first save.** `POST /v1/projects` makes its record (its id, whose it is, its life) and checks the plan's count, but adds it to its space's list only when its first save lands, which counts it again in one step of the space, so two made for the last place cannot both take it: the later first save is refused and its project let go. Until then no list shows it and nobody else can open it; its maker, who knows its id, saves to it as before.
+- **A day after making, its room settles it** (`hub/room-meta.ts` `MetaCore.settle`, the alarm set when its record is made). Never saved, and its room holds documents (an agent wrote them, and its save was refused): they become its first save (`hub/room-keep.ts`), which lists it, whatever the plan's count says, because it is the person's work. Never saved and its room holds nothing: it goes the way of a deleted project. Saved, but its maker stopped before its space listed it: it is listed now. A maker that comes back after it was let go has its save refused and makes another project (`cloudSave`).
+- **Opening from the room instead was the other way, and is not enough.** It covers the MCP server's projects, whose room holds the files, but not the app's: made, then stopped before its save, it has nothing anywhere.
+- The MCP server's `create_project` saves before it writes the room, and `open_in_moga` saves a project of its own that has none (a project made before this change).
+
+Checked (`formal/create/Create.tla`, `pnpm verify:create`) for both makers stopping at any step, coming back or not, with anyone of the space opening any listed project at any moment: every project a list shows opens (`ListedOpens`), nothing an agent wrote in a room is let go with it (`KeepsWork`), and in the end no record is kept without a save (`NoGhost`). Listing at making breaks `ListedOpens`; opening from the room instead still breaks it for the app's maker; never settling an unsaved record breaks `NoGhost`; settling by letting every unsaved record go breaks `KeepsWork`.
+
 <a id="join"></a>
 
 ## Joining: the room's project, or what changed since
@@ -96,7 +111,7 @@ stateDiagram-v2
   }
 ```
 
-The first time a project goes to the cloud, its device saves it (a cloud save: its files in R2, a row in D1), joins its room and, finding it empty, sends its whole project as its first change (its seed). Another device opening it takes the room's project; if the room were still empty, it would start it from the same save. A copy that joins a room with a project before agreeing on one with it (just saved, just opened, or its first upload cut off) keeps what changed here since it started on top of the room's project (`base` in `ops/live-copy.ts`, kept with what it agreed while its first upload is not in the room). Before, it took the room's project whole, and an edit made between the save and the room's answer was lost.
+The first time a project goes to the cloud, its device saves it (a cloud save: its files in R2, listed in its room), joins its room and, finding it empty, sends its whole project as its first change (its seed). Another device opening it takes the room's project; if the room were still empty, it would start it from the same save. A copy that joins a room with a project before agreeing on one with it (just saved, just opened, or its first upload cut off) keeps what changed here since it started on top of the room's project (`base` in `ops/live-copy.ts`, kept with what it agreed while its first upload is not in the room). Before, it took the room's project whole, and an edit made between the save and the room's answer was lost.
 
 Each layer has its own model (`formal/sync`, `access`, `media`, `delete`, `presence`, `opfs`, `held`, `keys`); `formal/system/System.tla` (`pnpm verify:system`) checks where they meet, with a desktop that makes the project and a browser that opens it, edits online and offline, a media upload, the plan going up and down, the sweep and a delete:
 
@@ -261,12 +276,14 @@ Checked: the space never keeps more than its quota (reservations included), the 
 
 Deleting a cloud project (`cloud_delete`, the rail's cloud panel) is a state machine on the Hub, `live → deleting → gone` (`hub/project-life.ts`), and every step of it is safe to run again:
 
-1. **Mark the row.** `projects.deleting_at` is set first (migration 0022). From then on the project is gone to everything but its own deletion: it is not listed, read, saved into or shared, a room's hello is refused, and a room's change links no media under it (`keepRoomBytes`).
-2. **Purge the room, in its turn.** The Hub posts `/purge` to the room's Durable Object, which waits behind the message already under way (`Room.turn`: one that read the project as live before the mark ends first), then tells every copy `{ t: 'error', code: 'deleted' }`, closes its socket (4410) and empties its storage (`deleteAll`). A socket that comes later to a deleted project's room hears the same, and whatever the room still held is emptied again; nobody joins it, so no one takes over what is left of it (before, the first to come after the row went became its owner).
-3. **Let go of its space at once.** `r:<project>` and its snapshots' scopes are unlinked with `drop` (not kept 30 days), and its uploads' reservations (`u:<project>:*`, [media quota](#media-quota)) are released (op `release`, whether or not the room linked them), so its bytes leave the quota now and the sweep takes the chunks nothing else holds an hour later. `reserve` answers 410 for a project being deleted, and one that raced the mark is released again as it lands; a chunk sent for a released reservation is no longer `holds`, so `putChunk` takes it only if the space has room of its own.
-4. **Delete the row.**
+1. **Mark the room's record, in its turn.** The project's record in its room ([project rooms](hub.md#project-rooms), `hub/room-meta.ts`) says `deleting`, after the message already under way (`Room.turn`: one that read the project as live ends first). From then a room's hello is refused, a save is refused, a room's change links no media under it (`keepRoomBytes` is asked only for a live record), and its public link opens nothing. The room sets its alarm.
+2. **Hide it in its spaces' lists.** It is no longer listed or counted against the plan's limit ([project lists](hub.md#project-lists)).
+3. **Purge the room, in its turn.** The Hub posts `/purge` to the room's Durable Object, which tells every copy `{ t: 'error', code: 'deleted' }`, closes its socket (4410) and empties its storage (`deleteAll`) all but the record. A socket that comes later to a deleted project's room hears the same, and whatever the room still held is emptied again; nobody joins it, so no one takes over what is left of it.
+4. **Let go of its spaces at once.** `r:<project>` and its snapshots' scopes are unlinked with `drop` (not kept 30 days) in every space that may hold them (the record's owner, and any a move cut off half way names), and its uploads' reservations (`u:<project>:*`, [media quota](#media-quota)) are released (op `release`, whether or not the room linked them), so its bytes leave the quota now and the sweep takes the chunks nothing else holds an hour later. `reserve` answers 410 for a project being deleted, and one that raced the mark is released again as it lands; a chunk sent for a released reservation is no longer `holds`, so `putChunk` takes it only if the space has room of its own.
+5. **Mark the room's record gone.** It stays: a room whose project is gone refuses everyone however long after.
+6. **Drop it from its spaces' lists.**
 
-Deleting it again, or the daily cron (`resumeDeletions`, deletions marked more than 10 minutes ago), carries on one that stopped half way. A copy told `deleted` keeps its folder as a project of its own computer: it forgets the room and its binding (`ops/live-sync.ts` leftCloud), clears each media file's `upload` entry (over quota or kept off a cloud it no longer has), joins no more, and the app says so once.
+Deleting it again, or the room's alarm (`Room.alarm`, 10 minutes after step 1, again an hour later should it fail), carries on one that stopped half way (`hub/project-delete.ts`); no cron has to find it. A copy told `deleted` keeps its folder as a project of its own computer: it forgets the room and its binding (`ops/live-sync.ts` leftCloud), clears each media file's `upload` entry (over quota or kept off a cloud it no longer has), joins no more, and the app says so once.
 
 <a id="project-link"></a>
 
@@ -278,7 +295,7 @@ Whether a project may change is said in one place, `readOnlyWhy` (`ops/live-sync
 
 A file coming in has a machine of its own, its import job (`studio/features/import-job.ts`, table `JOB`): waiting, then sending, downloading (and retrying) or saving, then done; failed keeps it with a retry, and cancelled stops it. A job that is done or cancelled hears nothing more, so a download's late "done" or a progress tick after a stop never moves it back.
 
-Why in this order: each guard closes a case the model finds without it (`formal/delete`, `pnpm verify:delete`). Without the mark, a copy joins again after the purge and links a file after the space let go, or is still in the room when the row goes; without the turn, a message that read the project before the purge links its file after the unlink (the quota it returned is charged again, to a project nobody can delete); without the fence, a hello to the deleted project's room takes it over and fills its storage again; without the purge, the copies stay connected and the Durable Object keeps the project for good.
+Why in this order: each guard closes a case the model finds without it (`formal/delete`, `pnpm verify:delete`). Without the room's mark, a copy joins again after the purge and links a file after the space let go, or is still in the room when the row goes; without the turn, a message that read the project before the purge links its file after the unlink (the quota it returned is charged again, to a project nobody can delete); without the fence, a hello to the deleted project's room takes it over and fills its storage again; without the purge, the copies stay connected and the Durable Object keeps the project for good; and emptying the record with the rest lets a save that read the project live before the deletion write it live again, so a copy joins a project whose row is gone.
 
 <a id="chats"></a>
 
@@ -338,6 +355,55 @@ Delivery is pull, as in WeftCut's tacks (its ADR 0185): `inbox` answers what is 
 
 Why per reader, not one seen mark: with several people and agents, "an agent read it" does not tell a person whether their colleague has. Why not a blocking wait: it holds the agent's call open and returns as polling. An agent may close feedback an agent opened (a question, a finding); on a person's it says it is fixed and the person decides (`review_note`).
 
+<a id="remote-mcp"></a>
+
+## A cloud agent edits a cloud project: the Hub's remote MCP server
+
+Decided 2026-12-08. An agent with no MOGA on its computer (Claude, ChatGPT, any MCP client) works on a person's cloud projects through `https://hub.trymoga.app/mcp/projects`, signed in as that person. The anonymous `/mcp` (components, tokens, Hub media) stays as it is; the new server is its own address because a client signs in to an MCP server as a whole, and an anonymous one must keep working with no account.
+
+**Signing in is OAuth 2.1 with the Hub as its authorization server** (`hub/oauth.ts`), the person signing in with WorkOS as everywhere else:
+
+- `/.well-known/oauth-protected-resource/mcp/projects` (RFC 9728) names the Hub as the authorization server; `/.well-known/oauth-authorization-server` (RFC 8414) lists its endpoints. An MCP request without a valid token answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`, which starts the client's sign-in.
+- A client registers itself (`POST /oauth/register`, RFC 7591) or names itself by a URL whose JSON lists its redirect URIs (Client ID Metadata Documents, MCP 2025-11-25). Registration keeps nothing: the client id is its redirect URIs and name, signed by the Hub (`MCP_OAUTH_SECRET`), so no table grows with every client that registers.
+- `/oauth/authorize` checks the redirect URI against the client and sends the person to WorkOS's sign-in with the Hub's own PKCE challenge; what it must remember (the client's request and the Hub's verifier) travels in `state`, sealed with AES-GCM under the same secret. `/oauth/callback` takes WorkOS's code, makes a Hub session for the person exactly as a browser sign-in does, and hands the client a code sealed the same way, bound to its PKCE challenge, its redirect URI and five minutes. `/oauth/token` checks the verifier and answers the session token (`mh_<user>.<secret>`), so every check the Hub already makes of a signed-in person (their spaces, their organizations, their plan) holds for an agent unchanged, and signing out ends it. A code used twice answers the same session (PKCE binds it to the client that asked); _later_: scopes narrower than the whole account, and an access token that expires with a refresh token.
+- WorkOS has one redirect URI more to allow: `https://hub.trymoga.app/oauth/callback`.
+
+**Reading needs no copy.** The project's documents are in its room (`/view`) and its media's bytes in R2 by hash, so the Worker answers reads itself: `list_projects` (the person's and their organizations' cloud projects, from `/v1/me/projects`), `open_project` (its compositions, assets, media with their state and the room's revision), `read_file` (one document as the room has it now) and `list_media` (each file's id, type, duration, size, what a person said about it, and whether its bytes are in the cloud). Every tool checks the room's record (`room-meta.ts`) and `may` before reading, as a joining copy does.
+
+**Editing is MOGA's own operations, run by the Hub's Worker on the room's files** (decided 2026-12-08, replacing the first version's hand-off only). The remote server offers what `moga mcp` offers an agent on a computer, by the same names and JSON Schemas with the project's id added: the core operations (`get_composition`, `timeline`, `edit_elements`, `patch_composition`, `new_composition`, `put_composition`, `note`, `lookup`, `search`, `add_code`, `lint`…), `load_tools` and `run` for the rest, and `create_project`, which makes a cloud project as `new_project` makes one. So one agent works the same way on a computer and in a chat. Each call:
+
+1. reads the project as its room has it now (`/view`) and writes it into a folder of its own in a file system in memory (`hub/engine/run.ts`; the bundle swaps `node:fs` for `web/src/node/fs.ts`, as MOGA in the browser does);
+2. runs the operation there, as anywhere: its schema, its checks, its lint;
+3. sends what it changed, as changes per property, to the room (`POST /apply`, `hub/room-apply.ts`), which applies them as one more copy's change in its turn and sends them to every open copy, so the person watching the project in a browser sees each edit land.
+
+Nothing stays between calls, so there is no machine to keep, wake or pay for. The engine is the operations bundled once more (`hub/engine/build.ts`, 1.8 MB gzipped): each operation's Ajv validator compiled at build time, since a Worker may not compile code at run time, and the tokens, styles and skills the operations read put in the memory file system. Wrangler uploads it as a module of its own that the Worker imports on the first edit (about 0.2 s, once per isolate), so no other request loads it; an operation then takes tens of milliseconds.
+
+What needs a machine is not here: a render, a frame to look at (`look`), a download, a job that outlives the call, media bytes. Those are MOGA's in the browser or the app, and `open_in_moga` answers the project's links ([project links](hub.md#place-links)): the web one opens in any browser, the one built into Claude's and ChatGPT's desktop apps included, signed in as the person, where the project plays, renders and exports. An agent with a computer of its own can still run MOGA there (`npx -y moga-studio mcp`, `hub_sign_in`, `cloud_open`).
+
+Why not a machine per project instead (Cloudflare Containers about $0.05 to $0.08 an hour awake, boat.dev $0.018 an hour with a $20 monthly floor): it would add `look` and `render` for agents with no browser, at weeks of work and a bill per open project; the operations in the Worker cost one request each. Whether a machine comes later for frames depends on how often agents ask for them; the paragraph below is what it must keep.
+
+**Should the Hub ever run MOGA on a machine for an agent: an edit answers ok only once the room applied it, and never "maybe"** (`formal/agent/Agent.tla`, `pnpm verify:agent`, checked now so the design is ready). A machine can be stopped at any moment (idle, a deploy, the provider moving it, Free's session running out), and each start is a new copy with a new id, so the room's fence of a copy's numbers ([reconnect](#reconnect)) never covers what a new start sends. So:
+
+- an edit's answer waits for the room's `applied`, not for the machine's own files;
+- an edit whose machine stopped before its answer is settled by the Worker in the room's turn: the room fences that copy's numbers (as a hello does) and says whether the edit landed, so the agent hears ok or "not applied", never "it may have", and a message of the stopped copy still on the wire is ignored when it arrives;
+- a machine that starts again takes its documents from the room, never from what its disk kept (only media files, by hash, are reused), so nothing it applied and never sent lands later as a new copy's change.
+
+Checked for every order of calls, sends, arrivals, stops and starts: an edit the agent was told landed is in the room (`Acked`), and one it was told did not land never lands, so trying it again never applies it twice (`Settled`). Answering once the machine's files have it breaks `Acked`; saying "not applied" without the fence, or sending what a kept disk had not sent, breaks `Settled`.
+
+**Directories.** Both take the server as it is: streamable HTTP at a stable https URL, OAuth with a person signing in, and every tool with a `title` and `readOnlyHint` or `destructiveHint` (reads say they only read; `run` says it may remove).
+
+- **Claude's** ([submission](https://claude.com/docs/connectors/building/submission)): from the developer portal (claude.ai/directory/manage, any paid Claude plan), choosing MCP connector. It asks for a documentation URL, a privacy policy URL, a support contact, an icon, a name, a one-liner and a description, use cases, the company, how people sign in (the Hub registers Claude dynamically, so no client is entered), data handling, a confirmation that every tool was run as a custom connector, and seven policy acknowledgements. It is listed as a Community connector after an automatic scan; a Verified review asks for a test account by email. `open_in_moga`'s links are the allowed link URIs: `https://app.trymoga.app` and `moga:`.
+- **ChatGPT's** ([submission](https://developers.openai.com/apps-sdk/deploy/submission)): a plugin ZIP whose `mcp.json` names exactly one remote server, with `extensions["com.openai"].auth` `oauth`, its authorization and token URLs and `client.mode` `dcr` (with `registrationUrl`) or `cimd`, both of which the Hub serves; submitted by an organization owner after individual or business verification. It asks for a website, support, privacy policy and terms of service URLs, a logo, the domain proved by a token at `/.well-known/openai-apps-challenge` (the Hub answers `OPENAI_APPS_CHALLENGE`), a test account with sample data and no MFA, five test cases that should call tools and three that should not, a video walkthrough and release notes.
+
+**Order of work:**
+
+1. Sign-in, reading and the hand-off: OAuth, `list_projects`, `open_project`, `read_file`, `list_media`, `open_in_moga`, with the Hub's anonymous tools alongside. WorkOS allows the Hub's `/oauth/callback`; `MCP_OAUTH_SECRET` is set.
+2. Making and editing: `create_project`, the core operations, `load_tools` and `run`, in the Worker on the room's files.
+3. Directory listings: privacy policy and terms pages, example prompts, a test account with a sample cloud project, and the two submissions.
+4. Only if agents with no browser keep asking to see frames: `look` through a browser on the Hub's side (Cloudflare Browser Rendering), or a machine as checked above.
+
+Enforced by: [an agent signs in, makes and edits a cloud project](../../test/hub-mcp-projects.test.ts).
+
 <a id="e2ee"></a>
 
 ## End-to-end encryption: the person chooses, the key stays on their devices
@@ -358,7 +424,6 @@ Enforced by: [keys, chunks, saves and opening on another device](../../test/e2ee
 ## Later
 
 - **Several people on one project.** The room already applies changes from any number of copies and every change records who made it, so this is permissions (inviting, editing or reading), presence (who is here, what they selected, where an agent is working) and undo per person on top.
-- **A remote MCP server** (`/mcp` with OAuth, for the Claude and ChatGPT directories): one more copy of the project, in the room, with previews drawn by an open Studio tab when there is one. It waits for live sync.
 
 <a id="phases"></a>
 

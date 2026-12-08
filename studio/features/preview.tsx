@@ -53,11 +53,11 @@ import { JustChanged, OthersOnStage } from './presence-stage';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
-import { MediaNote, fileWaiting } from './preview-media';
+import { MediaChip, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
-import { StageView } from './stage-view';
+import { StageFrame } from './stage-frame';
 import {
   SLOW_MS,
   copyDiagnosis,
@@ -70,6 +70,7 @@ import {
   picksKey,
   post,
   ready,
+  sendView,
   retry,
   slow,
   st,
@@ -447,6 +448,9 @@ function Toolbar() {
       </If>
       {/* a refresh of the frame that takes a while, or failed (stage-refresh.tsx): never a cover over the frame */}
       <StageRefresh />
+      {/* the media it uses still downloading, failed or only on another device (preview-media.tsx): a chip here, so the
+      frame below never moves as it comes and goes */}
+      <MediaChip />
       {/* whom the preview follows, if anyone (follow.tsx), and who else is on the project: the other windows and the
       agents at work (presence.tsx) */}
       <FollowChip />
@@ -650,7 +654,6 @@ export function PreviewPane() {
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar />
       <CopyNote />
-      <MediaNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>
@@ -666,25 +669,17 @@ export function PreviewPane() {
               <View
                 class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }))}
+                onLayout={bind(
+                  (e) => (room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }), sendView()),
+                )}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <ZoomedFrame zoom={zoom}>
-                      <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
-                        <If when={stageHtml()}>
-                          <StageView />
-                        </If>
-                        {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
-                tells a stage that never loaded from a picture that misses the WebView */}
-                        <If when={ready()}>
-                          <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
-                        </If>
-                        <PickedRegion width={shown().image.width} />
-                      </View>
+                    <ZoomedFrame zoom={zoom} stage={<StageFrame />}>
+                      <PickedRegion width={shown().image.width} />
                       <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
                       <Outlines width={shown().image.width} />
                       <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />

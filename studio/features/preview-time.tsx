@@ -21,6 +21,7 @@ import { bakedRanges, bakeView } from './bake-status';
 import { bakingRanges } from './bake-buffer';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
+import { NoteSpanBar, noteRanges } from './time-chips';
 import { VisibilityBadge } from './visibility';
 import { OthersOnBar } from './presence-stage';
 
@@ -123,8 +124,9 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           text={stamp(playhead())}
           time
           size="lg"
-          // compare mode: where the version looked at changed something lights up on the bar
-          ranges={changedRanges()}
+          // compare mode: where the version looked at changed something lights up on the bar; the preview's own, the
+          // selection toolbar's stretch (time-chips.tsx)
+          ranges={[...changedRanges(), ...(props.badge ? noteRanges() : [])]}
           // the baked seconds, so how far ahead the preview is ready shows as it plays
           buffered={bakedRanges(bakeView(), composition())}
           // what a bake, then play has baked so far, growing in the accent colour until it plays (bake-buffer.ts)
@@ -135,6 +137,10 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           playing={playing()}
         />
         <TrimBar from={from()} to={end()} />
+        {/* the selection toolbar's start and end: handles of their own on the track, each dragged along (time-chips.tsx) */}
+        <If when={props.badge}>
+          <NoteSpanBar from={from()} to={end()} />
+        </If>
         {/* where the others on this composition stopped their playheads (presence-stage.tsx) */}
         <OthersOnBar from={from()} to={end()} width={width()} />
       </View>

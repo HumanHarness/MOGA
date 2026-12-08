@@ -123,7 +123,7 @@ export async function page(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 
 
 /** A public link (/s/<token>, docs/decisions/hub.md#public-shares): the Studio's own page, which opens what the link
  * shows view-only (studio/features/projects.tsx openLinked). Kept out of search engines, as the Hub's answer is. */
-export const SHARED = /^\/s\/sh_[a-z2-7]{22}\/?$/;
+export const SHARED = /^\/s\/sh_(?:[A-Za-z0-9]{8,64}\.)?[a-z2-7]{22}\/?$/;
 export async function shared(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 'MOGA_ENV' | 'MOGA_DEPLOY_SHA'>): Promise<Response> {
   const res = await page(new Request(new URL('/', req.url), req), assets, env);
   // the page names its scripts relatively (nsh-start.<hash>.js), which under /s/<token>/ would be /s/nsh-start…: 404,

@@ -12,10 +12,11 @@ import { Icon, type IconName, type Tone } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
-import { LOOK, kindLabel, labelOf } from '../ui/labels';
+import { LOOK } from '../ui/labels';
 import { bind } from '../scope';
 import { iconOf, inkOf, type Kind, type Row } from './assets-library';
-import { iconOfTrack } from './labels';
+import { lookOfHit } from './labels';
+import type { Hit } from './element-types';
 import { CARD_IDLE, CARD_MIN, IconCover, PICTURE_RADIUS, TileCard } from './library-tile';
 import { Picture } from '../ui/surface';
 import type { Ref } from '../api';
@@ -23,7 +24,10 @@ import { Cover, frameKey, Thumb, wantSoon } from './library-cover';
 import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string; at?: number };
+export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string; at?: number } & Pick<
+  Hit,
+  'shows' | 'group'
+>;
 /** What the chips narrow by: the library's kinds, and elements. */
 export type ChipKind = Kind | 'element' | 'feedback';
 export type Entry = {
@@ -46,8 +50,8 @@ export type Item = { entry: Entry; group: Group };
 export type Layout = 'grid' | 'list';
 
 /** An entry's icon and its colour: a library row's as the library draws it, an element's as the timeline draws its track. */
-export const iconOfEntry = (e: Entry): IconName => (e.icon ? e.icon : e.row ? iconOf(e.row) : iconOfTrack({ type: e.el?.type ?? '' }));
-export const inkOfEntry = (e: Entry): Tone => (e.ink ? e.ink : e.row ? inkOf(e.row) : LOOK[(e.el?.type && kindLabel(e.el.type)) || labelOf(undefined)].ink);
+export const iconOfEntry = (e: Entry): IconName => (e.icon ? e.icon : e.row ? iconOf(e.row) : lookOfHit(e.el).icon);
+export const inkOfEntry = (e: Entry): Tone => (e.ink ? e.ink : e.row ? inkOf(e.row) : LOOK[lookOfHit(e.el).label].ink);
 
 /** The key an entry's picture is kept under while it is made: none for what has no picture to make, or one in another
  * project. */

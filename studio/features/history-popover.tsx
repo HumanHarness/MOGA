@@ -11,6 +11,7 @@ import { Segmented } from '../ui/tabs';
 import { Icon } from '../ui/icon';
 import { info, loadVersions } from '../store';
 import { queue } from './review';
+import { compositionIcon, elementLook } from './labels';
 import { ProjectVersions, ScopedVersions, scopeInFront, SnapshotButton, type Scope } from './history';
 import { scoped } from '../scope';
 import { spot } from '../ui/spot';
@@ -82,7 +83,11 @@ export function HistoryButton() {
         </View>
         <If when={shown() === 'here' && scope()}>
           <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
-            <Icon name={scope()!.element ? 'component' : 'clapperboard'} size={14} tone="muted-foreground" />
+            <Icon
+              name={scope()!.element ? elementLook(scope()!.element!, scope()!.composition).icon : compositionIcon(scope()!.composition)}
+              size={14}
+              tone="muted-foreground"
+            />
             <Text
               class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
               testID="history-here-what"
