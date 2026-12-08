@@ -10,7 +10,11 @@ import { StageView } from './stage-view';
 /** `size`: the frame's box the stage fills. While a panel or its edge is dragged, the stage keeps the size it had when the
  * drag began, scaled to the box as it goes: laid out and drawn again at each step, a heavy composition's page cannot keep
  * up, and in WebKit (Safari, an iPad) the UI waits on it. Let go, it takes the box's size and is told where the frame is. */
-export function StageFrame(props: { size: { width: number; height: number } }) {
+export function StageFrame(props: {
+  size: { width: number; height: number };
+  /** A zoom or pan under way (preview-zoom.tsx): the stage keeps the size it was drawn at, moved and scaled. */
+  gliding?: () => { width: number; height: number; x: number; y: number; k: number } | null;
+}) {
   const w = here();
   let kept: { width: number; height: number } | null = null;
   const held = computed(() => {
@@ -24,6 +28,18 @@ export function StageFrame(props: { size: { width: number; height: number } }) {
   });
   const style = () => {
     const h = held();
+    const g = props.gliding?.();
+    if ((!h || !h.width) && g)
+      return {
+        left: 0,
+        top: 0,
+        right: undefined,
+        bottom: undefined,
+        width: g.width,
+        height: g.height,
+        transform: [{ translateX: g.x }, { translateY: g.y }, { scale: g.k }],
+        transformOrigin: 'top left',
+      };
     if (!h || !h.width) return undefined;
     const k = props.size.width / h.width;
     return { left: 0, top: 0, right: undefined, bottom: undefined, width: h.width, height: h.height, scale: k, transformOrigin: 'top left' };

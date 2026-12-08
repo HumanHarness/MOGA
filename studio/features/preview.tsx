@@ -687,7 +687,7 @@ export function PreviewPane() {
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>
-                      <ZoomedFrame zoom={zoom} stage={<StageFrame size={zoom.shown().mask} />}>
+                      <ZoomedFrame zoom={zoom} stage={<StageFrame size={zoom.shown().mask} gliding={zoom.gliding} />}>
                         <PickedRegion width={shown().image.width} />
                         <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
                         <Outlines width={shown().image.width} />

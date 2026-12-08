@@ -111,6 +111,16 @@ export function merged(was: Near[], now: Near[]): Near[] {
   return [...was, ...now.filter((n) => !have.has(n.element))];
 }
 
+/** The stills and cards' pictures already made, kept as the toolbar closes and opens again, while the film is as it was
+ * (the same timeline: an edit or a switch reads a new one, and they are made again). A still is a whole frame drawn, which
+ * on an iPad holds the UI's thread about 1.5 s: each frame and element is drawn and cut once, not at each opening. */
+const made = { tl: null as unknown, stills: new Map<string, string>(), cuts: new Map<string, string>() };
+const madeNow = () => {
+  const tl = untracked(timeline);
+  if (made.tl !== tl) Object.assign(made, { tl, stills: new Map(), cuts: new Map() });
+  return made;
+};
+
 /** A frame of what is shown, as a still (its file, '' until it is in): the cards' pictures are cut from it. Asked again
  * when the pick or the theme changes (PickRows). */
 function frameStill(onIn: () => void) {
@@ -129,6 +139,8 @@ function frameStill(onIn: () => void) {
     const n = ++asked;
     clearTimeout(wait);
     if (!target) return url.set('');
+    const had = madeNow().stills.get(k);
+    if (had) return void (url.set(had), onIn());
     // drawing a still is a whole frame drawn by a stage, which in WebKit shares the UI's thread (about 1.5 s for a heavy
     // frame on an iPad): not while the UI is worked (the stretch's start or end dragged, the playhead scrubbed or stepped
     // frame by frame with the arrow keys), only once it rests
@@ -136,7 +148,7 @@ function frameStill(onIn: () => void) {
       if (n !== asked) return;
       if (working()) return void (wait = setTimeout(fire, 200));
       void op<{ file: string }[]>('still', { ...target, theme, t: [t] }, w)
-        .then((r) => w.run(() => n === asked && (url.set(r[0]?.file ?? ''), onIn())))
+        .then((r) => w.run(() => n === asked && (r[0]?.file && madeNow().stills.set(k, r[0].file), url.set(r[0]?.file ?? ''), onIn())))
         .catch(() => w.run(() => n === asked && url.set('')));
     };
     wait = setTimeout(fire, 200);
@@ -195,20 +207,28 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     const had = untracked(cuts);
     // a card whose box is from a later frame of the stretch than its start is not on the still: its icon stays
     const from = untracked(span).from;
-    const want = untracked(cards).filter((c) => c.box && !had[c.element] && (c.t === undefined || Math.abs(c.t - from) < 1e-3));
+    const on = untracked(cards).filter((c) => c.box && !had[c.element] && (c.t === undefined || Math.abs(c.t - from) < 1e-3));
     const n = ++cutAsked;
     clearTimeout(cutWait);
-    if (!file || !want.length) return;
+    if (!file || !on.length) return;
+    // a card cut before (this still, this box) shows its picture at once; only the rest are cut
+    const m = madeNow().cuts;
+    const keyOf = (c: Card) => `${file}|${c.element}|${JSON.stringify(c.box)}`;
+    const old = Object.fromEntries(on.flatMap((c) => (m.has(keyOf(c)) ? [[c.element, m.get(keyOf(c))!]] : [])));
+    if (Object.keys(old).length) cuts.set({ ...had, ...old });
+    const want = on.filter((c) => !old[c.element]);
+    if (!want.length) return;
     const fire = () => {
       if (n !== cutAsked) return;
       // reading and cutting the still is work the UI's thread may share: not while the UI is worked
       if (working()) return void (cutWait = setTimeout(fire, 200));
       void op<{ file: string }[]>('cut_still', { file, of: f.w, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
         (r) =>
-          w.run(
-            () =>
-              n === cutAsked && cuts.set({ ...untracked(cuts), ...Object.fromEntries(want.flatMap((c, i) => (r[i] ? [[c.element, outUrl(r[i].file)]] : []))) }),
-          ),
+          w.run(() => {
+            const got = want.flatMap((c, i) => (r[i] ? [[c.element, outUrl(r[i].file)] as const] : []));
+            want.forEach((c, i) => r[i] && m.set(keyOf(c), outUrl(r[i].file)));
+            if (n === cutAsked) cuts.set({ ...untracked(cuts), ...Object.fromEntries(got) });
+          }),
         () => {},
       );
     };

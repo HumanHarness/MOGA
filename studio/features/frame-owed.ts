@@ -3,8 +3,10 @@
 // stopped following the hand. There the hand comes first and the frame follows as it can:
 //   - one frame is drawn at a time; a time asked meanwhile waits, and a newer one replaces it (the frames the hand
 //     passed over are skipped), and the UI gets a breath after each frame before the next;
-//   - while a press is held, a frame that costs more than LIVE_MS to draw (as the last ones did) waits until the hand
-//     rests REST_MS on a time: a light frame shows live as the hand moves, a heavy one where it pauses;
+//   - while a press is held, a frame that costs more than LIVE_MS to draw waits until the hand rests REST_MS on a time:
+//     a light frame shows live as the hand moves, a heavy one where it pauses. A frame cannot be stopped once it is
+//     drawing (it holds the thread), so its cost is judged before: by what frames of the same second cost, and for a
+//     second not drawn yet, heavy as soon as any frame of this composition was;
 //   - let go, the latest time is drawn at once.
 // Elsewhere the stage has its own thread and draws each time at once.
 import { untracked } from 'nsh';
@@ -26,14 +28,19 @@ const LOST_MS = 2500;
 type Pace = {
   drawing: boolean;
   next: number | null;
-  /** When the last time was asked for, and what the frames drawn lately cost (ms, a running mean). */
+  /** When the last time was asked for; what each second's frames cost to draw (ms, the most of them), and the most any
+   * did; the time drawing now and when it was sent. */
   movedAt: number;
-  cost: number;
+  costs: Map<number, number>;
+  most: number;
+  sending: number;
   sentAt: number;
   timer?: ReturnType<typeof setTimeout>;
   lost?: ReturnType<typeof setTimeout>;
 };
-const own = perScope((): Pace => ({ drawing: false, next: null, movedAt: 0, cost: 0, sentAt: 0 }));
+const own = perScope((): Pace => ({ drawing: false, next: null, movedAt: 0, costs: new Map(), most: 0, sending: 0, sentAt: 0 }));
+/** What drawing the frame at `t` will cost, as far as is known (ms). */
+const costAt = (o: Pace, t: number) => o.costs.get(Math.floor(t)) ?? o.most;
 let send: (t: number) => void = () => {};
 
 /** Draws the frame at `t` with `draw`: at once, or where the stage shares the UI's thread (and `paced`), as above. */
@@ -56,11 +63,12 @@ function go(o: Pace) {
   clearTimeout(o.timer);
   o.timer = undefined;
   if (o.next === null) return void frameOwed.set(false);
-  const heavy = o.cost > LIVE_MS && pressing() && performance.now() - o.movedAt < REST_MS;
-  if (heavy) return void (o.timer = setTimeout(() => w.run(() => go(o)), 40));
   const t = o.next;
+  const heavy = costAt(o, t) > LIVE_MS && pressing() && performance.now() - o.movedAt < REST_MS;
+  if (heavy) return void (o.timer = setTimeout(() => w.run(() => go(o)), 40));
   o.drawing = true;
   o.next = null;
+  o.sending = t;
   o.sentAt = performance.now();
   clearTimeout(o.lost);
   o.lost = setTimeout(() => w.run(() => shown()), LOST_MS);
@@ -74,7 +82,9 @@ export function shown() {
   clearTimeout(o.lost);
   if (o.drawing && o.sentAt) {
     const took = performance.now() - o.sentAt;
-    o.cost = o.cost ? o.cost * 0.5 + took * 0.5 : took;
+    const s = Math.floor(o.sending);
+    o.costs.set(s, Math.max(o.costs.get(s) ?? 0, took));
+    o.most = Math.max(o.most, took);
   }
   o.drawing = false;
   if (o.next === null) return void frameOwed.set(false);
@@ -89,6 +99,5 @@ export function frameReset() {
   o.timer = undefined;
   o.drawing = false;
   o.next = null;
-  o.cost = 0;
   if (untracked(frameOwed)) frameOwed.set(false);
 }
