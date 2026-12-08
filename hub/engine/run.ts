@@ -22,9 +22,24 @@ import type { Context } from '../../ops/context.ts';
 const MACHINE = new Set(
   (
     'render look still preview sheet reference_frame jobs cancel bake ci upload_part clip_height import_media import_url fetch_media ' +
-    'add_media replace_media trim_media transcribe describe_media hub_import hub_install cloud_open cloud_save cloud_pull export_project pack_project new_project open_project use_project'
+    'add_media replace_media trim_media transcribe describe_media hub_import hub_install cloud_open cloud_save cloud_pull export_project pack_project new_project open_project use_project ' +
+    // a frame drawn, or a file made in out/ for this computer
+    'preview_component market_preview compare check_examples pack_folder folder_bundle pack_component pack_project_package pack_media ' +
+    // this computer: its folders, its Studio, its cloud sync, its downloads; media bytes, which stay in the cloud here
+    'import_file import_package link_codebase add_site show_in_studio doctor link downloads cloud_sync cloud_sync_status cloud_projects cloud_delete ' +
+    'missing_media relink_media refetch_media relink_reference ' +
+    // the Hub's own staff and a person's Hub account: the Hub's routes, not an operation on a project
+    'hub_hot_tags hub_items hub_info hub_request_public hub_creator hub_review hub_trust hub_users hub_plan ' +
+    // the project's version history: each call here starts from the room's files with none, so there is nothing to go back to
+    'history undo redo revert restore snapshot'
   ).split(' '),
 );
+
+/** Inputs an operation takes here unless the agent says otherwise: what would draw a frame, off. */
+const HERE: Record<string, Record<string, unknown>> = { lint: { render: false } };
+
+/** What an operation says when it needed a page to draw in (web/src/page-link.ts), in words that say where to go. */
+const NO_PAGE = /no page to ask/;
 
 /** The operations an agent gets on a cloud project here, each with the project's id added to its input. */
 export const REMOTE_CORE = [
@@ -51,7 +66,9 @@ export const offered = () => registry.operations.filter((o) => runsHere(o.name) 
 
 export const describeOp = (name: string) => {
   const o = OPS[name]!;
-  return { name: o.name, description: o.description, input: o.input, mutates: !!o.mutates || !!o.writes };
+  const input = structuredClone(o.input) as { properties?: Record<string, { default?: unknown }> };
+  for (const [k, v] of Object.entries(HERE[name] ?? {})) if (input.properties?.[k]) input.properties[k].default = v;
+  return { name: o.name, description: o.description, input, mutates: !!o.mutates || !!o.writes };
 };
 
 /** Where each call's project is written: a folder of its own under it. MOGA_ENGINE_ROOT in a test. */
@@ -102,7 +119,12 @@ export function runOn(files: Files, op: string, input: unknown, client = 'mcp'):
   return inFolder(async (dir) => {
     writeFiles(dir, files);
     const before = readFiles(dir);
-    const result = await registry.run(op, input ?? {}, contextIn(dir, client));
+    const given = { ...HERE[op], ...(input && typeof input === 'object' ? input : {}) };
+    const result = await registry.run(op, given, contextIn(dir, client)).catch((e: Error) => {
+      throw NO_PAGE.test(e.message)
+        ? new Error(`${op} drew a frame for this, which needs MOGA in a browser: open_in_moga gives the link (lint: render false; timeline: without t)`)
+        : e;
+    });
     return { result, changes: diffFiles(before, readFiles(dir)) };
   });
 }

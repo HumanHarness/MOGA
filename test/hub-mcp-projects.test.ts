@@ -207,6 +207,12 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   const made = (await tool(token, 'create_project', { name: 'Launch' })).structuredContent;
   assert.match(made.project, /^pj/);
   assert.equal(made.web, `https://app.trymoga.app/?project=${made.project}`);
+  assert.equal(made.note, undefined);
+  // MOGA opens a cloud project from its newest save, then joins its room: one made here has a save of what it holds
+  const card = (await (await fetch(`${base}/v1/projects/${made.project}`, { headers: { authorization: `Bearer ${token}` } })).json()) as {
+    latest: string | null;
+  };
+  assert.ok(card.latest, 'it has a save MOGA opens');
   const open = (await tool(token, 'open_project', { project: made.project })).structuredContent;
   assert.deepEqual(
     open.compositions.map((c: { name: string; width: number; fps: number }) => [c.name, c.width, c.fps]),
@@ -231,7 +237,13 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   assert.match((await tool(token, 'new_composition', { project: made.project, name: 'x', duration: 'no' })).content[0].text, /duration must be number/);
   // the rest through load_tools and run; what needs a machine says where it runs
   const names = (await tool(token, 'load_tools')).structuredContent.operations as string[];
-  assert.ok(names.includes('set_format') && !names.includes('render'));
+  assert.ok(names.includes('set_format') && !['render', 'undo', 'doctor', 'show_in_studio', 'cloud_sync'].some((n) => names.includes(n)));
+  // lint here draws no frame unless asked (there is no browser), and says so in its schema
+  const lint = (await rpc(token, 'tools/list')).body.result.tools.find((t: { name: string }) => t.name === 'lint');
+  assert.equal(lint.inputSchema.properties.render.default, false);
+  // a list answered by an operation is still an object to MCP
+  const found = await tool(token, 'search', { project: made.project, kind: 'composition' });
+  assert.ok(found.structuredContent && !Array.isArray(found.structuredContent), 'structuredContent is an object');
   await tool(token, 'run', { project: made.project, op: 'set_format', input: { composition: 'title', fps: 60 } });
   assert.equal(JSON.parse((await tool(token, 'read_file', { project: made.project, path: 'compositions/title.json' })).content[0].text).meta.fps, 60);
   assert.match((await tool(token, 'run', { project: made.project, op: 'render', input: {} })).content[0].text, /open_in_moga/);
