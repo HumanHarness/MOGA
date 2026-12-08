@@ -28,7 +28,9 @@ export const APP_ONLY = new Set(
     'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
     'jobs cancel ci bake undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
-    'set_note_status review_note'
+    'set_note_status review_note ' +
+    // what an agent outside MOGA waits on: the Studio's own agent is woken by the person's messages
+    'wait_feedback'
   ).split(' '),
 );
 /** What only the person does, in the Studio or on the command line: their beta pass, analytics, prices and model keys,

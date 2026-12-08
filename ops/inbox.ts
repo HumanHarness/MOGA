@@ -269,3 +269,26 @@ export function unreadOn(ctx: Caller, composition: string): Map<string, number> 
       .filter(([, k]) => k > 0),
   );
 }
+
+/**
+ * wait_feedback: waits until there is feedback the caller has not read (a person's new note, a reply, a reopened fix),
+ * at most `seconds` (default 50, under the 60 s many MCP clients allow a call; at most 600), checking each second,
+ * then answers with the inbox as inbox does. Any client that calls tools can wait this way: none needs the server to
+ * push to it. Progress while it waits, for a client that listens.
+ */
+export async function waitFeedback(
+  ctx: Caller & { progress?: (p: { done: number; total: number | null; message: string }) => void },
+  i: { composition?: string; seconds?: number; limit?: number },
+  read: () => Promise<Awaited<ReturnType<typeof inbox>>>,
+) {
+  const seconds = Math.min(Math.max(i.seconds ?? 50, 1), 600);
+  const start = Date.now();
+  for (;;) {
+    const waited = Math.round((Date.now() - start) / 1000);
+    const peek = await inbox(ctx, { ...(i.composition ? { composition: i.composition } : {}), peek: true, limit: 1 });
+    if (peek.notes.length) return { waited, ...(await read()) };
+    if (Date.now() - start >= seconds * 1000) return { waited, unread: 0, notes: [], timeout: true };
+    ctx.progress?.({ done: waited, total: seconds, message: 'waiting for feedback' });
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+}

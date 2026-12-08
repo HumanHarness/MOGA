@@ -7,7 +7,7 @@ import type { Note } from '../../core/types.ts';
 import type { Context } from '../context.ts';
 import { asNote, fixOf, onFeedback, statusOf, trackElements } from '../feedback.ts';
 import * as history from '../history.ts';
-import { inbox, listNotes, markRead, reply, whoOf, withIds } from '../inbox.ts';
+import { inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
 import { type Operation } from '../operation.ts';
 import { MG } from '../project.ts';
@@ -52,7 +52,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     fr: 'FR7',
     writes: true,
     description:
-      "What is new for you in the review notes since you last looked: notes a person (or another agent) opened, replied to, reopened or accepted while you worked, each with only the new messages (new; fresh: the note itself is new), who wrote each (from: person or agent; who: their name or program and device), where it is (composition, t, element) and whose move it is (awaiting). Newest first; reading marks them read (peek: leave them unread). Call it after a batch of edits, and whenever an edit's answer says inbox: n. Answer a note with note { id, text } (or resolve: true once fixed), then go on. all: the past inbox, every note with its whole thread, read or not; q finds notes by their words.",
+      "What is new for you in the review notes since you last looked: notes a person (or another agent) opened, replied to, reopened or accepted while you worked, each with only the new messages (new; fresh: the note itself is new), who wrote each (from: person or agent; who: their name or program and device), where it is (composition, t, element) and whose move it is (awaiting). Newest first; reading marks them read (peek: leave them unread). Call it after a batch of edits, and whenever an edit's answer says inbox: n; wait_feedback waits for the next. Answer a note with note { id, text } (or resolve: true once fixed), then go on. all: the past inbox, every note with its whole thread, read or not; q finds notes by their words.",
     input: {
       type: 'object',
       properties: {
@@ -66,6 +66,26 @@ export const NOTE_OPERATIONS: Operation[] = [
     run: (ctx, i) => {
       if (i.composition) ctx.project.get('compositions', i.composition);
       return history.exclusive(ctx.project, () => inbox(ctx, i));
+    },
+  },
+  {
+    name: 'wait_feedback',
+    fr: 'FR7',
+    writes: true,
+    description:
+      "Wait for a person's feedback: returns as soon as a note has something new for you (a new note, a reply, a fix reopened or accepted), with what inbox gives (and marks it read), or after seconds with timeout: true and no notes. Call it when your work is done and you are waiting on the person, then answer what came and wait again. seconds: default 50 (under most clients' 60 s limit on a call), at most 600.",
+    input: {
+      type: 'object',
+      properties: {
+        composition: { ...S.composition, description: 'Only feedback on this composition' },
+        seconds: { type: 'integer', minimum: 1, maximum: 600, description: 'Most seconds to wait (default 50)' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Most notes (default 20)' },
+      },
+    },
+    run: (ctx, i) => {
+      if (i.composition) ctx.project.get('compositions', i.composition);
+      const scope = { ...(i.composition ? { composition: i.composition } : {}), ...(i.limit ? { limit: i.limit } : {}) };
+      return waitFeedback(ctx, i, () => history.exclusive(ctx.project, () => inbox(ctx, scope)));
     },
   },
   {
