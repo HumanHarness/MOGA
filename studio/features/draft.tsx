@@ -88,7 +88,17 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
   if (q.kind === 'note') {
     const n = notes.find((x) => x.id === q.id);
     if (!n) return { label: tr('quote.note', { id: q.id }), icon: 'message-square', tone: 'neutral' };
-    return { label: named(n.layer ?? q.composition, span(n.t, n.to)), icon: 'message-square', tone: n.verdict ?? 'neutral' };
+    const on = q.on
+      ? (q.on
+          .slice(q.on.indexOf(':') + 1)
+          .split('/')
+          .pop() ?? q.on)
+      : '';
+    return {
+      label: named(n.layer ?? (on || q.composition), n.on && !n.t && n.to === undefined ? '' : span(n.t, n.to)),
+      icon: 'message-square',
+      tone: n.verdict ?? 'neutral',
+    };
   }
   const x = q.excerpt ?? '';
   return { label: x ? tr('quote.excerpt', { text: x.length > 16 ? x.slice(0, 16) + '…' : x }) : tr('quote.message'), icon: 'quote', tone: 'neutral' };
