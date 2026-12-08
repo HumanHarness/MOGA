@@ -274,6 +274,7 @@ test('hellos that name no device are a device each: the second of them only view
 
 test('the plan counts sign-ins, not the device a copy says: another sign-in saying the same device only views', async () => {
   const { Room } = await import('../hub/room.ts');
+  const { READ_ONLY_MOVED } = await import('../core/sync-patch.ts');
   type Sock = {
     att: Record<string, unknown>;
     sent: string[];
@@ -342,7 +343,12 @@ test('the plan counts sign-ins, not the device a copy says: another sign-in sayi
   sockets.push(away);
   await say(away, MAC, 'mac');
   assert.deepEqual(said(away)[0], { t: 'read', limit: null }, 'the newest edits');
-  assert.deepEqual(said(mac).at(-1), { t: 'read', limit: 1 }, 'the Mac on its old network only views');
+  assert.deepEqual(said(mac).at(-1), { t: 'read', limit: 1, moved: true }, 'the Mac on its old network only views, taken over');
+  // and says why: its own sign-in edits elsewhere, not a plan full of devices (an upgrade gives it nothing)
+  await r.webSocketMessage(mac, JSON.stringify({ t: 'ask', ask: { id: 'q1' } }));
+  const refused = said(mac).at(-1) as { t: string; code?: string; error?: string };
+  assert.equal(refused.code, 'read');
+  assert.equal(refused.error, READ_ONLY_MOVED, 'a taken-over copy hears it was taken over, never “open on N devices”');
   // another machine with the sign-in copied but its own fingerprint: a device of its own, past the plan
   const other = sock({ id: 'e', who: null, device: null, net: '203.0.113.9' });
   sockets.push(other);

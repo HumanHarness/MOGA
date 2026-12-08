@@ -91,8 +91,8 @@ export class LiveSync {
   /** Whose commits a file's bytes held back from the last change come from: its own change says so too. */
   private later?: Origin;
   private full?: string;
-  /** The plan's limit while this copy only views (the room said so: 'read'); null when it edits. */
-  private reading: number | null = null;
+  /** Why this copy only views (the room said so: 'read'), the plan's limit or taken over (moved); null when it edits. */
+  private reading: { limit: number; moved?: true } | null = null;
   /** Asks waiting for their home device, every copy's (and whether it is online); this copy's not yet sent. */
   private asks = new Map<string, { ask: Ask; online: boolean }>();
   private outbox = new Map<string, Ask>();
@@ -161,7 +161,7 @@ export class LiveSync {
       ...(this.away.size ? { away: Object.fromEntries([...this.away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
       ...(this.full ? { full: this.full } : {}),
       ...(this.error ? { error: this.error } : {}),
-      ...(this.reading !== null ? { read: readOnly(this.reading) } : {}),
+      ...(this.reading !== null ? { read: readOnly(this.reading.limit, this.reading.moved) } : {}),
     };
   }
   /** Resolves once everything this copy has to do with the files so far is done, files on their way included. */
@@ -435,7 +435,7 @@ export class LiveSync {
   private async receive(m: FromRoom) {
     if (m.t === 'state' || m.t === 'catchup') this.keys = m.keys === true;
     if (m.t === 'read') {
-      this.reading = m.limit;
+      this.reading = m.limit === null ? null : { limit: m.limit, ...(m.moved ? { moved: m.moved } : {}) };
       this.emit();
       // editing again: what waited goes now
       if (m.limit === null) await this.flush();

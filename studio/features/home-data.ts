@@ -14,13 +14,19 @@ import { loadMine } from './cloud';
 export const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
  * stays here and the other opens in a window of its own (every project is a window); otherwise this window moves to
- * it. The window the project is in. */
-export async function enter(id: string): Promise<Win> {
+ * it. `inside` runs as soon as a window is on it, before the first-run look and layout are asked (a new cloud project's
+ * first save starts there, not once they are answered). The window the project is in. */
+export async function enter(id: string, inside?: (w: Win) => void): Promise<Win> {
   const w = here();
   const stay = leftProject() && !WEB && info()?.id !== id;
   leave();
-  if (stay) return openProject(id);
+  if (stay) {
+    const other = await openProject(id);
+    inside?.(other);
+    return other;
+  }
   if (info()?.id !== id) await goTo(id);
+  inside?.(w);
   await w.run(askLayout);
   return w;
 }

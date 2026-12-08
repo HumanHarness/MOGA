@@ -389,6 +389,8 @@ type Attachment = {
   checked?: number;
   /** past the plan's limit: it only views the project and changes nothing, notes included (readOnly) */
   read?: boolean;
+  /** a reader because the same sign-in took it over from another network (room-seat.ts takenOver), not the plan */
+  moved?: boolean;
 };
 /** How often a joined copy's plan is read again: a downgrade turns away the devices past the new limit. */
 const PLAN_CHECK_MS = 60_000;
@@ -620,7 +622,8 @@ export class Room {
         this.editing().filter((o) => o.ws !== ws),
         a,
       ))
-        this.demote(other, x, (await this.limit()) ?? 0);
+        this.demote(other, x, (await this.limit()) ?? 0, true);
+      a.moved = false;
       a.keys = m.keys === true;
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
@@ -649,6 +652,7 @@ export class Room {
       if (next === 'read') this.demote(ws, a, limit!);
       else if (next === 'edit') {
         a.read = false;
+        a.moved = false;
         ws.serializeAttachment(a);
         ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
       }
@@ -657,7 +661,8 @@ export class Room {
     if (a.read) {
       const said = forReader(m);
       if (said === null) return;
-      if (said === 'refuse') return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0), code: 'read' } satisfies FromRoom));
+      if (said === 'refuse')
+        return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0, a.moved), code: 'read' } satisfies FromRoom));
       m = said;
     }
     const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
@@ -713,12 +718,13 @@ export class Room {
     return out;
   }
 
-  /** Makes a copy a reader, its device past the plan's limit after a downgrade: it keeps hearing the project and takes
-   * notes, and changes nothing else (readOnly). */
-  private demote(ws: Socket, a: Attachment, limit: number) {
+  /** Makes a copy a reader, its device past the plan's limit after a downgrade, or taken over by its own sign-in from
+   * another network (moved): it keeps hearing the project and takes notes, and changes nothing else (readOnly). */
+  private demote(ws: Socket, a: Attachment, limit: number, moved = false) {
     a.read = true;
+    a.moved = moved;
     ws.serializeAttachment(a);
-    ws.send(JSON.stringify({ t: 'read', limit } satisfies FromRoom));
+    ws.send(JSON.stringify({ t: 'read', limit, ...(moved ? { moved: true as const } : {}) } satisfies FromRoom));
   }
 
   /** A device's place freed (a copy closed): the reader that joined first edits again, when the plan has room for it. */
@@ -738,7 +744,7 @@ export class Room {
       )
         continue;
       const { ws, ...a } = r;
-      ws.serializeAttachment({ ...a, read: false, checked: Date.now() });
+      ws.serializeAttachment({ ...a, read: false, moved: false, checked: Date.now() });
       ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
     }
   }

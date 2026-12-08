@@ -19,7 +19,7 @@ import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
 import { act, busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
-import { readReason, toPlan } from './read-only';
+import { movedNow, readReason, toPlan } from './read-only';
 
 /** A media file live sync has not got everywhere yet, as media_state says (only: on one device alone, and why). */
 type Waiting = {
@@ -490,7 +490,7 @@ function LivePanel() {
   return (
     <View class="gap-(--space-4)">
       <Head icon={head().icon} title={head().title} body={head().body} tone={head().tone} />
-      <If when={on(l()) && l().read}>
+      <If when={on(l()) && l().read && !movedNow()}>
         <View class="flex-row">
           <Button label={tr('cloud.upgrade')} variant="filled" size="sm" onPress={() => (open.set(false), toPlan())} testID="cloud-read-upgrade" />
         </View>
