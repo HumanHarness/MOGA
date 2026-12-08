@@ -55,11 +55,18 @@ export function checkKey(secret: string | undefined): string | null {
 
 /** The key the Hub seals with now, and the ones before it that it still opens with while what they sealed is sealed
  * again (HUB_DATA_KEY_OLD, comma-separated). */
-export type DataKeys = { now: string; old: string[]; /** HUB_DATA_KEY_ID: the id `now` must have */ id?: string };
+export type DataKeys = {
+  now: string;
+  old: string[];
+  /** HUB_DATA_KEY_ID: the id `now` must have */
+  id?: string;
+  /** the bucket holding the keyring: every key before `now`, wrapped with it (keyring.ts) */
+  ring?: Pick<R2, 'get'>;
+};
 /** The Hub's keys from its environment. HUB_DATA_KEY_ID (a plain var, kept in wrangler.jsonc) names the key the Hub
  * must have: a deploy that lost the secret, or was given another key, fails loudly instead of writing plain or with a
  * key nobody kept, so nothing already sealed is cut off by mistake. */
-export function dataKeys(env: { HUB_DATA_KEY?: string; HUB_DATA_KEY_OLD?: string; HUB_DATA_KEY_ID?: string }): DataKeys | null {
+export function dataKeys(env: { HUB_DATA_KEY?: string; HUB_DATA_KEY_OLD?: string; HUB_DATA_KEY_ID?: string; BLOBS?: Pick<R2, 'get'> }): DataKeys | null {
   const now = checkKey(env.HUB_DATA_KEY);
   const old = (env.HUB_DATA_KEY_OLD ?? '')
     .split(',')
@@ -68,16 +75,55 @@ export function dataKeys(env: { HUB_DATA_KEY?: string; HUB_DATA_KEY_OLD?: string
     .map((k) => checkKey(k)!);
   if (!now && old.length) throw new Error('HUB_DATA_KEY_OLD is set without HUB_DATA_KEY');
   if (!now && env.HUB_DATA_KEY_ID) throw new Error(`HUB_DATA_KEY is missing: this Hub seals with key ${env.HUB_DATA_KEY_ID} (HUB_DATA_KEY_ID)`);
-  return now ? { now, old, ...(env.HUB_DATA_KEY_ID ? { id: env.HUB_DATA_KEY_ID } : {}) } : null;
+  return now ? { now, old, ...(env.HUB_DATA_KEY_ID ? { id: env.HUB_DATA_KEY_ID } : {}), ...(env.BLOBS ? { ring: env.BLOBS } : {}) } : null;
 }
 
 /** Each key by its id, the one in use first. */
 async function byId(keys: DataKeys): Promise<{ now: string; keys: Map<string, string> }> {
   const m = new Map<string, string>();
-  for (const k of [keys.now, ...keys.old]) m.set(await keyId(k), k);
   const now = await keyId(keys.now);
   if (keys.id && keys.id !== now) throw new Error(`HUB_DATA_KEY is key ${now}, not ${keys.id} (HUB_DATA_KEY_ID): put the kept key back`);
+  const ring = keys.ring ? await ringOf(keys.ring, keys.now, now) : [];
+  for (const k of [keys.now, ...keys.old, ...ring]) m.set(await keyId(k), k);
   return { now, keys: m };
+}
+
+/** Where the keys before the one with this id are kept, wrapped with it. */
+export const ringAt = (id: string) => `keyring/${id}.json`;
+type Ring = { id: string; keys: { kid: string; iv: string; ct: string }[] };
+/** Every key in `keys`, wrapped with `next` (each bound to its own id), as keyring.ts writes it. */
+export async function sealRing(next: string, keys: string[]): Promise<string> {
+  const k = await aes(next, 'AES-GCM', 'ring');
+  const out: Ring = { id: await keyId(next), keys: [] };
+  for (const key of keys) {
+    const kid = await keyId(key);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(kid) }, k, te.encode(key)));
+    out.keys.push({ kid, iv: b64(iv), ct: b64(ct) });
+  }
+  return JSON.stringify(out);
+}
+async function openRing(now: string, text: string): Promise<string[]> {
+  const ring = JSON.parse(text) as Ring;
+  const k = await aes(now, 'AES-GCM', 'ring');
+  const out: string[] = [];
+  for (const e of ring.keys) {
+    const key = td.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: te.encode(e.kid) }, k, unb64(e.ct)));
+    if ((await keyId(key)) !== e.kid) throw new Error(`keyring ${ring.id}: key ${e.kid} does not match its id`);
+    out.push(key);
+  }
+  return out;
+}
+// a keyring is written before its key is set and never changes after: read once per key and kept
+const rings = new Map<string, Promise<string[]>>();
+function ringOf(r2: Pick<R2, 'get'>, now: string, id: string): Promise<string[]> {
+  let r = rings.get(id);
+  if (!r) {
+    r = r2.get(ringAt(id)).then(async (o) => (o ? openRing(now, td.decode(await o.arrayBuffer())) : []));
+    rings.set(id, r);
+    r.catch(() => rings.delete(id));
+  }
+  return r;
 }
 
 const BLOCK = 16;
@@ -149,9 +195,19 @@ const unwrapKey = async (secret: string, k: string, wrapped: string) =>
 /** Seals with the key in use each of these objects that R2 holds plain, and wraps again the data key of each one an
  * older key wrapped (its bytes copied as they are); how many it changed. */
 type SealOld = (keys: string[]) => Promise<number>;
-/** What sealedR2 adds: sealing again, the id of the key in use (what is sealed with anything else is old), and wrapping
- * again the data keys of a ledger shard's chunks; how many it wrapped. */
-export type Sealing = { sealOld: SealOld; keyNow: () => Promise<string>; rekey?: (shard: string, limit: number) => Promise<number> };
+/** What sealedR2 adds: sealing again (copies: a chunk's own copy of its sealing too, after a key leaked), the id of the
+ * key in use (what is sealed with anything else is old), every key it opens with, R2 as it is (for the keyring), and
+ * wrapping again the data keys of a ledger shard's chunks; how many it wrapped. */
+export type Sealing = {
+  sealOld: SealOld;
+  copies: SealOld;
+  keyNow: () => Promise<string>;
+  keysKnown: () => Promise<{ now: string; ids: string[]; keys: string[] }>;
+  bucket: RawR2;
+  rekey?: (shard: string, limit: number) => Promise<number>;
+};
+/** What the Hub keeps outside its sealing: the keyring and the archive, each sealed its own way (keyring.ts). */
+export const UNSEALED = /^(keyring|key-archive)\//;
 
 /** Where a chunk's sealing is kept (the chunk ledger, ledger.ts), so changing the Hub's key rewrites ledger rows and
  * never the chunks themselves. */
@@ -241,6 +297,29 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null, chunks?: ChunkKeys): 
       };
     },
     keyNow: async () => (await ids).now,
+    keysKnown: async () => {
+      const { now, keys: m } = await ids;
+      return { now, ids: [...m.keys()], keys: [...m.values()] };
+    },
+    bucket: r2,
+    async copies(names) {
+      // a chunk's own copy of its sealing, wrapped with the key it was written with, is written again with the ledger's
+      // wrapping now: after a key leaked, no copy in R2 opens with it
+      if (!chunks) return 0;
+      let n = 0;
+      const { now } = await ids;
+      for (const k of names) {
+        const hash = chunkOf(k);
+        const o = hash ? await r2.get(k) : null;
+        const m = o?.customMetadata;
+        if (!o || !hash || m?.in !== 'ledger' || m.kid === now) continue;
+        const row = await chunks.row(hash);
+        if (!row || row.kid !== now) continue;
+        await r2.put(k, new Uint8Array(await o.arrayBuffer()), { httpMetadata: o.httpMetadata, customMetadata: { ...m, dek: row.dek, kid: row.kid } });
+        n++;
+      }
+      return n;
+    },
     ...(chunks
       ? {
           async rekey(shard: string, limit: number) {
@@ -304,10 +383,12 @@ export async function sealRoute(req: Request, env: Env, u: URL): Promise<Respons
     include: ['customMetadata'],
   });
   const now = await r2.keyNow();
-  const old = page.objects.filter((o) => o.customMetadata?.kid !== now && o.customMetadata?.in !== 'ledger').map((o) => o.key);
-  const sealed = await r2.sealOld(old);
-  if (sealed) await audit(env, who, 'seal', 'blobs', { sealed });
-  return json({ seen: page.objects.length, sealed, cursor: page.truncated ? (page.cursor ?? null) : null }, 200, 'no-store');
+  const stale = page.objects.filter((o) => o.customMetadata?.kid !== now && !UNSEALED.test(o.key));
+  const sealed = await r2.sealOld(stale.filter((o) => o.customMetadata?.in !== 'ledger').map((o) => o.key));
+  // copies=1 (after a key leaked): chunks' own copies of their sealing too, once the ledger has wrapped them again
+  const copied = u.searchParams.get('copies') === '1' ? await r2.copies!(stale.filter((o) => o.customMetadata?.in === 'ledger').map((o) => o.key)) : 0;
+  if (sealed || copied) await audit(env, who, 'seal', 'blobs', { sealed, copied });
+  return json({ seen: page.objects.length, sealed, copied, cursor: page.truncated ? (page.cursor ?? null) : null }, 200, 'no-store');
 }
 
 /** POST /v1/admin/rekey-chunks?shard=<2 hex digits>[&limit=] (MOGA only): wraps again with the key in use up to

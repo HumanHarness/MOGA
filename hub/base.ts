@@ -43,6 +43,8 @@ export type Env = {
   HUB_DATA_KEY_OLD?: string;
   /** the id of the key HUB_DATA_KEY must be (at-rest.ts keyId): a plain var, so a deploy without that key fails loudly */
   HUB_DATA_KEY_ID?: string;
+  /** MOGA's offline archive key, its public half (raw X25519, base64): each new HUB_DATA_KEY is archived to it (keyring.ts) */
+  HUB_KEY_ARCHIVE_PUBLIC?: string;
   /** seals and signs what the Hub's OAuth for MCP clients keeps nowhere (oauth.ts): client ids, states, codes */
   MCP_OAUTH_SECRET?: string;
   /** the token ChatGPT's app directory asks to find at /.well-known/openai-apps-challenge (oauth.ts) */

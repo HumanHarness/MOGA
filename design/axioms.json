@@ -421,6 +421,7 @@
         "hub/projects.ts",
         "hub/project-life.ts",
         "hub/at-rest.ts",
+        "hub/keyring.ts",
         "hub/shares.ts",
         "hub/project-delete.ts",
         "hub/carry-over.ts",
