@@ -124,15 +124,10 @@ test('a save over the quota is refused and keeps nothing', async () => {
   await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
 });
 
-test('a project is no longer made public here: the Hub points to the Marketplace; delete gives the space back', async () => {
+test('a cloud project is not made public here (a project package is); delete gives the space back', async () => {
   as(ana);
-  const r = await fetch(`${url}/v1/projects/${cloudId}/publish`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${ana}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ license: 'CC-BY-4.0', rights: true }),
-  });
-  assert.equal(r.status, 410);
-  assert.match((await r.json()).error, /project package/);
+  const r = await fetch(`${url}/v1/projects/${cloudId}/publish`, { method: 'POST', headers: { authorization: `Bearer ${ana}` }, body: '{}' });
+  assert.equal(r.status, 404);
   assert.equal((await run(laptop, 'cloud_delete', { id: cloudId })).deleted, true);
   assert.equal((await run(laptop, 'cloud_projects')).used, 0);
 });
@@ -204,7 +199,7 @@ test('opening or saving a project reads and sends its chunks under a limit of th
   assert.deepEqual(counted.splice(0), ['rate']);
 });
 
-test("a project opens before its large media, one's own too; fetch_media brings them, and a save in between keeps them", async () => {
+test('a project opens before its large media; fetch_media brings them, and a save in between keeps them', async () => {
   as(ana);
   const dir = tmpProject();
   const clip = crypto.randomBytes(400 * 1024);
@@ -212,10 +207,6 @@ test("a project opens before its large media, one's own too; fetch_media brings 
   fs.writeFileSync(path.join(dir, 'media/clip.mp4'), clip);
   fs.writeFileSync(path.join(dir, 'media/dot.png'), 'small');
   const saved = await run(dir, 'cloud_save');
-  // public as projects were before they became packages (only the Hub's own migration of them is left)
-  await env.DB.prepare(`UPDATE projects SET published = latest, title = 'Clip film', license = 'view-only', published_at = ? WHERE id = ?`)
-    .bind(t, saved.project)
-    .run();
   const snapshot = async (id: string) =>
     JSON.parse(new TextDecoder().decode(new Uint8Array(await (await bucket.get(`snapshots/${id}.json`))!.arrayBuffer()))) as {
       files: Record<string, { sha256: string }>;
@@ -238,15 +229,6 @@ test("a project opens before its large media, one's own too; fetch_media brings 
   assert.ok(Buffer.compare(fs.readFileSync(path.join(mine.dir, 'media/clip.mp4')), clip) === 0, 'read as its owner');
   assert.equal((await run(mine.dir, 'info')).later, undefined);
 
-  // someone else's
-  as(bo);
-  const copy = await run(dir, 'cloud_open', { id: saved.project, later: true });
-  assert.equal(copy.later, 1);
-  assert.ok(!fs.existsSync(path.join(copy.dir, 'media/clip.mp4')));
-  assert.equal((await run(copy.dir, 'info')).later, 1);
-  assert.deepEqual(await run(copy.dir, 'fetch_media'), [{ kind: 'video', name: 'clip.mp4', path: 'media/clip.mp4' }]);
-  assert.ok(Buffer.compare(fs.readFileSync(path.join(copy.dir, 'media/clip.mp4')), clip) === 0);
-  assert.equal((await run(copy.dir, 'info')).later, undefined);
   as(ana);
   await run(dir, 'cloud_delete', { id: saved.project });
 });

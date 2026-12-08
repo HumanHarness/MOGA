@@ -1,10 +1,11 @@
 ---------------------------- MODULE Delete ----------------------------
 \* Deleting a cloud project while copies of it are open and editing (docs/decisions/sync.md#delete). The project's life
-\* (hub/project-life.ts: live -> deleting -> gone) is kept twice: in its room's record (hub/room-meta.ts), which the room
-\* reads to let a copy in and to link a media file, and in D1's index, which the lists and the daily cron read. A copy's
-\* room message that links a media file's chunks reads the record first, then links them in the owner's space: two steps
-\* another request can run between. A save the owner started before the deletion writes the record last: it read the
-\* index live first. Five guards, each a constant so a config can turn one off and show what it is for:
+\* (hub/project-life.ts: live -> deleting -> gone) is its room's record (hub/room-meta.ts), which the room reads to let a
+\* copy in and to link a media file, and the Worker reads to save; its space's list keeps a row for it (`index`,
+\* hub/space-projects.ts), hidden while it is deleted and dropped at the end. A copy's room message that links a media
+\* file's chunks reads the record first, then links them in the owner's space: two steps another request can run
+\* between. A save the owner started before the deletion writes the record last: it read it live first. Five guards,
+\* each a constant so a config can turn one off and show what it is for:
 \*   Tombstone  the room's record says deleting before anything is let go, and a link reads it
 \*   Purge      the room is told: its sockets close with "deleted", its storage is emptied
 \*   Serial     the room's asks (the record, the purge) wait their turn behind a message already under way (Room.turn)
@@ -19,7 +20,7 @@ VARIABLES index, room, asked, open, store, linked, flight, purged, unlinked, loc
 vars == <<index, room, asked, open, store, linked, flight, purged, unlinked, local, saving>>
 
 Init ==
-  /\ index = "live"          \* D1's projects row
+  /\ index = "live"          \* the space's row: live (listed), deleting (hidden), gone (dropped)
   /\ room = "live"           \* the room's record: live, deleting, gone, or none (no record)
   /\ asked = FALSE
   /\ open = {}
@@ -59,9 +60,9 @@ Link(c, k) ==
   /\ flight' = [flight EXCEPT ![c] = "idle"]
   /\ UNCHANGED <<index, room, asked, open, store, purged, unlinked, local, saving>>
 
-\* the owner saves: projects.ts reads the index live ...
+\* the owner saves: projects.ts reads the record live ...
 SaveRead ==
-  /\ saving = "idle" /\ index = "live"
+  /\ saving = "idle" /\ room = "live"
   /\ saving' = "read"
   /\ UNCHANGED <<index, room, asked, open, store, linked, flight, purged, unlinked, local>>
 
@@ -76,15 +77,20 @@ SaveWrite ==
 \* the turn is free: no message of a copy under way
 Free == Serial => \A c \in Copies : flight[c] = "idle"
 
-\* 1. the owner deletes it: D1's index says deleting (the lists leave it out, the cron finds it)
+\* the owner deletes it (project-delete.ts letGo)
 Start ==
   /\ ~asked
   /\ asked' = TRUE
-  /\ index' = "deleting"
   /\ purged' = ~Purge   \* without telling the room, nothing waits for it
-  /\ UNCHANGED <<room, open, store, linked, flight, unlinked, local, saving>>
+  /\ UNCHANGED <<index, room, open, store, linked, flight, unlinked, local, saving>>
 
-\* 2. the room's record says deleting, in its turn
+\* 2. its space stops listing and counting it, once the room's record says deleting
+Hide ==
+  /\ asked /\ index = "live" /\ (Tombstone => room # "live")
+  /\ index' = "deleting"
+  /\ UNCHANGED <<room, asked, open, store, linked, flight, purged, unlinked, local, saving>>
+
+\* 1. the room's record says deleting, in its turn (its alarm carries the rest on, formal/lists)
 MarkRoom ==
   /\ asked /\ Tombstone /\ room = "live" /\ (Purge => ~purged) /\ Free
   /\ room' = "deleting"
@@ -116,22 +122,22 @@ RoomGone ==
   /\ room' = "gone"
   /\ UNCHANGED <<index, asked, open, store, linked, flight, purged, unlinked, local, saving>>
 
-\* 6. D1's row goes last
+\* 6. its space forgets it
 Drop ==
-  /\ unlinked /\ room \notin {"live", "deleting"} /\ index # "gone"
+  /\ unlinked /\ room \notin {"live", "deleting"} /\ index = "deleting"
   /\ index' = "gone"
   /\ UNCHANGED <<room, asked, open, store, linked, flight, purged, unlinked, local, saving>>
 
 Next ==
   \/ \E c \in Copies : Join(c) \/ Check(c) \/ \E k \in Chunks : Link(c, k)
   \/ SaveRead \/ SaveWrite
-  \/ Start \/ MarkRoom \/ PurgeRoom \/ Unlink \/ RoomGone \/ Drop
+  \/ Start \/ Hide \/ MarkRoom \/ PurgeRoom \/ Unlink \/ RoomGone \/ Drop
 
 \* a deletion, once begun, is carried to its end (the daily cron resumes one that stopped half way); a message under way
 \* ends; a save ends; a copy that is not in the room tries again
 Spec ==
   /\ Init /\ [][Next]_vars
-  /\ WF_vars(MarkRoom) /\ WF_vars(PurgeRoom) /\ WF_vars(Unlink) /\ WF_vars(RoomGone) /\ WF_vars(Drop) /\ WF_vars(SaveWrite)
+  /\ WF_vars(Hide) /\ WF_vars(MarkRoom) /\ WF_vars(PurgeRoom) /\ WF_vars(Unlink) /\ WF_vars(RoomGone) /\ WF_vars(Drop) /\ WF_vars(SaveWrite)
   /\ \A c \in Copies : WF_vars(\E k \in Chunks : Link(c, k)) /\ WF_vars(Join(c))
 
 \* safety: once the space let go of the project, nothing is linked under it again (the quota it returned stays returned)
