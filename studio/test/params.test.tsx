@@ -108,6 +108,16 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(800);
       await app.screenshot(out(`params-color-${colorScheme}`));
       await app.keyboard.press('escape');
+      // no adjustment element over it: no note under its colour
+      expect(app.shows('id:param-graded-tint')).toBe(false);
+
+      // under an adjustment element, its colour says it is graded and by which one
+      await app.keyboard.press('shift+f6');
+      await app.waitFor('id:param-graded-tint', { timeout: 15000 });
+      await app.wait(1500);
+      expect(app.texts().some((t) => t.includes('cool-grade'))).toBe(true);
+      expect(app.shows('id:param-graded-angle')).toBe(false);
+      await app.screenshot(out(`params-graded-${colorScheme}`));
     } finally {
       await app.keyboard.press('f7');
       await app.wait(1500);

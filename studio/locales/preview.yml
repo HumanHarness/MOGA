@@ -1491,6 +1491,16 @@ preview.params_unfold:
   de: 'Werte ausklappen'
   fr: 'Afficher les valeurs'
   pt: 'Mostrar os valores'
+preview.params_graded:
+  en: 'Colour-graded by %{names}: the film shows it changed'
+  zh: '被调色层 %{names} 调色，成片里的颜色会不同'
+  zh-Hant: '被調色層 %{names} 調色，成片裡的顏色會不同'
+  ja: '調整レイヤー %{names} でカラーグレーディング中：完成映像では色が変わります'
+  ko: '조정 레이어 %{names}이(가) 색을 보정해 영상에서는 다르게 보입니다'
+  es: 'Etalonado por %{names}: en el vídeo se ve distinto'
+  de: 'Von %{names} farbkorrigiert: im Film sieht die Farbe anders aus'
+  fr: 'Étalonné par %{names} : la couleur change dans le film'
+  pt: 'Corrigida por %{names}: no vídeo a cor aparece diferente'
 preview.params_keys:
   en: '%{n} keyframes'
   zh: '%{n} 个关键帧'

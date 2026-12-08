@@ -47,6 +47,8 @@ export type Params = {
   /** The composition's theme and the tokens the stops name: what the values between keyframes are worked out in. */
   theme?: string;
   tokens?: Tokens;
+  /** The adjustment elements that grade it on screen, nearest first (core/params.ts gradersOf). */
+  graded?: { id: string; name?: string; lut?: string; start: number; end: number }[];
 };
 
 /** Counts the values set here: what was asked for before one is asked for again (the file's change follows). */

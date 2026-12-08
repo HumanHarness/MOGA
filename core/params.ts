@@ -3,7 +3,7 @@
 // back as stops ({ t, v, ease }, what edit_elements' keyframes take), with the moments any of them has a stop at: the
 // keyframes A, B, C a person steps through. Nothing new is stored: the stops are the element's anim segments.
 import { easeSpec } from './core.ts';
-import type { CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
+import type { Compiled, CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
 export const PARAM_TYPES: ParamType[] = ['number', 'color', 'boolean', 'text', 'choice'];
@@ -312,5 +312,36 @@ export function paramTokens(params: { value?: unknown; stops?: Stop[] }[], token
   }
   const out: Tokens = {};
   for (const r of refs) if (tokens[r]) out[r] = tokens[r];
+  return out;
+}
+
+/** An adjustment element that grades an element: its id, name, the LUT it applies and its window (composition time). */
+export type Grader = { id: string; name?: string; lut?: string; start: number; end: number };
+
+/** The adjustment elements that grade an element: those drawn after it in its own group, then those drawn after the
+ * group it is in, and so up to the composition (an adjustment grades everything drawn before it in its group,
+ * runtime/adjust.ts). A composition nested by reference is compiled on its own, so a grade in the outer one never
+ * reaches here when that composition is opened by itself. Nearest first. */
+export function gradersOf(c: Pick<Compiled, 'groups'>, id: string): Grader[] {
+  const groups = new Map(c.groups.map((g) => [g.id, g]));
+  let g = c.groups.find((x) => x.layers.some((l) => l.id === id));
+  let item: { group?: string; layer?: string } = { layer: id };
+  const out: Grader[] = [];
+  while (g) {
+    const i = g.children.findIndex((ch) => (item.layer !== undefined ? ch.layer === item.layer : ch.group === item.group));
+    for (const ch of g.children.slice(i + 1)) {
+      const l = ch.layer !== undefined ? g.layers.find((x) => x.id === ch.layer) : undefined;
+      if (l?.type !== 'adjustment') continue;
+      out.push({
+        id: l.id,
+        ...(l.name !== undefined ? { name: l.name } : {}),
+        ...(typeof l.props.lut === 'string' ? { lut: l.props.lut } : {}),
+        start: +l.start.toFixed(3),
+        end: +l.end.toFixed(3),
+      });
+    }
+    item = { group: g.id };
+    g = g.parent !== null ? groups.get(g.parent) : undefined;
+  }
   return out;
 }

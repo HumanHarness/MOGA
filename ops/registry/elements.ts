@@ -7,7 +7,19 @@ import { MG } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { propsGuide } from '../../core/props.ts';
-import { easedStop, elementParams, movedStop, paramSegments, paramTokens, segmentsOf, splitStop, withStop, withoutStop, type Stop } from '../../core/params.ts';
+import {
+  easedStop,
+  elementParams,
+  gradersOf,
+  movedStop,
+  paramSegments,
+  paramTokens,
+  segmentsOf,
+  splitStop,
+  withStop,
+  withoutStop,
+  type Stop,
+} from '../../core/params.ts';
 import { mixValue } from '../../core/core.ts';
 import { runScript } from '../script.ts';
 import { FIT_INPUT, fitParam } from './fit-param.ts';
@@ -298,7 +310,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     name: 'element_params',
     fr: 'FR1',
     description:
-      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment; stops: false leaves the stops and keys out. theme and tokens (those the stops name) let a caller work out the values between keyframes itself. Any other kind of element has none.',
+      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment; stops: false leaves the stops and keys out. theme and tokens (those the stops name) let a caller work out the values between keyframes itself. graded: the adjustment elements that colour-grade it on screen (drawn after it in its group or a group it is in; id, name, lut, start, end in the composition\'s time), nearest first, so a colour value set here may show differently in the film. Any other kind of element has no values.',
     input: {
       type: 'object',
       required: ['composition', 'element'],
@@ -339,6 +351,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         params: slim ? params.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'stops'))) : params,
         ...(slim ? {} : { keys, tokens: paramTokens(params, c.tokens) }),
         ...(now ? { now } : {}),
+        ...((g) => (g.length ? { graded: g } : {}))(gradersOf(c, id)),
       };
     },
   },
