@@ -221,6 +221,22 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 moga() { MOGA_HUB_URL="$HUB" node cli/moga.ts "$@"; }
+# A device sign-in into the MOGA home $1: opens the browser, waits until it is confirmed (10 minutes at most).
+signin() {
+  local dev url code
+  mkdir -p "$1"
+  dev="$(MOGA_HOME="$1" moga hub_sign_in 2>/dev/null)"
+  url="$(printf '%s' "$dev" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).verification_uri_complete))')"
+  code="$(printf '%s' "$dev" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).device_code))')"
+  open_url "$url"
+  say "Waiting for the sign-in…"
+  for _ in $(seq 1 120); do
+    if MOGA_HOME="$1" moga hub_sign_in_check --device_code "$code" 2>/dev/null | grep -q '"user"'; then return 0; fi
+    sleep 5
+  done
+  warn "No sign-in within 10 minutes."
+  return 1
+}
 staff() { MOGA_HOME="$STAFF_HOME" moga "$@"; }
 
 banner "MOGA test accounts ($TARGET: $HUB)"
@@ -230,28 +246,23 @@ say "Setting the accounts' plans needs your own sign-in here (org-moga-admin in 
 if staff hub_me 2>/dev/null | grep -q '"staff": true'; then
   step "You are signed in, and you run the Hub."
 else
-  warn "$STAFF_HOME is not signed in to $HUB as a person who runs it. Sign in there (MOGA_HOME=$STAFF_HOME MOGA_HUB_URL=$HUB node cli/moga.ts hub_sign_in, then hub_sign_in_check) and run this again."
-  exit 1
+  step "Not signed in here yet: sign in as yourself in the browser that opens (Google, GitHub or email)."
+  signin "$STAFF_HOME"
+  staff hub_me 2>/dev/null | grep -q '"staff": true' || { warn "Signed in, but not as a person who runs $HUB (org-moga-admin). Stopping."; exit 1; }
+  step "Signed in, and you run the Hub."
 fi
 
 # One account: a device sign-in in its own MOGA home, then its token into ENV_FILE and its plan set.
 account() {
-  local plan="$1" upper home dev url code token user input
+  local plan="$1" upper home token user input
   upper="$(printf '%s' "$plan" | tr '[:lower:]' '[:upper:]')"
   home="$WORK/$plan"
   mkdir -p "$home"
   stage "test-$plan@trymoga.app"
-  dev="$(MOGA_HOME="$home" moga hub_sign_in 2>/dev/null)"
-  url="$(printf '%s' "$dev" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).verification_uri_complete))')"
-  code="$(printf '%s' "$dev" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).device_code))')"
   step "In the browser that opens, sign in as test-$plan@trymoga.app: Continue with email, then Email sign-in code."
   step "The code arrives in your inbox (trymoga.app forwards it). Type it in, then confirm the device."
-  open_url "$url"
-  say "Waiting for the sign-in…"
-  for _ in $(seq 1 120); do
-    if MOGA_HOME="$home" moga hub_sign_in_check --device_code "$code" 2>/dev/null | grep -q '"token"\|"user"'; then break; fi
-    sleep 5
-  done
+  step "Sign out of your own account in that browser first if it signs you in at once (or use a private window)."
+  signin "$home" || true
   token="$(node -e 'const s=require(process.argv[1]);console.log(s.token||"")' "$home/hub.json" 2>/dev/null || true)"
   [[ -n "$token" ]] || { warn "No sign-in for test-$plan; run the wizard again."; exit 1; }
   user="$(node -e 'console.log(require(process.argv[1]).user.id)' "$home/hub.json")"
