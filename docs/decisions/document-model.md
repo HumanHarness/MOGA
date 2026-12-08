@@ -79,3 +79,19 @@ Enforced by: `test/crop-render.test.ts` (a crop shows only its region, pixel for
 <a id="boards"></a>
 
 A storyboard, a contact sheet or a board of variants is an ordinary composition: shots nested as composition elements with `loop: true`, laid out side by side on a large frame, so they play together and a director reviews the whole look at once. We did not add a new kind of document for it. What differs is only the check: the rules that judge a film's cuts, pacing and 1080p reading report false problems on a board (a loop wrapping reads as a handoff, labels on a 4K sheet as too small). The composition opts out with `meta.allow.film`, a reason a reviewer reads, as a layer opts out of a rule with `allow`; `FILM_ONLY` in `core/lint.ts` names the rules it leaves out, and every other check (tokens, components, media, code, nested compositions) stays. An empty reason opts out of nothing.
+
+## HTML presentation
+
+An HTML deck uses the original composition timeline: each page is a half-open
+range on that clock and stops on its last frame. Moving between pages plays the
+new range; the person can pause or replay it. A deck is not a video element or
+a new editable document type. The single file embeds the MOGA stage and the
+document data for the whole composition, without review notes or unused assets.
+It does not fetch the original project or run its code.
+
+`moga export-html main` picks page boundaries from contiguous, sequential
+top-level compositions. For other structures, give explicit page starts,
+for example `moga export-html main --breaks '[4,8]'`. The first slice supports
+native text, shapes, and nested compositions. Unsupported media, code elements
+and linked fonts are reported, not silently flattened. System fonts can differ
+across devices. The export is initially a CLI operation.

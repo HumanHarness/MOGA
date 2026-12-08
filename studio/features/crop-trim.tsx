@@ -43,11 +43,14 @@ const pickedNested = () => {
   return { element: part.layer, nested: track.composition, start: part.start, end: part.end };
 };
 
-/** Reads the picked composition element again (its props, and the composition it shows), after every refresh. */
-function load(w: ReturnType<typeof here>) {
-  const p = pickedNested(),
-    name = composition();
+/** Reads the picked composition element again (its props, and the composition it shows), after every refresh. The pick
+ * is followed by what names it (`key`), not by the whole selection: the selection changes on every move while the
+ * feedback toolbar's start or end chip is dragged, and each change asked for two timelines (41 of each in one drag). */
+function load(w: ReturnType<typeof here>, key: () => string) {
+  key();
   timeline();
+  const p = untracked(pickedNested),
+    name = untracked(composition);
   // while the crop rectangle shows, its box follows the playhead
   const t = cropping() ? playhead() : untracked(playhead);
   if (!p) {
@@ -85,7 +88,11 @@ function load(w: ReturnType<typeof here>) {
 /** The crop switch for the selection toolbar: there while one composition element is picked. */
 export function CropToggle() {
   const w = here();
-  effect(() => load(w));
+  const key = computed(() => {
+    const p = pickedNested();
+    return p ? [composition(), p.element, p.nested, p.start, p.end].join('\n') : '';
+  });
+  effect(() => load(w, key));
   return (
     <If when={nestedPick()}>
       <IconButton icon="crop" label={tr('preview.crop')} size="sm" selected={cropping()} onPress={() => cropping.update((v) => !v)} testID="toolbar-crop" />

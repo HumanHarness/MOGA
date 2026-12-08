@@ -20,6 +20,8 @@
     "bench:code": "node scripts/bench-code.ts",
     "bench:ipad": "node scripts/bench-ipad.ts",
     "perf:stage": "node scripts/perf-stage.ts",
+    "ui:budget": "node scripts/ui-budget.ts",
+    "ui:fuzz": "node scripts/ui-fuzz.ts",
     "bench:grade": "node scripts/bench-grade.ts",
     "bench:components": "node scripts/bench-components.ts",
     "bench:export": "node scripts/bench-export.ts",

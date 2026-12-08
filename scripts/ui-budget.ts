@@ -1,0 +1,182 @@
+// The Studio's performance budget: a few fixed scenarios a person does every day, measured in a real browser on the
+// web version and held to the ceilings in bench/ui-perf.json (`scenarios.<browser>`), so a change that makes one of them
+// slower or heavier turns the PR red (CI's ui-perf job) instead of reaching an iPad.
+//   open           the sample project opened: time until its preview is ready, memory after
+//   pick           an element picked on the frame: the feedback toolbar and its cards, the stills asked for, the
+//                  pictures' size as laid out
+//   picked-idle    the pick held, nothing touched for 3 s: no redrawing in a loop, nothing asked for
+//   drag-start     the toolbar's start chip held and moved back and forth for `--drag` seconds with a hand's pauses:
+//                  stills asked for while held, the worst frame, how much longer the drag took than the hand did
+//                  (input waiting on the page), memory grown
+//   scrub          the play bar dragged back and forth for `--drag` seconds on MOGA 宣传片 (94 s): the same
+//   play           MOGA 宣传片 played for 8 s: frames the Studio drew a second, the worst frame
+// Each scenario's numbers go to out/ui-budget/<browser>.json; a number past its ceiling fails the run.
+//   pnpm web:build && node scripts/ui-budget.ts [--browser chromium|ipad] [--drag 10] [--project sample] [--dist web/dist]
+import fs from 'node:fs';
+import path from 'node:path';
+import { boxOf, heldDrag } from './ui-perf/model.ts';
+import { REPO, UI_PERF, frameGaps, launch, openStudio, rssPeak, serve, watchPerf, type Engine } from './ui-perf/studio.ts';
+
+const arg = (k: string, d: string) => {
+  const i = process.argv.indexOf(k);
+  return i > 0 ? process.argv[i + 1]! : d;
+};
+const CONFIG = UI_PERF;
+const EXPENSIVE = new Set(CONFIG.expensiveOps);
+const expensive = (ops: Record<string, number>) => Object.entries(ops).reduce((n, [k, v]) => n + (EXPENSIVE.has(k) ? v : 0), 0);
+
+const engine = arg('--browser', 'chromium') as Engine;
+const DRAG = Number(arg('--drag', '10'));
+const project = arg('--project', 'sample');
+const limits = CONFIG.scenarios[engine] ?? {};
+const results: Record<string, Record<string, number | string | null>> = {};
+const failed: string[] = [];
+const report = (scenario: string, m: Record<string, number | string | null>) => {
+  results[scenario] = m;
+  const lim = limits[scenario] ?? {};
+  for (const [k, v] of Object.entries(m)) {
+    const l = lim[k];
+    let mark = '';
+    if (l && typeof v === 'number') {
+      if (l.max != null && v > l.max) mark = `FAIL (ceiling ${l.max})`;
+      else if (l.min != null && v < l.min) mark = `FAIL (floor ${l.min})`;
+      else mark = `ok (${l.max != null ? `≤ ${l.max}` : `≥ ${l.min}`})`;
+      if (mark.startsWith('FAIL')) failed.push(`${scenario}.${k} = ${v} ${mark.slice(5)}`);
+    }
+    console.log(`  ${scenario.padEnd(12)} ${k.padEnd(20)} ${String(v).padStart(8)}  ${mark}`);
+  }
+};
+
+const { base, server } = await serve(path.resolve(REPO, arg('--dist', 'web/dist')));
+const browser = await launch(engine);
+console.log(`ui-budget: ${engine}, project ${project}`);
+try {
+  const t0 = Date.now();
+  const s = await openStudio(browser, base, { engine, project });
+  const page = s.page;
+  const openMs = Date.now() - t0;
+  await page.waitForTimeout(3000);
+  const opened = await s.sample();
+  report('open', { ms: openMs, heapMB: opened.heapMB, rssMB: opened.rssMB, nodes: opened.nodes });
+
+  const read = await watchPerf(s);
+  const gaps = await frameGaps(page);
+  const mem = () => s.sample();
+
+  // pick: the middle of the frame at 2 s of the chapter card the sample opens on, where its title is drawn
+  const frame = await boxOf(page, 'stage-frame');
+  if (!frame) throw new Error('no preview on screen');
+  s.takeOps();
+  const p0 = Date.now();
+  await page.mouse.click(frame.x + frame.width * 0.6, frame.y + frame.height * 0.45);
+  await page.locator('[data-testid="toolbar-cards"]').first().waitFor({ timeout: 15_000 });
+  const toolbarMs = Date.now() - p0;
+  await page.waitForTimeout(2500);
+  const picked = await mem();
+  report('pick', {
+    toolbarMs,
+    stills: s.takeOps().still ?? 0,
+    drawnMP: picked.drawnMP,
+    biggestDrawnMP: picked.biggestDrawnMP,
+    biggestDrawn: picked.biggestDrawn,
+  });
+
+  // picked and left alone, once what the pick asked for is in (the cards' pictures, and their entrance): on WebKit
+  // they come later, and their arrival is not idle work
+  for (let quiet = 0, n = 0; quiet < 2 && n < 20; n++) {
+    await page.waitForTimeout(500);
+    quiet = Object.keys(s.takeOps()).some((k) => EXPENSIVE.has(k)) ? 0 : quiet + 1;
+  }
+  await page.waitForTimeout(1000);
+  s.takeOps();
+  const i0 = Date.now();
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(3000);
+  const idle = (await read(i0)).filter((x) => x.at > i0 + 200);
+  const parts: Record<string, number> = {};
+  for (const x of idle) for (const [k, n] of Object.entries(x.dom ?? {})) parts[k] = (parts[k] ?? 0) + n;
+  const dom = Object.values(parts).reduce((a, b) => a + b, 0);
+  const busiest = Object.entries(parts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([k, n]) => `${k} ${n}`)
+    .join(', ');
+  report('picked-idle', {
+    domPerSecond: Math.round(dom / Math.max(1, idle.length)),
+    longMs: idle.reduce((n, x) => n + (x.longMs ?? 0), 0),
+    expensiveOps: expensive(s.takeOps()),
+    busiest,
+  });
+
+  // a held drag, as a hand does it: moves of a few pixels, a pause after each, back and forth
+  const held = async (name: string, at: { x: number; y: number }, dx: number) => {
+    const pause = 250;
+    const moves = Math.max(4, Math.round((DRAG * 1000) / (pause + 50)));
+    const before = await mem();
+    s.takeOps();
+    const mark = await gaps.mark();
+    const d0 = Date.now();
+    const peak = rssPeak(engine);
+    await heldDrag(page, at, { moves, dx, pause, back: true });
+    const ms = Date.now() - d0;
+    const g = await gaps.since(mark);
+    const ops = s.takeOps();
+    await page.waitForTimeout(1500);
+    const peakMB = peak();
+    const after = await mem();
+    const secs = Math.max(0.001, ms / 1000);
+    report(name, {
+      expensiveOps: expensive(ops),
+      stills: ops.still ?? 0,
+      worstFrameMs: Math.round(Math.max(0, ...g)),
+      framesPerSecond: Math.round(g.length / secs),
+      // how much longer the drag took than the hand's own moves and pauses: input waiting on a busy page
+      lag: +(ms / (moves * pause)).toFixed(2),
+      heapGrowthMB: before.heapMB != null && after.heapMB != null ? +(after.heapMB - before.heapMB).toFixed(1) : null,
+      // the most the page processes held during the drag, over what they held before it
+      rssPeakGrowthMB: before.rssMB != null && peakMB != null ? peakMB - before.rssMB : null,
+      biggestDrawnMP: after.biggestDrawnMP,
+    });
+  };
+  const from = await boxOf(page, 'toolbar-range-from');
+  if (!from) throw new Error('no start chip on the feedback toolbar');
+  await held('drag-start', { x: from.x + from.width / 2, y: from.y + from.height / 2 }, 4);
+
+  // MOGA 宣传片, the 94 s film the chapter card is used in: scrubbed, then played
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="used-in"]').first().click({ timeout: 5000 });
+  await page.waitForTimeout(4000);
+  const bar = await boxOf(page, 'playbar');
+  if (!bar) throw new Error('no play bar');
+  await held('scrub', { x: bar.x + bar.width * 0.2, y: bar.y + bar.height / 2 }, Math.max(2, Math.round((bar.width * 0.6) / Math.round((DRAG * 1000) / 300))));
+
+  await page.mouse.click(bar.x + bar.width * 0.05, bar.y + bar.height / 2);
+  await page.waitForTimeout(1500);
+  const pl = await gaps.mark();
+  const pt = Date.now();
+  await page.locator('[data-testid="play"]').first().click();
+  await page.waitForTimeout(8000);
+  const pg = await gaps.since(pl);
+  const playMs = Date.now() - pt;
+  await page.locator('[data-testid="play"]').first().click();
+  const played = await mem();
+  report('play', {
+    framesPerSecond: Math.round(pg.length / (playMs / 1000)),
+    worstFrameMs: Math.round(Math.max(0, ...pg)),
+    late: pg.filter((x) => x > 50).length,
+    rssMB: played.rssMB,
+  });
+  if (s.errors.length) failed.push(`page errors: ${s.errors.join(' | ')}`);
+  if (s.crashed()) failed.push('the tab crashed');
+  await s.close();
+} finally {
+  await browser.close();
+  await server.close();
+}
+const out = path.join(REPO, 'out/ui-budget', `${engine}.json`);
+fs.mkdirSync(path.dirname(out), { recursive: true });
+fs.writeFileSync(out, JSON.stringify({ engine, project, drag: DRAG, results, failed }, null, 2));
+console.log(failed.length ? `\nFAIL:\n  ${failed.join('\n  ')}` : '\nok: every scenario within bench/ui-perf.json');
+console.log(`numbers: ${path.relative(REPO, out)}`);
+process.exit(failed.length ? 1 : 0);

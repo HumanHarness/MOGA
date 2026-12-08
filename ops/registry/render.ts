@@ -13,6 +13,7 @@ import type { Job, Progress, VideoResult } from '../render.ts';
 import { S, background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { BAKE_OPERATIONS } from './bake.ts';
+import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 
 /** Where an element rests in its composition's frame, as a render of it alone is cut: its box, or none (the whole
  * frame) when the document does not say how big it is. */
@@ -179,6 +180,7 @@ export const RENDER_OPERATIONS: Operation[] = [
   },
   // baking the preview: seconds rendered ahead and kept as videos (ops/registry/bake.ts)
   ...BAKE_OPERATIONS,
+  ...PRESENTATION_DECK_OPERATIONS,
 ];
 
 /** What the written file holds, as ffprobe reads it back, so no one probes it again; and how to see its frames. */

@@ -32,6 +32,7 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
     if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED))
       assert.match(loader, new RegExp(`\\b${o.name}\\b`));
   assert.match(loader, /Versions: history, snapshot/);
+  assert.match(loader, /Output: render, export_html/);
   assert.doesNotMatch(loader, /Other:/);
   // what only the person does (signing in to the Hub, translations) is no agent's
   for (const n of ['chat_send', 'beta_redeem', 'hub_sign_in', 'hub_publish', 'list_strings']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));

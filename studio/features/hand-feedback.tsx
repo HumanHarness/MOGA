@@ -12,10 +12,10 @@ import { Segmented } from '../ui/tabs';
 import { ListRow } from '../ui/list';
 import { here } from '../scope';
 import { op, type Note } from '../api';
-import { composition, noteAt, quote, refresh, shownNotes } from '../store';
+import { composition, noteAt, quote, refresh, shownNotes, timeline } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
-import { seek } from './feedback';
+import { noteFocused, seek } from './feedback';
 
 /** The person's notes on the composition in front: kept for the batch, or handed and still open. */
 const mine = () => shownNotes().filter((n) => !n.mark && (n.by?.kind ?? n.author) === 'person');
@@ -72,8 +72,9 @@ function Row(props: { n: Note; index: number; count: number }) {
       count={props.count}
       icon="message-square-plus"
       headline={n.text}
-      supporting={`${n.layer ?? n.track ?? (composition() || n.on?.slice(n.on.indexOf(':') + 1))} · ${span(n.t, n.to)}${said()}`}
-      onPress={() => seek(n.t)}
+      // a picture or a text has no clock: no time, and a press opens the comment over it (its circled part drawn again)
+      supporting={`${n.layer ?? n.track ?? (composition() || n.on?.slice(n.on.indexOf(':') + 1))}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
+      onPress={() => (timeline() ? seek(n.t) : noteFocused.set(n.id))}
       trailing={
         <>
           <If when={n.held}>
