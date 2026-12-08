@@ -8,7 +8,7 @@ import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
 import { op } from '../api';
-import { launching, tell, tellError } from '../store';
+import { info, launching, tell, tellError } from '../store';
 import { here, onScope, scoped } from '../scope';
 import { account } from './account';
 import { when } from './history';
@@ -83,13 +83,23 @@ export function liveComing(): Job[] {
     ...Object.entries(l.fetching ?? {}).map(([p, x]) => job(p, x.done, x.total, 'downloading')),
   ];
 }
-/** Asks now (live sync said a media file moved): the control bar shows it at once, then follows it. */
-export const cloudStatusNow = () => void load();
-const load = (w = here()) =>
-  op<Status>('cloud_sync_status', {}, w).then(
-    (s) => w.run(() => status.set(s)),
+/** Each window's ask loop (below), to start again now. */
+const asking = new WeakMap<object, () => void>();
+/** Asks now (live sync said a media file moved, a first cloud save began): the control bar shows it at once, then
+ * follows it as often as its state needs. */
+export const cloudStatusNow = () => {
+  const again = asking.get(here());
+  if (again) again();
+  else void load();
+};
+const load = (w = here()) => {
+  // an answer about the project that was in front: kept only if it still is
+  const id = w.run(() => info()?.id);
+  return op<Status>('cloud_sync_status', {}, w).then(
+    (s) => w.run(() => info()?.id === id && status.set(s)),
     () => {},
   );
+};
 
 /** Asks again what the project's last sync did; a new conflict says so once, with what the person can do. */
 onScope((s) => {
@@ -98,16 +108,38 @@ onScope((s) => {
   let gone = '';
   let over = 0;
   let reader = false;
-  const ask = () => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** the project last asked about, when, and how long until the next ask */
+  let asked: { id: string | undefined; at: number; wait: number } | null = null;
+  /** looks every SOON; asks MOGA only when the wait is up, or another project is in front (opened in this window, a
+   * reload back into one), so the rail never shows one project's state over another for long */
+  const look = () => {
+    clearTimeout(timer);
     if (s.closed) return;
-    // not on the start screen, nor before it is known whether it shows (null): it asks about the project
-    if (s.run(() => launching() !== false)) return void setTimeout(ask, EVERY);
+    const id = s.run(() => info()?.id);
+    if (asked && asked.id === id && Date.now() - asked.at < asked.wait) return void (timer = setTimeout(look, SOON));
+    if (asked && asked.id !== id) s.run(() => status.set(null));
+    ask();
+  };
+  const ask = () => {
+    clearTimeout(timer);
+    if (s.closed) return;
+    // not on the start screen, nor before it is known whether it shows (null): it asks about the project. Until then
+    // it says nothing of the cloud (what it said was another project's)
+    if (s.run(() => launching() !== false)) {
+      s.run(() => status() && status.set(null));
+      asked = null;
+      return void (timer = setTimeout(look, SOON));
+    }
+    asked = { id: s.run(() => info()?.id), at: Date.now(), wait: EVERY };
     void load(s).then(() =>
       s.run(() => {
         const l = status()?.liveSync;
         // sooner while live sync moves a file, up or down, so its percentage moves
         const moving = l && l.state !== 'off' && (l.uploading || Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length);
-        setTimeout(ask, status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY);
+        if (asked) asked.wait = status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY;
+        clearTimeout(timer);
+        timer = setTimeout(look, SOON);
         // this copy became a reader (past the plan's limit, the organization unpaid): a value held now is let go, not
         // written into a project that may not change (docs/decisions/studio.md#held-values)
         const read = !!(l && l.state !== 'off' && l.read);
@@ -141,6 +173,7 @@ onScope((s) => {
       }),
     );
   };
+  asking.set(s, ask);
   ask();
 });
 
