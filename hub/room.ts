@@ -3,6 +3,9 @@
 // changed (core/sync-patch.ts); the room applies each change in the order it arrives, raises the revision, and sends
 // what it applied to every copy, the sender included (its answer). Two changes to one property: the later wins.
 //
+// The room also keeps the project's public link and counts its visits (hub/room-share.ts), asked by the Worker at
+// POST /share in the room's turn.
+//
 // A viewer is anyone holding a project's public link (hub/shares.ts): it says hello { share: <token> } with no token of a
 // person, takes no device of the plan's, hears the project's files and each change to them, without the parts its owner
 // did not tick and with moga.json cleaned (publicFiles, publicChanges), and nothing else: no asks, turns or progress. It
@@ -72,6 +75,7 @@ import { alive, devicesOf } from './plans.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
 import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
+import { SHARE_TOKEN, ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import type { SharePart } from '../ops/package-format.ts';
 
 /** What the room says, and to whom ('all', or a copy's name); legacy: the same said to a copy from before, which cannot
@@ -392,6 +396,8 @@ type Socket = {
   deserializeAttachment(): unknown;
 };
 type DOState = {
+  /** the room's Durable Object id: a public link names the room by it */
+  id?: { toString(): string };
   acceptWebSocket(ws: Socket): void;
   getWebSockets(): Socket[];
   /** Cloudflare's answer to a ping without waking the room, and when it last gave it (Workers runtime only). */
@@ -439,6 +445,8 @@ export class Room {
   private store: RoomStore;
   private state: DOState;
   private env: Env;
+  /** the project's public link and its counts (room-share.ts) */
+  private share: ShareCore;
 
   constructor(state: DOState, env: Env) {
     this.state = state;
@@ -506,9 +514,24 @@ export class Room {
       },
     };
     this.core = new RoomCore(this.store);
+    this.share = new ShareCore(s);
+  }
+
+  /** The link a viewer's token names, when it is this room's and its secret is the link's now (taken down or not). */
+  private async linkOf(token: string): Promise<ShareRec | null> {
+    const m = SHARE_TOKEN.exec(token);
+    if (!m || (this.state.id && m[1] !== this.state.id.toString())) return null;
+    return ((await this.share.answer({ op: 'check', secret: m[2]! })) as { share: ShareRec | null }).share;
   }
 
   async fetch(req: Request): Promise<Response> {
+    // the project's public link (shares.ts asks): one ask at a time, in the room's turn, so an open is counted in one step
+    if (new URL(req.url).pathname === '/share' && req.method === 'POST') {
+      const a = (await req.json()) as ShareAsk;
+      const run = this.turn.then(() => this.share.answer(a));
+      this.turn = run.catch(() => {});
+      return Response.json(await run);
+    }
     // the Hub's own read of the project for a public link (shares.ts); the Worker passes only WebSockets on to a room
     if (new URL(req.url).pathname === '/view' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       const v = await this.core.view();
@@ -596,7 +619,7 @@ export class Room {
       // a viewer: no person, no device, no edits; the project as its link shows it
       const project = await this.state.storage.get<string>('name');
       const token = m.t === 'hello' ? (m.share as string) : a.view!.token;
-      const include = project && this.env.DB ? await viewerMay(this.env, token, project) : null;
+      const include = project && this.env.DB ? await viewerMay(this.env, await this.linkOf(token), project) : null;
       if (!include) {
         ws.serializeAttachment({ ...a, who: null, view: undefined });
         return ws.send(JSON.stringify({ t: 'error', error: 'this link no longer opens the project' } satisfies FromRoom));
@@ -743,7 +766,7 @@ export class Room {
   private async toViewer(s: Socket, x: { view: Viewer }, msg: Applied) {
     if (Date.now() - x.view.checked > VIEWER_CHECK_MS) {
       const project = await this.state.storage.get<string>('name');
-      const include = project ? await viewerMay(this.env, x.view.token, project) : null;
+      const include = project ? await viewerMay(this.env, await this.linkOf(x.view.token), project) : null;
       if (!include) {
         s.send(JSON.stringify({ t: 'error', error: 'this link no longer opens the project' } satisfies FromRoom));
         s.serializeAttachment({ ...x, view: undefined });

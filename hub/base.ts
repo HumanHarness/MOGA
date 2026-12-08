@@ -45,7 +45,12 @@ export type Env = {
   /** how many bytes a person may keep in the cloud unless users.quota says otherwise (default 5 GB) */
   HUB_QUOTA?: string;
   /** live sync's rooms, one Durable Object per synced project (room.ts) */
-  ROOMS?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  ROOMS?: {
+    idFromName(name: string): unknown;
+    /** a room's id as a public link names it (shares.ts); throws on an id that is not one of this namespace's */
+    idFromString?(id: string): unknown;
+    get(id: unknown): { fetch(req: Request): Promise<Response> };
+  };
   /** the spaces whose storage the Hub counts, one Durable Object per person (later per organization) (space.ts) */
   SPACES?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
   /** each package's tally of downloads and module loads, written to D1 once a minute (tally.ts) */
