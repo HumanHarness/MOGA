@@ -46,5 +46,11 @@ export const SKIP = {
   render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, fastTest, otherExample],
 };
 
+/** What the Studio's UI performance check (scripts/ui-check.ts) reaches: what the web Studio is built from and draws
+ * with, the sample project it opens, and the checks themselves. */
+export const UI = [/^studio\//, /^web\//, /^runtime\//, /^core\//, /^ops\//, /^examples\/sample\//, /^bench\/ui-perf\.json$/, /^scripts\/ui-/];
+/** Whether a change to these files reaches the UI performance check (null: git cannot say, so yes). */
+export const reachesUi = (files: string[] | null) => files === null || files.some((f) => UI.some((r) => r.test(f)));
+
 /** Whether a change to these files can change the step's result (null: git cannot say, so yes). */
 export const reaches = (files: string[] | null, skip: { test: (f: string) => boolean }[]) => files === null || files.some((f) => !skip.some((r) => r.test(f)));

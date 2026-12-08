@@ -57,7 +57,12 @@ try {
   const openMs = Date.now() - t0;
   await page.waitForTimeout(3000);
   const opened = await s.sample();
-  report('open', { ms: openMs, heapMB: opened.heapMB, rssMB: opened.rssMB, nodes: opened.nodes });
+  // what opening asked MOGA for, past the background chatter: a project read names every file at once, and each
+  // used to ask for the project's info and what follows it again (studio/features/live.ts)
+  const openOps = s.takeOps();
+  const background = new Set(CONFIG.backgroundOps);
+  const calls = Object.entries(openOps).reduce((n, [k, v]) => (background.has(k) ? n : n + v), 0);
+  report('open', { ms: openMs, heapMB: opened.heapMB, rssMB: opened.rssMB, nodes: opened.nodes, calls, infoCalls: openOps.info ?? 0 });
 
   const read = await watchPerf(s);
   const gaps = await frameGaps(page);

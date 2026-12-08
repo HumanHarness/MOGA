@@ -19,24 +19,70 @@ import { heardBake, type BakeProgress } from './bake-status';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
-const kept = perScope(() => ({ wait: undefined as ReturnType<typeof setTimeout> | undefined, seen: '', pruned: Promise.resolve() }));
-/** What is on the stage changed: draw it again. */
+const kept = perScope(() => ({
+  wait: undefined as ReturnType<typeof setTimeout> | undefined,
+  seen: '',
+  pruned: Promise.resolve(),
+  pruning: null as Promise<void> | null,
+  again: false,
+  redraws: new Set<string>(),
+  bump: undefined as ReturnType<typeof setTimeout> | undefined,
+}));
+/** Asks once whether open tabs are gone, for every composition or asset file heard of meanwhile: a project read or
+ * an agent's batch of edits says so for many files at once, and each used to ask for the project's info, and through
+ * it the missing media, the uses and the media states again (about 100 calls opening the sample). One check runs at
+ * a time; files heard of while it runs get one more after it. */
+function prune(): Promise<void> {
+  const k = kept();
+  if (k.pruning) {
+    k.again = true;
+    return k.pruning;
+  }
+  const w = here();
+  k.pruning = (async () => {
+    do {
+      k.again = false;
+      await w.run(dropMissing);
+    } while (k.again);
+  })().finally(() => (k.pruning = null));
+  return k.pruning;
+}
+/** Whether the stage draws from this file. */
+const shows = (f: string) =>
+  (!!composition() && f === `compositions/${composition()}.json`) ||
+  (!!asset() && f.startsWith('assets/')) ||
+  f.startsWith('tokens') ||
+  f.startsWith('components/');
+/** What is on the stage changed: draw it again, once for the files heard of together (a component is several files,
+ * a project read is all of them; each bump of the revision asks for the uses, the media states and the missing media
+ * again and reloads the stage). */
 function redraw(f: string) {
-  if (
-    (composition() && f === `compositions/${composition()}.json`) ||
-    (asset() && f.startsWith('assets/')) ||
-    f.startsWith('tokens') ||
-    f.startsWith('components/')
-  )
-    revision.update((n) => n + 1);
+  if (!shows(f)) return;
+  const k = kept();
+  if (k.bump) return;
+  const w = here();
+  k.bump = setTimeout(() => {
+    k.bump = undefined;
+    w.run(() => revision.update((n) => n + 1));
+  }, 50);
 }
 function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
   // a composition or an asset an agent deleted closes its tabs and pins first (drop-gone.ts), so the stage is never
   // asked to draw what is gone
-  if (f.startsWith('compositions/') || f.startsWith('assets/')) kept().pruned = dropMissing().then(() => w.run(() => redraw(f)));
-  else redraw(f);
+  if (f.startsWith('compositions/') || f.startsWith('assets/')) {
+    // drawn again once, after the check, however many of its files were heard of
+    const k = kept();
+    k.redraws.add(f);
+    k.pruned = prune().then(() =>
+      w.run(() => {
+        const files = [...k.redraws];
+        k.redraws.clear();
+        files.forEach(redraw);
+      }),
+    );
+  } else redraw(f);
   // a token made, set or deleted: the tokens panel, the presets and the tuned values read them again
   if (f.startsWith('tokens') || f === 'moga.json') reloadTokens();
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
