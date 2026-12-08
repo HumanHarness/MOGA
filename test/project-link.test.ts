@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
 import { listAsk } from '../hub/space.ts';
+import { metaOf } from '../hub/room-meta.ts';
 import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -142,10 +143,12 @@ test('one the Hub cannot delete then is kept, and deleted once the Hub answers',
   back();
   assert.equal(linkState(dir), 'local');
   assert.equal(unmade().length, 1, 'kept for later');
-  assert.equal((await cloudIds()).length, before.length + 1);
+  const made = unmade()[0]!;
+  assert.deepEqual(await cloudIds(), before, 'never saved: in no list (docs/decisions/sync.md#create)');
+  assert.equal((await metaOf(env, made))?.life, 'live');
   await deleteUnmade();
   assert.deepEqual(unmade(), []);
-  assert.deepEqual(await cloudIds(), before);
+  assert.equal((await metaOf(env, made))?.life, 'gone');
 });
 
 test('whether a project may change is said in one place: a link’s view changes nothing, a folder of its own anything', () => {

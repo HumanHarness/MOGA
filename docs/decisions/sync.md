@@ -39,6 +39,21 @@ Why always on: the room is the one place that can hold a project to one editing 
 
 _Changed 2026-12-07, replacing "live sync is off by default, turned on per project or for every project": a switch per project and an account setting (`set_cloud_sync live`) are gone, and a project turned off before is live again once it is open in the app._
 
+<a id="create"></a>
+
+## Making a cloud project: listed only once its first save lands
+
+Decided 2026-12-08, after a project made by the Hub's MCP server ([remote MCP](#remote-mcp)) was listed but would not open ("this cloud project has no snapshot yet"). MOGA opens a cloud project from its newest save and then joins its room (`ops/cloud.ts` `cloudOpen`), so a project with no save opens nowhere. Every way to make one did it in two steps with a gap between them: the app, `cloud_save`, the CLI and `moga mcp` (`cloudSave`) make it (`POST /v1/projects`: its record and its place in its space's list), then send its chunks and save; the MCP server's `create_project` made it, wrote its room, then saved. A maker stopped between the steps (killed, offline, its quota refused, or a Worker cut off) left a project that every device of the space listed and none could open, counted against the plan's projects; the app deleted one only when it saw the error itself (`setLiveSync`, `deleteUnmade`).
+
+So:
+
+- **A project is listed, and counted, only by its first save.** `POST /v1/projects` makes its record (its id, whose it is, its life) and checks the plan's count, but adds it to its space's list only when its first save lands, which counts it again in one step of the space, so two made for the last place cannot both take it: the later first save is refused and its project let go. Until then no list shows it and nobody else can open it; its maker, who knows its id, saves to it as before.
+- **A day after making, its room settles it** (`hub/room-meta.ts` `MetaCore.settle`, the alarm set when its record is made). Never saved, and its room holds documents (an agent wrote them, and its save was refused): they become its first save (`hub/room-keep.ts`), which lists it, whatever the plan's count says, because it is the person's work. Never saved and its room holds nothing: it goes the way of a deleted project. Saved, but its maker stopped before its space listed it: it is listed now. A maker that comes back after it was let go has its save refused and makes another project (`cloudSave`).
+- **Opening from the room instead was the other way, and is not enough.** It covers the MCP server's projects, whose room holds the files, but not the app's: made, then stopped before its save, it has nothing anywhere.
+- The MCP server's `create_project` saves before it writes the room, and `open_in_moga` saves a project of its own that has none (a project made before this change).
+
+Checked (`formal/create/Create.tla`, `pnpm verify:create`) for both makers stopping at any step, coming back or not, with anyone of the space opening any listed project at any moment: every project a list shows opens (`ListedOpens`), nothing an agent wrote in a room is let go with it (`KeepsWork`), and in the end no record is kept without a save (`NoGhost`). Listing at making breaks `ListedOpens`; opening from the room instead still breaks it for the app's maker; never settling an unsaved record breaks `NoGhost`; settling by letting every unsaved record go breaks `KeepsWork`.
+
 <a id="join"></a>
 
 ## Joining: the room's project, or what changed since

@@ -379,9 +379,11 @@ async function create(env: Env, who: Who, token: string, a: Record<string, unkno
   const b = (await r.json().catch(() => ({}))) as { id?: string; error?: string; max?: number };
   if (!r.ok || !b.id) return text(`MOGA Hub did not make the project (${r.status}): ${b.error ?? ''}`, true);
   const files = await (await loadEngine()).newProjectFiles(name, typeof a.lang === 'string' ? a.lang : 'en');
+  // saved first: the Hub lists a project at its first save, and lets one go that has none a day after it was made
+  // (docs/decisions/sync.md#create); then its room holds the same files, for every copy that joins
+  const saved = await firstSave(token, b.id, name, files, route);
   const done = await applyTo(env, who, b.id, diffFiles({}, files), FROM('new_project', { message: `new project ${name}` }));
   if ('error' in done) return text(`The project ${b.id} was made, but its files were not: ${done.error}`, true);
-  const saved = await firstSave(token, b.id, name, files, route);
   const links = placeLinks({ project: b.id }, appOf(env));
   return data({
     project: b.id,
