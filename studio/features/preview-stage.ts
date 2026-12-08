@@ -33,6 +33,7 @@ import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { holdWhile } from '../background';
+import { layoutDragging } from '../ui/collapse';
 import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
@@ -106,6 +107,8 @@ export const stageFrame = scoped<(() => { x: number; y: number; width: number; h
 /** Tells the stage page where the frame is (runtime/host.ts "view"): it draws the frame zoomed and moved in its web view,
  * so a zoomed-in frame costs no more pictures than the whole one. */
 export function sendView() {
+  // while a panel or its edge is dragged the stage keeps its size (stage-frame.tsx), and is told once it is let go
+  if (layoutDragging()) return;
   const f = stageFrame()?.();
   if (f) post({ type: 'view', ...f });
 }

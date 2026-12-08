@@ -6,6 +6,10 @@
 // once, and its first seconds of play are the ones a person sees). The most wanted piece goes first. When a window
 // plays or scrubs, the piece running is told to stop through its signal; one that stops is asked again later, one that
 // cannot finishes.
+// A person working the UI holds it all as well: from the moment a press or drag starts until a while after the last
+// press, wheel or key, the piece running is stopped at once (not at its next look) and none starts. In Safari, and in
+// every browser on an iPad, the stage that bakes shares the page's thread, so a drag that waits on a frame being baked
+// stutters at once.
 // A piece that may run alongside playing (`alongside`: baking the seconds ahead of the playhead, so they play as video
 // when it gets there) keeps going while a window plays, and only it starts then; scrubbing and holds still stop it.
 import { playhead, playing } from './store';
@@ -28,6 +32,43 @@ export function holdWhile(busy: () => boolean) {
   holds.push(busy);
 }
 const LOOK_MS = 250;
+/** How long after the last press, wheel or key the UI counts as being worked. */
+const INPUT_MS = 1500;
+/** Presses held down now (by pointer id), and when a person last pressed, scrolled or typed. */
+const pressed = new Set<number>();
+let lastInput = 0;
+/** Stops the piece running at once (set while one runs). */
+let stopRunning: (() => void) | null = null;
+const page = globalThis as { addEventListener?: (type: string, f: (e: { pointerId?: number }) => void, capture?: boolean) => void };
+const worked = () => {
+  lastInput = Date.now();
+  quietSince = lastInput;
+};
+page.addEventListener?.(
+  'pointerdown',
+  (e) => {
+    pressed.add(e.pointerId ?? 0);
+    worked();
+    stopRunning?.();
+  },
+  true,
+);
+for (const end of ['pointerup', 'pointercancel'])
+  page.addEventListener?.(
+    end,
+    (e) => {
+      pressed.delete(e.pointerId ?? 0);
+      worked();
+    },
+    true,
+  );
+// a press let go outside the page never says so here
+page.addEventListener?.('blur', () => pressed.clear());
+for (const kind of ['wheel', 'keydown']) page.addEventListener?.(kind, worked, true);
+/** Whether a press is held down now (a drag going on): work it would wait on can wait until it is let go. */
+export const pressing = () => pressed.size > 0;
+/** Whether a person is working the UI: a press held, or one, a wheel or a key a moment ago. */
+const working = () => pressed.size > 0 || Date.now() - lastInput < INPUT_MS;
 const waiting: Chore[] = [];
 let quietSince = Date.now();
 let heads = '';
@@ -42,7 +83,7 @@ function state() {
   return {
     moved,
     playing: open.some((s) => s.run(() => playing())),
-    held: open.some((s) => s.run(() => holds.some((h) => h()))),
+    held: working() || open.some((s) => s.run(() => holds.some((h) => h()))),
     rush: open.some((s) => s.run(() => rushes.some((r) => r()))),
   };
 }
@@ -86,6 +127,9 @@ async function work() {
       continue;
     }
     const stop = new AbortController();
+    stopRunning = () => {
+      if (!look(chore)) stop.abort();
+    };
     let done = false;
     void (async () => {
       while (!done) {
@@ -98,6 +142,7 @@ async function work() {
       () => stop.signal.aborted,
     );
     done = true;
+    stopRunning = null;
     if (stopped) waiting.push(chore);
   }
   looping = false;

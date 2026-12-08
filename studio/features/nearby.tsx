@@ -17,6 +17,7 @@ import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
 import { LABEL, PASS } from '../ui/floating';
+import { pressing } from '../background';
 import { here } from '../scope';
 import { elementsOf, toggleLayer } from './feedback';
 import { drawn, hovered, near, type Near } from './preview-stage';
@@ -40,8 +41,11 @@ export function toggleNearby(n: { scene: string; element: string; box?: Region }
 const TALL = 56;
 const NARROW = 64;
 const WIDE = 168;
-/** A small element is drawn at most this much larger than on the frame, so it stays sharp. */
-const GROW = 3;
+/** A small element is drawn no larger than on the frame. Each card shows the whole frame's still, moved and scaled so
+ * its element fills the card: grown 3 times (as it was), every card was a picture three times the frame's size (5760 ×
+ * 3240 for a 1080p film, 75 MB each once drawn), and a row of them, drawn again for each new still as the start was
+ * dragged, ran an iPad's tab out of memory. At the frame's own size the cards share the one picture as it was decoded. */
+const GROW = 1;
 
 /** What a card says of its element besides its name: a text's words, a clip's length, a picture's size, a component's
  * tag (and the words it draws), else its size on the frame. */
@@ -104,13 +108,16 @@ function frameStill() {
     const n = ++asked;
     clearTimeout(wait);
     if (!target) return url.set('');
-    wait = setTimeout(
-      () =>
-        void op<{ file: string }[]>('still', { ...target, theme, t: [t] }, w)
-          .then((r) => w.run(() => n === asked && url.set(r[0] ? `${outUrl(r[0].file)}?v=${n}` : '')))
-          .catch(() => w.run(() => n === asked && url.set(''))),
-      200,
-    );
+    // drawing a still is a whole frame drawn by a stage, which in WebKit shares the UI's thread: not while a press is held
+    // (the stretch's start or end dragged, the playhead scrubbed), only once it is let go
+    const fire = () => {
+      if (n !== asked) return;
+      if (pressing()) return void (wait = setTimeout(fire, 200));
+      void op<{ file: string }[]>('still', { ...target, theme, t: [t] }, w)
+        .then((r) => w.run(() => n === asked && url.set(r[0] ? `${outUrl(r[0].file)}?v=${n}` : '')))
+        .catch(() => w.run(() => n === asked && url.set('')));
+    };
+    wait = setTimeout(fire, 200);
   };
   const stop = () => {
     asked++;

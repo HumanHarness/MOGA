@@ -4,7 +4,8 @@
 // own rate. Pressing play, the button again, or moving the playhead ends it. Play alone plays at once: baked seconds
 // play as video, the rest live, dropping frames where this computer cannot keep up (as an editor's preview does).
 import { BAKES } from '../api';
-import { duration, playhead, playing } from '../store';
+import { duration, playhead, playing, timeline } from '../store';
+import { playbackFps } from './preview-stage';
 import { bakeView, bakeFirst, bakePlayed, bakeProgress, ready } from './bake-status';
 import { layerSpan } from './layer-focus';
 
@@ -63,6 +64,18 @@ export function bakeCount(): { done: number; total: number } | null {
   if (!b) return null;
   const v = bakeView();
   return { done: b.seconds.filter((s) => ready(v, s)).length, total: b.seconds.length };
+}
+
+/** Playing at under this share of the composition's frame rate counts as stalling. */
+const STALL_SHARE = 0.6;
+/** Whether playing stalls because the seconds it plays are not baked yet: it paints them live, and this computer cannot
+ * keep up. The flame beside play then says so and what to do (BakeCount, BakePlayButton), so a person sees why it is
+ * slow, as an editor's render bar does. */
+export function stalling(): boolean {
+  if (!BAKES || !playing() || waiting()) return false;
+  const fps = playbackFps();
+  const rate = timeline()?.fps ?? 30;
+  return fps !== null && fps < rate * STALL_SHARE && !ready(bakeView(), Math.floor(playhead()));
 }
 
 /** What this wait has baked so far, for the play bar to draw in the accent colour as it grows: its baked seconds,

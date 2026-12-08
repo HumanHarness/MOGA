@@ -1861,6 +1861,26 @@ preview.bake_count:
   de: '%{done} / %{total} s'
   fr: '%{done} / %{total} s'
   pt: '%{done} / %{total} s'
+preview.bake_stall:
+  en: 'Not baked yet'
+  zh: '尚未烘焙'
+  zh-Hant: '尚未烘焙'
+  ja: '未ベイク'
+  ko: '베이크 전'
+  es: 'Sin hornear'
+  de: 'Nicht gebacken'
+  fr: 'Non précalculé'
+  pt: 'Não pré-renderizado'
+preview.bake_stall_hint:
+  en: 'This stretch is not baked yet, so it is drawn live and this device cannot keep up. Bake, then play: it bakes from the playhead to the end first and plays at the full frame rate'
+  zh: '这一段还没烘焙，正在实时绘制，这台设备跟不上所以卡。按此先烘焙到结尾，再满帧播放'
+  zh-Hant: '這一段還沒烘焙，正在即時繪製，這台裝置跟不上所以卡。按此先烘焙到結尾，再滿幀播放'
+  ja: 'この区間はまだベイクされておらず、リアルタイム描画にこの端末が追いつけません。押すと最後まで先にベイクし、フルフレームレートで再生します'
+  ko: '이 구간은 아직 베이크되지 않아 실시간으로 그리는데 이 기기가 따라가지 못합니다. 누르면 끝까지 먼저 베이크한 뒤 전체 프레임으로 재생합니다'
+  es: 'Este tramo aún no está horneado: se dibuja en vivo y este dispositivo no da abasto. Hornea hasta el final y luego reproduce a velocidad completa'
+  de: 'Dieser Abschnitt ist noch nicht gebacken, er wird live gezeichnet und dieses Gerät kommt nicht mit. Backt bis zum Ende und spielt dann mit voller Bildrate'
+  fr: "Ce passage n'est pas encore précalculé : il est dessiné en direct et cet appareil ne suit pas. Précalcule jusqu'à la fin, puis lit à pleine cadence"
+  pt: 'Este trecho ainda não foi pré-renderizado: é desenhado ao vivo e este aparelho não acompanha. Pré-renderiza até o fim e reproduz com taxa total'
 preview.zoom_in:
   en: 'Zoom in'
   zh: '放大'

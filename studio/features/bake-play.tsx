@@ -8,7 +8,7 @@ import { BAKES } from '../api';
 import { IconButton } from '../ui/button';
 import { CircularProgress } from '../ui/progress';
 import { composition } from '../store';
-import { bakeCount, bakedShare, bakeThenPlay, waiting } from './bake-buffer';
+import { bakeCount, bakedShare, bakeThenPlay, stalling, waiting } from './bake-buffer';
 
 export function BakePlayButton() {
   if (!BAKES) return null;
@@ -17,8 +17,8 @@ export function BakePlayButton() {
       <IconButton
         icon={waiting() ? 'square' : 'flame'}
         label={waiting() ? tr('preview.bake_play_stop') : tr('preview.bake_play')}
-        hint={waiting() ? tr('preview.bake_play_stop') : tr('preview.bake_play_hint')}
-        variant="tonal"
+        hint={waiting() ? tr('preview.bake_play_stop') : stalling() ? tr('preview.bake_stall_hint') : tr('preview.bake_play_hint')}
+        variant={stalling() ? 'filled' : 'tonal'}
         onPress={() => bakeThenPlay(composition())}
         testID="bake-play"
       />
@@ -31,18 +31,19 @@ export function BakePlayButton() {
   );
 }
 
-/** "12 / 55 s": the seconds bake, then play has baked and the seconds it waits for, while it waits. Laid over the room
+/** "12 / 55 s": the seconds bake, then play has baked and the seconds it waits for, while it waits; while playing stalls
+ * on seconds not baked yet, why ("Not baked yet"). Laid over the room
  * at the left of the row's right group, and only where that room fits it (`room`), so showing it moves nothing;
  * elsewhere the ring alone shows how far it is. */
 export function BakeCount(props: { room: boolean }) {
   return (
-    <If when={BAKES && props.room && bakeCount()}>
+    <If when={BAKES && props.room && (bakeCount() || stalling())}>
       <View class="absolute left-0 top-0 bottom-0 justify-center pl-(--space-1)" style={{ pointerEvents: 'none' }}>
         <Text
           class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground line-clamp-1"
-          testID="bake-count"
+          testID={bakeCount() ? 'bake-count' : 'bake-stall'}
         >
-          {tr('preview.bake_count', { done: bakeCount()?.done ?? 0, total: bakeCount()?.total ?? 0 })}
+          {bakeCount() ? tr('preview.bake_count', { done: bakeCount()?.done ?? 0, total: bakeCount()?.total ?? 0 }) : tr('preview.bake_stall')}
         </Text>
       </View>
     </If>
