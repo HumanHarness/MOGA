@@ -292,10 +292,12 @@ export async function switchProject(id: string) {
 
 export async function refresh() {
   const s = here();
-  const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
+  // a sound plays on its own clock as a reference video does (ops/registry/clip-timeline.ts)
+  const sound = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(mediaFile()) ? { media: mediaFile() } : null;
+  const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : sound;
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
-  // a picture, a sound or a text has no timeline: its comments come on their own
+  // a picture or a text has no timeline: its comments come on their own
   const still = !target && noteOn() ? noteOn() : '';
   const [tl, ex, tp, rf, md, own] = await Promise.all([
     target ? op<TimelineAnswer>('timeline', target, s).then(timelineOf) : Promise.resolve(null),
@@ -325,8 +327,8 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
   });
   if (!target) return;
   void loadVersions();
-  // a reference is pixels: nothing to lint
-  if (reference()) return lint.set(null);
+  // a reference is pixels, a sound sound: nothing to lint
+  if (reference() || mediaFile()) return lint.set(null);
   op<Lint>('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 

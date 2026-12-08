@@ -1,7 +1,8 @@
 // 批注 on every kind of library item, not only a composition (ops/note-on.ts), each as a composition takes it where it
 // has the same thing to point at: a reference video at the playhead, over a stretch and in a circled part of its frame;
-// a sound at where it is heard and over a stretch of it (its ends on its own bar); a picture, with no time, whole from the
-// row under it (item-notes.tsx) or in a part a box circles on it, with no time chips and no thumbs (a mark keeps a frame).
+// a sound, which has the preview a video has (its card where the frame would be), at the playhead and over a stretch;
+// a picture, with no time, whole from the row under it (item-notes.tsx) or in a part a box circles on it, with no time
+// chips and no thumbs (a mark keeps a frame).
 // nsh test --target web test/item-notes.test.tsx, against a seeded demo (node scripts/studio-seed.ts) served on 8790,
 // with media/poster.png and media/beat.mp3 added to it.
 import { expect, open, test } from 'nsh/test';
@@ -101,12 +102,20 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:picked-region', { timeout: 5000 });
     await app.press('id:said-close');
 
-    // a sound: at where it is heard, then over a stretch with its ends on the sound's own bar
+    // a sound: the preview a video has, its card where the frame would be, the play bar with its comment row, volume
+    // and loop; played, the playhead follows what is heard
     await app.keyboard.press('F8');
-    await app.waitFor('id:item-notes', { timeout: 10000 });
+    await app.waitFor('id:sound-frame', { timeout: 10000 });
+    expect(app.shows('id:playbar')).toBe(true);
+    expect(app.shows('id:loop')).toBe(true);
+    expect(app.shows('id:item-notes')).toBe(false);
+    await app.press('id:play');
+    await app.wait(1500);
+    await app.press('id:play');
+    expect(app.texts().some((t) => /^0:0[1-9]/.test(t))).toBe(true);
+    // a comment at the playhead, then over a stretch, its ends on the play bar
     await app.press('id:comment-frame');
     await app.waitFor('id:toolbar-range', { timeout: 5000 });
-    await app.wait(800);
     await app.press('id:toolbar-range-add-end');
     await app.drag('id:toolbar-range-to', { x: 60 });
     await app.waitFor('id:note-span-to', { timeout: 3000 });
@@ -115,6 +124,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     const onSound = `鼓点太吵${RUN}${colorScheme[0]}`;
     await app.type('id:toolbar-draft', onSound);
     await app.keyboard.press('enter');
-    await app.waitFor(`id:item-notes-list >> label:${onSound}`, { timeout: 5000 });
+    await app.wait(1200);
+    await app.keyboard.press('Escape');
+    await app.press(await said(app, onSound));
+    await app.waitFor('id:said-card', { timeout: 5000 });
+    await app.wait(400);
     await app.screenshot(out(`item-notes-sound-${colorScheme}`));
   }, 90000);

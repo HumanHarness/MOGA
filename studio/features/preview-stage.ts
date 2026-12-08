@@ -33,6 +33,7 @@ import { stageTally, tick, watch, type StageSecond } from '../perf';
 import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
+import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { layoutDragging } from '../ui/collapse';
 import { bakePlayed } from './bake-status';
@@ -682,11 +683,11 @@ scopeEffect(() => {
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
 const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
 
-// play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
-// rate and frame-exact, and a reference video in its own <video> (the stage reports each frame); compare mode is
-// stepped from here
+// play in real time from the playhead: a composition on the stage's own clock, frame-exact; a reference video in its own
+// <video> (the stage reports each frame); a sound in the app (sound-frame.tsx); compare mode stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
+  if (soundPlays(playing(), st(), looping)) return;
   const own = st();
   if (!playing()) {
     if (own.playAt && own.playFrames >= 5) {
@@ -717,8 +718,7 @@ scopeEffect(() => {
     return;
   }
   let start = Date.now() - untracked(playhead) * 1000;
-  // an element looked at in 反馈与历史 plays its own stretch over and over, when it starts playing inside it (played
-  // from elsewhere, it plays on as ever)
+  // an element looked at in 反馈与历史 plays its own stretch over and over when it starts playing inside it
   const l0 = untracked(loopSpan);
   const looped = !!l0 && untracked(playhead) >= l0.from - 0.05 && untracked(playhead) <= l0.to + 0.05;
   const w = here();

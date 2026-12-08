@@ -26,7 +26,6 @@ import {
 } from '../store';
 import { addNote } from '../notes';
 import { layerFocus, layerSpan } from './layer-focus';
-import { heard, held, seekSound, stopSound } from './listen';
 import { isSound } from './tab-look';
 import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
@@ -36,7 +35,8 @@ import { here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
 
-/** The sound the tab in front shows (its path under media/), '' for anything else: it keeps time as the play bar does. */
+/** The sound the tab in front shows (its path under media/), '' for anything else: it plays on the play bar as a video
+ * does (sound-frame.tsx). */
 export const soundTab = () => {
   const p = mediaFile();
   return p && isSound(p) ? p : '';
@@ -44,20 +44,9 @@ export const soundTab = () => {
 /** Whether the tab in front is a library item with no time of its own (a picture, a text): its notes have no moment,
  * only a circled part of a picture. */
 export const timeless = () => !composition() && !!noteOn() && !timeline() && !soundTab();
-/** How long the clock a comment's time is on runs: the film's (or a reference video's), or the sound's in its tab. */
-export const clockEnd = () => {
-  const tl = timeline();
-  if (tl) return tl.duration;
-  const p = soundTab();
-  return p && held() === p && Number.isFinite(heard().d) ? heard().d : 0;
-};
-/** Shows `t` in the tab in front: the playhead moves there, or the sound in its tab does (paused). */
+/** How long the clock a comment's time is on runs: the film's, a reference video's or a sound's. */
+export const clockEnd = () => timeline()?.duration ?? 0;
 export const seek = (t: number) => {
-  const p = untracked(soundTab);
-  if (p) {
-    stopSound();
-    return seekSound(p, Math.max(0, t));
-  }
   playing.set(false);
   playhead.set(Math.max(0, t));
 };
@@ -241,20 +230,14 @@ function itemNamed(on: string) {
   const name = on.slice(kind.length + 1);
   return { label: name.split('/').pop() ?? name, detail: detailOf(kind, name) };
 }
-/** What a comment in a tab that is not a composition's is on: the item, at the playhead where it plays on the stage (an
- * asset, a reference video), at where it is heard (a sound), else whole (a picture, a text). */
+/** What a comment in a tab that is not a composition's is on: the item, at the playhead where it plays (an asset, a
+ * reference video, a sound), else whole (a picture, a text). */
 function itemPreviewed(): Subject | null {
   const on = untracked(noteOn);
   if (!on) return null;
   const { label, detail } = itemNamed(on);
   if (untracked(timeline)) return { t: +untracked(playhead).toFixed(3), label, detail, on };
-  const p = untracked(mediaFile);
-  if (p && isSound(p)) {
-    // held, so its length is known and its time chips move it
-    if (held() !== p) seekSound(p, 0);
-    return { t: held() === p ? +heard().t.toFixed(3) : 0, label, detail, on };
-  }
-  return { t: 0, label, detail, on, untimed: true };
+  return { t: 0, label, detail, on, untimed: !untracked(soundTab) };
 }
 /** Whether a good or bad mark can be made in the tab in front: a composition, an asset or a reference video (a mark keeps
  * a frame of what it judged); a picture, a sound or a text takes comments only. */

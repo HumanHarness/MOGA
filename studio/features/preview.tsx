@@ -25,7 +25,8 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { toggleLayer, pickedHere, pickLayer, openLayer, picksOf } from './feedback';
+import { toggleLayer, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
+import { SoundFrame } from './sound-frame';
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
@@ -388,7 +389,7 @@ function Outlines(props: { width: number }) {
 
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
-const still = () => !!(mediaFile() || marketOn() || (docItem() && (!layerFocus() || layerSource())));
+const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (docItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -684,17 +685,20 @@ export function PreviewPane() {
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <ZoomedFrame zoom={zoom} stage={<StageFrame size={zoom.shown().mask} />}>
-                      <PickedRegion width={shown().image.width} />
-                      <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
-                      <Outlines width={shown().image.width} />
-                      <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
-                      {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
+                    {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
+                    <If when={!soundTab()} else={<SoundFrame room={room()} />}>
+                      <ZoomedFrame zoom={zoom} stage={<StageFrame size={zoom.shown().mask} />}>
+                        <PickedRegion width={shown().image.width} />
+                        <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
+                        <Outlines width={shown().image.width} />
+                        <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
+                        {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
-                      <If when={!ready()}>
-                        <StageSkeleton />
-                      </If>
-                    </ZoomedFrame>
+                        <If when={!ready()}>
+                          <StageSkeleton />
+                        </If>
+                      </ZoomedFrame>
+                    </If>
                   </If>
                 </If>
                 {/* what was said, opened from its icon on the play bar (or its row in 历史): its thread, over the frame's foot */}
@@ -722,7 +726,9 @@ export function PreviewPane() {
                         testID="play"
                       />
                       {/* bake the seconds from here on, then play them at the film's rate (bake-play.tsx) */}
-                      <BakePlayButton />
+                      <If when={!soundTab()}>
+                        <BakePlayButton />
+                      </If>
                       {/* 批注 (item-notes.tsx); nothing to write on a project this device only views (a link's view, a reader) */}
                       <If when={(composition() || noteOn()) && !viewOnlyNow()}>
                         <CommentButton words={rowWidth() >= ROW_WORDS} />
