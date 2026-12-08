@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><b>下载 0.1.0</b></a> ·
+  <a href="#下载"><b>下载 0.3.0</b></a> ·
   <a href="https://app.trymoga.app">在浏览器里试用</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#在-claude-code-或-codex-里用">MCP</a> ·
@@ -35,17 +35,17 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ## 下载
 
-**MOGA 0.1.0** 是第一个版本（[更新了什么](https://trymoga.app/changelog#v0.1.0)）。
+**MOGA 0.3.0** 是桌面版正式发布的版本（[更新了什么](https://trymoga.app/changelog#v0.3.0)）。
 
 | 平台              | 下载                                                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| macOS，Apple 芯片 | [MOGA-0.1.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-aarch64.tar.gz)（已签名、已公证） |
-| macOS，Intel      | [MOGA-0.1.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-x86_64.tar.gz)（已签名、已公证）   |
-| Windows x64       | [MOGA-0.1.0-windows-x86_64.zip](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-windows-x86_64.zip)                       |
-| Linux x64         | [MOGA-0.1.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-linux-x86_64.tar.gz)                     |
+| macOS，Apple 芯片 | [MOGA-0.3.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-macos-aarch64.tar.gz)（已签名、已公证） |
+| macOS，Intel      | [MOGA-0.3.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-macos-x86_64.tar.gz)（已签名、已公证）   |
+| Windows x64       | [MOGA-0.3.0-windows-x86_64.zip](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-windows-x86_64.zip)                       |
+| Linux x64         | [MOGA-0.3.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-linux-x86_64.tar.gz)                     |
 | 浏览器            | [app.trymoga.app](https://app.trymoga.app)，不用安装                                                                     |
 
-所有版本都在 [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) 和 [trymoga.app](https://trymoga.app)。桌面版会自己更新。公测期间打开 app 要输入邀请码；没有邀请码，可以在锁屏上或 [trymoga.app](https://trymoga.app) 加入候补名单。
+所有版本都在 [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) 和 [trymoga.app](https://trymoga.app)。桌面版会自己更新。下载就能用，不需要邀请码，也不用排队。
 
 ## 功能，一个一个看
 
@@ -416,10 +416,10 @@ moga ci                            # 每个 composition：lint + golden 帧比�
 从 npm 加一次就行，不用克隆仓库：
 
 ```bash
-claude mcp add moga -s user -- npx -y moga-studio mcp
+claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 ```
 
-Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio mcp`。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.65.0 install chromium`）和 `PATH` 里的 ffmpeg；`npx -y moga-studio doctor` 会检查这两样，并给出缺的那个的安装命令（`--fix` 会自动下载 Chromium）。详见 [npm 包页面](https://www.npmjs.com/package/moga)。
+Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio@latest mcp`（`@latest` 让 npx 每次启动时取最新版的 MOGA，而不是一直用第一次缓存的那份）。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.65.0 install chromium`）和 `PATH` 里的 ffmpeg；`npx -y moga-studio doctor` 会检查这两样，并给出缺的那个的安装命令（`--fix` 会自动下载 Chromium）。详见 [npm 包页面](https://www.npmjs.com/package/moga-studio)。
 
 服务器默认只列出 agent 几乎每一步都要用的 8 个工具（`get_composition`、`timeline`、`trail`、`edit_elements`、`patch_composition`、`look`、`search`、`describe`），另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
 

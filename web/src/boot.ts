@@ -35,7 +35,7 @@ async function run() {
   }
   (globalThis as { mogaInPage?: boolean }).mogaInPage = true;
   // the web version is open to anyone: only a production build made with VITE_MOGA_BETA=1 asks for an invite code
-  // (studio/features/beta.tsx); the released desktop app stays in the beta
+  // (studio/features/beta.tsx); since 0.3.0 the desktop app is open to anyone too
   (globalThis as { mogaBeta?: boolean }).mogaBeta = import.meta.env.PROD && import.meta.env.VITE_MOGA_BETA === '1';
   hearStage();
   // the Studio's own start script, named by the packaged page
