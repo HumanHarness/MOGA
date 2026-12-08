@@ -76,7 +76,8 @@ test('a first upload that reaches a room filled meanwhile is refused, and never 
   const answer = late[0].msg as Extract<FromRoom, { t: 'state' }>;
   assert.equal(answer.t, 'state');
   assert.equal(answer.refused, true);
-  assert.equal(answer.last, 1);
+  // last says what the room applied from this copy (none of it); the seed's number is fenced all the same
+  assert.equal(answer.last, 0);
   assert.deepEqual(answer.files['moga.json'], { name: 'P', note: 'from x' });
   // sent again on a socket it gave up: fenced
   assert.deepEqual(await core.receive(Y, who, { t: 'change', seq: 1, changes: [{ file: 'moga.json', path: [], value: { name: 'P' } }] }), []);

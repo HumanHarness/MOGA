@@ -459,6 +459,8 @@
         "ops/live-sync.ts",
         "ops/live-copy.ts",
         "ops/live-link.ts",
+        "ops/live-answer.ts",
+        "ops/live-files.ts",
         "ops/live-options.ts",
         "ops/live-over.ts",
         "ops/presence.ts",
