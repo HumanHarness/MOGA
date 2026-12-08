@@ -136,6 +136,8 @@ test('what a tab cannot run names real operations, fields and values, and the we
   }
   assert.equal(webTool('preview', ops.get('preview')!.input), null);
   assert.equal(webTool('render', ops.get('render')!.input), null);
+  assert.equal(webTool('export_html', ops.get('export_html')!.input), null);
+  assert.match(webRefusal('export_html', {})!, /person's to do in the Studio/);
   const link = webTool('link_codebase', ops.get('link_codebase')!.input)!;
   assert.ok(!('url' in link.properties) && 'path' in link.properties);
   const search = JSON.stringify(webTool('search', ops.get('search')!.input));

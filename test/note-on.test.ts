@@ -2,11 +2,14 @@
 // listed, read in the inbox, answered and closed the same way, on its own clock and in its own pixels (ops/note-on.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+
+const which = (cmd: string) => !spawnSync(cmd, ['-version'], { stdio: 'ignore' }).error;
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -67,4 +70,20 @@ test('a skill or a rule is commented on whole', async () => {
   assert.equal(n.to, undefined);
   await run('set_note_status', { on: 'skill:storyboard', id: n.id, status: 'resolved' });
   assert.equal((await run('list_notes', { on: 'skill:storyboard' }))[0].status, 'resolved');
+});
+
+test("a sound's timeline is its length on its own clock, with the comments on it", async (t) => {
+  if (!which('ffmpeg')) return t.skip('no ffmpeg');
+  const f = path.join(ctx.project.dir, 'media', 'tone.wav');
+  spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', f]);
+  const n = await run('add_note', { on: 'media:media/tone.wav', t: 0.5, to: 1, text: '这里太尖' });
+  const tl = await run('timeline', { media: 'media/tone.wav' });
+  assert.equal(tl.media, 'media/tone.wav');
+  assert.ok(Math.abs(tl.duration - 2) < 0.1, `about two seconds, got ${tl.duration}`);
+  assert.equal(tl.tracks[0].type, 'audio');
+  assert.deepEqual(
+    tl.notes.map((x: any) => x.id),
+    [n.id],
+  );
+  await assert.rejects(run('timeline', { media: '../outside.mp3' }), /not under media/);
 });

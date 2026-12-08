@@ -316,9 +316,24 @@ export type SaveResult = {
   outside: string[];
 };
 
+/** The folders whose first cloud save is on its way (resolved paths): bound to their cloud project from its making,
+ * with no snapshot yet, so not in their room yet either (live-sync.ts liveSyncStatus says connecting, not offline). */
+const firstSaving = new Set<string>();
+export const firstSaveRunning = (dir: string) => firstSaving.has(path.resolve(dir));
+
 /** Saves the project to the cloud: a new snapshot, only its owner sees it. force: save even when another computer
  * saved since this folder last matched the cloud (that save stays in the history). */
 export async function cloudSave(dir: string, name: string, o: Progress & { force?: boolean; space?: string } = {}): Promise<SaveResult> {
+  const d = path.resolve(dir);
+  const first = !loadState(d)?.base && !firstSaving.has(d);
+  if (first) firstSaving.add(d);
+  try {
+    return await saveOnce(dir, name, o);
+  } finally {
+    if (first) firstSaving.delete(d);
+  }
+}
+async function saveOnce(dir: string, name: string, o: Progress & { force?: boolean; space?: string }): Promise<SaveResult> {
   needAccount('saving to the cloud');
   const d = path.resolve(dir);
   // a view of someone's public link becomes one's own only through copy_shared, which asks its owner's leave

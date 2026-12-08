@@ -30,6 +30,7 @@ import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { GRID, look, referenceStill } from './registry/look.ts';
+import { clipTimeline } from './registry/clip-timeline.ts';
 import { COVER, coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
@@ -1141,6 +1142,7 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         asset: S.asset,
         reference: S.reference,
+        media: { type: 'string', description: 'A sound under media/ (media/beat.mp3): its length and the comments on it' },
         t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }], description: 'A time, or a list of times: what is on screen then' },
         to: { ...S.time, description: 'End of a stretch from t' },
         element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
@@ -1182,23 +1184,7 @@ export const OPERATIONS: Operation[] = [
             ? out
             : { size: { width: c.meta.width, height: c.meta.height }, ...out };
       }
-      if (i.reference) {
-        // a reference is pixels: one track, the whole video, with the marks made on it
-        const r = probeReference(ctx.project.dir, i.reference);
-        return {
-          composition: null,
-          asset: null,
-          reference: r.path,
-          duration: r.duration,
-          fps: r.fps,
-          width: r.width,
-          height: r.height,
-          compositions: [],
-          tracks: [{ track: r.name, asset: null, composition: null, type: 'video', parts: [{ in: '', element: r.name, start: 0, end: r.duration }] }],
-          examples: new Library(ctx.project).examples({ reference: r.path }).map(({ snapshot: _s, ...e }) => e),
-          notes: notesOnFor(ctx, `reference:${r.path}`), // comments on the video itself, on its own clock (ops/note-on.ts)
-        };
-      }
+      if (i.reference || i.media) return clipTimeline(ctx, i);
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;

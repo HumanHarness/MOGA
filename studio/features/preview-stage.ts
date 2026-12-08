@@ -33,6 +33,7 @@ import { stageTally, tick, watch, type StageSecond } from '../perf';
 import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
+import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { layoutDragging } from '../ui/collapse';
 import { bakePlayed } from './bake-status';
@@ -41,7 +42,7 @@ import { frameGate } from './value-tune';
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
 /** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
-export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number] };
+export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
@@ -682,11 +683,11 @@ scopeEffect(() => {
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
 const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
 
-// play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
-// rate and frame-exact, and a reference video in its own <video> (the stage reports each frame); compare mode is
-// stepped from here
+// play in real time from the playhead: a composition on the stage's own clock, frame-exact; a reference video in its own
+// <video> (the stage reports each frame); a sound in the app (sound-frame.tsx); compare mode stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
+  if (soundPlays(playing(), st(), looping)) return;
   const own = st();
   if (!playing()) {
     if (own.playAt && own.playFrames >= 5) {
@@ -717,8 +718,7 @@ scopeEffect(() => {
     return;
   }
   let start = Date.now() - untracked(playhead) * 1000;
-  // an element looked at in 反馈与历史 plays its own stretch over and over, when it starts playing inside it (played
-  // from elsewhere, it plays on as ever)
+  // an element looked at in 反馈与历史 plays its own stretch over and over when it starts playing inside it
   const l0 = untracked(loopSpan);
   const looped = !!l0 && untracked(playhead) >= l0.from - 0.05 && untracked(playhead) <= l0.to + 0.05;
   const w = here();
@@ -757,15 +757,15 @@ export function hit(t: number, region: Region, to?: number, path?: [number, numb
   return r;
 }
 
-/** What the stage draws nearest to these elements on the frame shown, nearest first; asked in line with the hits. */
-export function near(layers: string[], max?: number) {
+/** What the stage draws nearest to these elements on the frame shown or over `at` (a note's moment or stretch; `t` of each: the frame its box is from), nearest first; asked in line with the hits. */
+export function near(layers: string[], max?: number, at?: { from: number; to?: number }) {
   const w = here();
   const ask = () =>
     new Promise<Near[]>((resolve) =>
       w.run(() => {
         if (!untracked(ready)) return resolve([]);
         st().nearWaiter = resolve;
-        post({ type: 'near', layers, ...(max ? { max } : {}) });
+        post({ type: 'near', layers, ...(max ? { max } : {}), ...(at ? { t: at.from, to: at.to } : {}) });
         setTimeout(() => resolve([]), 3000);
       }),
     );
@@ -774,15 +774,15 @@ export function near(layers: string[], max?: number) {
   return r;
 }
 
-/** Every element and nested composition drawn on the frame shown, with its box (gap 0); asked in line with the hits. */
-export function drawn() {
+/** Every element and nested composition drawn on the frame shown (or at `at`'s start), with its box (gap 0); in line with the hits. */
+export function drawn(at?: { from: number; to?: number }) {
   const w = here();
   const ask = () =>
     new Promise<Near[]>((resolve) =>
       w.run(() => {
         if (!untracked(ready)) return resolve([]);
         st().drawnWaiter = resolve;
-        post({ type: 'drawn' });
+        post({ type: 'drawn', ...(at ? { t: at.from } : {}) });
         setTimeout(() => resolve([]), 3000);
       }),
     );

@@ -148,6 +148,8 @@ test/pr-evidence.test.ts
 test/presence-cloud.test.ts
 test/presence-where.test.ts
 test/presence.test.ts
+test/presentation-deck-media.test.ts
+test/presentation-deck.test.ts
 test/preview-framing.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view.test.ts

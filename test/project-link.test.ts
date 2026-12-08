@@ -218,3 +218,27 @@ test('a project saved to the cloud for the first time joins its room at once in 
     host.on = false;
   }
 });
+
+test('while its first cloud save is on its way, a folder is getting into its room, never offline', async () => {
+  const dir = tmpProject();
+  host.on = true;
+  const seen = new Set<string>();
+  let project = '';
+  try {
+    let done = false;
+    const saving = run(dir, 'cloud_save').finally(() => (done = true));
+    // what the rail reads, as often as the save lets it, until the save lands
+    while (!done) {
+      seen.add((liveSyncStatus(dir) as { state: string }).state);
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    project = (await saving).project;
+  } finally {
+    // let it go: no longer bound, the host's tick stops it
+    if (project) unbind(dir, project);
+    keepLive(() => [dir])();
+    host.on = false;
+  }
+  assert.ok(!seen.has('offline'), `the rail said offline during the first save (${[...seen].join(', ')})`);
+  assert.ok(seen.has('connecting'), 'it said it was getting there once the folder was bound');
+});

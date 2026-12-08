@@ -265,6 +265,11 @@
         "ops/frame-grab.ts",
         "ops/capture-mac.ts",
         "ops/chromium.ts",
+        "ops/presentation-deck.ts",
+        "ops/presentation-deck-media.ts",
+        "ops/presentation-deck-components.ts",
+        "runtime/deck-player.ts",
+        "runtime/deck-input.ts",
         "ops/still-cut.ts"
       ],
       "dependsOn": ["DP1", "DP2"],

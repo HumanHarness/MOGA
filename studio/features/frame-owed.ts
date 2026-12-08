@@ -1,27 +1,42 @@
 // The preview's frame while the playhead is dragged. In WebKit (Safari, every browser on an iPad) the stage shares the
-// UI's thread and a heavy frame holds it about a second: asked at every step of a drag, the frames queued up and the
-// playhead stopped following the hand. There, one frame is drawn at a time: asked while one draws, a time waits, and a
-// newer one replaces it (the frames the hand passed over meanwhile are skipped); once the stage says it has drawn
-// ("shown"), the UI gets a moment to catch up and the latest time waiting is drawn. So the frame shows live as the hand
-// moves, as fast as this device draws, and lands on where the hand stopped. Elsewhere the stage has its own thread and
-// draws each time at once.
+// UI's thread, and a heavy frame (a blurred one) holds it about a second: drawn at every step of a drag, the playhead
+// stopped following the hand. There the hand comes first and the frame follows as it can:
+//   - one frame is drawn at a time; a time asked meanwhile waits, and a newer one replaces it (the frames the hand
+//     passed over are skipped), and the UI gets a breath after each frame before the next;
+//   - while a press is held, a frame that costs more than LIVE_MS to draw (as the last ones did) waits until the hand
+//     rests REST_MS on a time: a light frame shows live as the hand moves, a heavy one where it pauses;
+//   - let go, the latest time is drawn at once.
+// Elsewhere the stage has its own thread and draws each time at once.
 import { untracked } from 'nsh';
+import { pressing } from '../background';
 import { here, perScope, scoped } from '../scope';
 import { sharedThread } from './preview-quality';
 
-/** Whether the playhead's frame is not drawn yet: drawing, or waiting for the one drawing to finish. */
+/** Whether the playhead's frame is not drawn yet: drawing, or waiting to be. */
 export const frameOwed = scoped(false);
 /** How long the UI gets between two frames drawn on its thread, ms. */
 const BREATHE_MS = 60;
+/** A frame that took longer than this to draw (ms) is not drawn while the hand moves, only where it rests. */
+const LIVE_MS = 60;
+/** How long the hand stays on a time before a heavy frame is drawn there, ms. */
+const REST_MS = 180;
 /** A frame drawn that never says so frees the way after this long, ms. */
 const LOST_MS = 2500;
 
-type Pace = { drawing: boolean; next: number | null; lost?: ReturnType<typeof setTimeout>; gap?: ReturnType<typeof setTimeout> };
-const own = perScope((): Pace => ({ drawing: false, next: null }));
+type Pace = {
+  drawing: boolean;
+  next: number | null;
+  /** When the last time was asked for, and what the frames drawn lately cost (ms, a running mean). */
+  movedAt: number;
+  cost: number;
+  sentAt: number;
+  timer?: ReturnType<typeof setTimeout>;
+  lost?: ReturnType<typeof setTimeout>;
+};
+const own = perScope((): Pace => ({ drawing: false, next: null, movedAt: 0, cost: 0, sentAt: 0 }));
 let send: (t: number) => void = () => {};
 
-/** Draws the frame at `t` with `draw`: at once, or where the stage shares the UI's thread (and `paced`), after the one
- * drawing now, unless a newer time comes first. */
+/** Draws the frame at `t` with `draw`: at once, or where the stage shares the UI's thread (and `paced`), as above. */
 export function drawFrame(t: number, draw: (t: number) => void, paced = true) {
   send = draw;
   const o = own();
@@ -29,15 +44,24 @@ export function drawFrame(t: number, draw: (t: number) => void, paced = true) {
     o.next = null;
     return draw(t);
   }
+  o.next = t;
+  o.movedAt = performance.now();
   frameOwed.set(true);
-  if (o.drawing) return void (o.next = t);
-  start(o, t);
+  if (!o.drawing && o.timer === undefined) go(o);
 }
 
-function start(o: Pace, t: number) {
+/** Draws the time waiting now, or looks again soon while a heavy frame waits for the hand to rest. */
+function go(o: Pace) {
   const w = here();
+  clearTimeout(o.timer);
+  o.timer = undefined;
+  if (o.next === null) return void frameOwed.set(false);
+  const heavy = o.cost > LIVE_MS && pressing() && performance.now() - o.movedAt < REST_MS;
+  if (heavy) return void (o.timer = setTimeout(() => w.run(() => go(o)), 40));
+  const t = o.next;
   o.drawing = true;
   o.next = null;
+  o.sentAt = performance.now();
   clearTimeout(o.lost);
   o.lost = setTimeout(() => w.run(() => shown()), LOST_MS);
   send(t);
@@ -48,32 +72,23 @@ export function shown() {
   const o = own();
   const w = here();
   clearTimeout(o.lost);
-  clearTimeout(o.gap);
-  if (o.next === null) {
-    o.drawing = false;
-    return frameOwed.set(false);
+  if (o.drawing && o.sentAt) {
+    const took = performance.now() - o.sentAt;
+    o.cost = o.cost ? o.cost * 0.5 + took * 0.5 : took;
   }
-  o.gap = setTimeout(
-    () =>
-      requestAnimationFrame(() =>
-        w.run(() => {
-          if (o.next === null) {
-            o.drawing = false;
-            return frameOwed.set(false);
-          }
-          start(o, o.next);
-        }),
-      ),
-    BREATHE_MS,
-  );
+  o.drawing = false;
+  if (o.next === null) return void frameOwed.set(false);
+  o.timer = setTimeout(() => requestAnimationFrame(() => w.run(() => go(o))), BREATHE_MS);
 }
 
 /** A new page, or playing: nothing drawing any more, nothing owed. */
 export function frameReset() {
   const o = own();
   clearTimeout(o.lost);
-  clearTimeout(o.gap);
+  clearTimeout(o.timer);
+  o.timer = undefined;
   o.drawing = false;
   o.next = null;
+  o.cost = 0;
   if (untracked(frameOwed)) frameOwed.set(false);
 }
