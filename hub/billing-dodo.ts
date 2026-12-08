@@ -249,7 +249,9 @@ export function dodoSubEventType(type: string, data: Record<string, unknown>, at
   if (status === 'past_due' || status === 'on_hold') return 'subscription.past_due';
   if (status !== 'active') return null;
   if (atPeriodEnd) return 'subscription.canceling';
-  if (type === 'subscription.active') return 'subscription.activated';
+  // Dodo sends active, updated and renewed together when a subscription starts, all stamped with the same time and in
+  // any order: updated is read as activated too, so whichever lands second is not taken for an older event (stale)
+  if (type === 'subscription.active' || type === 'subscription.updated') return 'subscription.activated';
   if (type === 'subscription.renewed') return 'subscription.renewed';
   return 'subscription.uncanceled';
 }

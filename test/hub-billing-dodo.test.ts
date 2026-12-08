@@ -149,7 +149,8 @@ test("what a Dodo subscription's state does to MOGA's record", () => {
   const s = (o: Record<string, unknown>) => subData('sub_x', o);
   assert.equal(dodoSubEventType('subscription.active', s({}), at), 'subscription.activated');
   assert.equal(dodoSubEventType('subscription.renewed', s({}), at), 'subscription.renewed');
-  assert.equal(dodoSubEventType('subscription.updated', s({}), at), 'subscription.uncanceled');
+  assert.equal(dodoSubEventType('subscription.updated', s({}), at), 'subscription.activated');
+  assert.equal(dodoSubEventType('subscription.plan_changed', s({}), at), 'subscription.uncanceled');
   assert.equal(dodoSubEventType('subscription.plan_changed', s({ cancel_at_next_billing_date: true }), at), 'subscription.canceling');
   assert.equal(dodoSubEventType('subscription.cancelled', s({ status: 'cancelled', cancel_at_next_billing_date: true }), at), 'subscription.canceling');
   assert.equal(dodoSubEventType('subscription.cancelled', s({ status: 'cancelled' }), at), 'subscription.canceled');
@@ -354,4 +355,19 @@ test('cancelling and the portal follow the provider: a Waffo subscription never 
   assert.equal((await eve('/v1/billing/cancel', { body: {} })).status, 503);
   assert.equal((await eve('/v1/billing/portal', { body: {} })).status, 503);
   assert.equal(captured.length, 0);
+});
+
+test('a subscription starting sends active, updated and renewed at the same time, in any order: none is stale', async () => {
+  const { env, addUser, deliver } = await makeHub(DODO);
+  const fay = await addUser('user_dstart1');
+  const chk = await fay('/v1/billing/checkout', { body: { plan: 'plus', interval: 'monthly' } });
+  const data = subData('sub_start1', { product_id: PRODUCTS.plus_monthly, metadata: { moga_checkout_id: chk.body.checkout_id } });
+  const at = { timestamp: '2099-03-10T09:00:53.334Z' };
+  // the order UAT saw: updated landed before active
+  const outcomes = [];
+  for (const type of ['subscription.updated', 'subscription.active', 'subscription.renewed']) outcomes.push((await deliver(type, data, at)).body.outcome);
+  assert.deepEqual(outcomes, ['applied', 'applied', 'applied']);
+  assert.equal((await plan(fay)).plan, 'plus');
+  const rows = await env.DB.prepare(`SELECT outcome FROM billing_live_events WHERE order_id = 'sub_start1' AND outcome = 'stale'`).all();
+  assert.equal(rows.results.length, 0);
 });
