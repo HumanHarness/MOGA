@@ -38,6 +38,8 @@ test/diag.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
+test/e2ee-live.test.ts
+test/e2ee.test.ts
 test/effects-lint.test.ts
 test/element-colors.test.ts
 test/element-history.test.ts
