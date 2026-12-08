@@ -69,7 +69,7 @@ function Row(props: { n: Note; index: number; count: number }) {
     <ListRow
       index={props.index}
       count={props.count}
-      icon="message-square"
+      icon="message-square-plus"
       headline={n.text}
       supporting={`${n.layer ?? n.track ?? composition()} · ${span(n.t, n.to)}${said()}`}
       onPress={() => seek(n.t)}
@@ -78,7 +78,7 @@ function Row(props: { n: Note; index: number; count: number }) {
           <If when={n.held}>
             <If when={chatOn()}>
               <IconButton
-                icon="bot"
+                icon="message-square"
                 label={tr('feedback.send_one_chat')}
                 size="sm"
                 onPress={() => void handFeedback('chat', [n.id])}
@@ -168,19 +168,19 @@ export function HandFeedback() {
               {waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}
             </Text>
             <View class="flex-row flex-wrap items-center justify-end gap-(--space-2)">
-              {/* the built-in agent, only with its chat on the rail */}
+              {/* 发消息: the built-in agent, only with its chat on the rail */}
               <If when={chatOn()}>
                 <Button
-                  label={tr('feedback.hand_chat', { n: held() })}
-                  icon="bot"
+                  label={tr('feedback.hand_chat')}
+                  icon="message-square"
                   variant="tonal"
                   onPress={() => void handFeedback('chat').then(() => open.set(false))}
                   testID="batch-to-chat"
                 />
               </If>
-              {/* agents outside MOGA: the one waiting, or the inbox */}
+              {/* 留批注: agents outside MOGA, the one waiting or else the inbox */}
               <Button
-                label={waiting() ? tr('feedback.hand_to', { who: waiter(), n: held() }) : tr('feedback.hand_inbox', { n: held() })}
+                label={tr('feedback.leave')}
                 icon="send"
                 variant="filled"
                 onPress={() => void handFeedback('agents').then(() => open.set(false))}

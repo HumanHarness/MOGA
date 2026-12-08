@@ -335,5 +335,5 @@ A person reviewing a film leaves many notes and wants them read together, as a c
 
 交给 Agent · n, by 批注 under the play bar, counts what is held and opens the batch (it sends nothing by itself): each note can be sent alone or deleted, and the notes handed before are listed with whether an agent has read them. The built-in agent and agents outside MOGA are kept apart, each with its own button, never chosen for the person:
 
-- 交给内置 Agent, only with the chat on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
-- For agents outside MOGA (over MCP or the CLI): 交给 <program> when one waits in `wait_feedback`, which gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), or 存入收件箱 when none does, for the next agent that reads its inbox.
+- 发消息 (the chat's icon), to the built-in agent, only with the chat on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
+- 留批注, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count; 交给 Agent · n does.

@@ -54,14 +54,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:hand-feedback');
     await app.waitFor('id:batch-popup', { timeout: 5000 });
     expect(app.texts().includes('交给 Agent · 3')).toBe(true);
-    expect(app.texts().includes('存入收件箱 · 3')).toBe(true);
+    expect(app.texts().includes('留批注')).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`hand-batch-${colorScheme}`));
     // the first sent on its own, the second deleted
     await app.press('id:batch-popup >> label:只把这一条交给外部 Agent >> nth=0');
-    await app.waitUntil(() => app.texts().includes('存入收件箱 · 2'), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().includes('待发送 · 2'), { timeout: 5000 });
     await app.press('id:batch-popup >> label:删除这条批注 >> nth=0');
-    await app.waitUntil(() => app.texts().includes('存入收件箱 · 1'), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().includes('待发送 · 1'), { timeout: 5000 });
     await app.press('id:batch-send-all');
     await app.waitFor('label:批注记录', { timeout: 5000 });
     // what was sent is listed, with whether an agent read it
@@ -84,7 +84,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitUntil(() => app.texts().includes('交给 Agent · 1'), { timeout: 5000 });
     await app.press('id:hand-feedback');
     // two buttons, each to its own: the built-in agent, and agents outside MOGA (here none waits: the inbox)
-    await app.waitUntil(() => app.texts().includes('交给内置 Agent · 1') && app.texts().includes('存入收件箱 · 1'), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().includes('发消息') && app.texts().includes('留批注'), { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`hand-two-${colorScheme}`));
     await app.press('id:batch-to-chat');
