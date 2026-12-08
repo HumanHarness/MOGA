@@ -325,3 +325,15 @@ A person who never uses a panel (the conversation, the library, the Marketplace)
 - **A view preference, not an edit.** The list is kept on the device (`moga.rail-hidden`, beside the rail's order) for every window, as the order is; no operation reads or writes it, as none does the layout. The palette and an agent can still open a panel whose switch is off; the rail does not grow it back.
 - **Settings stays.** The switches pinned to the rail's foot (Settings), Search and the cloud are not listed.
 - **The numbers count what shows.** Ctrl/⌘ 1 to 9 press the switches on the rail, top down; a switch taken off keeps its spot in the order for when it comes back.
+
+## 17. Notes wait in a batch, handed to whoever listens
+
+<a id="feedback-batch"></a>
+_Accepted 2026-12-09 (#807)._
+
+A person reviewing a film leaves many notes and wants them read together, as a code review's comments go together when it is sent. So every note the selection toolbar keeps is held (`held`): no agent sees it, in `inbox`, `wait_feedback`, `timeline` or `trail`. The toolbar has one way to keep a note, 批注, with the chat on the rail or not; there is no quote or send beside it, since handing the batch covers both.
+
+交给 Agent · n, by 批注 under the play bar, counts what is held and opens the batch (it sends nothing by itself): each note can be sent alone or deleted, and the notes handed before are listed with whether an agent has read them. The built-in agent and agents outside MOGA are kept apart, each with its own button, never chosen for the person:
+
+- 发消息 (the chat's icon), to the built-in agent, only with the chat on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
+- 留批注, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does) or a line of words: each says on hover where it goes. Their icons tell them apart: 发消息 is the chat's icon with a paper plane, 留批注 a bot with a note (`Button` `iconBadge`).

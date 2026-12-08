@@ -28,7 +28,9 @@ export const APP_ONLY = new Set(
     'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
     'jobs cancel ci bake undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
-    'set_note_status review_note'
+    'set_note_status review_note ' +
+    // what an agent outside MOGA waits on: the Studio's own agent is woken by the person's messages
+    'wait_feedback hand_feedback feedback_state'
   ).split(' '),
 );
 /** What only the person does, in the Studio or on the command line: their beta pass, analytics, prices and model keys,
@@ -39,7 +41,7 @@ export const STUDIO_ONLY = new Set(
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_feedback_text export_feedback share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen presence presence_set track ' +
     'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage activity record_activity ' +
     'list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat orchestration set_orchestration ' +
-    'review_change edit_change review_note set_note_status reveal undo_state clip_height ' +
+    'review_change edit_change review_note set_note_status hand_feedback feedback_state reveal undo_state clip_height ' +
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +

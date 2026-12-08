@@ -3,17 +3,16 @@
 // panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
 // have): the path on one line (the group and the composition it is in, a frame or a stretch), the picked elements and
 // what is drawn next to them on the frame, one row of cards to go in and out of the pick (nearby.tsx); then the
-// stretch's ends as wide as the row leaves them, hide, focus, quote and
-// close; then the words, send (to the agent, which queues it) and thumbs. With the stretch, that is how several elements
+// stretch's ends as wide as the row leaves them, hide, focus and
+// close; then the words, 批注 (kept for the batch handed to an agent: hand-feedback.tsx) and thumbs. With the stretch, that is how several elements
 // over a time range are picked. Moved by its own surface (any part no control takes: ui/floating.tsx surface), raised
 // while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
-import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { computed, effect, reduceMotion, signal, Text, untracked, View, type ViewRef } from 'nsh';
 import { TOUCH } from '../ui/touch';
 import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
-import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
 import { spot } from '../ui/spot';
 import { RichEditor } from 'nsh/base';
@@ -36,7 +35,6 @@ import {
   writing,
 } from './feedback';
 import { TimeChips } from './time-chips';
-import { onRail } from '../panels';
 import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing } from './toolbar-size';
 import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
@@ -62,33 +60,9 @@ const SIZE = TOUCH ? 'lg' : 'sm';
 /** Send and the thumbs, beside the words: as tall as the words' one line (44), so the row lines up. */
 const WORDS_H = 'lg';
 
-/** What the toolbar's send does with the words: 'note' (the default) only saves the note, for an agent to read through
- * MCP (inbox, list_notes: the composition, the elements, the moment or stretch, what was said and what it @-mentions);
- * 'quote' also quotes it in the chat's composer; 'send' also sends the chat's message at once, with every quote gathered
- * there. The default is the button's own half and the send key (the chat's: Enter, or Ctrl/⌘+Enter, Enter then starting
- * a line); the menu half makes another the default, marked 默认 there. The others have no key. Kept on this device. */
-type SendMode = SayMode;
-const MODES: SendMode[] = ['note', 'quote', 'send'];
-const SEND_KEY = 'moga.toolbar-say';
-const sendMode = signal<SendMode>('note');
-void Storage.getItem(SEND_KEY).then((v) => MODES.includes(v as SendMode) && sendMode.set(v as SendMode));
-const setSendMode = (v: SendMode) => {
-  sendMode.set(v);
-  void Storage.setItem(SEND_KEY, v);
-};
-type Key = Parameters<typeof tr>[0];
-const MODE_LOOK: Record<SendMode, { title: Key; button: Key; icon: 'message-square-plus' | 'quote' | 'send' }> = {
-  note: { title: 'toolbar.send_note', button: 'toolbar.send_note_button', icon: 'message-square-plus' },
-  quote: { title: 'toolbar.send_quote', button: 'toolbar.send_quote_button', icon: 'quote' },
-  send: { title: 'toolbar.send_send', button: 'toolbar.send_send_button', icon: 'send' },
-};
-/** note keeps it; quote keeps it and quotes it in the composer; send also sends it into the open conversation. What
- * the words @-mention goes with it. */
-const say = (m: SendMode, mentions: string[]) => submit(m, mentions);
-/** With the chat taken off the rail, the person makes with an agent of their own (MCP, the CLI): nothing to quote or
- * send to, so a note is only kept, on a plain 批注 button. */
-const chatOn = () => onRail('chat');
-const modeNow = (): SendMode => (chatOn() ? sendMode() : 'note');
+/** What the toolbar's send does with the words: it keeps the note in the batch the person hands an agent at once, by
+ * 交给 Agent under the play bar (hand-feedback.tsx), the built-in one or one of their own over MCP. */
+const say = (m: SayMode, mentions: string[]) => submit(m, mentions);
 
 /** The levels that are only time: the range bar shows them. */
 const TIME_LEVELS = new Set(['frame', 'pick-moment', 'range', 'pick-range']);
@@ -148,7 +122,7 @@ export function SelectionToolbar() {
   let words: ViewRef | undefined;
   // @ in the words opens the palette to pick what it names, which goes in as chips (say-mentions.tsx); the send key says
   // it in the default mode
-  const m = mentionEditor(draft, () => void say(modeNow(), m.mentions()));
+  const m = mentionEditor(draft, () => void say('note', m.mentions()));
   setSayInput({ focus: () => m.ed.focus(), clear: m.clear });
   // the guide types into the words the way a person does, a letter more each time
   const draftSpot = spot('toolbar-draft', undefined, { value: () => draft(), type: m.type });
@@ -304,40 +278,15 @@ export function SelectionToolbar() {
                   style={PASS}
                   testID="toolbar-actions"
                 >
-                  {/* send: what it does is chosen on its menu half, the keys named there */}
-                  <If
-                    when={chatOn()}
-                    else={
-                      <Button
-                        label={tr(MODE_LOOK.note.button)}
-                        icon={MODE_LOOK.note.icon}
-                        size={WORDS_H}
-                        disabled={!canSubmit()}
-                        onPress={() => void say('note', m.mentions())}
-                        testID="toolbar-send"
-                      />
-                    }
-                  >
-                    <SplitButton
-                      label={tr(MODE_LOOK[sendMode()].button)}
-                      icon={MODE_LOOK[sendMode()].icon}
-                      disabled={!canSubmit()}
-                      onPress={() => void say(sendMode(), m.mentions())}
-                      items={MODES.map((m) => ({
-                        value: m,
-                        title: tr(MODE_LOOK[m].title),
-                        icon: MODE_LOOK[m].icon,
-                        ...(m === sendMode() ? { badge: tr('toolbar.send_default') } : {}),
-                      }))}
-                      value={sendMode()}
-                      onChange={(v) => setSendMode(v as SendMode)}
-                      size={WORDS_H}
-                      menuLabel={tr('toolbar.send_mode')}
-                      align="end"
-                      testID="toolbar-send"
-                      menuTestID="toolbar-send-mode"
-                    />
-                  </If>
+                  {/* send: keeps the note for the batch */}
+                  <Button
+                    label={tr('toolbar.send_note_button')}
+                    icon="message-square-plus"
+                    size={WORDS_H}
+                    disabled={!canSubmit()}
+                    onPress={() => void say('note', m.mentions())}
+                    testID="toolbar-send"
+                  />
                   <VerdictSplit
                     value={verdict()}
                     onChange={judge}

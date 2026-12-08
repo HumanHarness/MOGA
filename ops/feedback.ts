@@ -4,7 +4,7 @@
 import { isMark, Library, trackOf, type Example } from './library.ts';
 import { docLayers, groupOf, layerLive, layersOf, migrate } from '../core/core.ts';
 import type { Project } from './project.ts';
-import type { Note } from '../core/types.ts';
+import type { Note, Who } from '../core/types.ts';
 
 /** Open: something to do about it. A mark said nothing of it: a bad one is open until a rule guards it. */
 export const statusOf = (e: Example): 'open' | 'resolved' => e.status ?? (e.verdict === 'bad' && !e.guard ? 'open' : 'resolved');
@@ -33,15 +33,23 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.keep ? { keep: e.keep } : {}),
     ...(e.anchor ? { anchor: e.anchor } : {}),
     ...(e.attempts?.length ? { attempts: e.attempts } : {}),
+    ...(e.held ? { held: true } : {}),
+    ...(e.toChat ? { toChat: true } : {}),
     ...(isMark(e) ? { mark: true } : {}),
   };
 }
 
-/** Every piece of feedback on a composition, as notes, oldest first. */
-export function notesOf(p: Project, composition: string): (Note & { mark?: boolean })[] {
+/** Who reads feedback: the person (all of it), the built-in agent (none the person still holds), or an agent outside
+ * MOGA over MCP or the CLI (nor what the person handed the built-in one). */
+export type NoteReader = 'person' | 'chat' | 'outside';
+export const readerKind = (w: Who): NoteReader => (w.kind !== 'agent' ? 'person' : w.chat ? 'chat' : 'outside');
+export const hiddenFrom = (e: Example, r: NoteReader) => r !== 'person' && (!!e.held || (r === 'outside' && !!e.toChat));
+
+/** Every piece of feedback on a composition, as notes, oldest first, as `reader` may see them (hiddenFrom). */
+export function notesOf(p: Project, composition: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
   return new Library(p)
     .examples({ composition, all: true })
-    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference')
+    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !hiddenFrom(e, reader))
     .map(asNote);
 }
 

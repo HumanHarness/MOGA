@@ -124,6 +124,10 @@ export type Note = {
   verdict?: 'good' | 'bad';
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
   mark?: boolean;
+  /** Kept for the batch the person hands an agent at once (handFeedback): no agent sees it yet. */
+  held?: boolean;
+  /** Handed to the built-in agent: no agent outside MOGA sees it. */
+  toChat?: boolean;
   /** The conversation on the note: fixes (with the change each made) and follow-ups. */
   thread?: { id?: string; author: 'person' | 'agent'; by?: Who; text: string; at: string; commit?: string; status?: 'resolved' | 'open' | 'accepted' }[];
   /** How many of its messages this person has not read (inbox, mark_read). */

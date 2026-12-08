@@ -411,8 +411,8 @@ export type Selection = {
 export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
 /** What feedback @-mentions (kind:id); quote false: it is not quoted in the composer. */
-export type Rating = { mentions?: string[]; quote?: false };
-const extras = (r: Rating) => (r.mentions?.length ? { mentions: r.mentions } : {});
+export type Rating = { mentions?: string[]; quote?: false; held?: boolean }; // held: for the batch hand_feedback hands over
+const extras = (r: Rating) => ({ ...(r.mentions?.length ? { mentions: r.mentions } : {}), ...(r.held ? { held: true } : {}) });
 
 export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const w = here();
