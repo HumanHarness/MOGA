@@ -30,8 +30,9 @@ type Waiting = {
   error?: string;
   only?: { from: string; why: 'over-quota' | 'kept' | 'paused'; need?: number };
 };
-/** The cloud project's size and the space it is kept in (own, or an organization's). */
-type Space = { size: number | null; used: number; quota: number | null; org?: string };
+/** The cloud project's size and the space it is kept in (own, or an organization's); max: how many cloud projects the
+ * person's own space may keep (Free: 3, hub/plans.ts projectsOf), counted: how many it keeps. */
+type Space = { size: number | null; used: number; quota: number | null; org?: string; max?: number | null; counted?: number };
 
 const open = signal(false);
 const waiting = scoped<Waiting[]>([]);
@@ -77,13 +78,22 @@ function loadMore(w = here()) {
   );
   const id = w.run(() => syncStatus()?.project);
   if (!w.run(() => syncStatus()?.signedIn)) return;
-  void op<{ projects: { id: string; latestSize: number; space?: string }[]; used: number; quota: number | null }>('cloud_projects', { space: 'all' }, w).then(
+  type Mine = {
+    projects: { id: string; latestSize: number; space?: string }[];
+    used: number;
+    quota: number | null;
+    max_projects?: number | null;
+    counted?: number;
+  };
+  void op<Mine>('cloud_projects', { space: 'all' }, w).then(
     (r) =>
       w.run(() => {
         const p = id ? r.projects.find((x) => x.id === id) : undefined;
         const org = p?.space ? myOrgs()?.find((g) => g.id === p.space) : undefined;
         space.set(
-          org ? { size: p!.latestSize, used: org.used, quota: org.quota, org: org.name } : { size: p?.latestSize ?? null, used: r.used, quota: r.quota },
+          org
+            ? { size: p!.latestSize, used: org.used, quota: org.quota, org: org.name }
+            : { size: p?.latestSize ?? null, used: r.used, quota: r.quota, max: r.max_projects ?? null, counted: r.counted },
         );
       }),
     () => {},
@@ -322,6 +332,11 @@ function SpaceUse() {
             <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
               {sp()!.quota ? tr('cloud.space_used', { used: size(sp()!.used), quota: size(sp()!.quota!) }) : size(sp()!.used)}
             </Text>
+            {!sp()!.org && sp()!.max != null ? (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="cloud-space-projects">
+                {tr('cloud.space_projects', { n: sp()!.counted ?? 0, max: sp()!.max! })}
+              </Text>
+            ) : null}
             {sp()!.size !== null ? (
               <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                 {tr('cloud.space_project', { size: size(sp()!.size!) })}
@@ -400,19 +415,39 @@ function CloudPanel() {
           </View>
         </View>
       ) : mode() === 'off' ? (
-        // on this computer only: the cloud is the person's choice, and one press puts it there
+        // on this computer only: the cloud is the person's choice, and one press puts it there; on Free with its 3 cloud
+        // projects kept (hub/plans.ts projectsOf), the way to more instead
         <View class="gap-(--space-4)">
-          <Head icon="cloud-off" title={tr('cloud.off_title')} body={tr('cloud.off_body')} />
-          <SpaceUse />
-          <Button
-            label={busy() || s()?.syncing ? tr('cloud.turning_on') : tr('cloud.turn_on')}
-            icon="cloud-upload"
-            variant="filled"
-            disabled={busy() || !!s()?.syncing}
-            // the person asked for this cloud project here: a new one even when another has its name
-            onPress={() => void act('live_sync', { on: true, fresh: true }, () => tr('cloud.turned_on'))}
-            testID="cloud-turn-on"
-          />
+          {atLimit() ? (
+            <>
+              <Head icon="cloud-alert" title={tr('cloud.limit_title', { max: space()!.max! })} body={tr('cloud.limit_body', { n: space()!.counted ?? 0 })} />
+              <SpaceUse />
+              <View class="flex-row gap-(--space-2)">
+                <Button label={tr('cloud.upgrade')} variant="filled" size="sm" onPress={() => (open.set(false), toPlan())} testID="cloud-limit-upgrade" />
+                <Button
+                  label={tr('cloud.limit_manage')}
+                  variant="text"
+                  size="sm"
+                  onPress={() => (open.set(false), showLauncher())}
+                  testID="cloud-limit-manage"
+                />
+              </View>
+            </>
+          ) : (
+            <>
+              <Head icon="cloud-off" title={tr('cloud.off_title')} body={tr('cloud.off_body')} />
+              <SpaceUse />
+              <Button
+                label={busy() || s()?.syncing ? tr('cloud.turning_on') : tr('cloud.turn_on')}
+                icon="cloud-upload"
+                variant="filled"
+                disabled={busy() || !!s()?.syncing}
+                // the person asked for this cloud project here: a new one even when another has its name
+                onPress={() => void act('live_sync', { on: true, fresh: true }, () => tr('cloud.turned_on'))}
+                testID="cloud-turn-on"
+              />
+            </>
+          )}
         </View>
       ) : mode() === 'live' ? (
         <LivePanel />
@@ -420,6 +455,13 @@ function CloudPanel() {
     </View>
   );
 }
+
+/** Whether the person's own space keeps as many cloud projects as their plan allows (Free: 3): a new one would be
+ * refused (hub/projects.ts create). */
+const atLimit = () => {
+  const sp = space();
+  return !!sp && !sp.org && sp.max != null && (sp.counted ?? 0) >= sp.max;
+};
 
 function LivePanel() {
   const l = () => syncStatus()?.liveSync as Exclude<LiveStatus, { state: 'off' }>;

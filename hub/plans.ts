@@ -2,7 +2,8 @@
 // devices its projects are edited at once (live sync). A person pays by a live Waffo subscription (billing-live.ts);
 // MOGA may also set a plan by hand (PUT /v1/admin/plans/<user or org>), and the higher of the two counts.
 //
-//   person    Free 1 GB, 1 device · Plus 10 GB, 3 · Pro 100 GB, 5 · Studio 500 GB, 10
+//   person    Free 1 GB, 1 device, 3 cloud projects · Plus 10 GB, 3 · Pro 100 GB, 5 · Studio 500 GB, 10 (no limit on
+//             cloud projects from Plus up; projects on a computer are never counted)
 //             every new account tries Plus for 14 days (space.ts starts it at its first sign-in), then is on Free
 //   org       none free: Team 100 GB a seat (at least 1 seat, its owner's), Enterprise 200 GB a seat (at least 20);
 //             3 devices a seat; its storage is pooled. An organization is made pending and works only once its seats are
@@ -23,11 +24,11 @@ const addDays = (iso: string, days: number) => new Date(Date.parse(iso) + days *
 
 const GB = 1024 ** 3;
 export const PERSON_PLANS = {
-  free: { quota: 1 * GB, devices: 1 },
-  plus: { quota: 10 * GB, devices: 3 },
-  pro: { quota: 100 * GB, devices: 5 },
-  studio: { quota: 500 * GB, devices: 10 },
-} as const;
+  free: { quota: 1 * GB, devices: 1, projects: 3 },
+  plus: { quota: 10 * GB, devices: 3, projects: null },
+  pro: { quota: 100 * GB, devices: 5, projects: null },
+  studio: { quota: 500 * GB, devices: 10, projects: null },
+} as const satisfies Record<string, { quota: number; devices: number; projects: number | null }>;
 export const ORG_PLANS = {
   team: { seatQuota: 100 * GB, minSeats: 1 },
   enterprise: { seatQuota: 200 * GB, minSeats: 20 },
@@ -123,6 +124,8 @@ export function personPlan(
     until,
     quota: PERSON_PLANS[plan].quota + granted(r?.grants, now),
     devices: PERSON_PLANS[plan].devices,
+    /** how many cloud projects their own space may keep; null: no limit */
+    projects: PERSON_PLANS[plan].projects as number | null,
     ...(billing ? { billing } : {}),
     ...(checkout ? { checkout: true as const } : {}),
     ...(opts?.testCheckout && !livePaid && !checkout ? { test_checkout: true as const } : {}),
@@ -163,6 +166,27 @@ export async function quotaOf(env: Env, who: Who): Promise<number | null> {
   // MOGA's own setting for this person, else this Hub's (tests), else their plan's
   return r?.quota ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
 }
+
+/** How many cloud projects a space may keep (docs/decisions/hub.md#project-limit); null: no limit (MOGA itself, an
+ * organization, whose plan is paid by the seat, and every paid person). Only a new project counts against it: one kept
+ * from before (a trial that ended, a plan let go) stays, saved, synced and opened as before. */
+export async function projectsOf(env: Env, who: Who, space = who.id): Promise<number | null> {
+  if (who.admin || space === 'moga' || ORG_ID.test(space)) return null;
+  return (await planOf(env, space)).projects;
+}
+
+/** The answer to a new cloud project past the plan's limit: 403 with the numbers, so the Studio offers the plan. */
+export const projectLimit = (max: number, have: number) =>
+  json(
+    {
+      error: `your plan keeps at most ${max} cloud projects and you have ${have}: delete one or upgrade to keep more (projects on this computer are not counted)`,
+      limit: 'projects',
+      projects: have,
+      max,
+    },
+    403,
+    'no-store',
+  );
 
 export const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
 

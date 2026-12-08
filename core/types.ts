@@ -658,6 +658,8 @@ export type HubPlan = {
   until: string | null;
   quota: number;
   devices: number;
+  /** how many cloud projects their own space may keep (Free: 3); null: no limit */
+  projects?: number | null;
   billing?: HubBilling;
   /** the Hub has opened sales to this person and nothing renews: they may subscribe (hub_checkout) */
   checkout?: true;

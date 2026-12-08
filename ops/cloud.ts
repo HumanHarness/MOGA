@@ -375,10 +375,13 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
 }
 
 /** The person's cloud projects, what they use and may keep, and which of them are on this computer (dir). */
-export async function cloudProjects(space?: string): Promise<{ projects: (OwnCard & { dir?: string })[]; used: number; quota: number | null }> {
+/** max_projects: how many cloud projects that space may keep (Free: 3, hub/plans.ts projectsOf), null for no limit;
+ * counted: how many count against it. An older Hub says neither. */
+export type CloudList = { projects: OwnCard[]; used: number; quota: number | null; max_projects?: number | null; counted?: number };
+export async function cloudProjects(space?: string): Promise<Omit<CloudList, 'projects'> & { projects: (OwnCard & { dir?: string })[] }> {
   needAccount('cloud projects');
   const q = space ? `?space=${encodeURIComponent(space)}` : '';
-  const r = await call<{ projects: OwnCard[]; used: number; quota: number | null }>(`/v1/me/projects${q}`, { headers: authed() });
+  const r = await call<CloudList>(`/v1/me/projects${q}`, { headers: authed() });
   const here = new Map<string, string>();
   try {
     for (const f of fs.readdirSync(path.join(home(), 'cloud'))) {
