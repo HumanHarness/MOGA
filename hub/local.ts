@@ -5,7 +5,8 @@ import http from 'node:http';
 import * as esbuild from 'esbuild';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import worker, { type D1, type Env, type R2 } from './worker.ts';
+import worker, { type D1, type Env } from './worker.ts';
+import { dataKeys, ledgerKeys, sealedR2, type RawR2 } from './at-rest.ts';
 import { SpaceCore, SpaceHost, type Ask, type Sql } from './space.ts';
 import { TallyCore, type TallyAsk } from './tally.ts';
 import { LedgerCore, LedgerHost, ledgerAsk, type LedgerAsk } from './ledger.ts';
@@ -34,19 +35,28 @@ export function d1(file = ':memory:', before?: (db: DatabaseSync, migration: str
   return { prepare: (sql) => stmt(sql), batch: async (s) => Promise.all(s.map((x) => x.run())) };
 }
 
-export function r2(): R2 & { keys: () => string[] } {
+export function r2(): RawR2 & { keys: () => string[]; raw: (k: string) => Uint8Array | undefined } {
   const m = new Map<string, Uint8Array>();
+  const meta = new Map<string, Record<string, string> | undefined>();
   return {
     get: async (k, o) => {
       const b = m.get(k);
       if (!b) return null;
       const part = o?.range ? b.slice(o.range.offset, o.range.length === undefined ? undefined : o.range.offset + o.range.length) : b.slice();
-      return { arrayBuffer: async () => part.slice().buffer, size: b.length };
+      return { arrayBuffer: async () => part.slice().buffer, size: b.length, customMetadata: meta.get(k) };
     },
     head: async (k) => (m.has(k) ? { size: m.get(k)!.length } : null),
-    put: async (k, v) => void m.set(k, v),
-    delete: async (k) => void (Array.isArray(k) ? k : [k]).forEach((x) => m.delete(x)),
+    put: async (k, v, o) => void (m.set(k, new Uint8Array(v)), meta.set(k, o?.customMetadata)),
+    delete: async (k) => void (Array.isArray(k) ? k : [k]).forEach((x) => (m.delete(x), meta.delete(x))),
+    list: async (o) => {
+      const all = [...m.keys()].filter((k) => k.startsWith(o.prefix ?? '')).sort();
+      const from = o.cursor ? all.indexOf(o.cursor) : 0;
+      const page = all.slice(from, from + (o.limit ?? 1000));
+      const next = all[from + page.length];
+      return { objects: page.map((key) => ({ key, customMetadata: meta.get(key) })), truncated: !!next, cursor: next };
+    },
     keys: () => [...m.keys()],
+    raw: (k) => m.get(k),
   };
 }
 
@@ -199,7 +209,7 @@ export async function serve(env: Env, port = 0) {
         headers,
         body: req.method === 'GET' || req.method === 'HEAD' || !chunks.length ? undefined : Buffer.concat(chunks),
       }),
-      { BUILD: esbuild, ...env },
+      { BUILD: esbuild, ...env, BLOBS: sealedR2(env.BLOBS, dataKeys(env), ledgerKeys(env)) },
       { waitUntil: (p) => void pending.push(p) },
     );
     res.writeHead(r.status, Object.fromEntries(r.headers));

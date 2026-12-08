@@ -36,6 +36,7 @@ import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
 import { StageRefresh } from './stage-refresh';
 import { dragTime, PlayBar } from './preview-time';
+import { HandFeedback } from './hand-feedback';
 import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
@@ -53,7 +54,7 @@ import { JustChanged, OthersOnStage } from './presence-stage';
 import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
-import { MediaNote, fileWaiting } from './preview-media';
+import { MediaChip, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
@@ -448,6 +449,9 @@ function Toolbar() {
       </If>
       {/* a refresh of the frame that takes a while, or failed (stage-refresh.tsx): never a cover over the frame */}
       <StageRefresh />
+      {/* the media it uses still downloading, failed or only on another device (preview-media.tsx): a chip here, so the
+      frame below never moves as it comes and goes */}
+      <MediaChip />
       {/* whom the preview follows, if anyone (follow.tsx), and who else is on the project: the other windows and the
       agents at work (presence.tsx) */}
       <FollowChip />
@@ -651,7 +655,6 @@ export function PreviewPane() {
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar />
       <CopyNote />
-      <MediaNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>
@@ -741,6 +744,10 @@ export function PreviewPane() {
                             />
                           </If>
                         </View>
+                      </If>
+                      {/* the batch of notes for the person's own agent, handed over at once (hand-feedback.tsx) */}
+                      <If when={!viewOnlyNow()}>
+                        <HandFeedback />
                       </If>
                       {/* undo and redo the project's last change, as their keys do (none where it only views); their keys on hover */}
                       <If when={!viewOnlyNow()}>

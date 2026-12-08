@@ -1,7 +1,7 @@
 // The Home's sidebar, as a design tool's file browser has one: MOGA and Settings (every project's: a project's own
 // settings are in the project), who is signed in, the search, then where to look: 首页, 最近, 素材市场; the folders
 // projects are kept in (each indexed folder, and 其他位置 for projects opened from anywhere else; 添加文件夹 indexes
-// one more); the cloud (我的云端) and each organization (创建组织 starts one); at its foot, how much of the cloud is
+// one more); the cloud (我的云端, and 云端成品: the videos renders sent there) and each organization (创建组织 starts one); at its foot, how much of the cloud is
 // used, and the two ways in: 新建工程 and 打开. A picked place is on a tonal fill, the others on none: no outlines.
 import { computed, Scroll, Text, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -21,6 +21,7 @@ import { openHomeSettings } from './home-settings';
 import { myOrgs } from './org-data';
 import { openTeamFlow } from './team-flow';
 import { bytes, mine } from './cloud';
+import { loadRenders, readyCount } from './cloud-renders';
 import { pickFolder } from './folder';
 import { folderName, homeQuery, homeView, indexed, ownSpace, type HomeView } from './home-nav';
 import { launchNote } from './launch-menus';
@@ -117,6 +118,7 @@ export function HomeSidebar(props: { all: ProjectEntry[]; onNew: () => void; onO
   const count = (pred: (p: ProjectEntry) => boolean) => props.all.filter(pred).length;
   const elsewhere = computed(() => count((p) => !p.folder && !p.missing));
   const line = () => mine();
+  void loadRenders();
   return (
     <View class="h-full w-64 gap-(--space-2) rounded-(--radius-lg) bg-surface-container-lowest p-(--space-2)" testID="home-sidebar">
       <View class="flex-row items-center gap-(--space-3) pl-(--space-2)">
@@ -172,6 +174,7 @@ export function HomeSidebar(props: { all: ProjectEntry[]; onNew: () => void; onO
           count={(mine()?.projects ?? []).filter((p) => ownSpace(p.space)).length}
           testID="home-nav-cloud"
         />
+        <Place view="renders" icon="film" label={tr('renders.title')} count={readyCount()} testID="home-nav-renders" />
         <Heading
           title={tr('home.orgs')}
           add={{

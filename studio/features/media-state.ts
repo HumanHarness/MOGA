@@ -1,7 +1,7 @@
 // Where the project's media stand, in one place (ops/media-state.ts, media_state): each file in, still to come, on its
 // way or failed, and whether the preview shows it now. A project opened from the web opens before its large media are
 // in (ops/media-later.ts): this module brings them in (each a job with its bar in the library, imports.tsx), follows
-// their downloads, tells the preview what the composition or asset it shows waits on (its note over the stage), and
+// their downloads, tells the preview what the composition or asset it shows waits on (its chip in the preview's header), and
 // draws the stage again when one of those arrives. Everything else asks here instead of reading fetch_media,
 // downloads or the library on its own.
 import { untracked } from 'nsh';

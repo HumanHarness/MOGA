@@ -17,6 +17,7 @@ test/change-lock.test.ts
 test/changelog.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
+test/cloud-renders.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
@@ -37,6 +38,8 @@ test/diag.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
+test/e2ee-live.test.ts
+test/e2ee.test.ts
 test/effects-lint.test.ts
 test/element-colors.test.ts
 test/element-history.test.ts
@@ -70,11 +73,13 @@ test/history-list.test.ts
 test/history.test.ts
 test/home-account.test.ts
 test/hub-admins.test.ts
+test/hub-at-rest.test.ts
 test/hub-billing-dodo.test.ts
 test/hub-billing-live.test.ts
 test/hub-billing.test.ts
 test/hub-browser-sign-in.test.ts
 test/hub-counts.test.ts
+test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
 test/hub-orgs.test.ts
@@ -142,6 +147,7 @@ test/presence-cloud.test.ts
 test/presence-where.test.ts
 test/presence.test.ts
 test/preview-framing.test.ts
+test/preview-steady-lint.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
 test/progress-follow.test.ts
@@ -193,6 +199,7 @@ test/undo.test.ts
 test/usage.test.ts
 test/used-in.test.ts
 test/value-tune.test.ts
+test/wait-feedback.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts

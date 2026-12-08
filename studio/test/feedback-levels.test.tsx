@@ -37,6 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.submit('id:clock');
     await app.keyboard.press('c');
     await app.waitFor('id:toolbar-range', { timeout: 5000 });
+    await app.press('id:toolbar-range-add-end');
     await app.drag('id:toolbar-range-to', { x: 60 });
     await app.waitFor('id:level-composition', { timeout: 3000 });
     expect(app.shows('id:level-layers')).toBe(false);

@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { NoteReply, Who } from '../core/types.ts';
 import { thisDevice } from './device.ts';
 import { session } from './hub.ts';
-import { asNote, statusOf } from './feedback.ts';
+import { asNote, hiddenFrom, notesOf, readerKind, statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
 import { matching } from './search-index.ts';
 import type { Project } from './project.ts';
@@ -155,10 +155,10 @@ function said(m: Message) {
 }
 
 /** Every piece of feedback on compositions in the project (or one): comments and good or bad marks. */
-function notesIn(p: Project, composition?: string): Example[] {
+function notesIn(p: Project, composition?: string, me?: Who): Example[] {
   return new Library(p)
     .examples({ ...(composition ? { composition } : {}), all: true })
-    .filter((e) => !!e.composition && e.scope !== 'asset' && e.scope !== 'reference');
+    .filter((e) => !!e.composition && e.scope !== 'asset' && e.scope !== 'reference' && !(me && hiddenFrom(e, readerKind(me))));
 }
 
 /** The notes whose words (the note, its replies, who wrote them, what it is on) hold every one of q's, by the search
@@ -199,7 +199,7 @@ export type NoteQuery = {
 export async function listNotes(ctx: Caller, i: NoteQuery) {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
-  let notes = notesIn(ctx.project, i.composition);
+  let notes = notesIn(ctx.project, i.composition, me);
   if (i.q) notes = await holding(ctx.project, notes, i.q);
   return notes
     .map((e) => ({ e, unread: unreadOf(e, me, reads).length, awaiting: awaitingOf(e) }))
@@ -211,7 +211,7 @@ export async function listNotes(ctx: Caller, i: NoteQuery) {
 export function unreadCount(ctx: Caller): number {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
-  return notesIn(ctx.project).filter((e) => active(e) && unreadOf(e, me, reads).length > 0).length;
+  return notesIn(ctx.project, undefined, me).filter((e) => active(e) && unreadOf(e, me, reads).length > 0).length;
 }
 
 /**
@@ -222,7 +222,7 @@ export function unreadCount(ctx: Caller): number {
 export async function inbox(ctx: Caller, i: { composition?: string; q?: string; all?: boolean; peek?: boolean; limit?: number }) {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
-  let notes = notesIn(ctx.project, i.composition);
+  let notes = notesIn(ctx.project, i.composition, me);
   if (i.q) notes = await holding(ctx.project, notes, i.q);
   const rows = notes
     .map((e) => ({ e, news: unreadOf(e, me, reads), all: messagesOf(e) }))
@@ -271,3 +271,76 @@ export function unreadOn(ctx: Caller, composition: string): Map<string, number> 
       .filter(([, k]) => k > 0),
   );
 }
+
+/**
+ * wait_feedback: waits until there is feedback the caller has not read (a person's new note, a reply, a reopened fix),
+ * at most `seconds` (default 50, under the 60 s many MCP clients allow a call; at most 600), checking each second,
+ * then answers with the inbox as inbox does. Any client that calls tools can wait this way: none needs the server to
+ * push to it. Progress while it waits, for a client that listens.
+ */
+export async function waitFeedback(
+  ctx: Caller & { progress?: (p: { done: number; total: number | null; message: string }) => void },
+  i: { composition?: string; seconds?: number; limit?: number },
+  read: () => Promise<Awaited<ReturnType<typeof inbox>>>,
+) {
+  const seconds = Math.min(Math.max(i.seconds ?? 50, 1), 600);
+  const start = Date.now();
+  const me = whoOf(ctx);
+  const key = `${readerOf(me)}:${process.pid}`;
+  try {
+    for (let n = 0; ; n++) {
+      // the Studio shows that an agent is waiting, so the person's batch goes to it (feedbackState)
+      if (n % 10 === 0) setWaiting(ctx.project, key, { ...(me.client ? { client: me.client } : {}), until: new Date(Date.now() + WAIT_FRESH).toISOString() });
+      const waited = Math.round((Date.now() - start) / 1000);
+      const peek = await inbox(ctx, { ...(i.composition ? { composition: i.composition } : {}), peek: true, limit: 1 });
+      if (peek.notes.length) return { waited, ...(await read()) };
+      if (Date.now() - start >= seconds * 1000) return { waited, unread: 0, notes: [], timeout: true };
+      ctx.progress?.({ done: waited, total: seconds, message: 'waiting for feedback' });
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+  } finally {
+    // a client calls again at once after an answer: keep it shown as waiting a moment longer than the gap
+    setWaiting(ctx.project, key, { ...(me.client ? { client: me.client } : {}), until: new Date(Date.now() + WAIT_GAP).toISOString() });
+  }
+}
+
+/** How long a waiting agent stays shown after its last word (wait_feedback refreshes it every 10 s), and after an answer. */
+const WAIT_FRESH = 15_000;
+const WAIT_GAP = 5_000;
+/** The agents waiting in wait_feedback on this computer, { <reader>:<pid>: { client, until } }: `library/waiting.json`,
+ * never synced (ops/sync-kinds.ts). A file, as `moga mcp` runs in a process of its own. */
+type Waiting = Record<string, { client?: string; until: string }>;
+const waitingFile = (p: Project) => path.join(p.dir, 'library', 'waiting.json');
+function waitingOf(p: Project): Waiting {
+  try {
+    return JSON.parse(fs.readFileSync(waitingFile(p), 'utf8')) as Waiting;
+  } catch {
+    return {};
+  }
+}
+function setWaiting(p: Project, key: string, v: Waiting[string]) {
+  const now = new Date().toISOString();
+  const all = Object.fromEntries(Object.entries({ ...waitingOf(p), [key]: v }).filter(([, w]) => w.until > now));
+  fs.mkdirSync(path.dirname(waitingFile(p)), { recursive: true });
+  writeFileAtomic(waitingFile(p), JSON.stringify(all, null, 2) + '\n');
+}
+
+/**
+ * What the Studio's 交给 Agent shows (feedback_state): the agents waiting for feedback now, and which of the person's
+ * notes on a composition (handed over, no longer held) some agent has read.
+ */
+export function feedbackState(p: Project, composition: string) {
+  const now = new Date().toISOString();
+  const waiting = Object.values(waitingOf(p))
+    .filter((w) => w.until > now)
+    .map((w) => (w.client ? { client: w.client } : {}));
+  const reads = readsOf(p);
+  const agents = Object.entries(reads).filter(([k]) => k.startsWith('agent'));
+  const read = notesIn(p, composition)
+    .filter((e) => !e.held && agents.some(([, r]) => r[e.id] && r[e.id] >= e.createdAt))
+    .map((e) => e.id);
+  return { waiting, read };
+}
+
+/** A composition's notes as the caller may see them: an agent none a person still holds for a batch. */
+export const notesFor = (ctx: Caller, composition: string) => notesOf(ctx.project, composition, readerKind(whoOf(ctx)));

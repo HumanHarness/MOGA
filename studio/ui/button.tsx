@@ -38,6 +38,8 @@ export function Button(props: {
   accessibilityLabel?: string;
   variant?: Variant;
   icon?: IconName;
+  /** A second, smaller icon over the icon's lower right corner: where it goes (发消息: the chat, sent). */
+  iconBadge?: IconName;
   /** sm 32 px, md 40 px, lg 44 px (a finger's: ui/touch.ts). */
   size?: 'sm' | 'md' | 'lg';
   /** The leading half of an M3 split button: its outer corners half its height (large at sm, 32 px; large-increased at
@@ -74,6 +76,14 @@ export function Button(props: {
       {props.icon ? (
         <View class="shrink-0">
           <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} />
+          {props.iconBadge ? (
+            <View
+              class={`absolute -bottom-(--space-2) -right-(--space-2) rounded-(--radius-full) p-(--space-1) ${SURFACE[v()].split(' ')[0]}`}
+              style={{ pointerEvents: 'none' }}
+            >
+              <Icon name={props.iconBadge} size={10} tone={TONE[v()]} />
+            </View>
+          ) : null}
         </View>
       ) : null}
       {/* a label longer than the room it has (回到 and a long project's name) ends in …, the button no wider than its row */}

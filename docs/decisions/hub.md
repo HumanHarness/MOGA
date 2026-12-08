@@ -58,6 +58,20 @@ Why chunks and not the one-file `.moga` pack: a Worker request carries at most 1
 
 Enforced by: [cloud saves](../../test/cloud.test.ts).
 
+<a id="cloud-renders"></a>
+
+### Cloud renders: a render's video kept in a space to download, by a person or an agent
+
+Decided 2026-12-08, from the product ask that an agent rendering on its own computer hands the person a finished video to download instead of sending it through a chat. A render's file goes to a space as a cloud render (`hub/renders.ts`, `ops/cloud-renders.ts`, operations `cloud_render`, `cloud_renders`, `cloud_render_link`, `cloud_render_delete`): hashed in the same 32 MB chunks as a save, room for the whole file taken first (a reservation under scope `o:<id>`, so a file that does not fit is refused before its first chunk, 413 with `used`, `quota`, `need`), only the chunks the Hub lacks sent (`PUT /v1/chunks/<hash>`), then marked ready, which lets its reservation go so it never lapses. An upload left half way lapses with its reservation a day after its last chunk, its row with it. The space lists them in its own SQLite (`hub/space-renders.ts`): name, size, type, the cloud project and composition it came from, who sent it (`person` from the Studio's own press, `agent` from MCP, the CLI or MOGA's agent), and its state. Deleting one lets its chunks and its row go in one step of the space.
+
+A cloud render is never public. Its download is a link signed with a secret only the space keeps for that render, good for a day (`GET /v1/renders/<space>/<id>/<name>?t=<expires>.<signature>`, an attachment, byte ranges served across chunks), so a browser or a person without MOGA downloads it with no sign-in, and a deleted render's links stop at once.
+
+Why the space and not the project: a clip an agent renders may not belong to any cloud project (a project only on its computer), and the person finds them in one place, the Home's 云端成品; each keeps the project it came from, to show beside it. Why chunks and a reservation, not a single R2 object: a Worker request carries at most 100 MB, the same video uploaded twice is kept once, and the quota is counted the same way as saves and media.
+
+In the Studio, the Exports panel has 上传到云端 on each video that is waiting, rendering or done: pressed before the end it is marked and goes once done. The Home's sidebar has 云端成品 under 云端, listing one's own with download and delete.
+
+Enforced by: [cloud renders](../../test/cloud-renders.test.ts).
+
 <a id="package-media"></a>
 
 ### Package media: a bundle's video and sound, kept in the same chunks
@@ -466,3 +480,33 @@ Every publish, take-down, review, trust or quota, plan, seats and project move d
 Why per action and not a mode: a staff member is mostly a person (their projects, cloud saves, live sync and packages must stay in their own space, [as decided before](#admins)), and a mode left on would put the next thing they publish under MOGA's name. Why the audit trail: with the token shared, nobody could say who listed or took down a package; with a person behind each act, the role stays WorkOS's to give and take, and MOGA's acts have names.
 
 Enforced by: [staff acting as MOGA](../../test/hub-admins.test.ts).
+
+<a id="at-rest"></a>
+
+## The Hub seals what it keeps with its own key
+
+Decided 2026-12-08 (Vain: "先做默认的服务器端加密"): everything the Hub keeps in R2 and every live-synced room's project is encrypted by the Hub itself before Cloudflare's storage holds it, with one key kept as a Worker secret (`HUB_DATA_KEY`), for every person and organization with nothing to turn on (`hub/at-rest.ts`). Cloudflare already encrypts its disks; this adds a layer only the Hub's key opens, so a copy of the bucket (a leaked R2 token, a misconfigured public bucket, an export) or of a room's storage reads as noise. The running Hub still reads everything: it merges a room's changes, serves public links, measures media and makes covers. Keeping data from the Hub itself is end-to-end encryption, a separate, opt-in layer for media ([E2EE](sync.md#e2ee)).
+
+- **R2: envelope encryption** (Vain chose 2026-12-08: "改成密钥分层，先不接 KMS"). Every write gets its own random data key and nonce, and the bytes are encrypted with AES-256-CTR. The data key, wrapped with `HUB_DATA_KEY` (AES-256-GCM, bound to the object's key so it opens for that object only), is kept in the object's metadata with the master key's id (`sealed: v1`, `kid`, `nonce`, `dek`). CTR keeps an object's size, so quotas, sizes and ranged reads stay as they were; a range is read from the block it starts in and opened as it streams, so a 32 MB chunk is never held whole. Content-addressed objects keep their names (`chunks/<sha256 of the plain bytes>`): dedup and every client stay as they are. CTR has no tag: chunks and package blobs are checked by their hash where they are read; other objects (covers, avatars, feedback) are trusted as R2 holds them. A chunk's wrapped data key and nonce are kept in its [chunk ledger](#chunk-ledger) row (`dek`, `kid`, `nonce`), chosen once by the first upload, so a second upload of the same bytes seals them the same; a split carries them with the row. Changing the master key wraps them again in the ledger (`POST /v1/admin/rekey-chunks`, shard by shard, only over the wrapping it read) and never writes a chunk again. Each chunk also keeps a copy of its sealing in its own metadata: should its ledger row ever be lost, the key it was written with opens it, so retired keys are archived (never deleted) in MOGA's password manager. Other objects keep their sealing in their own metadata, and changing the key writes them again (they are small).
+- **Rooms.** A room's project (`f:`), change log (`l:`) and agent asks (`a:`) are each sealed with AES-256-GCM and bound to their storage key, so a value moved under another key does not open. Its name, revision, owner and who was seen stay plain; they are ids and times the Hub looks up.
+- **What was kept before.** An R2 object without `sealed` is read as it is; `POST /v1/admin/seal-blobs` (MOGA, page by page; `scripts/hub-seal-blobs.ts` runs it to the end) writes each plain object again sealed. A room seals its plain values the first time it reads them.
+- **The key.** At least 32 characters (`openssl rand -base64 32`), set with `wrangler secret put HUB_DATA_KEY` and kept in MOGA's password manager besides: losing it loses every sealed object. A Worker secret stays across deploys until someone deletes it. A sealed object read with another key, or a sealed room value read with none, is refused rather than handed out as noise.
+- **A deploy never cuts people off by mistake** (Vain: no deploy or server change may leave people unable to open their projects). The key's id is kept beside it as the secret `HUB_DATA_KEY_ID`, set with it in one Worker version: a Hub whose key went missing or was set to another refuses every read and write loudly, so it never writes with a key nobody kept, and putting the kept key back puts everything back.
+- **Changing the key:** [one command](#key-rotation). `HUB_DATA_KEY_OLD` (comma-separated) still adds keys by hand, for a key recovered from the archive.
+- **Not yet.** D1 (accounts, project titles and lists) stays as Cloudflare keeps it; organizations' own keys (BYOK) are for when one asks.
+
+Enforced by: [encryption at rest](../../test/hub-at-rest.test.ts).
+
+<a id="key-rotation"></a>
+
+## The Hub's key changes in one command, every key archived, nothing cut off
+
+Decided 2026-12-08 (Vain: "最好有一套安全的一键 script 轮换机制。自动归档保存退役密钥"; a key may have to change several times, after a leak too, and a person who paid must never find their projects unopenable). `scripts/hub-rotate-key.ts` changes `HUB_DATA_KEY` ([at rest](#at-rest)) in one run, and its first run sets the first key:
+
+1. **Carried and archived first.** The Hub, with the key in use, writes the new key's keyring (`keyring/<id>.json`: every key it opens with, each wrapped with the new key) and archives the new key itself, sealed to MOGA's offline archive key (`key-archive/<id>.json`: X25519 to `HUB_KEY_ARCHIVE_PUBLIC`, a plain var; its private half only in MOGA's password manager, held by two people, made with `openssl genpkey -algorithm X25519` on a person's own computer, never in a chat or the cloud). Both are read back before the key is used (`POST /v1/admin/keyring`, `hub/keyring.ts`).
+2. **Set together.** `HUB_DATA_KEY` and `HUB_DATA_KEY_ID` in one Worker version (`wrangler secret bulk`). The script waits until `GET /v1/admin/key-id` says the new key is in use and that every key the Hub opened with before still opens.
+3. **Everything moved to it.** Chunks' data keys are wrapped again in the ledger (`rekey-chunks`, no chunk written again), the small objects sealed again (`seal-blobs`), and each room as it is next opened. After a leak, `--leaked` also writes again each chunk's own copy of its sealing, so nothing in R2 opens with the leaked key.
+
+Nothing is ever deleted: the Worker opens every key it ever had through the chain of keyrings (each wrapped with the next), so a room not opened for a year still opens, and every key is in the archive for people (`--recover <entry> <private>`). A stop at any step is safe to run again: a key used before is refused, a key set is never taken away, and sealing again passes over what is done. What a leak cannot undo: bytes copied out while the key was out stay readable to whoever copied them.
+
+Enforced by: [key rotation](../../test/hub-keyring.test.ts).

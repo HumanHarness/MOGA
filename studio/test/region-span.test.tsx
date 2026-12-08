@@ -32,6 +32,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the end some three seconds on: the cards of the next scene come through the region; on that frame they are outlined,
     // the region still drawn
     // the toolbar's bar spans the stretch and as much again either side: pulled out a few times to reach the next scene
+    await app.press('id:toolbar-range-add-end');
     for (let i = 0; i < 5 && !app.shows('id:region-now-card3'); i++) {
       await app.drag('id:toolbar-range-to', { x: 100 });
       await app.wait(600);

@@ -1,14 +1,14 @@
 // Where the Home is: its sidebar picks what the main pane lists, as a file browser's does.
 // 首页 (what is going on and the projects opened lately), 最近 (every project, last opened first), 素材市场, each
 // indexed folder (the folders a person keeps projects in: indexed_folders), 其他位置 (projects opened from anywhere
-// else), 我的云端 and each organization's space. The words typed in the sidebar's search list what matches whatever is
+// else), 我的云端, 云端成品 (the videos renders sent to the cloud) and each organization's space. The words typed in the sidebar's search list what matches whatever is
 // picked. Each window keeps its own (a window, and later a tab, is a Home of its own).
 import { signal } from 'nsh';
 import { op } from '../api';
 import { scoped } from '../scope';
 import { account } from './account';
 
-export type HomeView = 'home' | 'recent' | 'market' | 'elsewhere' | 'cloud' | `folder:${string}` | `org:${string}`;
+export type HomeView = 'home' | 'recent' | 'market' | 'elsewhere' | 'cloud' | 'renders' | `folder:${string}` | `org:${string}`;
 
 /** What the main pane shows. */
 export const homeView = scoped<HomeView>('home');

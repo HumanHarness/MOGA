@@ -1,7 +1,8 @@
 // The Home's main pane: what the sidebar picked (home-nav.ts). 首页: how the week went (home.tsx), the projects opened
 // lately as cards, and the Marketplace's projects to start from; 最近: every project, by when it was last opened; a
 // folder: the projects kept in it; 其他位置: the projects opened from anywhere else; 我的云端 and an organization: the
-// cloud projects of that space, with what the space keeps (and 邀请 for an organization); 素材市场: the Marketplace,
+// cloud projects of that space, with what the space keeps (and 邀请 for an organization); 云端成品: the videos renders
+// sent to one's cloud, to download or delete (cloud-renders.tsx); 素材市场: the Marketplace,
 // laid out as trymoga.app/market is. Words typed in the sidebar's search list the projects they match instead.
 import { Scroll, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
@@ -11,6 +12,7 @@ import { RowSkeleton } from '../ui/skeleton';
 import type { ProjectEntry } from '../api';
 import { account, requireSignIn } from './account';
 import { bytes, mine, minePending, ProjectShelves } from './cloud';
+import { cloudRenders, loadRenders, RenderList } from './cloud-renders';
 import { HomeCard } from './home';
 import { CardGrid } from './home-cards';
 import { enter } from './home-data';
@@ -161,6 +163,8 @@ export function HomeMain(props: { d: HomeData }) {
           <Note />
           <Projects rows={local().filter((p) => !p.folder)} came={d.came()} empty={tr('home.folder_empty')} testID="home-elsewhere-grid" />
         </Page>
+      ) : v() === 'renders' ? (
+        <RendersView />
       ) : v() === 'cloud' || viewOrg(v()) ? (
         <CloudView rows={d.rows()} org={viewOrg(v())} />
       ) : (
@@ -238,6 +242,33 @@ function CloudView(props: { rows: Row<ProjectEntry>[]; org: string | null }) {
         </View>
       ) : (
         <Projects rows={rows()} came={!minePending()} empty={tr('cloud.space_no_projects')} testID="home-cloud-grid" />
+      )}
+    </Page>
+  );
+}
+
+/** 云端成品: the videos renders sent to one's own cloud, to download on this computer or delete. */
+function RendersView() {
+  void loadRenders();
+  const line = () => {
+    const l = cloudRenders();
+    return l ? tr('home.storage', { used: bytes(l.used), quota: l.quota ? bytes(l.quota) : '∞' }) : '';
+  };
+  return (
+    <Page head={<Head title={tr('renders.title')} line={line()} />} testID="home-renders">
+      {!account() ? (
+        <View class="items-center gap-(--space-3)">
+          <Empty icon="film" title={tr('home.cloud_signed_out')} body={tr('renders.signed_out_body')} />
+          <Button
+            label={tr('account.sign_in')}
+            icon="log-in"
+            variant="tonal"
+            onPress={() => requireSignIn(() => void loadRenders())}
+            testID="home-renders-sign-in"
+          />
+        </View>
+      ) : (
+        <RenderList />
       )}
     </Page>
   );

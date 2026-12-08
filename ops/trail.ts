@@ -8,7 +8,7 @@ import { whoWords } from './inbox.ts';
 import * as history from './history.ts';
 import { fieldDiff } from './history.ts';
 import type { Project } from './project.ts';
-import { notesOf } from './feedback.ts';
+import { notesOf, type NoteReader } from './feedback.ts';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -66,9 +66,9 @@ export function reminder(before: Doc | null, after: Doc, notes: Note[]): string 
 }
 
 /** The story of a composition for an agent: each note's thread with what each change did, its review and what is kept. */
-export function trail(p: Project, composition: string) {
+export function trail(p: Project, composition: string, reader: NoteReader = 'person') {
   const doc = p.get('compositions', composition);
-  const notes = notesOf(p, composition);
+  const notes = notesOf(p, composition, reader);
   const file = `compositions/${composition}.json`;
   const change = (id: string) => {
     const c = history.get(p, id);
