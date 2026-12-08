@@ -159,6 +159,8 @@ export type Timeline = {
   composition: string | null;
   asset: string | null;
   reference?: string | null;
+  /** A sound under media/ played on its own clock. */
+  media?: string | null;
   duration: number;
   fps: number;
   width: number;
