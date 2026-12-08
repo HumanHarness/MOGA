@@ -19,6 +19,9 @@ const TYPE_ICON: Record<string, IconName> = {
   rect: 'rectangle-horizontal',
   shape: 'shapes',
   component: 'component',
+  code: 'file-code',
+  html: 'file-code',
+  adjustment: 'sliders-horizontal',
   video: 'video',
   audio: 'mic',
 };

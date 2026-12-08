@@ -87,7 +87,7 @@ const clean = (p: Param): Param => Object.fromEntries(Object.entries(p).filter((
 
 /** The values a person tunes on an element: a code element's declared params, a component's schema props (by the
  * schema's order, each with its group), none for any other kind. */
-export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>): Param[] {
+export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>, luts: string[] = []): Param[] {
   if (type === 'code') {
     const declared = (props.params ?? {}) as Record<string, CodeParam>;
     return Object.entries(declared).map(([name, d]) => {
@@ -107,14 +107,16 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
       });
     });
   }
-  if (type === 'adjustment') return adjustmentParams(props);
+  if (type === 'adjustment') return adjustmentParams(props, luts);
   if (type === 'component' && schema)
     return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
   return [];
 }
 
 /** An adjustment element's grade as the values a person tunes, each keyframed as its own prop (core/grade.ts gradeOf
- * reads them, with these ranges and resting values); its LUT's strength only when it has a LUT. */
+ * reads them, with these ranges and resting values); its LUT's strength only when it has a LUT. Its LUT is a choice
+ * among the project's (`luts`, "/media/luts/<name>.cube"; "" for none), switched, not keyframed; stacking looks is
+ * several adjustment elements, each grading what the one before made. */
 const ADJUSTMENT: { name: string; label: string; min: number; max: number; step: number; unit?: string; rest: number; lut?: true }[] = [
   { name: 'opacity', label: 'Strength', min: 0, max: 1, step: 0.01, rest: 1 },
   { name: 'lutMix', label: 'LUT strength', min: 0, max: 1, step: 0.01, rest: 1, lut: true },
@@ -124,22 +126,34 @@ const ADJUSTMENT: { name: string; label: string; min: number; max: number; step:
   { name: 'temperature', label: 'Temperature', min: -1, max: 1, step: 0.01, rest: 0 },
   { name: 'tint', label: 'Tint', min: -1, max: 1, step: 0.01, rest: 0 },
 ];
-function adjustmentParams(props: Record<string, unknown>): Param[] {
+function adjustmentParams(props: Record<string, unknown>, luts: string[]): Param[] {
   const lut = typeof props.lut === 'string' && props.lut !== '';
-  return ADJUSTMENT.filter((a) => !a.lut || lut).map((a) =>
-    clean({
-      name: a.name,
-      prop: a.name,
-      label: a.label,
-      type: 'number',
-      min: a.min,
-      max: a.max,
-      step: a.step,
-      unit: a.unit,
-      value: typeof props[a.name] === 'number' ? props[a.name] : a.rest,
-      keyable: true,
-    }),
-  );
+  const look: Param = {
+    name: 'lut',
+    prop: 'lut',
+    label: 'LUT',
+    type: 'choice',
+    options: [...new Set(['', ...luts, ...(lut ? [props.lut as string] : [])])],
+    value: lut ? props.lut : '',
+    keyable: false,
+  };
+  return [
+    look,
+    ...ADJUSTMENT.filter((a) => !a.lut || lut).map((a) =>
+      clean({
+        name: a.name,
+        prop: a.name,
+        label: a.label,
+        type: 'number',
+        min: a.min,
+        max: a.max,
+        step: a.step,
+        unit: a.unit,
+        value: typeof props[a.name] === 'number' ? props[a.name] : a.rest,
+        keyable: true,
+      }),
+    ),
+  ];
 }
 
 /** A segment's ease as a stop says it: a bezier as its four numbers, anything else as written. */
@@ -218,8 +232,8 @@ export const paramSegments = (prop: string, stops: Stop[]): Segment[] =>
 export const withoutStop = (stops: Stop[], t: number, fps: number): Stop[] => stops.filter((s) => Math.round(s.t * fps) !== Math.round(t * fps));
 
 /** The params of a compiled element and its keyframes: each param with its stops, and the moments they make. */
-export function elementParams(layer: CompiledLayer, schema: Pick<ComponentSchema, 'properties'> | undefined, fps: number, tokens: Tokens) {
-  const params = paramsOf(layer.type, layer.props as Record<string, unknown>, schema);
+export function elementParams(layer: CompiledLayer, schema: Pick<ComponentSchema, 'properties'> | undefined, fps: number, tokens: Tokens, luts?: string[]) {
+  const params = paramsOf(layer.type, layer.props as Record<string, unknown>, schema, luts);
   const stops: Record<string, Stop[]> = {};
   for (const p of params) {
     const segs = layer.anim.filter((g) => g.prop === p.prop);

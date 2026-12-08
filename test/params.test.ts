@@ -351,13 +351,22 @@ test("an adjustment element's grade is its values: tuned where it rests and keyf
   // no LUT, no LUT strength
   assert.deepEqual(
     r.params.map((p: { name: string }) => p.name),
-    ['opacity', 'exposure', 'contrast', 'saturation', 'temperature', 'tint'],
+    ['lut', 'opacity', 'exposure', 'contrast', 'saturation', 'temperature', 'tint'],
   );
   const sat = r.params.find((p: { name: string }) => p.name === 'saturation');
   assert.deepEqual([sat.prop, sat.type, sat.min, sat.max, sat.value, sat.keyable], ['saturation', 'number', 0, 2, 0.4, true]);
   assert.equal(r.params.find((p: { name: string }) => p.name === 'opacity').value, 1);
-  // a LUT adds its strength
-  assert.ok(paramsOf('adjustment', { lut: '/media/luts/x.cube' }).some((p) => p.name === 'lutMix'));
+  // its LUT is a choice among the project's colour looks, none first; picking one adds its strength
+  const cube = 'LUT_3D_SIZE 2\n' + [0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n') + '\n';
+  fs.mkdirSync(path.join(ctx.project.dir, 'media', 'luts'), { recursive: true });
+  for (const n of ['warm', 'indigo']) fs.writeFileSync(path.join(ctx.project.dir, 'media', 'luts', `${n}.cube`), cube);
+  const lut = (await at()).params.find((p: { name: string }) => p.name === 'lut');
+  assert.deepEqual([lut.type, lut.value, lut.keyable, lut.options], ['choice', '', false, ['', '/media/luts/indigo.cube', '/media/luts/warm.cube']]);
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '/media/luts/warm.cube' });
+  const looked = await at();
+  assert.equal(looked.params.find((p: { name: string }) => p.name === 'lut').value, '/media/luts/warm.cube');
+  assert.equal(looked.params.find((p: { name: string }) => p.name === 'lutMix').value, 1);
+  await assert.rejects(run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '/media/luts/nope.cube' }));
   // set where it rests, then keyframed at two moments
   await run('set_param', { composition: 'c', element: 'grade', name: 'exposure', value: 0.5 });
   await run('set_param', { composition: 'c', element: 'grade', name: 'saturation', value: 0, t: 0 });

@@ -24,6 +24,21 @@ import { mixValue } from '../../core/core.ts';
 import { runScript } from '../script.ts';
 import { FIT_INPUT, fitParam } from './fit-param.ts';
 import { operation, type In, type Operation } from '../operation.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** The project's colour looks, as an adjustment element's lut names them ("/media/luts/<name>.cube"), by name. */
+const projectLuts = (dir: string): string[] => {
+  try {
+    return fs
+      .readdirSync(path.join(dir, 'media', 'luts'))
+      .filter((f) => f.toLowerCase().endsWith('.cube'))
+      .sort()
+      .map((f) => `/media/luts/${f}`);
+  } catch {
+    return [];
+  }
+};
 
 export const ELEMENT_OPERATIONS: Operation[] = [
   {
@@ -310,7 +325,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     name: 'element_params',
     fr: 'FR1',
     description:
-      'The values a person tunes on a code element (its params), a component element (its schema\'s props) or an adjustment element (its grade: opacity as its strength, lutMix when it has a LUT, exposure, contrast, saturation, temperature, tint, each keyframed as its own prop): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment; stops: false leaves the stops and keys out. theme and tokens (those the stops name) let a caller work out the values between keyframes itself. graded: the adjustment elements that colour-grade it on screen (drawn after it in its group or a group it is in; id, name, lut, start, end in the composition\'s time), nearest first, so a colour value set here may show differently in the film. Any other kind of element has no values.',
+      'The values a person tunes on a code element (its params), a component element (its schema\'s props) or an adjustment element (its grade: lut, a choice among the project\'s colour looks in media/luts, "" for none; opacity as its strength, lutMix when it has a LUT, exposure, contrast, saturation, temperature, tint, each keyframed as its own prop): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment; stops: false leaves the stops and keys out. theme and tokens (those the stops name) let a caller work out the values between keyframes itself. graded: the adjustment elements that colour-grade it on screen (drawn after it in its group or a group it is in; id, name, lut, start, end in the composition\'s time), nearest first, so a colour value set here may show differently in the film. Any other kind of element has no values.',
     input: {
       type: 'object',
       required: ['composition', 'element'],
@@ -333,7 +348,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
       const schema = tag ? ctx.project.components()[tag] : undefined;
       const fps = c.meta.fps;
-      const { params, keys } = elementParams(l, schema, fps, c.tokens);
+      const { params, keys } = elementParams(l, schema, fps, c.tokens, projectLuts(ctx.project.dir));
       const now =
         typeof i.t === 'number' && params.length
           ? ((p) => Object.fromEntries(params.map((x) => [x.name, p[x.prop] ?? x.value])))(MG.layerProps(l, i.t, c))
@@ -405,7 +420,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       const l = MG.layerOf(c, id);
       if (!l) throw new Error(`element "${i.element}" not found (elements: ${MG.elementIds(raw).slice(0, 30).join(', ')})`);
       const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
-      const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, c.meta.fps, c.tokens);
+      const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, c.meta.fps, c.tokens, projectLuts(ctx.project.dir));
       const fps = c.meta.fps;
       const ps = names.map((n) => {
         const p = params.find((x) => x.name === n);

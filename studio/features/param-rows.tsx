@@ -63,6 +63,9 @@ const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease
 const flat = (e: unknown) => JSON.stringify(e && typeof e === 'object' && 'bezier' in e ? (e as { bezier: unknown }).bezier : (e ?? [0.2, 0, 0, 1]));
 const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === flat(e))?.value ?? 'custom';
 
+/** A choice as a person reads it: a colour look by its file's name, none as none. */
+const choiceTitle = (o: string) => (o === '' ? tr('preview.params_none') : /\.cube$/i.test(o) ? o.slice(o.lastIndexOf('/') + 1, -5) : o);
+
 /** One value's control, as its kind has it. `id`: its test ids' start (param-<name>). `onValue`: hears every change as
  * it is made (a slider dragged, a key typed, a colour picked) and nothing is set here (a keyframe's open value,
  * key-edit.ts, writes it as it closes). */
@@ -115,7 +118,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
   if (x().type === 'choice')
     return (
       <Picker
-        items={(x().options ?? []).map((o) => ({ value: o, title: o }))}
+        items={(x().options ?? []).map((o) => ({ value: o, title: choiceTitle(o) }))}
         value={String(v() ?? '')}
         onChange={set}
         label={label()}

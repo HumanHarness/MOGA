@@ -1491,6 +1491,16 @@ preview.params_unfold:
   de: 'Werte ausklappen'
   fr: 'Afficher les valeurs'
   pt: 'Mostrar os valores'
+preview.params_none:
+  en: 'None'
+  zh: '无'
+  zh-Hant: '無'
+  ja: 'なし'
+  ko: '없음'
+  es: 'Ninguno'
+  de: 'Keiner'
+  fr: 'Aucun'
+  pt: 'Nenhum'
 preview.params_graded:
   en: 'Colour-graded by %{names}: the film shows it changed'
   zh: '被调色层 %{names} 调色，成片里的颜色会不同'
