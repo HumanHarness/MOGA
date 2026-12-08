@@ -6,14 +6,16 @@ import type { Applied, Change, FromRoom, Origin, ToRoom } from '../core/sync-pat
 
 type Out = { to: string; msg: FromRoom };
 
-
 /** Changes the Hub made for a signed-in person: who, what, and where they came from (Origin). */
 export type Applying = { who: Who; changes: Change[]; from?: Origin };
 /** What the room did with them: the revision it is at, how many found what they change gone; or why not. */
 export type Applies = { rev: number; dropped: number } | { error: string };
 
 /** Applies them in `core`; what to send every copy, and what the room did. */
-export async function applyFor<O extends Out>(core: { receive(copy: string, who: Who, m: ToRoom): Promise<O[]>; view(): Promise<{ rev: number }> }, { who, changes, from }: Applying): Promise<{ out: O[]; said: Applies }> {
+export async function applyFor<O extends Out>(
+  core: { receive(copy: string, who: Who, m: ToRoom): Promise<O[]>; view(): Promise<{ rev: number }> },
+  { who, changes, from }: Applying,
+): Promise<{ out: O[]; said: Applies }> {
   const copy = `hub-${crypto.randomUUID()}`;
   const no = (out: O[]) => out.find((o) => o.msg.t === 'error')?.msg as { error: string } | undefined;
   const hello = no(await core.receive(copy, who, { t: 'hello' }));

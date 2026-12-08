@@ -94,7 +94,9 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18' });
   assert.equal(init.body.result.serverInfo.name, 'moga');
   const tools = (await rpc(token, 'tools/list')).body.result.tools as { name: string; annotations: Record<string, boolean> }[];
-  for (const t of tools.filter((t) => ['list_projects', 'open_project', 'read_file', 'list_media', 'open_in_moga', 'get_composition', 'search_components'].includes(t.name)))
+  for (const t of tools.filter((t) =>
+    ['list_projects', 'open_project', 'read_file', 'list_media', 'open_in_moga', 'get_composition', 'search_components'].includes(t.name),
+  ))
     assert.ok(t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false, `${t.name} says it only reads`);
   for (const t of tools.filter((t) => ['create_project', 'edit_elements', 'put_composition', 'run'].includes(t.name)))
     assert.equal(t.annotations.readOnlyHint, false, `${t.name} says it changes`);
@@ -200,7 +202,7 @@ test('a client may name itself by the URL of its metadata document (CIMD)', asyn
   assert.equal((await fetch(`${base}/oauth/authorize?${q}`, { redirect: 'manual' })).status, 400, 'a client id URL is https');
 });
 
-test('an agent makes a cloud project and edits it with MOGA\'s own operations; every change lands in its room', async () => {
+test("an agent makes a cloud project and edits it with MOGA's own operations; every change lands in its room", async () => {
   const token = await signIn();
   const made = (await tool(token, 'create_project', { name: 'Launch' })).structuredContent;
   assert.match(made.project, /^pj/);

@@ -52,18 +52,7 @@
 // (`legacy` beside the message), and a catch-up holding one as the whole project.
 //
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
-import {
-  applyAll,
-  byProp,
-  chunksOf,
-  isBytes,
-  presenceList,
-  type Applied,
-  type Ask,
-  type Files,
-  type FromRoom,
-  type ToRoom,
-} from '../core/sync-patch.ts';
+import { applyAll, byProp, chunksOf, isBytes, presenceList, type Applied, type Ask, type Files, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';

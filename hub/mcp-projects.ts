@@ -84,7 +84,13 @@ export const PROJECT_TOOLS = [
   },
 ] as const;
 
-const edit = (title: string, destructive = false) => ({ title, readOnlyHint: false, destructiveHint: destructive, idempotentHint: false, openWorldHint: false });
+const edit = (title: string, destructive = false) => ({
+  title,
+  readOnlyHint: false,
+  destructiveHint: destructive,
+  idempotentHint: false,
+  openWorldHint: false,
+});
 
 /** The tools that make and change: create_project, the engine's core operations (each with project added), and
  * load_tools and run for the rest of them, as `moga mcp` offers them. */
@@ -109,7 +115,7 @@ export const EDIT_TOOLS = [
     name: 'load_tools',
     title: 'Load more MOGA operations',
     description:
-      'The rest of MOGA\'s operations a cloud project takes here: with no names, their names; with names, each one\'s description and JSON Schema, to call with run.',
+      "The rest of MOGA's operations a cloud project takes here: with no names, their names; with names, each one's description and JSON Schema, to call with run.",
     inputSchema: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } } } },
     annotations: read('Load more MOGA operations'),
   },
@@ -117,7 +123,7 @@ export const EDIT_TOOLS = [
     name: 'run',
     title: 'Run a MOGA operation',
     description:
-      'Run one of MOGA\'s operations (load_tools lists them) on a cloud project, with its input as load_tools gives its schema. What it changes reaches every open copy of the project at once.',
+      "Run one of MOGA's operations (load_tools lists them) on a cloud project, with its input as load_tools gives its schema. What it changes reaches every open copy of the project at once.",
     inputSchema: {
       type: 'object',
       properties: { project: PROJECT_ARG, op: { type: 'string' }, input: { type: 'object' } },
@@ -292,9 +298,11 @@ const FROM = (op: string, input: unknown): Origin => ({
 
 /** Sends changes to a project's room, as the person; what the room said. */
 async function applyTo(env: Env, who: Who, id: string, changes: Change[], from: Origin): Promise<Applies> {
-  const r = await env.ROOMS!.get(env.ROOMS!.idFromName(id)).fetch(
-    new Request('https://room/apply', { method: 'POST', body: JSON.stringify({ who, changes, from }), headers: { 'content-type': 'application/json' } }),
-  );
+  const r = await env
+    .ROOMS!.get(env.ROOMS!.idFromName(id))
+    .fetch(
+      new Request('https://room/apply', { method: 'POST', body: JSON.stringify({ who, changes, from }), headers: { 'content-type': 'application/json' } }),
+    );
   return r.ok ? ((await r.json()) as Applies) : { error: `the project's room answered ${r.status}` };
 }
 
@@ -303,7 +311,11 @@ async function operate(env: Env, who: Who, id: unknown, op: string, input: unkno
   const p = await project(env, who, id);
   if (typeof p === 'string') return text(p, true);
   const e = await loadEngine();
-  if (!e.runsHere(op)) return text(`${op}: not an operation that runs here (load_tools lists them). A render or a look at a frame is MOGA's in the browser: open_in_moga gives the link.`, true);
+  if (!e.runsHere(op))
+    return text(
+      `${op}: not an operation that runs here (load_tools lists them). A render or a look at a frame is MOGA's in the browser: open_in_moga gives the link.`,
+      true,
+    );
   const { result, changes } = await e.runOn(p.files, op, input, 'mcp');
   if (!changes.length) return data(result ?? { ok: true });
   const r = await applyTo(env, who, p.id, changes, FROM(op, input));
