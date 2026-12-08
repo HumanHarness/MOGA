@@ -10,7 +10,7 @@
 import { PROJECT, RESUME_AFTER_MS, type ProjectLife } from './project-life.ts';
 import type { Env, Row } from './base.ts';
 import type { ShareStore } from './room-share.ts';
-import { exportScopes, link, listAsk, unlink } from './space.ts';
+import { exportScopes, link, listAsk, unlink, type Item } from './space.ts';
 
 export type ProjectMeta = {
   id: string;
@@ -27,14 +27,25 @@ export type ProjectMeta = {
   also?: string[];
 };
 
+/** A cloud save of the project: its manifest is snapshots/<id>.json in R2, the chunks it uses the space's s:<id>. */
+export type Snap = { id: string; size: number; files: number; public: boolean; created: string };
+/** How many saves a project keeps: the newest. */
+export const KEEP = 10;
+
 export type MetaAsk =
   | { op: 'get' }
+  /** its saves, newest first */
+  | { op: 'snaps' }
+  /** a save: its chunks taken in the owner's space within quota, then kept as the newest (unless public: a cleaned copy
+   * for others that leaves the newest save as it was); refused when base is not the newest save, unless force, and
+   * when the project is no longer in space `owner`, whose quota this is (moved since: ask again) */
+  | { op: 'save'; id: string; owner: string; snap: Snap; name: string; items: Item[]; quota: number | null; base?: string | null; force?: boolean }
   /** owner: whose it is when the room holds no record yet (a save heals a project whose room never got one) */
   | { op: 'set'; id: string; meta: Partial<Pick<ProjectMeta, 'name' | 'latest' | 'updated'>>; owner?: string }
   | { op: 'life'; id: string; life: ProjectLife }
-  /** moves it to space `to`: its snapshots' scopes (D1 lists them) and its room's, within the quota there */
-  | { op: 'move'; id: string; to: string; scopes: string[]; quota: number | null };
-export type MetaAnswer = { meta: ProjectMeta | null; error?: string; used?: number };
+  /** moves it to space `to`: its saves' scopes and its room's, within the quota there */
+  | { op: 'move'; id: string; to: string; quota: number | null };
+export type MetaAnswer = { meta: ProjectMeta | null; error?: string; used?: number; snaps?: Snap[]; dropped?: string[] };
 
 /** What a room does beside answering: wake itself at a time (its alarm), and carry on a deletion (project-delete.ts). */
 export type MetaHooks = { wake(t: number): Promise<void>; resume(env: Env, meta: ProjectMeta): Promise<void> };
@@ -63,10 +74,16 @@ export class MetaCore {
     return (await this.s.get<ProjectMeta>('meta')) ?? null;
   }
 
+  /** The project's saves, newest first (kept beside the record, and with it when the room is emptied). */
+  async snaps(): Promise<Snap[]> {
+    return (await this.s.get<Snap[]>('snaps')) ?? [];
+  }
+
   /** Answers one ask, in the room's turn: what the room holds after it. */
   async answer(a: MetaAsk): Promise<MetaAnswer> {
     const had = await this.get();
     if (a.op === 'get') return { meta: had };
+    if (a.op === 'snaps') return { meta: had, snaps: await this.snaps() };
     if (had && had.id !== a.id) return { meta: had, error: `this room holds ${had.id}` };
     // the room is named by its project on first use, as a WebSocket's join names it (its media's chunks are kept under it)
     if (!(await this.s.get<string>('name'))) await this.s.put({ name: a.id });
@@ -76,18 +93,41 @@ export class MetaCore {
       if (from !== a.life && !PROJECT[from].includes(a.life)) return { meta: had, error: `a ${from} project cannot become ${a.life}` };
       // a room with no record keeps one too: a deleted project's room refuses everyone, whatever it held before
       const meta: ProjectMeta = { ...(had ?? { id: a.id, owner: '', name: '', latest: null, updated: '' }), life: a.life };
-      await this.s.put({ meta });
+      // its saves are let go of while it is deleting (project-delete.ts reads them here); gone, there are none
+      const snaps = a.life === 'gone' ? [] : await this.snaps();
+      await this.s.put({ meta, snaps });
       // from now, should the deletion stop half way, the room carries it on itself
       if (a.life === 'deleting' && from === 'live') await this.hooks?.wake(Date.now() + RESUME_AFTER_MS);
-      return { meta };
+      return { meta, snaps };
     }
     if (had && had.life !== 'live') return { meta: had, error: 'this project is being deleted' };
     if (a.op === 'move') return had ? this.move(had, a) : { meta: null, error: 'no such project' };
+    if (a.op === 'save') return had ? this.save(had, a) : { meta: null, error: 'no such project' };
     const owner = had?.owner ?? a.owner;
     if (!owner) return { meta: null, error: 'a new project names its owner' };
     const meta: ProjectMeta = { id: a.id, name: '', latest: null, updated: '', ...had, ...a.meta, owner, life: 'live' };
     await this.s.put({ meta });
     return { meta };
+  }
+
+  /** A save, in the room's turn (formal/move/Move.tla, Save): its chunks are taken in the space the record names now,
+   * so a move can never leave it in the space the project left; the newest KEEP are kept and the rest let go. */
+  private async save(had: ProjectMeta, a: Extract<MetaAsk, { op: 'save' }>): Promise<MetaAnswer> {
+    const env = this.env;
+    if (!env) return { meta: had, error: 'this Hub keeps no saves' };
+    // two computers saving the same project: a save names the save it started from; one in since refuses it
+    if (!a.snap.public && !a.force && a.base !== undefined && (a.base ?? null) !== had.latest) return { meta: had, error: 'conflict' };
+    if (had.owner !== a.owner) return { meta: had, error: 'moved' };
+    const took = await link(env, had.owner, `s:${a.snap.id}`, a.items, a.quota);
+    if (!took.ok) return { meta: had, error: 'quota', used: took.used + took.adds };
+    const all = [a.snap, ...(await this.snaps())];
+    const meta = a.snap.public ? had : { ...had, name: a.name, latest: a.snap.id, updated: a.snap.created };
+    const snaps = all.slice(0, KEEP);
+    const dropped = all.slice(KEEP).map((x) => x.id);
+    await this.s.put({ meta, snaps });
+    for (const sid of dropped) for (const space of spacesOf(meta)) await unlink(env, space, `s:${sid}`);
+    if (dropped.length) await env.BLOBS.delete(dropped.map((sid) => `snapshots/${sid}.json`));
+    return { meta, snaps, dropped };
   }
 
   /** A move, start to end in the room's turn (formal/move/Move.tla): no copy's message links a file in the space it is
@@ -97,7 +137,7 @@ export class MetaCore {
   private async move(had: ProjectMeta, a: Extract<MetaAsk, { op: 'move' }>): Promise<MetaAnswer> {
     const env = this.env;
     if (!env) return { meta: had, error: 'this Hub moves no projects' };
-    const all = [...a.scopes, `r:${a.id}`];
+    const all = [...(await this.snaps()).map((x) => `s:${x.id}`), `r:${a.id}`];
     const keep = async (m: ProjectMeta) => (await this.s.put({ meta: m }), m);
     let m = had;
     if (m.owner !== a.to) {
@@ -160,7 +200,11 @@ export async function setMeta(env: Env, id: string, meta: Partial<Pick<ProjectMe
 export const setLife = (env: Env, id: string, life: ProjectLife) => ask(env, id, { op: 'life', id, life });
 
 /** Moves a project to another space, in its room (MetaCore.move): its room's chunks and these snapshots' (s:<id>). */
-export const moveIn = (env: Env, id: string, to: string, scopes: string[], quota: number | null) => ask(env, id, { op: 'move', id, to, scopes, quota });
+export const moveIn = (env: Env, id: string, to: string, quota: number | null) => ask(env, id, { op: 'move', id, to, quota });
+/** A project's saves, newest first, from its room. */
+export const snapsOf = async (env: Env, id: string) => (await ask(env, id, { op: 'snaps' })).snaps ?? [];
+/** Saves a project, in its room (MetaCore.save). */
+export const saveIn = (env: Env, a: Extract<MetaAsk, { op: 'save' }>) => ask(env, a.id, a);
 
 /** Every space that may hold a project's bytes, by its record: its owner's and any a move named. */
 export const spacesOf = (m: ProjectMeta | null) => (m ? [m.owner, ...(m.also ?? [])] : []);

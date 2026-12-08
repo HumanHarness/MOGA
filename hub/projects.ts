@@ -8,8 +8,9 @@
 // projects use it. A save sends only the chunks the Hub lacks (chunks/missing), then the manifest. A project keeps its
 // KEEP newest snapshots; a chunk no snapshot uses is deleted an hour after it was uploaded.
 //
-// Where a project is kept (docs/decisions/hub.md#project-rooms, #project-lists): its room keeps its record (whose it
-// is, its life: room-meta.ts), its space keeps it in its list (space-projects.ts). D1 keeps no row per project.
+// Where a project is kept (docs/decisions/hub.md#project-rooms, #project-lists, #room-saves): its room keeps its record
+// (whose it is, its life) and its saves, each saved in the room's turn (room-meta.ts); its space keeps it in its list
+// (space-projects.ts). D1 keeps no row per project or save.
 //
 //   POST   /v1/chunks/missing { hashes }        which of these chunks the Hub lacks                    (signed in)
 //   PUT    /v1/chunks/<sha256-hex>              one chunk, at most CHUNK bytes, checked against its hash (signed in)
@@ -29,7 +30,7 @@
 //   POST   /v1/projects/<id>/reserve { sha256, size }  room for one file of its live-synced room before its first
 //                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
-import { chunkSizes, holds, link, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
+import { chunkSizes, holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
 import { ORG_ID } from './orgs.ts';
 import { mb, projectLimit, projectsOf, quotaOf } from './plans.ts';
 
@@ -38,15 +39,15 @@ import { fail, imageType, json, MAX_COVER, now, serveImmutable, type Ctx, type E
 import { may, whoIs } from './who.ts';
 import { sharedChunk } from './shares.ts';
 import { DELETED, lifeOf } from './project-life.ts';
-import { dropSnapshots, letGo } from './project-delete.ts';
-import { metaOf, moveIn, setLife, setMeta, type ProjectMeta } from './room-meta.ts';
+import { letGo } from './project-delete.ts';
+import { metaOf, moveIn, saveIn, setLife, setMeta, snapsOf, type MetaAnswer, type ProjectMeta } from './room-meta.ts';
 import type { Listed } from './space-projects.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const MAX_FILE = 2 * 1024 ** 3;
 export const MAX_FILES = 20_000;
 /** How many snapshots a project keeps. */
-export const KEEP = 10;
+export { KEEP } from './room-meta.ts';
 
 export type ManifestFile = { size: number; sha256: string; chunks: string[] };
 export type Manifest = { format: 1; name: string; files: Record<string, ManifestFile> };
@@ -213,8 +214,8 @@ async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<R
   const m = await metaOf(env, id);
   if (!m || m.life !== 'live' || !may(await whoIs(req, env), m.owner)) return fail(404, 'no such chunk');
   // in one of the project's snapshots, or pointed at by its room's files now or in the last 30 days (live sync)
-  const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(id).all<{ id: string }>();
-  if (!(await reads(env, m.owner, [...results.map((s) => `s:${s.id}`), `r:${id}`], hash, id))) return fail(404, 'no such chunk');
+  const snaps = await snapsOf(env, id);
+  if (!(await reads(env, m.owner, [...snaps.map((s) => `s:${s.id}`), `r:${id}`], hash, id))) return fail(404, 'no such chunk');
   return serveImmutable(env, req, `chunks/${hash.slice(7)}`, `"${hash}"`, 'application/octet-stream');
 }
 
@@ -267,18 +268,19 @@ async function sweep(env: Env) {
   }
 }
 
+const conflict = (latest: unknown) =>
+  json(
+    { error: 'the cloud has a newer save of this project (from another computer); open it, or save anyway (force)', conflict: true, latest },
+    409,
+    'no-store',
+  );
+
 async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row): Promise<Response> {
   const b = (await req.json().catch(() => null)) as { manifest?: unknown; public?: boolean; base?: string | null; force?: boolean } | null;
-  // Two computers saving the same project: a save names the snapshot it started from (base); when another save came
-  // in since, it is refused unless forced. Nothing is lost either way: the other save stays in the history.
-  if (!b?.public && !b?.force && b?.base !== undefined && (b.base ?? null) !== (p.latest ?? null))
-    return json(
-      { error: 'the cloud has a newer save of this project (from another computer); open it, or save anyway (force)', conflict: true, latest: p.latest },
-      409,
-      'no-store',
-    );
   const read = readManifest(b?.manifest);
   if ('error' in read) return fail(400, read.error);
+  // a save already behind is told so before its chunks are checked (the room checks again: MetaCore.save)
+  if (!b?.public && !b?.force && b?.base !== undefined && (b.base ?? null) !== (p.latest ?? null)) return conflict(p.latest);
   const { manifest, chunks, size, files } = read;
   const all = [...chunks];
   const have = await chunkSizes(env, all);
@@ -290,53 +292,53 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   }
   const id = newId('sn');
   const t = now();
-  const owner = String(p.owner);
-  // the space takes room for the snapshot first, in one step that refuses it when the space would go over its quota
-  // the space it is saved into: the owner's (an organization's for its members), unlimited for MOGA's own
-  const quota = await quotaOf(env, owner === 'moga' ? { id: owner, admin: true } : { id: owner, admin: false });
-  const took = await link(
-    env,
-    owner,
-    `s:${id}`,
-    all.map((h) => ({ hash: h, size: have.get(h)! })),
-    quota,
-  );
-  if (!took.ok) {
-    const used = took.used + took.adds;
-    return json(
-      { error: `this save needs ${mb(used)} of cloud space and you have ${mb(quota!)}; delete a cloud project or leave large media out`, used, quota },
-      413,
-      'no-store',
-    );
+  const key = `snapshots/${id}.json`;
+  await env.BLOBS.put(key, new TextEncoder().encode(JSON.stringify(manifest)), { httpMetadata: { contentType: 'application/json' } });
+  // the manifest first, then the save in the project's room, in its turn (room-meta.ts MetaCore.save): its chunks taken
+  // in the space the room names now within its quota, kept as the newest, the oldest past KEEP let go. Two computers
+  // saving the same project: a save names the save it started from (base); when another came in since, it is refused
+  // unless forced. Nothing is lost either way: the other save stays in the history.
+  const items = all.map((h) => ({ hash: h, size: have.get(h)! }));
+  const snap = { id, size, files, public: !!b?.public, created: t };
+  const keep = { ...(b?.base !== undefined ? { base: b.base ?? null } : {}), ...(b?.force ? { force: true } : {}) };
+  let owner = String(p.owner);
+  let quota: number | null = null;
+  let r: MetaAnswer = { meta: null, error: 'moved' };
+  // moved to another space since it was read: saved there, within that space's quota
+  for (let i = 0; i < 3 && r.error === 'moved'; i++) {
+    if (i) owner = r.meta!.owner;
+    // the space it is saved into: the owner's (an organization's for its members), unlimited for MOGA's own
+    quota = await quotaOf(env, owner === 'moga' ? { id: owner, admin: true } : { id: owner, admin: false });
+    r = await saveIn(env, { op: 'save', id: String(p.id), owner, snap, name: manifest.name, items, quota, ...keep });
   }
-  // which chunks it uses the space keeps (s:<id>); D1 has one row for the snapshot
-  await env.BLOBS.put(`snapshots/${id}.json`, new TextEncoder().encode(JSON.stringify(manifest)), { httpMetadata: { contentType: 'application/json' } });
-  await env.DB.prepare(`INSERT INTO snapshots (id, project, size, files, public, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    .bind(id, p.id, size, files, b?.public ? 1 : 0, t)
-    .run();
-  // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was. The
-  // room's record first (room-meta.ts), then its space's list
-  if (!b?.public) {
-    try {
-      await setMeta(env, String(p.id), { name: manifest.name, latest: id, updated: t }, owner);
-    } catch {
-      return fail(410, DELETED.error);
-    }
-    await listAsk(env, owner, { op: 'project_set', id: String(p.id), set: { name: manifest.name, latest: id, size, updated: t } });
+  if (r.error) {
+    await env.BLOBS.delete(key);
+    if (r.error === 'conflict') return conflict(r.meta?.latest ?? null);
+    if (r.error === 'quota')
+      return json(
+        {
+          error: `this save needs ${mb(r.used ?? 0)} of cloud space and you have ${mb(quota!)}; delete a cloud project or leave large media out`,
+          used: r.used,
+          quota,
+        },
+        413,
+        'no-store',
+      );
+    if (r.error === 'moved') return fail(409, 'the project moved while it was saved; save again');
+    return fail(410, DELETED.error);
   }
-  // keep the KEEP newest
-  const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ? ORDER BY created_at DESC, rowid DESC`).bind(p.id).all<{ id: string }>();
-  const old = results.slice(KEEP).map((r) => r.id);
-  await dropSnapshots(env, owner, old);
+  // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was. Its
+  // space's list follows the room
+  const space = r.meta!.owner;
+  if (!b?.public) await listAsk(env, space, { op: 'project_set', id: String(p.id), set: { name: manifest.name, latest: id, size, updated: t } });
   ctx.waitUntil(sweep(env));
-  return json({ project: p.id, snapshot: id, size, files, used: await spaceUsed(env, owner), quota, dropped: old.length }, 201, 'no-store');
+  return json({ project: p.id, snapshot: id, size, files, used: await spaceUsed(env, space), quota, dropped: r.dropped?.length ?? 0 }, 201, 'no-store');
 }
 
 async function manifestOf(env: Env, req: Request, p: Row, sid: string): Promise<Response> {
   if (!SNAPSHOT_ID.test(sid)) return fail(404, 'no such snapshot');
   if (!may(await whoIs(req, env), String(p.owner))) return fail(404, 'no such snapshot');
-  const s = await env.DB.prepare(`SELECT id FROM snapshots WHERE id = ? AND project = ?`).bind(sid, p.id).first();
-  if (!s) return fail(404, 'no such snapshot');
+  if (!(await snapsOf(env, String(p.id))).some((s) => s.id === sid)) return fail(404, 'no such snapshot');
   const o = await env.BLOBS.get(`snapshots/${sid}.json`);
   if (!o) return fail(404, 'no such snapshot');
   return new Response(await o.arrayBuffer(), {
@@ -346,14 +348,7 @@ async function manifestOf(env: Env, req: Request, p: Row, sid: string): Promise<
 
 async function info(env: Env, req: Request, u: URL, p: Row): Promise<Response> {
   if (!may(await whoIs(req, env), String(p.owner))) return fail(404, 'no such project');
-  const { results } = await env.DB.prepare(`SELECT id, size, files, public, created_at FROM snapshots WHERE project = ? ORDER BY created_at DESC, rowid DESC`)
-    .bind(p.id)
-    .all();
-  return json(
-    { ...own(p, u.origin), snapshots: results.map((s) => ({ id: s.id, size: s.size, files: s.files, public: !!s.public, created: s.created_at })) },
-    200,
-    'no-store',
-  );
+  return json({ ...own(p, u.origin), snapshots: await snapsOf(env, String(p.id)) }, 200, 'no-store');
 }
 
 /** A person's cloud projects (?space=<org id>: an organization's of theirs; all: theirs and their organizations'), with
@@ -402,15 +397,8 @@ async function move(env: Env, req: Request, u: URL, who: Who, p: Row): Promise<R
   }
   // in its room, in its turn (room-meta.ts MetaCore.move): its snapshots' and room's chunks counted there instead and
   // the new space lists it, then the old space lets go of both. Cut off anywhere, moving it again finishes it
-  const { results: snaps } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(p.id).all<{ id: string }>();
   const quota = await quotaOf(env, to === who.id ? who : { id: to, admin: false });
-  const r = await moveIn(
-    env,
-    String(p.id),
-    to,
-    snaps.map((s) => `s:${s.id}`),
-    quota,
-  );
+  const r = await moveIn(env, String(p.id), to, quota);
   if (r.error === 'quota')
     return json({ error: `it needs more room than ${mb(quota ?? 0)} leaves there; free some first`, used: r.used, quota }, 413, 'no-store');
   if (r.error) return fail(410, DELETED.error);

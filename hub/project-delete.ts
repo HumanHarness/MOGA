@@ -6,14 +6,11 @@ import { setLife, spacesOf } from './room-meta.ts';
 import { listAsk, release, unlink } from './space.ts';
 import type { Env, Row } from './base.ts';
 
-/** Lets a project's snapshots go: from its space, D1's rows, and their manifests in R2. */
-export async function dropSnapshots(env: Env, owner: string, ids: string[]) {
+/** Lets a project's snapshots go: from its spaces, and their manifests in R2 (the room's list of them goes when its
+ * record says gone). */
+export async function dropSnapshots(env: Env, owners: string[], ids: string[]) {
   if (!ids.length) return;
-  for (const s of ids) await unlink(env, owner, `s:${s}`);
-  const marks = ids.map(() => '?').join(',');
-  await env.DB.prepare(`DELETE FROM snapshots WHERE id IN (${marks})`)
-    .bind(...ids)
-    .run();
+  for (const owner of owners) for (const s of ids) await unlink(env, owner, `s:${s}`);
   await env.BLOBS.delete(ids.map((s) => `snapshots/${s}.json`));
 }
 
@@ -36,13 +33,9 @@ export async function letGo(env: Env, p: Row): Promise<number> {
   const r = await env.ROOMS!.get(env.ROOMS!.idFromName(id)).fetch(new Request('https://room/purge', { method: 'POST' }));
   if (!r.ok) throw new Error(`the room did not empty (${r.status}); deleting again carries on`);
   // 4. its spaces let go of it now (drop: not kept 30 days), and of its snapshots and its uploads' reservations
-  const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(id).all<{ id: string }>();
+  const snaps = (was.snaps ?? []).map((x) => x.id);
+  await dropSnapshots(env, owners, snaps);
   for (const owner of owners) {
-    await dropSnapshots(
-      env,
-      owner,
-      results.map((r) => r.id),
-    );
     await unlink(env, owner, `r:${id}`, undefined, true);
     // its quota comes back now, and a chunk sent for a reservation is no longer held
     await release(env, owner, id);
@@ -54,7 +47,7 @@ export async function letGo(env: Env, p: Row): Promise<number> {
   if (gone.error) throw new Error(gone.error);
   // 6. its spaces forget it
   for (const owner of owners) await listAsk(env, owner, { op: 'project_drop', id });
-  return results.length;
+  return snaps.length;
 }
 
 /** Carries on a project's deletion from its room's record alone (Room.alarm): what its space lists it with, if any. */

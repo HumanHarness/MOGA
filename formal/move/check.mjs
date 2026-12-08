@@ -14,6 +14,8 @@ const EXPECT = {
   NoTurn: 'Held or Counted or NoLeak violated',
   // a move cut off after copying (or before letting go), then the project deleted: the other space keeps what it held
   NoIntent: 'NoLeak violated',
+  // a save that read the old space links its chunks there after the move let go of it, or after the deletion did
+  NoSaveTurn: 'Counted or NoLeak violated',
 };
 
 check(here, 'Move', EXPECT);
