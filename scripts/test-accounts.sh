@@ -244,9 +244,13 @@ staff() { MOGA_HOME="$STAFF_HOME" moga "$@"; }
 # Before any stage: the Node MOGA needs, and this checkout's dependencies (a clone's node_modules may be older).
 node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 (( node_major >= 26 )) || { echo "MOGA needs Node 26 or later (this is $(node --version 2>/dev/null || echo 'no node')): install it, then run this again." >&2; exit 1; }
-if command -v pnpm >/dev/null; then PNPM=(pnpm); else PNPM=(corepack pnpm); fi
+# pnpm may live only on your login shell's PATH (bash here), and Node 25+ ships no corepack: fall back to npx.
+if command -v pnpm >/dev/null; then PNPM=(pnpm)
+elif [[ -x "${PNPM_HOME:-$HOME/Library/pnpm}/pnpm" ]]; then PNPM=("${PNPM_HOME:-$HOME/Library/pnpm}/pnpm")
+elif command -v npx >/dev/null; then PNPM=(npx --yes "$(node -p 'require(process.argv[1]).packageManager' "$REPO/package.json")")
+else echo "pnpm is not installed: run npm install -g pnpm, then this again." >&2; exit 1; fi
 echo "Installing this checkout's dependencies…"
-(cd "$REPO" && "${PNPM[@]}" install --frozen-lockfile --ignore-scripts --prefer-offline --reporter=silent) \
+(cd "$REPO" && "${PNPM[@]}" install --frozen-lockfile --ignore-scripts --prefer-offline) \
   || { echo "Installing dependencies failed (the error is above)." >&2; exit 1; }
 
 banner "MOGA test accounts ($TARGET: $HUB)"
