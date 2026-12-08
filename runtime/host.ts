@@ -436,6 +436,8 @@ function draw() {
   window.MOGA.scrub(t);
   applySolo();
   if (follow.length) sendBoxes();
+  // drawn: the Studio may ask the next (where this page shares its thread, it asks one at a time: frame-owed.ts)
+  reply({ type: 'shown', t });
 }
 function sendBoxes() {
   const boxes = followed();

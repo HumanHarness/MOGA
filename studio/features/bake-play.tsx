@@ -33,8 +33,7 @@ export function BakePlayButton() {
 }
 
 /** "12 / 55 s": the seconds bake, then play has baked and the seconds it waits for, while it waits; while playing stalls
- * on seconds not baked yet, why ("Not baked yet"); while a drag holds the frame back (frameOwed), that it comes once
- * let go. Laid over the room
+ * on seconds not baked yet, why ("Not baked yet"); while the frame at the playhead is still drawing (frameOwed), so. Laid over the room
  * at the left of the row's right group, and only where that room fits it (`room`), so showing it moves nothing;
  * elsewhere the ring alone shows how far it is. */
 export function BakeCount(props: { room: boolean }) {
