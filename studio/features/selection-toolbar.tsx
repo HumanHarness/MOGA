@@ -9,7 +9,7 @@
 // while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
-import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { computed, effect, reduceMotion, Scroll, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { TOUCH } from '../ui/touch';
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
@@ -161,9 +161,10 @@ export function SelectionToolbar() {
             {/* the empty surface: pressed and dragged, the toolbar follows, inside the window */}
             <Ground lift={lift} round="rounded-(--radius-xl)" testID="toolbar-ground" />
             <View class="flex-1 gap-(--space-3) px-(--space-2) pt-(--space-2)" style={PASS} testID="toolbar-picked">
-              {/* what is picked: its path, and every element in it, on one line (each level cut short with …), so a pick
-              that grows never changes the toolbar's size or moves the chips under it */}
-              <View class="min-w-0 flex-row items-center gap-(--space-2) overflow-hidden" style={PASS} testID="toolbar-path">
+              {/* what is picked: its path, on one line that scrolls sideways (each level whole, never cut with …), so a
+              pick that grows never changes the toolbar's size or moves the chips under it. Like the cards, it runs out to
+              the toolbar's sides and takes its own touches (no PASS: iPad Safari would not scroll it) */}
+              <Scroll horizontal class="-mx-(--space-6)" contentClass="flex-row items-center gap-(--space-2) px-(--space-6)" testID="toolbar-path">
                 {shownLevels().map((l, i) => {
                   // the picked element, or the nested composition it is in, outlined on the preview while hovered or held
                   const shown = l.element ?? (l.key === 'scene' ? l.label : undefined);
@@ -171,39 +172,47 @@ export function SelectionToolbar() {
                   return (
                     <>
                       {i ? (
-                        <Text
-                          class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
-                          style={LABEL}
+                        // a › is the surface, as the empty toolbar is: dragged, it moves the toolbar (the levels between
+                        // them scroll the row)
+                        <View
+                          class="shrink-0 self-stretch justify-center"
+                          style={lift.ground.style()}
+                          onStartShouldSetResponder={lift.ground.onStartShouldSetResponder}
+                          onResponderGrant={lift.ground.onResponderGrant}
+                          onResponderMove={lift.ground.onResponderMove}
+                          onResponderRelease={lift.ground.onResponderRelease}
+                          onResponderTerminate={lift.ground.onResponderTerminate}
                           testID={`toolbar-path-gap-${i}`}
                         >
-                          ›
-                        </Text>
+                          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" style={LABEL}>
+                            ›
+                          </Text>
+                        </View>
                       ) : null}
                       <Press
                         {...p?.hover}
                         {...p?.press}
                         onPress={l.go}
                         selected={l.active}
-                        class={`${TOUCH ? 'h-11' : 'h-8'} min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
+                        class={`${TOUCH ? 'h-11' : 'h-8'} shrink-0 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
                         accessibilityLabel={`${l.detail} ${l.label}`}
                         testID={`level-${l.key}`}
                       >
                         <Text class="shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
                         {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
                         {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
-                        <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                          {l.label}
-                        </Text>
+                        <Text class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{l.label}</Text>
                         {l.element ? <ColorDots colors={colorsOf()[l.element]} testID={`level-${l.key}-colors`} /> : null}
                       </Press>
                     </>
                   );
                 })}
-              </View>
+              </Scroll>
               {/* what is picked, and what sits next to it on the frame: one row of cards (批注's subject is one whole:
-              none) */}
+              none), running out to the toolbar's sides so the cards past its edge show there is more to swipe to; its
+              first card still lines up with the path above */}
               <If when={!subject()}>
-                <View class="flex-1" style={PASS} onLayout={(e) => wrapH.set(e.bounds.size.height)} testID="toolbar-cards-area">
+                <View class="-mx-(--space-6) flex-1" style={PASS} onLayout={(e) => wrapH.set(e.bounds.size.height)} testID="toolbar-cards-area">
                   <PickRows rows={rows()} onRowH={rowH.set} />
                 </View>
               </If>

@@ -210,7 +210,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   // view with pointer-events none, even when the finger lands on a card inside it (WebKit bug 183870), and turning it on
   // only once the cards overflow is not enough there either (bug 218533). Its empty end no longer moves the toolbar.
   return (
-    <Scroll horizontal contentClass="gap-(--space-2)" testID="toolbar-cards">
+    <Scroll horizontal contentClass="gap-(--space-2) px-(--space-6)" testID="toolbar-cards">
       {dealt(cards(), cardW, props.rows ?? 1).map((row, i) => (
         <View class="flex-row gap-(--space-2)" style={PASS} onLayout={i === 0 ? (e) => props.onRowH?.(e.bounds.size.height) : undefined}>
           {row.map((n) => (
