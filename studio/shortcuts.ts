@@ -5,7 +5,7 @@
 // and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
 // does, undone by ⌘Z.
 import { effect, keymap, platform, signal, Storage } from 'nsh';
-import { composition, loadProject, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { composition, loadProject, noteOn, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
 import { op } from './api';
 import { here } from './scope';
@@ -225,7 +225,7 @@ export const ACTIONS: Action[] = [
     // the preview's 批注 button: what the preview shows, whole, at the playhead; what is picked stays picked
     keys: 'c',
     run: () => {
-      if (!composition() || !free()) return;
+      if ((!composition() && !noteOn()) || !free()) return;
       commentOnPreviewed();
     },
   },

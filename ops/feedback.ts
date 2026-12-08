@@ -18,6 +18,7 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.to !== undefined && e.to > t ? { to: e.to } : {}),
     text: e.note,
     author: e.author,
+    ...(e.on ? { on: e.on } : {}),
     ...(e.by ? { by: e.by } : {}),
     status: statusOf(e),
     ...(e.resolution ? { resolution: e.resolution } : {}),
@@ -54,8 +55,32 @@ export function notesOf(p: Project, composition: string, reader: NoteReader = 'p
     .map(asNote);
 }
 
-/** One piece of feedback on a composition, changed in place by `fn` and saved. */
-export function onFeedback(p: Project, composition: string, id: string, fn: (e: Example) => void): Note {
+/** Every comment on a library item that is not a composition (kind:name, ops/note-on.ts), oldest first. */
+export function notesOn(p: Project, on: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
+  return new Library(p)
+    .examples({ on, all: true })
+    .filter((e) => !hiddenFrom(e, reader))
+    .map(asNote);
+}
+
+/** A comment on a library item quoted to the agent: the item, where on it (its own clock and pixels), who and its words. */
+export function noteOnTag(p: Project, on: string, id: string): string {
+  const n = notesOn(p, on).find((x) => x.id === id);
+  const at = on.replace(/"/g, "'");
+  if (!n) return `<note id="${id}" on="${at}"/>`;
+  const ranged = n.to !== undefined && n.to > n.t;
+  const r = n.region;
+  const where = `${n.t || ranged ? ` t="${n.t}"` : ''}${ranged ? ` to="${n.to}"` : ''}${r ? ` region="x ${Math.round(r.x)}, y ${Math.round(r.y)}, w ${Math.round(r.w)}, h ${Math.round(r.h)} (its own pixels)"` : ''}`;
+  return `<note id="${n.id}" on="${at}"${where} author="${n.author}" status="${n.status}">${n.text}</note>`;
+}
+
+/** What a piece of feedback is said on: a composition, or another library item (`on`, kind:name). */
+export type NoteSubject = { composition?: string; on?: string };
+const subjectWords = (s: NoteSubject) => s.composition ?? s.on ?? '';
+
+/** One piece of feedback on a composition (or on a library item), changed in place by `fn` and saved. */
+export function onFeedback(p: Project, at: string | NoteSubject, id: string, fn: (e: Example) => void): Note {
+  const s: NoteSubject = typeof at === 'string' ? { composition: at } : at;
   const lib = new Library(p);
   let e: Example;
   try {
@@ -63,7 +88,7 @@ export function onFeedback(p: Project, composition: string, id: string, fn: (e: 
   } catch {
     throw new Error(`note ${id} not found`);
   }
-  if (e.composition !== composition) throw new Error(`note ${id} not found in ${composition}`);
+  if (s.on ? e.on !== s.on : e.composition !== s.composition) throw new Error(`note ${id} not found in ${subjectWords(s)}`);
   fn(e);
   lib.save(e);
   return asNote(e);

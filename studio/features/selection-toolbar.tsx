@@ -23,6 +23,7 @@ import {
   elementsOf,
   judge,
   levels,
+  markable,
   pickedHidden,
   pickedTracks,
   subject,
@@ -31,6 +32,7 @@ import {
   type SayMode,
   toggleFocus,
   isFocused,
+  timeless,
   toggleHide,
   writing,
 } from './feedback';
@@ -45,6 +47,7 @@ import { DEFAULT_LABEL, LOOK, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
 import { Chip } from '../ui/chip';
 import { KIND_ICON } from './assets-library';
+import { isSound } from './tab-look';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
 import { t as tr } from 'nsh/i18n';
@@ -69,8 +72,14 @@ const TIME_LEVELS = new Set(['frame', 'pick-moment', 'range', 'pick-range']);
 
 /** A level in the icon and colour the Studio draws what it is with everywhere: an element or a nested composition in its kind's (elementLook), an asset, a reference video or
  * a composition as the library draws it. */
-function levelLook(l: { key: string; label: string; element?: string }): { icon: IconName; look?: Label } {
+function levelLook(l: { key: string; label: string; element?: string; on?: string }): { icon: IconName; look?: Label } {
   if (l.key === 'layers') return { icon: 'layers' };
+  // a library item that is not a composition: the icon the library draws its kind with (a sound: a note)
+  if (l.key === 'item' && l.on) {
+    const kind = l.on.slice(0, l.on.indexOf(':'));
+    if (kind === 'media' && isSound(l.on)) return { icon: 'music' };
+    return { icon: KIND_ICON[kind as keyof typeof KIND_ICON] ?? 'file-text', ...(kind === 'reference' ? { look: 'clay' as Label } : {}) };
+  }
   if (l.key === 'layer' || l.key === 'scene') {
     const e = elementLook(l.element ?? l.label);
     return { icon: e.icon, look: e.label };
@@ -196,7 +205,10 @@ export function SelectionToolbar() {
               <View class="flex-row items-center gap-(--space-2)" style={PASS}>
                 {/* when it is about: its start, and an end once one is added (time-chips.tsx) */}
                 <View class="min-w-0 flex-1 flex-row">
-                  <TimeChips id="toolbar-range" />
+                  {/* a picture or a text has no time: the note is on it whole */}
+                  <If when={!subject()?.untimed && !timeless()}>
+                    <TimeChips id="toolbar-range" />
+                  </If>
                 </View>
                 <If when={!subject() && pickedTracks().length}>
                   <IconButton
@@ -287,13 +299,16 @@ export function SelectionToolbar() {
                     onPress={() => void say('note', m.mentions())}
                     testID="toolbar-send"
                   />
-                  <VerdictSplit
-                    value={verdict()}
-                    onChange={judge}
-                    labels={{ good: tr('common.good'), bad: tr('common.bad') }}
-                    testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
-                    size={WORDS_H}
-                  />
+                  {/* good and bad keep a frame of what they judge: a composition, an asset or a video, not a picture, a sound or a text */}
+                  <If when={markable()}>
+                    <VerdictSplit
+                      value={verdict()}
+                      onChange={judge}
+                      labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+                      testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
+                      size={WORDS_H}
+                    />
+                  </If>
                 </View>
               </View>
             </View>

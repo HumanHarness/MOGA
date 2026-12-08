@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { NoteReply, Who } from '../core/types.ts';
 import { thisDevice } from './device.ts';
 import { session } from './hub.ts';
-import { asNote, hiddenFrom, notesOf, readerKind, statusOf } from './feedback.ts';
+import { asNote, hiddenFrom, notesOf, notesOn, readerKind, statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
 import { matching } from './search-index.ts';
 import type { Project } from './project.ts';
@@ -154,11 +154,15 @@ function said(m: Message) {
   return { at: m.at, from: m.kind, ...(who ? { who } : {}), text: m.text, ...(m.status ? { status: m.status } : {}) };
 }
 
-/** Every piece of feedback on compositions in the project (or one): comments and good or bad marks. */
-function notesIn(p: Project, composition?: string, me?: Who): Example[] {
+/** Every piece of feedback in the project (or on one composition, or one library item `on`): comments and good or bad
+ * marks on compositions, and comments on any other library item (ops/note-on.ts). */
+function notesIn(p: Project, at: string | { composition?: string; on?: string } = {}, me?: Who): Example[] {
+  const s = typeof at === 'string' ? { composition: at } : at;
   return new Library(p)
-    .examples({ ...(composition ? { composition } : {}), all: true })
-    .filter((e) => !!e.composition && e.scope !== 'asset' && e.scope !== 'reference' && !(me && hiddenFrom(e, readerKind(me))));
+    .examples({ ...(s.composition ? { composition: s.composition } : {}), ...(s.on ? { on: s.on } : {}), all: true })
+    .filter(
+      (e) => (e.on ? !s.composition : !!e.composition && !s.on && e.scope !== 'asset' && e.scope !== 'reference') && !(me && hiddenFrom(e, readerKind(me))),
+    );
 }
 
 /** The notes whose words (the note, its replies, who wrote them, what it is on) hold every one of q's, by the search
@@ -175,6 +179,7 @@ async function holding(p: Project, notes: Example[], q: string): Promise<Example
       e.by?.user?.name ?? '',
       e.by?.client ?? '',
       e.composition ?? '',
+      e.on ?? '',
       e.layer ?? '',
       ...(e.layers ?? []),
     ],
@@ -189,6 +194,8 @@ async function holding(p: Project, notes: Example[], q: string): Promise<Example
 
 export type NoteQuery = {
   composition?: string;
+  /** Only the comments on this library item (kind:name). */
+  on?: string;
   status?: 'open' | 'resolved';
   q?: string;
   unread?: boolean;
@@ -199,12 +206,18 @@ export type NoteQuery = {
 export async function listNotes(ctx: Caller, i: NoteQuery) {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
-  let notes = notesIn(ctx.project, i.composition, me);
+  let notes = notesIn(ctx.project, i, me);
   if (i.q) notes = await holding(ctx.project, notes, i.q);
   return notes
     .map((e) => ({ e, unread: unreadOf(e, me, reads).length, awaiting: awaitingOf(e) }))
     .filter((x) => (!i.status || statusOf(x.e) === i.status) && (!i.unread || x.unread > 0) && (!i.awaiting || x.awaiting === i.awaiting))
-    .map((x) => ({ ...asNote(x.e), composition: x.e.composition!, where: whereOfNote(ctx.project, x.e), awaiting: x.awaiting, unread: x.unread }));
+    .map((x) => ({
+      ...asNote(x.e),
+      ...(x.e.on ? {} : { composition: x.e.composition! }),
+      where: whereOfNote(ctx.project, x.e),
+      awaiting: x.awaiting,
+      unread: x.unread,
+    }));
 }
 
 /** How many notes still being worked on have something the caller has not read. */
@@ -219,10 +232,10 @@ export function unreadCount(ctx: Caller): number {
  * newest first; then marks them read, unless peek. all: the past inbox too, every note matching, read or not, open or
  * closed, with its whole thread.
  */
-export async function inbox(ctx: Caller, i: { composition?: string; q?: string; all?: boolean; peek?: boolean; limit?: number }) {
+export async function inbox(ctx: Caller, i: { composition?: string; on?: string; q?: string; all?: boolean; peek?: boolean; limit?: number }) {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
-  let notes = notesIn(ctx.project, i.composition, me);
+  let notes = notesIn(ctx.project, i, me);
   if (i.q) notes = await holding(ctx.project, notes, i.q);
   const rows = notes
     .map((e) => ({ e, news: unreadOf(e, me, reads), all: messagesOf(e) }))
@@ -234,12 +247,13 @@ export async function inbox(ctx: Caller, i: { composition?: string; q?: string; 
     unread: rows.filter((x) => x.news.length).length,
     notes: shown.map(({ e, news, all }) => ({
       id: e.id,
-      composition: e.composition,
+      ...(e.on ? { on: e.on } : { composition: e.composition }),
       t: e.t ?? e.from ?? 0,
       ...(e.to !== undefined && e.to > (e.t ?? e.from ?? 0) ? { to: e.to } : {}),
       ...(e.layer ? { element: e.layer } : {}),
       ...(e.layers?.length ? { elements: e.layers } : {}),
       ...(e.track ? { track: e.track } : {}),
+      ...(e.region ? { region: e.region } : {}),
       ...(e.mentions?.length ? { mentions: e.mentions } : {}),
       where: whereOfNote(ctx.project, e),
       note: said(all[0]!),
@@ -261,8 +275,8 @@ export async function inbox(ctx: Caller, i: { composition?: string; q?: string; 
   return answer;
 }
 
-/** How many messages of each note on a composition the caller has not read, for the notes that have any. */
-export function unreadOn(ctx: Caller, composition: string): Map<string, number> {
+/** How many messages of each note on a composition (or a library item) the caller has not read, for the notes that have any. */
+export function unreadOn(ctx: Caller, composition: string | { composition?: string; on?: string }): Map<string, number> {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
   return new Map(
@@ -280,7 +294,7 @@ export function unreadOn(ctx: Caller, composition: string): Map<string, number> 
  */
 export async function waitFeedback(
   ctx: Caller & { progress?: (p: { done: number; total: number | null; message: string }) => void },
-  i: { composition?: string; seconds?: number; limit?: number },
+  i: { composition?: string; on?: string; seconds?: number; limit?: number },
   read: () => Promise<Awaited<ReturnType<typeof inbox>>>,
 ) {
   const seconds = Math.min(Math.max(i.seconds ?? 50, 1), 600);
@@ -292,7 +306,7 @@ export async function waitFeedback(
       // the Studio shows that an agent is waiting, so the person's batch goes to it (feedbackState)
       if (n % 10 === 0) setWaiting(ctx.project, key, { ...(me.client ? { client: me.client } : {}), until: new Date(Date.now() + WAIT_FRESH).toISOString() });
       const waited = Math.round((Date.now() - start) / 1000);
-      const peek = await inbox(ctx, { ...(i.composition ? { composition: i.composition } : {}), peek: true, limit: 1 });
+      const peek = await inbox(ctx, { ...(i.composition ? { composition: i.composition } : {}), ...(i.on ? { on: i.on } : {}), peek: true, limit: 1 });
       if (peek.notes.length) return { waited, ...(await read()) };
       if (Date.now() - start >= seconds * 1000) return { waited, unread: 0, notes: [], timeout: true };
       ctx.progress?.({ done: waited, total: seconds, message: 'waiting for feedback' });
@@ -329,7 +343,7 @@ function setWaiting(p: Project, key: string, v: Waiting[string]) {
  * What the Studio's 交给 Agent shows (feedback_state): the agents waiting for feedback now, and which of the person's
  * notes on a composition (handed over, no longer held) some agent has read.
  */
-export function feedbackState(p: Project, composition: string) {
+export function feedbackState(p: Project, composition: string | { composition?: string; on?: string }) {
   const now = new Date().toISOString();
   const waiting = Object.values(waitingOf(p))
     .filter((w) => w.until > now)
@@ -344,3 +358,9 @@ export function feedbackState(p: Project, composition: string) {
 
 /** A composition's notes as the caller may see them: an agent none a person still holds for a batch. */
 export const notesFor = (ctx: Caller, composition: string) => notesOf(ctx.project, composition, readerKind(whoOf(ctx)));
+/** A library item's comments (on, kind:name) as the caller may see them, each with how many of its messages the caller
+ * has not read, when any: what a timeline of an asset or a reference video carries. */
+export const notesOnFor = (ctx: Caller, on: string) => withUnread(unreadOn(ctx, { on }), notesOn(ctx.project, on, readerKind(whoOf(ctx))));
+/** Each note with how many of its messages the caller has not read, when any. */
+export const withUnread = <N extends { id: string }>(unread: Map<string, number>, notes: N[]) =>
+  notes.map((n) => (unread.has(n.id) ? { ...n, unread: unread.get(n.id)! } : n));

@@ -108,6 +108,8 @@ export type Note = {
   to?: number;
   text: string;
   author: string;
+  /** On a library item that is not a composition, as kind:name (ops/note-on.ts): t..to its own seconds, region its own pixels. */
+  on?: string;
   /** Who wrote it: a person or an agent, their account, device and program. */
   by?: Who;
   status: 'open' | 'resolved';
@@ -116,6 +118,8 @@ export type Note = {
   layer?: string;
   /** The elements it is about when it is about several (picked together, or inside a circled region). */
   layers?: string[];
+  /** The part of the frame circled (composition pixels; an item's own pixels). */
+  region?: Region;
   /** A track picked: every element showing the same asset. */
   track?: string;
   /** What else it points at (@ in the annotation field), each kind:id. */
@@ -284,7 +288,8 @@ export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
   | { kind: 'example'; id: string }
-  | { kind: 'note'; composition: string; id: string };
+  /** composition '' with on: a comment on another library item (kind:name). */
+  | { kind: 'note'; composition: string; on?: string; id: string };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
 export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
