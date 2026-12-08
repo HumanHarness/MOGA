@@ -1,5 +1,6 @@
 // A project folder's link to the cloud (ops/project-link.ts, docs/decisions/sync.md#project-link): one table, and the
 // states no file says (leaving, left) kept across restarts. Run against the local Hub, as project-delete.test.ts.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -24,7 +25,7 @@ after(() => server.close());
 
 const t = new Date().toISOString();
 const token = 'mh_lin';
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind('user_lin', 'Lin', t, t).run();
+await seedPerson(env, 'user_lin', 'Lin', null);
 await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
   .bind(crypto.createHash('sha256').update(token).digest('hex'), 'user_lin', t, t)
   .run();

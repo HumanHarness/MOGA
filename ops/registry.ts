@@ -36,7 +36,7 @@ export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { soundTracks } from './sound-tracks.ts';
-import { searchElements } from './element-search.ts';
+import { groupOf, searchElements, type Track } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
@@ -1205,17 +1205,7 @@ export const OPERATIONS: Operation[] = [
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
-      const tracks = new Map<
-        string,
-        {
-          track: string;
-          asset: string | null;
-          composition: string | null;
-          type: string;
-          component?: string;
-          parts: { in: string; element: string; name?: string; start: number; end: number }[];
-        }
-      >();
+      const tracks = new Map<string, Track>();
       // a component element drawing one of the project's own components says which: it can be packed (pack_component)
       const own = new Set(readProjectComponents(ctx.project.dir).components.map((x) => x.tag));
       for (const g of c.groups)
@@ -1224,7 +1214,15 @@ export const OPERATIONS: Operation[] = [
           const key = rawLayer ? trackOf(rawLayer) : l.id;
           const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
           const tag = l.type === 'component' && typeof l.props.tag === 'string' && own.has(l.props.tag) ? l.props.tag : undefined;
-          const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, ...(tag ? { component: tag } : {}), parts: [] };
+          const t = tracks.get(key) || {
+            track: key,
+            asset: l.use ?? null,
+            composition: nested,
+            type: l.type,
+            ...(tag ? { component: tag } : {}),
+            ...groupOf(rawLayer),
+            parts: [],
+          };
           t.parts.push({ in: g.id, element: l.id, ...(l.name !== undefined ? { name: l.name } : {}), start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
           tracks.set(key, t);
         }

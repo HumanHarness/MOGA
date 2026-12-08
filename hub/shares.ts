@@ -33,7 +33,8 @@
 //   GET    /v1/orgs/<id>/policy                     an organization's sharing policy                         (member)
 //   PUT    /v1/orgs/<id>/policy { public_share }    off, admins or members                                   (admin)
 //   PUT    /v1/admin/shares/<token> { reason }      MOGA takes a link down (reason) or puts it back (null)   (MOGA)
-import { fail, governs, json, OWNER, publisherOf, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { profileOf } from './people.ts';
+import { fail, governs, json, publisherOf, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { liveMeta, rowOf, type ProjectMeta } from './room-meta.ts';
 import { audit } from './audit.ts';
 import { ORG_ID, orgQuota } from './orgs.ts';
@@ -320,8 +321,9 @@ async function open(env: Env, ctx: Ctx, req: Request, u: URL, token: string): Pr
   const v = await shown(env, p, s.include, true);
   if (!v) return noindex(fail(404, 'this project has nothing in the cloud yet'));
   const org = ORG_ID.test(String(p.owner)) ? (await orgAsk(env, String(p.owner), { op: 'org' })).org : null;
-  // a person's name and picture (TB5 moves them into their space: docs/decisions/hub.md#scaling)
-  const person = org ? null : await env.DB.prepare(`SELECT ${OWNER} FROM users u WHERE u.id = ?`).bind(p.owner).first<Row>();
+  // a person's name and picture, from their own space (people.ts)
+  const prof = org ? null : await profileOf(env, String(p.owner));
+  const person = prof ? { owner_name: prof.name, owner_avatar: prof.avatar, owner_updated: prof.updated } : null;
   const asker = await whoIs(req, env);
   // a visit counted for the owner, in the link's room (once a day per visitor; the room checks the secret again as it counts)
   if (!asker || !may(asker, String(p.owner)))

@@ -2,6 +2,7 @@
 // points at them, another copy fetches them and puts them in place whole, a deleted file's chunks are kept 30 days
 // outside the quota, and a full space stops the upload and says so. Two copies (LiveSync) joined by a RoomCore in
 // memory, against the Hub's Worker in this process (hub/local.ts) for the chunks.
+import { ownQuota, seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -31,7 +32,7 @@ process.env.MOGA_HUB_URL = url;
 process.env.MOGA_HUB_TOKEN = 'mh_ana';
 after(() => server.close());
 const t = new Date().toISOString();
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES ('user_ana', 'Ana', ?, ?)`).bind(t, t).run();
+await seedPerson(env, 'user_ana', 'Ana', null);
 await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, 'user_ana', ?, ?)`)
   .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), t, t)
   .run();
@@ -158,21 +159,19 @@ test('a deleted file goes in every copy; its chunks are kept 30 days outside the
 });
 
 test('a full space stops the upload, says so, and sends nothing the other copy could not fetch', async () => {
-  await env.DB.prepare(`UPDATE users SET quota = 0 WHERE id = 'user_ana'`).run();
+  await ownQuota(env, 'user_ana', 0);
   write(one, 'media/big.mp4', crypto.randomBytes(50_000));
   await until(() => one.status().full === 'media/big.mp4', 'says the space is full');
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(has(two, 'media/big.mp4'), false);
-  await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  await ownQuota(env, 'user_ana', null);
   fs.rmSync(path.join(one.dir, 'media/big.mp4'));
   one.noteWrite(path.join(one.dir, 'media/big.mp4'));
 });
 
 test('a file bigger than the room left is refused before its first chunk, and the space stays within its quota', async () => {
   const used = await usage(env, 'user_ana');
-  await env.DB.prepare(`UPDATE users SET quota = ? WHERE id = 'user_ana'`)
-    .bind(used + 100_000)
-    .run();
+  await ownQuota(env, 'user_ana', used + 100_000);
   const big = crypto.randomBytes(250_000);
   const hash = 'sha256-' + crypto.createHash('sha256').update(big).digest('hex');
   fs.mkdirSync(path.join(one.dir, 'media'), { recursive: true });
@@ -193,7 +192,7 @@ test('a file bigger than the room left is refused before its first chunk, and th
   assert.equal(has(two, 'media/too-big.mp4'), false);
   // room comes: the copy reserves again (its 30 s retry, brought forward here), the entry stops saying so, and the
   // file goes up whole
-  await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  await ownQuota(env, 'user_ana', null);
   one.noteWrite(path.join(one.dir, 'media/too-big.mp4'));
   await until(() => has(two, 'media/too-big.mp4'), 'the file arrives once there is room');
   await until(() => entryAt(two.dir, 'media/too-big.mp4')?.upload === undefined, 'and its entry no longer says it is only on one device');

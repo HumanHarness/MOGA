@@ -2,6 +2,7 @@
 // they read and set plans as MOGA's token may, and stay themselves everywhere else; WorkOS's webhook changes that at
 // once. An action they ask to do as MOGA (x-moga-as: moga, the operations' as) is MOGA's, and the audit trail keeps who
 // did it; anyone else asking is refused. Against the Worker in this process, with a stand-in for WorkOS.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import http from 'node:http';
 import assert from 'node:assert/strict';
@@ -41,7 +42,7 @@ after(() => server.close());
 
 const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
 async function person(id: string, name: string) {
-  await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, name, `${id}@example.com`).run();
+  await seedPerson(env, id, name, `${id}@example.com`);
   await session(env, id, 'login', createHash('sha256').update(tokenOf(id)).digest('hex'));
   return (p: string, init: { method?: string; body?: unknown; token?: string; headers?: Record<string, string> } = {}) =>
     fetch(`${url}${p}`, {

@@ -29,7 +29,7 @@ import { type Env, type Role } from './base.ts';
 import { orgAfter, prepaidAfter, type OrgProfile, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
 import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
-import { fan, Personal, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
+import { Personal, sendOwed, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
 
 export type { Role };
 export type { SubEvent, SubscriptionRecord, SubscriptionStatus, TestSubEvent, TestSubscriptionRecord } from './sub-life.ts';
@@ -317,7 +317,8 @@ export class SpaceCore {
     if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
       return { used: this.used(), ...this.list.answer(a) };
     if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return this.orgAnswer(a);
-    if (a.op === 'presets' || a.op === 'favorites' || a.op === 'favorite' || a.op === 'fans_sent') return { used: this.used(), ...this.personal.answer(a) };
+    if (['presets', 'favorites', 'favorite', 'fans_sent', 'profile', 'index', 'index_sent', 'quota'].includes(a.op))
+      return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
     if (a.op === 'plan') {
       const had = this.meta('plan');
       if (a.set)
@@ -410,8 +411,8 @@ export class SpaceCore {
   due(): number | null {
     const g = this.sql.all(`SELECT min(at) AS at FROM gone`)[0]?.at;
     const r = this.sql.all(`SELECT min(at) AS at FROM reserved`)[0]?.at;
-    // a package's tally not yet told of a favorite: now (Space.wake waits a minute)
-    const owed = this.personal.owed().length ? Date.now() : NaN;
+    // a package's tally not yet told of a favorite, or D1's row of the profile: now (Space.wake waits a minute)
+    const owed = this.personal.owed().length || this.personal.indexDue() ? Date.now() : NaN;
     const t = [g ? Date.parse(String(g)) + ROOM_KEEP_MS : NaN, r ? Date.parse(String(r)) + RESERVE_MS : NaN, owed].filter((x) => !Number.isNaN(x));
     return t.length ? Math.min(...t) : null;
   }
@@ -550,30 +551,18 @@ export class SpaceHost {
   /** Answers an ask; a favorite changed, its package's tally hears it at once, and how many keep it comes back. */
   async handle(a: Ask): Promise<Answer> {
     const r = await this.answer(a);
-    if (a.op === 'favorite' && r.changed) r.count = (await this.sendFans())[a.name];
+    if (a.op === 'favorite' && r.changed) r.count = (await this.sendOwed())[a.name];
+    else if (r.indexDue) await this.sendOwed();
     return r;
   }
   /** When the space next has something to let go or send (SpaceCore.due). */
   due() {
     return this.core.due();
   }
-  /** Tells each package's tally what this person's space owes it (space-personal.ts), in the space's turn; one that
-   * does not answer is told again by the space's alarm. Answers each package's count as its tally gave it. */
-  sendFans(): Promise<Record<string, number>> {
-    const run = this.queue.then(async () => {
-      const counts: Record<string, number> = {};
-      const user = this.core.personal.self();
-      if (!this.env.TALLIES || !user) return counts;
-      for (const o of this.core.personal.owed()) {
-        try {
-          counts[o.name] = await fan(this.env, { op: 'fan', name: o.name, user, keep: o.keep, v: o.v, born: o.born });
-          this.core.personal.answer({ op: 'fans_sent', name: o.name, v: o.v });
-        } catch {
-          // the alarm tells it again
-        }
-      }
-      return counts;
-    });
+  /** Sends what a person's space owes (space-personal.ts sendOwed), in the space's turn; what does not land is sent
+   * again by the space's alarm. Answers each package's favorite count as its tally gave it. */
+  sendOwed(): Promise<Record<string, number>> {
+    const run = this.queue.then(() => sendOwed(this.core.personal, this.env));
     this.queue = run.catch(() => {});
     return run;
   }
@@ -617,7 +606,7 @@ export class Space {
       before: new Date(Date.now() - ROOM_KEEP_MS).toISOString(),
       reserved: new Date(Date.now() - RESERVE_MS).toISOString(),
     });
-    await this.host.sendFans();
+    await this.host.sendOwed();
     await this.wake();
   }
   private async wake() {

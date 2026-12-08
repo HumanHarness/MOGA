@@ -8,6 +8,7 @@
 //                               binding and mapped product, then apply the event in the person's space, each once
 // It shares Waffo's live tables (billing_live_checkouts, billing_live_events, env `dodo:<mode>`, store the Dodo
 // business id) and the person's live record (live_sub, provider 'dodo'), so the plan math (plans.ts) is the same.
+import { profileOf } from './people.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
 import { liveSubAsk, planAsk, type BillingInterval, type PaidPlan, type SubEvent, type SubscriptionRecord } from './space.ts';
@@ -141,7 +142,7 @@ async function payer(req: Request, env: Env) {
   const who = await whoIs(req, env);
   if (!who) return fail(401, 'sign in first');
   if (who.admin) return fail(403, 'a subscription is for a personal account');
-  const user = await env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`).bind(who.id).first<{ id: string; email: string | null }>();
+  const user = await profileOf(env, who.id);
   if (!user) return fail(404, 'no such account');
   return { cfg, id: who.id, email: user.email };
 }
@@ -296,7 +297,7 @@ async function checkBinding(env: Env, cfg: DodoConfig, b: Binding, meta: Record<
   if (!mapped || mapped.plan !== b.plan || mapped.interval !== b.interval) return fail(403, 'product is not a mapped product');
   if (meta && typeof meta.moga_user_id === 'string' && meta.moga_user_id !== b.user_id) return fail(403, 'metadata user mismatch');
   if (meta && typeof meta.moga_env === 'string' && meta.moga_env !== cfg.env) return fail(403, 'metadata environment mismatch');
-  if (!(await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(b.user_id).first())) return fail(403, 'bound user does not exist');
+  if (!(await profileOf(env, b.user_id))) return fail(403, 'bound user does not exist');
   return null;
 }
 

@@ -35,7 +35,7 @@ import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
 import { showTurn, TurnFrames } from './turn-compare';
 import { isOpen, PREVIEW } from '../panels';
-import { REF_ICON } from './draft';
+import { refIcon } from './draft';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { tabTitle } from './chat-mentions';
@@ -531,7 +531,7 @@ export function Bubble(props: { m: Message }) {
               {(m.refs ?? []).map((r) => (
                 <Chip
                   label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
-                  icon={r.focus ? 'app-window' : (refLook(r).icon ?? REF_ICON[r.kind])}
+                  icon={r.focus ? 'app-window' : refIcon(r)}
                   ink={r.focus ? undefined : refLook(r).ink}
                 />
               ))}

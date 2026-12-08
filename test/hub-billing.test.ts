@@ -3,6 +3,7 @@
 // test/prod isolation, duplicate deliveries, distinct renewals, stale/out-of-order updates, canceling vs canceled vs
 // natural expiry, and operation-first access through hub_test_checkout and hub_me.
 // Uses ephemeral in-memory RSA keys and synthetic fixture IDs (no real credentials or vendor IDs).
+import { seedPerson } from '../hub/people.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -135,7 +136,7 @@ async function makeHub(extra: Partial<Env> = {}) {
   after(() => server.close());
 
   async function addUser(id: string, name: string, o: { expiredTrial?: boolean } = {}) {
-    await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, name, `${id}@example.com`).run();
+    await seedPerson(env, id, name, `${id}@example.com`);
     await session(env, id, 'login', createHash('sha256').update(tokenOf(id)).digest('hex'));
     if (o.expiredTrial) await planAsk(env, id, { trial: '2020-01-01T00:00:00.000Z' });
     return (p: string, init: { method?: string; body?: unknown; token?: string } = {}) =>

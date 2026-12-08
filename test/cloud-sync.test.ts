@@ -1,5 +1,6 @@
 // Auto sync (ops/cloud-sync.ts): the setting, a sync that saves, takes in another computer's save or stops at a
 // conflict, and the loop serve and mcp run. Against the Worker in this process (hub/local.ts).
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -20,7 +21,7 @@ process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
 const t = new Date().toISOString();
-await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES ('user_ana', 'Ana', ?, ?)`).bind(t, t).run();
+await seedPerson(env, 'user_ana', 'Ana', null);
 await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, 'user_ana', ?, ?)`)
   .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), t, t)
   .run();

@@ -1,5 +1,14 @@
-// What a person keeps for themselves, in their own space (docs/decisions/hub.md#personal-spaces): their curve presets
-// and their favorite packages, in the space's SQLite beside what it holds. D1 keeps no row per person for either.
+// What a person keeps for themselves, in their own space (docs/decisions/hub.md#personal-spaces): their profile, their
+// curve presets and their favorite packages, in the space's SQLite beside what it holds.
+//
+//   meta profile                                       name, picture, email, when made and last changed (the stamp);
+//                                                      meta quota: MOGA's own setting of their storage, if any
+//   meta indexed, index_due                            whether the Marketplace shows them (they published, are a
+//                                                      creator, or MOGA trusts them), so D1's users row carries their
+//                                                      name and picture for its cards; whether that row is owed the
+//                                                      profile as it is now. The space alone writes it, whole and
+//                                                      stamped, at once and by its alarm until D1 takes it; D1 keeps it
+//                                                      only from a newer stamp (formal/profile/Profile.tla)
 //
 //   curve_presets(id, name, ease, updated, deleted)   ops/curve-preset-format.ts: for each id the later copy is kept, and
 //                                                      a deleted one keeps its row so the deletion reaches the other
@@ -35,7 +44,20 @@ export async function fan(env: Env, a: FanAsk): Promise<number> {
   return ((await r.json()) as { count: number }).count;
 }
 
+/** A person's profile, as their space keeps it. avatar: R2 key of a picture they chose (avatars/<id>), or the URL their
+ * sign-in brought. updated: when it last changed, ISO, each change later than the one before (D1's stamp). */
+export type Profile = { name: string; avatar: string | null; email: string | null; created: string; updated: string };
+
 export type PersonalAsk =
+  /** their profile (null before they first signed in); signin: as WorkOS has them, which makes it the first time and
+   * after takes a new picture link unless they chose one of their own; set: their own change */
+  | { op: 'profile'; user: string; signin?: { name: string; avatar: string | null; email: string | null }; set?: { name?: string; avatar?: string | null } }
+  /** the Marketplace shows them from now (they publish, redeem a creator's invite, or MOGA trusts them): D1's row is owed */
+  | { op: 'index'; user: string }
+  /** D1's row took the profile stamped updated: owed no more, unless it changed since */
+  | { op: 'index_sent'; updated: string }
+  /** MOGA's own setting of their storage in bytes (set; null: their plan's), or read it */
+  | { op: 'quota'; set?: number | null }
   /** their curve presets, after merging sent (a computer's list) in: refused (nothing kept) past MAX_PRESETS live */
   | { op: 'presets'; sent?: MyCurvePreset[] }
   /** their favorites, newest first */
@@ -45,6 +67,10 @@ export type PersonalAsk =
   /** the package's tally took change v of name: owed no more, unless a newer one came since */
   | { op: 'fans_sent'; name: string; v: number };
 export type PersonalAnswer = {
+  profile?: Profile | null;
+  /** D1's row is owed the profile (indexed and changed since it last took it) */
+  indexDue?: boolean;
+  quota?: number | null;
   presets?: MyCurvePreset[];
   refused?: boolean;
   favorites?: Favorite[];
@@ -70,12 +96,69 @@ export class Personal {
     return (this.sql.all(`SELECT v FROM meta WHERE k = 'self'`)[0]?.v as string | undefined) ?? null;
   }
 
+  private meta(k: string): unknown {
+    return this.sql.all(`SELECT v FROM meta WHERE k = ?`, k)[0]?.v;
+  }
+  private setMeta(k: string, v: unknown) {
+    if (v === undefined) this.sql.all(`DELETE FROM meta WHERE k = ?`, k);
+    else this.sql.all(`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`, k, v);
+  }
+  profile(): Profile | null {
+    const p = this.meta('profile');
+    return p ? (JSON.parse(String(p)) as Profile) : null;
+  }
+  /** D1's users row is owed the profile as it is now. */
+  indexDue(): boolean {
+    return !!this.meta('index_due');
+  }
+
+  private profileAnswer(a: Extract<PersonalAsk, { op: 'profile' | 'index' | 'index_sent' | 'quota' }>): PersonalAnswer {
+    if (a.op === 'quota') {
+      if (a.set !== undefined) this.setMeta('quota', a.set === null ? undefined : a.set);
+      const q = this.meta('quota');
+      return { quota: q === undefined ? null : Number(q) };
+    }
+    if (a.op === 'index_sent') {
+      if (this.profile()?.updated === a.updated) this.setMeta('index_due', undefined);
+      return { profile: this.profile(), indexDue: this.indexDue() };
+    }
+    this.sql.all(`INSERT INTO meta (k, v) VALUES ('self', ?) ON CONFLICT (k) DO NOTHING`, a.user);
+    const had = this.profile();
+    if (a.op === 'index') {
+      if (!this.meta('indexed')) {
+        this.setMeta('indexed', 1);
+        if (had) this.setMeta('index_due', 1);
+      }
+      return { profile: had, indexDue: this.indexDue() };
+    }
+    let next = had;
+    if (a.signin) {
+      const w = a.signin;
+      // the picture from Google or GitHub is a link WorkOS hands out again at each sign-in, and an old one stops
+      // answering: it is taken again each time, unless the person chose a picture of their own (avatars/)
+      if (!had) next = { name: w.name, avatar: w.avatar, email: w.email, created: '', updated: '' };
+      else if (had.email !== w.email || (w.avatar && !String(had.avatar ?? '').startsWith('avatars/') && had.avatar !== w.avatar))
+        next = { ...had, email: w.email, avatar: w.avatar && !String(had.avatar ?? '').startsWith('avatars/') ? w.avatar : had.avatar };
+    }
+    if (a.set && next)
+      next = { ...next, ...(a.set.name !== undefined ? { name: a.set.name } : {}), ...(a.set.avatar !== undefined ? { avatar: a.set.avatar } : {}) };
+    if (next && next !== had) {
+      // each change stamped later than the one before, so D1 can tell a newer row from a late one
+      const t = new Date(Math.max(Date.now(), had ? Date.parse(had.updated) + 1 : 0)).toISOString();
+      next = { ...next, created: had?.created || t, updated: t };
+      this.setMeta('profile', JSON.stringify(next));
+      if (this.meta('indexed')) this.setMeta('index_due', 1);
+    }
+    return { profile: next, indexDue: this.indexDue() };
+  }
+
   /** What the tally is still owed. */
   owed(): FanOut[] {
     return this.sql.all(`SELECT * FROM fans_out ORDER BY v`).map((r) => ({ name: String(r.name), keep: !!r.keep, v: Number(r.v), born: String(r.born) }));
   }
 
   answer(a: PersonalAsk): PersonalAnswer {
+    if (a.op === 'profile' || a.op === 'index' || a.op === 'index_sent' || a.op === 'quota') return this.profileAnswer(a);
     if (a.op === 'presets') return this.presets(a.sent);
     if (a.op === 'favorites') return { favorites: this.sql.all(`SELECT * FROM favorites ORDER BY created DESC, name`).map((r) => r as unknown as Favorite) };
     if (a.op === 'fans_sent') {
@@ -140,4 +223,38 @@ export class Personal {
         );
     return { presets: this.list() };
   }
+}
+
+/** Sends what a person's space owes, in its turn: each package's tally the changes of their favorites it has not taken
+ * (counts: as each tally answered), and D1's users row the profile as it is now, stamped (formal/profile). What does
+ * not land stays owed, and the space's alarm sends it again. */
+export async function sendOwed(p: Personal, env: Env): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  const user = p.self();
+  if (!user) return counts;
+  if (env.TALLIES)
+    for (const o of p.owed()) {
+      try {
+        counts[o.name] = await fan(env, { op: 'fan', name: o.name, user, keep: o.keep, v: o.v, born: o.born });
+        p.answer({ op: 'fans_sent', name: o.name, v: o.v });
+      } catch {
+        // the alarm tells it again
+      }
+    }
+  const prof = p.profile();
+  if (env.DB && prof && p.indexDue()) {
+    try {
+      await env.DB.prepare(
+        `INSERT INTO users (id, name, avatar, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, updated_at = excluded.updated_at
+         WHERE excluded.updated_at > users.updated_at`,
+      )
+        .bind(user, prof.name, prof.avatar, prof.created, prof.updated)
+        .run();
+      p.answer({ op: 'index_sent', updated: prof.updated });
+    } catch {
+      // the alarm writes it again
+    }
+  }
+  return counts;
 }
