@@ -119,7 +119,6 @@ test/media-state.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
 test/motion-components.test.ts
-test/move-projects.test.ts
 test/near.test.ts
 test/notes.test.ts
 test/ops-motion.test.ts
@@ -155,6 +154,7 @@ test/region.test.ts
 test/registry.test.ts
 test/reply-mentions.test.ts
 test/review.test.ts
+test/room-meta.test.ts
 test/room-share.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts
@@ -163,6 +163,8 @@ test/search-words.test.ts
 test/send-keys.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
+test/shapes.test.ts
+test/space-projects.test.ts
 test/state-tables.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts

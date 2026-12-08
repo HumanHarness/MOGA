@@ -1,6 +1,6 @@
 // Free keeps at most 3 cloud projects (hub/plans.ts projectsOf, docs/decisions/hub.md#project-limit): a new one past
 // the limit is refused with the numbers the Studio needs to offer the plan; those kept from before stay and save as
-// before; deleting one or paying makes room. Against the Worker in this process, with a stand-in for the rooms.
+// before; deleting one or paying makes room. Against the Worker in this process, its rooms in memory.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -13,10 +13,6 @@ const env: Env = {
   DB: d1(),
   BLOBS: r2(),
   HUB_ADMIN_TOKEN: 'secret',
-  ROOMS: {
-    idFromName: (name: string) => name,
-    get: () => ({ fetch: async () => new Response('{}', { headers: { 'content-type': 'application/json' } }) }),
-  },
 };
 const { server, url } = await serve(env);
 after(() => server.close());

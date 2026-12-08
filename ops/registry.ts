@@ -13,7 +13,7 @@ import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
-import { PROJECT_OPERATIONS, project_cover, set_cover } from './registry/new-project.ts';
+import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
@@ -445,7 +445,7 @@ export const OPERATIONS: Operation[] = [
     name: 'info',
     fr: 'FR1',
     description:
-      'Project summary: name, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
+      'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
       id: projects.idOf(ctx.project.dir),
@@ -470,8 +470,8 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
-      // what came from elsewhere (media still to come, the project package it was opened from), the cover picked by hand
-      ...projects.cameFromAndCover(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config.cover),
+      // what came from elsewhere (media still to come, the project package it was opened from), the cover and about set by hand
+      ...projects.cameFromAndSet(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config),
     }),
   },
   {
@@ -3603,7 +3603,7 @@ export const ANY_PROJECT = new Set([
   'list_projects',
   'working_projects',
   'open_project',
-  ...PROJECT_OPERATIONS.filter((o) => o !== project_cover && o !== set_cover).map((o) => o.name),
+  ...PROJECT_OPERATIONS.filter((o) => !IN_PROJECT.includes(o)).map((o) => o.name),
   'indexed_folders',
   'index_folder',
   // what MOGA keeps for the person (usage, the log, analytics, the beta), what it needs on the computer (doctor), and the account

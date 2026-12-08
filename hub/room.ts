@@ -3,8 +3,8 @@
 // changed (core/sync-patch.ts); the room applies each change in the order it arrives, raises the revision, and sends
 // what it applied to every copy, the sender included (its answer). Two changes to one property: the later wins.
 //
-// The room also keeps the project's public link and counts its visits (hub/room-share.ts), asked by the Worker at
-// POST /share in the room's turn.
+// The room also keeps the project's record (hub/room-meta.ts: whose it is, whether it is live; never read in D1) and its
+// public link with its visits counted (hub/room-share.ts), asked by the Worker at POST /meta and /share in its turn.
 //
 // A viewer is anyone holding a project's public link (hub/shares.ts): it says hello { share: <token> } with no token of a
 // person, takes no device of the plan's, hears the project's files and each change to them, without the parts its owner
@@ -70,12 +70,14 @@ export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 import { keepRoomBytes } from './space.ts';
-import { DELETED, lifeOf } from './project-life.ts';
+import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
 import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { SHARE_TOKEN, ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
+import { MetaCore, type MetaAsk } from './room-meta.ts';
+import { resumeDeletion } from './project-delete.ts';
 import type { SharePart } from '../ops/package-format.ts';
 
 /** What the room says, and to whom ('all', or a copy's name); legacy: the same said to a copy from before, which cannot
@@ -409,6 +411,7 @@ type DOState = {
     put(entries: Record<string, unknown>): Promise<void>;
     delete(keys: string[]): Promise<number>;
     deleteAll(): Promise<void>;
+    setAlarm(t: number): Promise<void>;
   };
 };
 declare const WebSocketPair: { new (): [Socket, Socket] };
@@ -447,6 +450,8 @@ export class Room {
   private env: Env;
   /** the project's public link and its counts (room-share.ts) */
   private share: ShareCore;
+  /** the project's record: whose, its name, its newest save, its life (room-meta.ts) */
+  private meta: MetaCore;
 
   constructor(state: DOState, env: Env) {
     this.state = state;
@@ -456,20 +461,15 @@ export class Room {
     const Pair = (globalThis as { WebSocketRequestResponsePair?: new (req: string, res: string) => unknown }).WebSocketRequestResponsePair;
     if (Pair) state.setWebSocketAutoResponse?.(new Pair('{"t":"ping"}', '{"t":"pong"}'));
     const s = state.storage;
+    // a deletion that stopped half way is carried on by the room's alarm (project-delete.ts)
+    const meta = (this.meta = new MetaCore(s, env, { wake: (t) => s.setAlarm(t), resume: resumeDeletion }));
     this.store = {
       async bytes(added, gone) {
-        // the room is named by its cloud project (live_sync), so the chunks are kept under that project
-        const project = await s.get<string>('name');
-        if (project && env.DB) await keepRoomBytes(env, project, added, gone);
+        // kept under the project in its owner's space; a project being deleted links nothing more (project-life.ts)
+        const m = await meta.get();
+        if (m?.life === 'live' && env.DB) await keepRoomBytes(env, m.id, m.owner, added, gone);
       },
-      async ownerOf() {
-        const project = await s.get<string>('name');
-        if (!project || !env.DB) return null;
-        const row = await env.DB.prepare(`SELECT owner, deleting_at FROM projects WHERE id = ?`)
-          .bind(project)
-          .first<{ owner: string; deleting_at: string | null }>();
-        return lifeOf(row) === 'live' ? row!.owner : false;
-      },
+      ownerOf: async () => ((m) => (m?.life === 'live' ? m.owner : false))(await meta.get()),
       async load() {
         const files: Files = {};
         for (const [k, v] of await s.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
@@ -525,47 +525,49 @@ export class Room {
   }
 
   async fetch(req: Request): Promise<Response> {
-    // the project's public link (shares.ts asks): one ask at a time, in the room's turn, so an open is counted in one step
-    if (new URL(req.url).pathname === '/share' && req.method === 'POST') {
-      const a = (await req.json()) as ShareAsk;
-      const run = this.turn.then(() => this.share.answer(a));
+    // the record (projects.ts asks) and the link (shares.ts), in the room's turn: a message that read the project live ends
+    // before it turns deleting (project-life.ts), an open is counted in one step, a link checked comes with the record
+    const at = new URL(req.url).pathname;
+    if ((at === '/meta' || at === '/share') && req.method === 'POST') {
+      const a = (await req.json()) as MetaAsk | ShareAsk;
+      const run = this.turn.then(async () => {
+        if (at === '/meta') return this.meta.answer(a as MetaAsk);
+        const out = (await this.share.answer(a as ShareAsk)) as { share?: ShareRec | null };
+        return a.op === 'check' && out.share ? { ...out, meta: await this.meta.get() } : out;
+      });
       this.turn = run.catch(() => {});
       return Response.json(await run);
     }
     // the Hub's own read of the project for a public link (shares.ts); the Worker passes only WebSockets on to a room
-    if (new URL(req.url).pathname === '/view' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
-      const v = await this.core.view();
-      return new Response(JSON.stringify({ ...v, at: (await this.state.storage.get<string>('at')) ?? null }), {
-        headers: { 'content-type': 'application/json' },
-      });
-    }
+    if (at === '/view' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket')
+      return Response.json({ ...(await this.core.view()), at: (await this.state.storage.get<string>('at')) ?? null });
     // the Hub deleting the project (projects.ts remove): every copy told and closed, the storage emptied
-    if (new URL(req.url).pathname === '/purge' && req.method === 'POST') return Response.json(await this.purge());
+    if (at === '/purge' && req.method === 'POST') return Response.json(await this.purge());
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
-    const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(new URL(req.url).pathname)?.[1];
-    // a deleted project's room keeps nothing: the copy hears "deleted" and the storage stays empty (project-life.ts)
-    if (name && this.env.DB) {
-      const row = await this.env.DB.prepare(`SELECT deleting_at FROM projects WHERE id = ?`).bind(name).first<{ deleting_at: string | null }>();
-      if (lifeOf(row) !== 'live') {
-        const [client, server] = new WebSocketPair();
-        this.state.acceptWebSocket(server);
-        server.send(JSON.stringify({ t: 'error', error: DELETED.error, code: 'deleted' } satisfies FromRoom));
-        server.close(DELETED.code, 'deleted');
-        if ((await this.state.storage.list({ prefix: '' })).size) await this.purge();
-        return new Response(null, { status: 101, webSocket: client } as ResponseInit);
-      }
+    const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(at)?.[1];
+    // a room holding no live project lets nobody in (project-life.ts), and empties what it still holds but its record
+    const m = await this.meta.get();
+    if (!m || m.life !== 'live' || (name && name !== m.id)) {
+      const [client, server] = new WebSocketPair();
+      this.state.acceptWebSocket(server);
+      server.send(JSON.stringify({ t: 'error', error: DELETED.error, code: 'deleted' } satisfies FromRoom));
+      server.close(DELETED.code, 'deleted');
+      if (m && m.life !== 'live' && (await this.state.storage.get('rev')) !== undefined) await this.purge();
+      return new Response(null, { status: 101, webSocket: client } as ResponseInit);
     }
-    if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
     const [client, server] = new WebSocketPair();
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null, keys: false, net: netOf(req.headers.get('cf-connecting-ip')) });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
-  /** Empties the room of a deleted project (project-life.ts, step 2), in its turn: a message already under way, which
+  alarm = () => this.meta.alarm();
+
+  /** Empties the room of a deleted project (project-life.ts, step 3), in its turn: a message already under way, which
    * may have read the project as live, ends first, so nothing is linked under the project after its space lets go. Each
-   * copy hears "deleted" and keeps its folder; then the storage goes. Safe to run again. */
+   * copy hears "deleted" and keeps its folder; then the storage goes, all but the project's record and saves (room-meta.ts): a
+   * room with no record would be anyone's to start. Safe to run again. */
   purge(): Promise<{ closed: number }> {
     const run = this.turn.then(async () => {
       const said = JSON.stringify({ t: 'error', error: DELETED.error, code: 'deleted' } satisfies FromRoom);
@@ -579,7 +581,9 @@ export class Room {
         }
         closed++;
       }
+      const [meta, snaps] = [await this.meta.get(), await this.meta.snaps()];
       await this.state.storage.deleteAll();
+      if (meta) await this.state.storage.put({ meta, name: meta.id, snaps });
       // what this instance had loaded goes too: a socket that comes before it sleeps finds the project gone (ownerOf)
       this.core = new RoomCore(this.store);
       return { closed };
@@ -617,9 +621,8 @@ export class Room {
     if ((m as { t: string }).t === 'ping') return ws.send('{"t":"pong"}');
     if ((m.t === 'hello' && typeof m.share === 'string') || (a.view && m.t === 'resync')) {
       // a viewer: no person, no device, no edits; the project as its link shows it
-      const project = await this.state.storage.get<string>('name');
       const token = m.t === 'hello' ? (m.share as string) : a.view!.token;
-      const include = project && this.env.DB ? await viewerMay(this.env, await this.linkOf(token), project) : null;
+      const include = this.env.DB ? await viewerMay(this.env, await this.linkOf(token), await this.meta.get()) : null;
       if (!include) {
         ws.serializeAttachment({ ...a, who: null, view: undefined });
         return ws.send(JSON.stringify({ t: 'error', error: 'this link no longer opens the project' } satisfies FromRoom));
@@ -710,8 +713,7 @@ export class Room {
 
   /** On how many devices at once the owner's plan lets this project be edited; null: no limit. */
   private async limit(): Promise<number | null> {
-    const project = this.env.DB ? await this.state.storage.get<string>('name') : undefined;
-    const owner = project ? (await this.env.DB.prepare(`SELECT owner FROM projects WHERE id = ?`).bind(project).first<{ owner: string }>())?.owner : null;
+    const owner = this.env.DB ? (await this.meta.get())?.owner : null;
     return owner ? await devicesOf(this.env, owner) : null;
   }
 
@@ -765,8 +767,7 @@ export class Room {
    * not show come empty). Checked again once a minute: a stopped link, a lapsed plan or a stricter policy closes it. */
   private async toViewer(s: Socket, x: { view: Viewer }, msg: Applied) {
     if (Date.now() - x.view.checked > VIEWER_CHECK_MS) {
-      const project = await this.state.storage.get<string>('name');
-      const include = project ? await viewerMay(this.env, await this.linkOf(x.view.token), project) : null;
+      const include = await viewerMay(this.env, await this.linkOf(x.view.token), await this.meta.get());
       if (!include) {
         s.send(JSON.stringify({ t: 'error', error: 'this link no longer opens the project' } satisfies FromRoom));
         s.serializeAttachment({ ...x, view: undefined });

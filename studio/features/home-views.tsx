@@ -140,9 +140,8 @@ export function HomeMain(props: { d: HomeData }) {
           )}
         </Page>
       ) : v() === 'market' ? (
-        <View class="flex-1 gap-(--space-2)" testID="home-market">
-          <Head title={tr('panel.market')} />
-          <MarketPane page />
+        <View class="flex-1" testID="home-market">
+          <MarketPane page head={<Head title={tr('panel.market')} />} />
         </View>
       ) : v() === 'recent' ? (
         <Page head={<Head title={tr('home.nav.recent')} />} testID="home-recent">

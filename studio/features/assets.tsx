@@ -531,8 +531,8 @@ export function AssetsPane() {
   // the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts
   const folders = () => (onHub() ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming())));
   // the search, what comes in and where the list is. On a phone they scroll away with the list, so the little height
-  // under the stage goes to what is in the library; at the top of the project there is no name to show (it is the
-  // only project open), only a folder's way back
+  // under the stage goes to what is in the library; at the top of the project there is no name to show (the window
+  // and the 工程 menu have it), only a folder's way back
   const top = () => (
     <>
       <View class="gap-(--space-2) px-(--space-4) pb-(--space-2)">
@@ -591,7 +591,9 @@ export function AssetsPane() {
         </View>
         <ActiveFilters toggle={toggle} />
       </View>
-      <If when={!onHub() && (!phone() || !!folder())}>
+      {/* the way back out of a folder; at the top there is nothing to show: the project's name is the window's, and its
+        settings are the 工程 menu's (project-settings.tsx) */}
+      <If when={!onHub() && !!folder()}>
         <Crumbs />
       </If>
       <If when={linking()}>

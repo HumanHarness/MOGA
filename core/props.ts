@@ -47,7 +47,7 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
     'staggerEase',
     'staggerSeed',
   ],
-  shape: ['fill', 'stroke', 'strokeWidth', 'radius', 'shadow', 'd', 'draw', 'drawStart', 'points'],
+  shape: ['fill', 'stroke', 'strokeWidth', 'radius', 'shadow', 'd', 'kind', 'sides', 'inner', 'draw', 'drawStart', 'points'],
   image: ['src', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
   video: ['src', 'in', 'start', 'rate', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
   audio: ['src', 'in', 'volume', 'fadeIn', 'fadeOut'],
