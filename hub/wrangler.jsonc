@@ -7,6 +7,11 @@
   // node:crypto for the package hash, as MOGA computes it
   "compatibility_flags": ["nodejs_compat"],
   "main": "edge.ts",
+  // the engine the signed-in MCP server edits cloud projects with (engine.ts): built before each deploy or dev run, and
+  // uploaded as a module of its own that the Worker imports on the first edit, so no other request loads it
+  "build": { "command": "pnpm run hub:engine" },
+  "find_additional_modules": true,
+  "rules": [{ "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false }],
   "d1_databases": [{ "binding": "DB", "database_name": "moga-hub", "database_id": "a5731dc9-7f89-473d-8128-cfefaea18faf", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub" }],
   // live sync: a room per synced project (room.ts), its project kept in the object's own SQLite storage; a space per

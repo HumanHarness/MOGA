@@ -10,6 +10,9 @@ import { SpaceCore, SpaceHost, type Ask, type Sql } from './space.ts';
 import { TallyCore, type TallyAsk } from './tally.ts';
 import { memoryStore, ShareCore, type ShareAsk } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
+import { RoomCore } from './room.ts';
+import { applyFor, type Applying } from './room-apply.ts';
+import type { Files } from '../core/sync-patch.ts';
 
 const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
 
@@ -101,15 +104,27 @@ export const tallies = (env: Env) =>
   );
 
 /** The rooms, as far as a Hub on Node keeps them: each project's record (room-meta.ts, moved between env's spaces), its
- * public link and its counts (room-share.ts), and what a link reads of a live-synced project (`view`: no live sync here unless a test says what a
- * room holds). A room's id is its project's id. */
-export const rooms = (view: (name: string) => unknown = () => ({ rev: 0, at: null, files: {} }), env?: Env) => {
-  const all = new Map<string, { store: ReturnType<typeof memoryStore>; share: ShareCore; meta: MetaCore }>();
+ * public link and its counts (room-share.ts), and what a link reads of a live-synced project (`view`: what a test says
+ * a room holds; otherwise what the Hub's own edits made it, POST /apply, kept in memory with no copy connected). A
+ * room's id is its project's id. */
+export const rooms = (view: (name: string) => unknown = () => null, env?: Env) => {
+  const all = new Map<string, { store: ReturnType<typeof memoryStore>; share: ShareCore; meta: MetaCore; core: RoomCore }>();
   const turns = new Map<string, Promise<unknown>>();
   const room = (name: string) => {
     if (!all.has(name)) {
       const store = memoryStore();
-      all.set(name, { store, share: new ShareCore(store), meta: new MetaCore(store, env) });
+      const meta = new MetaCore(store, env);
+      let kept = { rev: 0, owner: null as string | null, files: {} as Files };
+      const core = new RoomCore({
+        load: async () => structuredClone(kept),
+        save: async (rev, owner, files) => {
+          kept = { rev, owner, files: { ...kept.files, ...files } };
+          for (const [k, v] of Object.entries(files)) if (v === undefined) delete kept.files[k];
+        },
+        since: async () => null,
+        ownerOf: async () => ((m) => (m?.life === 'live' ? m.owner : false))(await meta.get()),
+      });
+      all.set(name, { store, share: new ShareCore(store), meta, core });
     }
     return all.get(name)!;
   };
@@ -121,13 +136,18 @@ export const rooms = (view: (name: string) => unknown = () => ({ rev: 0, at: nul
       fetch: async (req: Request) => {
         const name = String(id);
         const at = new URL(req.url).pathname;
-        if (at === '/view') return Response.json(view(name));
-        if (at !== '/purge' && at !== '/share' && at !== '/meta') return Response.json({ error: 'live sync is not available on this Hub' }, { status: 503 });
+        if (at === '/view') return Response.json(view(name) ?? { ...(await room(name).core.view()), at: null });
+        if (at !== '/purge' && at !== '/share' && at !== '/meta' && at !== '/apply')
+          return Response.json({ error: 'live sync is not available on this Hub' }, { status: 503 });
         const r = room(name);
         const a = at === '/purge' ? null : await req.json();
         // one ask at a time per room, as a Durable Object answers them
         const run = (turns.get(name) ?? Promise.resolve()).then(async () => {
           if (at === '/meta') return r.meta.answer(a as MetaAsk);
+          if (at === '/apply') {
+            const m = await r.meta.get();
+            return m?.life === 'live' ? (await applyFor(r.core, a as Applying)).said : { error: 'this cloud project was deleted' };
+          }
           if (at === '/share') {
             const out = (await r.share.answer(a as ShareAsk, name)) as { share?: unknown };
             return (a as ShareAsk).op === 'check' && out.share ? { ...out, meta: await r.meta.get() } : out;

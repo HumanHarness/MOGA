@@ -438,6 +438,9 @@
         "hub/room.ts",
         "hub/oauth.ts",
         "hub/mcp-projects.ts",
+        "hub/engine.ts",
+        "hub/room-apply.ts",
+        "hub/room-check.ts",
         "hub/edge.ts",
         "hub/local.ts",
         "hub/worker.ts",
@@ -456,9 +459,9 @@
     {
       "id": "FR9",
       "fr": "Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.",
-      "dp": "DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach.",
+      "dp": "DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach; and the same registry in the Hub's Worker, on an in-memory copy of a cloud project's files, for the signed-in MCP server.",
       "level": 9,
-      "modules": ["web/"],
+      "modules": ["web/", "hub/engine/"],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP6", "DP7", "DP8", "DP11", "DP12", "DP13", "DP15", "DP16", "DP17"]
     }
   ],
