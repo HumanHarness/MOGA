@@ -153,8 +153,9 @@ export class MetaCore {
     const meta: ProjectMeta = { id, owner: l.owner, name: l.name, latest, updated: l.updated_at, life: deleting ? 'deleting' : 'live' };
     if (!(await this.s.get<string>('name'))) await this.s.put({ name: id });
     await this.s.put({ meta, snaps });
-    // a deletion under way before carries on by the room's alarm (project-delete.ts)
-    if (deleting) await this.hooks?.wake(Date.now());
+    // a deletion under way before carries on by the room's alarm (project-delete.ts), as does one never saved: the
+    // alarm saves what its room holds or lets it go, as for a project made and never saved
+    if (deleting || !latest) await this.hooks?.wake(Date.now());
     await dropLegacyProject(env, id);
     return meta;
   }
