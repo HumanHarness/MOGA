@@ -270,6 +270,8 @@ export type Note = {
   layers?: string[];
   /** A track: every element showing the same asset (or the same inline element id). */
   track?: string;
+  /** A region drawn on the frame, in composition pixels. */
+  region?: { x: number; y: number; w: number; h: number };
   verdict?: 'good' | 'bad';
   tags?: string[];
   /** What else it points at (@ in the Studio), each kind:id: element:<composition>/<id>, note:<id>, … */

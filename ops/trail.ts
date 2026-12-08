@@ -2,6 +2,7 @@
 // changed (the commit); the person says fixed or not yet, and can go on. When a fix is accepted, the values it set are
 // kept: each with the value the person rejected and the one they accepted. An agent's change that sets a kept value
 // back to the rejected one is refused (guard), so iterating only moves forward unless the person asks to go back.
+import { whereOfNote } from './where.ts';
 import type { Doc, Note, NoteReply } from '../core/types.ts';
 import { whoWords } from './inbox.ts';
 import * as history from './history.ts';
@@ -81,6 +82,7 @@ export function trail(p: Project, composition: string, reader: NoteReader = 'per
     composition,
     notes: notes.map(({ by, ...n }) => ({
       ...n,
+      where: whereOfNote(p, { ...n, composition }),
       ...(by ? { by: whoWords(by) } : {}),
       // who wrote each reply in a few words; its id is for live sync, not for the agent
       thread: (n.thread || []).map(({ id: _id, by: w, ...r }) => ({

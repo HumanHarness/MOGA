@@ -9,7 +9,8 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
-import { elementsAbout, notesOf, ownClock } from '../ops/feedback.ts';
+import { elementsAbout, notesOf } from '../ops/feedback.ts';
+import { whereAttrs, whereOf } from '../ops/where.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
@@ -25,7 +26,7 @@ import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { timeTurn } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
-import { findElement, groupAtTime, layersOf, migrate } from '../core/core.ts';
+import { findElement, migrate } from '../core/core.ts';
 import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
@@ -91,7 +92,7 @@ export type Ref = {
 /** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
 /** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */
@@ -393,14 +394,14 @@ export class Chats {
         const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
         parts.push(
           brief
-            ? `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}/>`
-            : this.pointed('moment', attrs, q.composition, { t: q.t, to: q.to, layers: q.layers }),
+            ? `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`
+            : this.pointed('moment', attrs, q.composition, { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region }),
         );
       } else if (q.kind === 'note') {
         const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
         if (!n) parts.push(`<note id="${q.id}" composition="${q.composition}"/>`);
         else {
-          const attrs = `id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
+          const attrs = `id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
           parts.push(brief ? `<note ${attrs}>${n.text}</note>` : this.pointed('note', attrs, q.composition, n, n.text, n.id));
         }
       } else {
@@ -441,7 +442,7 @@ export class Chats {
     tag: string,
     attrs: string,
     composition: string,
-    about: { t: number; to?: number; layer?: string; layers?: string[]; track?: string },
+    about: { t: number; to?: number; layer?: string; layers?: string[]; track?: string; region?: Region },
     text = '',
     self?: string,
   ): string {
@@ -449,15 +450,13 @@ export class Chats {
     let body = '';
     try {
       const doc = this.project.get('compositions', composition);
-      const c = this.project.compiled({ composition });
-      // on its whole frame: 5.333 is frame 160, where the next nested composition starts
-      const fps = c.meta.fps ?? 30;
-      const g = groupAtTime(c, Math.round(about.t * fps) / fps);
-      where = (g.id ? ` in="${g.id}" time-in-it="${Math.max(0, about.t - g.start).toFixed(3)}"` : '') + ownClock(this.project, composition, about);
+      const w = whereOf(this.project, composition, about); // as list_notes, inbox and trail give it (ops/where.ts)
+      where = whereAttrs(w);
       const { ids, picked } = elementsAbout(this.project, composition, about);
       const shown = ids.slice(0, POINTED_MAX);
-      const times = new Map(layersOf(c).map((l) => [l.id, `${+l.start.toFixed(3)}–${+l.end.toFixed(3)}s`]));
-      const found = this.layerBlocks(doc, shown, times);
+      const times = new Map(w.elements.map((e) => [e.id, `${e.start}–${e.end}s`]));
+      const nesting = new Map(w.elements.filter((e) => e.nesting.length).map((e) => [e.id, e.nesting.join('/')]));
+      const found = this.layerBlocks(doc, shown, times, nesting);
       body = found.map((b) => '\n  ' + b).join('');
       if (!picked) where += ` elements-here="${[...ids].reverse().join(', ')}"`;
       else if (found.length < ids.length) where += ` elements="${ids.join(', ')}"`;
@@ -532,7 +531,7 @@ export class Chats {
 
   /** Each named layer of a composition as it is now: its scene, JSON Patch path and fields, and what it takes from its
    * asset (which set_props merges over). Layers not in the composition are left out. */
-  private layerBlocks(doc: Doc, ids: string[], times?: Map<string, string>): string[] {
+  private layerBlocks(doc: Doc, ids: string[], times?: Map<string, string>, nesting?: Map<string, string>): string[] {
     const d = migrate(doc);
     return ids.flatMap((want) => {
       const f = findElement(d, want);
@@ -550,7 +549,8 @@ export class Chats {
           // a component or a missing asset: the element says what it uses
         }
       const time = times?.get(id);
-      return [`<element id="${id}" path="${f.path}"${time ? ` time="${time}"` : ''}>${json}${asset}</element>`];
+      const inside = nesting?.get(id);
+      return [`<element id="${id}" path="${f.path}"${inside ? ` nesting="${inside}"` : ''}${time ? ` time="${time}"` : ''}>${json}${asset}</element>`];
     });
   }
 
