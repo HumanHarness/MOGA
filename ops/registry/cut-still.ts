@@ -17,6 +17,11 @@ export const CUT_STILL_OPERATIONS: Operation[] = [
       required: ['file', 'cuts'],
       properties: {
         file: { type: 'string', description: 'A still, as still returned it: out/…png' },
+        of: {
+          type: 'number',
+          exclusiveMinimum: 0,
+          description: "The width of the frame the cuts are measured in (the composition's; a still may be drawn smaller). Default: the still's own.",
+        },
         cuts: {
           type: 'array',
           minItems: 1,
@@ -44,7 +49,7 @@ export const CUT_STILL_OPERATIONS: Operation[] = [
       const out = path.resolve(ctx.outDir);
       if (!file.startsWith(out + path.sep) || !file.endsWith('.png')) throw new Error(`${i.file}: not a still under out/ (a .png still wrote)`);
       if (!fs.existsSync(file)) throw new Error(`${i.file}: no such still`);
-      return cutStill(file, i.cuts as Cut[]).map((f) => ({ file: rel(ctx, f) }));
+      return cutStill(file, i.cuts as Cut[], i.of as number | undefined).map((f) => ({ file: rel(ctx, f) }));
     },
   },
 ];

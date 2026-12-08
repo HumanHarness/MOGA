@@ -198,7 +198,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
       if (n !== cutAsked) return;
       // reading and cutting the still is work the UI's thread may share: not while the UI is worked
       if (working()) return void (cutWait = setTimeout(fire, 200));
-      void op<{ file: string }[]>('cut_still', { file, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
+      void op<{ file: string }[]>('cut_still', { file, of: f.w, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
         (r) =>
           w.run(
             () =>

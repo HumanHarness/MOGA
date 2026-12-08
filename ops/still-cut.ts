@@ -81,22 +81,24 @@ export function cutPixels(src: { width: number; height: number; data: Uint8Array
 }
 
 /** Cuts `cuts` out of the PNG `file` (an absolute path), each written once beside it under cuts/, named by the still and
- * the cut, so asking again reads what is there. Returns their absolute paths, in order. */
-export function cutStill(file: string, cuts: Cut[]): string[] {
+ * the cut, so asking again reads what is there. Returns their absolute paths, in order. The cuts are in the pixels of a
+ * frame `of` wide (the composition's: a still may be drawn smaller), else in the still's own. */
+export function cutStill(file: string, cuts: Cut[], of?: number): string[] {
   const dir = path.join(path.dirname(file), 'cuts');
   const stem = path.basename(file, path.extname(file));
   const stamp = fs.statSync(file).mtimeMs;
   let src: PNG | null = null;
   return cuts.map((c) => {
     const key = createHash('sha1')
-      .update(JSON.stringify([stamp, c.x, c.y, c.w, c.h, Math.round(c.width), Math.round(c.height)]))
+      .update(JSON.stringify([stamp, of ?? 0, c.x, c.y, c.w, c.h, Math.round(c.width), Math.round(c.height)]))
       .digest('hex')
       .slice(0, 12);
     const out = path.join(dir, `${stem}-${key}.png`);
     if (!fs.existsSync(out)) {
       src ??= PNG.sync.read(fs.readFileSync(file));
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(out, PNG.sync.write(cutPixels(src, c)));
+      const k = of ? src.width / of : 1;
+      fs.writeFileSync(out, PNG.sync.write(cutPixels(src, { ...c, x: c.x * k, y: c.y * k, w: c.w * k, h: c.h * k })));
     }
     return out;
   });
