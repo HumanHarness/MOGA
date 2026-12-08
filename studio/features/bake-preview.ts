@@ -14,7 +14,7 @@
 import { BAKES, op } from '../api';
 import { composition, mode, playhead, playing, revision, timeline } from '../store';
 import { later, rushWhile } from '../background';
-import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion } from './preview-quality';
+import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
 import { baked, baking, startView } from './bake-status';
 import { playingBaked, resume, waiting } from './bake-buffer';
@@ -59,6 +59,13 @@ function priority(name: string, s: number, at: number, key: string) {
   const from = anchorFor(key, at);
   return s >= from ? 5000 - (s - from) : 3000 - s;
 }
+
+/** Waits `ms`, or until `signal` aborts. */
+const rest = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    const t = setTimeout(done, Math.min(ms, 10_000));
+    signal.addEventListener('abort', () => (clearTimeout(t), done()), { once: true });
+  });
 
 /** Aborted when either is. */
 function either(a: AbortSignal, b: AbortSignal): AbortSignal {
@@ -116,6 +123,7 @@ export function bakeAsShown() {
           views = w.run(() => playing()) ? ALONGSIDE_VIEWS : undefined;
           running = true;
           w.run(() => baking(view, s));
+          const began = performance.now();
           try {
             const r = await op<{ skipped?: number }>(
               'bake',
@@ -127,6 +135,9 @@ export function bakeAsShown() {
               baked(view, s, !!r.skipped);
               resume();
             });
+            // where the stage shares the UI's thread, baking takes at most about half of it: as long again as the
+            // second took, the thread is the UI's (not while bake, then play waits on it: the person asked for that)
+            if (sharedThread && !r.skipped && !w.run(() => waiting())) await rest(performance.now() - began, signal);
           } catch (e) {
             // a second that fails to bake plays live, so playing never waits on it
             if (!signal.aborted)
