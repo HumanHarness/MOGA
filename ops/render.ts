@@ -32,11 +32,8 @@ export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
 export type StagePage = Page & { errors: string[] };
-/** How docStills draws a document made on the spot: its theme, where the frames go, and optionally more pixels a CSS
- * pixel (`scale`) and only a part of the frame (`clip`, composition pixels). A renderer may ignore scale and clip and
- * answer whole frames at 1×: the caller checks the size it got. */
-export type DocStillsOptions = { theme?: Theme; outDir: string; scale?: number; clip?: { x: number; y: number; w: number; h: number } };
 export type Still = { frame: number; t: number; file: string };
+export type DocStills = { theme?: Theme; outDir: string; scale?: number /* px a CSS px */; clip?: Crop };
 export type VideoResult = {
   out: string;
   /** The video's size in pixels. */
@@ -536,10 +533,8 @@ export class Renderer extends JobRunner {
     );
   }
 
-  // Frames of a document made on the spot (a component previewed on its own), not one kept in the project: a blank
-  // stage page loads it, and the page's script errors come back with the frames.
-  // `scale` draws it at more pixels a CSS pixel (sharper), `clip` keeps only that part of the frame (composition pixels).
-  docStillsE(doc: Doc, frames: number[], o: DocStillsOptions): Effect.Effect<{ files: Still[]; errors: string[] }, RenderError> {
+  // Frames of a document made on the spot (a component on its own) in a blank stage page, with the page's script errors.
+  docStillsE(doc: Doc, frames: number[], o: DocStills): Effect.Effect<{ files: Still[]; errors: string[] }, RenderError> {
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
         fs.mkdirSync(o.outDir, { recursive: true });
@@ -574,7 +569,7 @@ export class Renderer extends JobRunner {
       }),
     );
   }
-  docStills(doc: Doc, frames: number[], o: DocStillsOptions): Promise<{ files: Still[]; errors: string[] }> {
+  docStills(doc: Doc, frames: number[], o: DocStills): Promise<{ files: Still[]; errors: string[] }> {
     return this.run(this.docStillsE(doc, frames, o));
   }
 
