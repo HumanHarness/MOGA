@@ -62,6 +62,9 @@ import { answered, askVia } from './app-fetch.ts';
 
 type Msg = {
   type: string;
+  /** "view": the whole frame's size in the web view's pixels (with `x`, `y`: its top left). */
+  width?: number;
+  height?: number;
   composition?: string;
   asset?: string;
   reference?: string;
@@ -146,11 +149,19 @@ function colorsNow() {
 // the stage is drawn at composition size; in a host it fills the web view's width. On Android WebView an unscaled
 // 1920 px #stage expands `innerWidth` up to 4× the WebView's own width while `clientWidth` stays the real width.
 const viewWidth = () => document.documentElement.clientWidth || innerWidth;
+/** Zoomed in, the web view is only the part of the frame that shows, so the page draws (and keeps pictures of) no more
+ * than that: where the whole frame is in it (its top left and size, the view's pixels). Width 0: the frame fills the
+ * view, as always. */
+let view = { x: 0, y: 0, width: 0, height: 0 };
 function fit() {
+  // a reference video fills the frame's box, wherever that is
+  if (video)
+    video.style.cssText = view.width
+      ? `position:fixed;left:${view.x}px;top:${view.y}px;width:${view.width}px;height:${view.height}px;object-fit:contain;background:#000`
+      : 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000';
   const stage = document.getElementById('stage');
   if (!stage || !window.MOGA?.compiled) return;
-  const k = viewWidth() / window.MOGA.compiled.meta.width;
-  stage.style.transform = `scale(${k})`;
+  stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${scale()})`;
 }
 addEventListener('resize', fit);
 visualViewport?.addEventListener('resize', fit);
@@ -164,7 +175,7 @@ let hidden: string[] = [];
 let tuned: Record<string, Record<string, unknown>> | null = null;
 /** Loads under way: a tune then waits for the load's own first paint (the document it replaces is not drawn again). */
 let loading = 0;
-const scale = () => viewWidth() / window.MOGA.compiled.meta.width;
+const scale = () => (view.width || viewWidth()) / window.MOGA.compiled.meta.width;
 /** Whether a nested composition shows nothing at the time shown: past its end (no loop or hold) its box stays laid out
  * but its picture is gone (runtime.ts hides its `.precomp`), so picking, nearby and outlines never find it there. */
 function ended(l: HTMLElement) {
@@ -316,7 +327,7 @@ function drawnBox(l: HTMLElement, k: number): Box | null {
     B = Math.min(B, c.bottom);
   }
   if (R - L < 0.5 || B - T < 0.5) return null;
-  return { x: L / k, y: T / k, w: (R - L) / k, h: (B - T) / k };
+  return { x: (L - view.x) / k, y: (T - view.y) / k, w: (R - L) / k, h: (B - T) / k };
 }
 /** Whether a layer is left out of what is drawn (a layer's tab draws only its element; the eye hides one): picking
  * never finds it, whatever the frame's own styles say just now. */
@@ -331,7 +342,7 @@ function aboutOf(l: HTMLElement): { text?: string; size?: [number, number] } {
 }
 /** Every element drawn on the frame shown (in a nested composition that shows), with its box and where it is. */
 function drawnNow() {
-  const k = innerWidth / window.MOGA.compiled.meta.width;
+  const k = scale();
   const drawn: { element: string; scene: string; box: Box; text?: string; size?: [number, number] }[] = [];
   for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer;
@@ -402,7 +413,7 @@ async function loadReference(ref: string, src?: string, seq?: number) {
   const url = handed ?? (src ? URL.createObjectURL(await (await fetch(src)).blob()) : '../reference?path=' + encodeURIComponent(ref));
   showVideo(true);
   video ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto' });
-  video.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000';
+  fit();
   document.body.appendChild(video);
   await new Promise<void>((ok, fail) => {
     video!.onloadedmetadata = () => ok();
@@ -614,6 +625,9 @@ async function handle(m: Msg) {
     tuned = m.tune ?? null;
     window.MOGA.tune(tuned);
     if (!loading && !running) drawSoon();
+  } else if (m.type === 'view') {
+    view = { x: Number(m.x) || 0, y: Number(m.y) || 0, width: Number(m.width) || 0, height: Number(m.height) || 0 };
+    fit();
   } else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
@@ -622,7 +636,7 @@ async function handle(m: Msg) {
     // the layers under a point, topmost first, each with its box in composition pixels
     const k = scale();
     const found: { layer: string; box: Box; scene: string }[] = [];
-    for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
+    for (const el of document.elementsFromPoint(view.x + m.x * k, view.y + m.y * k)) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
       if (!l?.dataset.layer || found.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l)) continue;
       const box = drawnBox(l, k);
@@ -650,7 +664,7 @@ async function handle(m: Msg) {
   } else if (m.type === 'drawn') {
     // every element and nested composition drawn on the frame shown, with its box: the Studio's element list outlines
     // the one under the pointer
-    const k = innerWidth / window.MOGA.compiled.meta.width;
+    const k = scale();
     const groups: { element: string; scene: string; box: Box }[] = [];
     for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
       const id = g.dataset.group;

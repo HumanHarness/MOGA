@@ -57,7 +57,7 @@ import { MediaNote, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
-import { StageView } from './stage-view';
+import { StageFrame } from './stage-frame';
 import {
   SLOW_MS,
   copyDiagnosis,
@@ -70,6 +70,7 @@ import {
   picksKey,
   post,
   ready,
+  sendView,
   retry,
   slow,
   st,
@@ -666,25 +667,17 @@ export function PreviewPane() {
               <View
                 class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }))}
+                onLayout={bind(
+                  (e) => (room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }), sendView()),
+                )}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <ZoomedFrame zoom={zoom}>
-                      <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
-                        <If when={stageHtml()}>
-                          <StageView />
-                        </If>
-                        {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
-                tells a stage that never loaded from a picture that misses the WebView */}
-                        <If when={ready()}>
-                          <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
-                        </If>
-                        <PickedRegion width={shown().image.width} />
-                      </View>
+                    <ZoomedFrame zoom={zoom} stage={<StageFrame />}>
+                      <PickedRegion width={shown().image.width} />
                       <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
                       <Outlines width={shown().image.width} />
                       <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
