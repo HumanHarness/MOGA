@@ -19,6 +19,7 @@ export type Engine = 'chromium' | 'ipad';
 export const UI_PERF = JSON.parse(fs.readFileSync(path.join(REPO, 'bench/ui-perf.json'), 'utf8')) as {
   ignoreErrors: Record<Engine, string[]>;
   expensiveOps: string[];
+  backgroundOps: string[];
   fuzz: Record<Engine, Record<string, number | null>>;
   scenarios: Record<Engine, Record<string, Record<string, { max?: number; min?: number }>>>;
 };

@@ -41,6 +41,8 @@ type Limits = {
 };
 const CONFIG = UI_PERF;
 const EXPENSIVE = new Set(CONFIG.expensiveOps);
+/** what the Studio asks for every few seconds whatever happens (presence, the cloud's state): not a sign it is busy */
+const BACKGROUND = new Set(CONFIG.backgroundOps);
 const expensive = (ops: Record<string, number>) => Object.entries(ops).reduce((n, [k, v]) => n + (EXPENSIVE.has(k) ? v : 0), 0);
 
 export type Failure = { step: number; check: string; detail: string };
@@ -91,6 +93,12 @@ export async function fuzz(opts: {
       await page.keyboard.press('Escape');
       await page.mouse.move(2, 2);
       await page.waitForTimeout(1500);
+      // what is still coming in (the project opening, a still answered late on a slow runner) is not idle work: the
+      // window starts once a whole second passed with nothing asked for but `backgroundOps`, or after 15 s, when a loop shows anyway
+      for (let quiet = 0, n = 0; quiet < 2 && n < 30; n++) {
+        await page.waitForTimeout(500);
+        quiet = Object.keys(s.takeOps()).some((k) => !BACKGROUND.has(k)) ? 0 : quiet + 1;
+      }
       s.takeOps();
       const t0 = Date.now();
       await page.waitForTimeout(2000);

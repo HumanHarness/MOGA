@@ -1,6 +1,7 @@
 {
   "$comment": "Ceilings for the UI performance checks (scripts/ui-fuzz.ts, scripts/ui-budget.ts), per browser: chromium is a desktop window in Chromium, ipad is WebKit at an iPad Pro 11's size (Linux WebKit draws in software and is never killed for its memory as iOS kills a tab: compare its numbers, do not read them as an iPad's). They are ceilings a healthy Studio stays under on a CI runner, not one machine's numbers: the kinds of regression they are for (work repeated on every move of a drag, pictures laid out far larger than drawn, a part of the UI redrawing while nothing changes, memory that keeps growing) pass them by a wide margin. Counts of operations are exact on any machine. Change one only with the reason in the commit.",
   "expensiveOps": ["still", "cut_still", "sheet", "preview", "render", "look"],
+  "backgroundOps": ["presence_set", "working_projects", "cloud_sync_status", "feedback_state", "record_activity", "track", "analytics", "bake"],
   "ignoreErrors": {
     "chromium": [],
     "ipad": ["due to access control checks", "^(TypeError: )?Load failed$", "Blocked a frame at \"null\" from accessing a frame at \"null\""]
