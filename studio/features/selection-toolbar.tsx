@@ -15,10 +15,9 @@ import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
 import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
-import { Icon } from '../ui/icon';
 import { spot } from '../ui/spot';
-import { Button as Press, RichEditor } from 'nsh/base';
-import { composition, launching, selection } from '../store';
+import { RichEditor } from 'nsh/base';
+import { composition, launching, selection, timeline } from '../store';
 import {
   canSubmit,
   draft,
@@ -44,11 +43,13 @@ import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { colorsOf } from './preview-stage';
-import { ColorDots } from '../ui/color-dots';
 import { CropToggle } from './crop-trim';
 import { keyLabel } from '../shortcuts';
-import { elementIcon, elementLabel } from './labels';
-import { LOOK } from '../ui/labels';
+import { compositionIcon, compositionLabel, elementLook } from './labels';
+import { DEFAULT_LABEL, KIND_LABEL, LOOK, type Label } from '../ui/labels';
+import type { IconName } from '../ui/icons';
+import { Chip } from '../ui/chip';
+import { KIND_ICON } from './assets-library';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
 import { t as tr } from 'nsh/i18n';
@@ -87,6 +88,27 @@ const MODE_LOOK: Record<SendMode, { title: Key; button: Key; icon: 'message-squa
 /** note keeps it; quote keeps it and quotes it in the composer; send also sends it into the open conversation. What
  * the words @-mention goes with it. */
 const say = (m: SendMode, mentions: string[]) => submit(m, mentions);
+
+/** A level of the path in the icon and colour the Studio draws what it is with everywhere: a moment or a stretch of
+ * time in time's own, an element or a nested composition in its kind's (elementLook), an asset, a reference video or
+ * a composition as the library draws it. */
+function levelLook(l: { key: string; label: string; element?: string }): { icon: IconName; look?: Label } {
+  if (l.key === 'frame' || l.key === 'pick-moment') return { icon: 'clock', look: KIND_LABEL.frame };
+  if (l.key === 'range' || l.key === 'pick-range') return { icon: 'ruler', look: KIND_LABEL.range };
+  if (l.key === 'layers') return { icon: 'layers' };
+  if (l.key === 'layer' || l.key === 'scene') {
+    const e = elementLook(l.element ?? l.label);
+    return { icon: e.icon, look: e.label };
+  }
+  if (l.key === 'track') {
+    const e = elementLook(timeline()?.tracks.find((t) => t.track === l.label)?.parts[0]?.layer ?? l.label);
+    return { icon: e.icon, look: e.label };
+  }
+  const tl = timeline();
+  if (tl?.asset) return { icon: KIND_ICON.asset };
+  if (tl?.reference) return { icon: KIND_ICON.reference, look: 'clay' };
+  return { icon: compositionIcon(l.label), look: compositionLabel(l.label) };
+}
 
 export function SelectionToolbar() {
   const size = signal({ w: 0, h: 0 });
@@ -189,21 +211,24 @@ export function SelectionToolbar() {
                           </Text>
                         </View>
                       ) : null}
-                      <Press
-                        {...p?.hover}
-                        {...p?.press}
-                        onPress={l.go}
-                        selected={l.active}
-                        class={`${TOUCH ? 'h-11' : 'h-8'} shrink-0 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
-                        accessibilityLabel={`${l.detail} ${l.label}`}
-                        testID={`level-${l.key}`}
-                      >
-                        <Text class="shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
-                        {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
-                        {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
-                        <Text class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{l.label}</Text>
-                        {l.element ? <ColorDots colors={colorsOf()[l.element]} testID={`level-${l.key}-colors`} /> : null}
-                      </Press>
+                      {/* each level a chip in the system's own icon and colour for what it is, as the cards, the element
+                      list and the library draw it; what kind of level it is (画面, 素材, 合成…) is its hint */}
+                      <View class="shrink-0" {...(p?.hover ?? {})}>
+                        <Chip
+                          label={l.label}
+                          icon={levelLook(l).icon}
+                          ink={LOOK[levelLook(l).look ?? DEFAULT_LABEL].ink}
+                          colors={l.element ? colorsOf()[l.element] : undefined}
+                          selected={l.active}
+                          selectedTone="secondary"
+                          size={TOUCH ? 'lg' : 'sm'}
+                          hint={`${l.detail} ${l.label}`}
+                          onPress={l.go}
+                          onPressDown={p?.press.onPressDown}
+                          onPressUp={p?.press.onPressUp}
+                          testID={`level-${l.key}`}
+                        />
+                      </View>
                     </>
                   );
                 })}
