@@ -13,6 +13,7 @@
 // A room's storage: AES-256-GCM per value, bound to the value's key; plain values from before are sealed as read.
 import { audit } from './audit.ts';
 import { fail, json, type Env, type R2 } from './base.ts';
+import { chunkKey, chunkRow, rekeyChunks, SHARDS, staleKeys, type ChunkKey } from './ledger.ts';
 import { whoIs } from './who.ts';
 
 const LABEL = 'moga/hub-at-rest/v1';
@@ -148,21 +149,61 @@ const unwrapKey = async (secret: string, k: string, wrapped: string) =>
 /** Seals with the key in use each of these objects that R2 holds plain, and wraps again the data key of each one an
  * older key wrapped (its bytes copied as they are); how many it changed. */
 type SealOld = (keys: string[]) => Promise<number>;
-/** What sealedR2 adds: sealing again, and the id of the key in use (what is sealed with anything else is old). */
-export type Sealing = { sealOld: SealOld; keyNow: () => Promise<string> };
+/** What sealedR2 adds: sealing again, the id of the key in use (what is sealed with anything else is old), and wrapping
+ * again the data keys of a ledger shard's chunks; how many it wrapped. */
+export type Sealing = { sealOld: SealOld; keyNow: () => Promise<string>; rekey?: (shard: string, limit: number) => Promise<number> };
+
+/** Where a chunk's sealing is kept (the chunk ledger, ledger.ts), so changing the Hub's key rewrites ledger rows and
+ * never the chunks themselves. */
+export type ChunkKeys = {
+  key(hash: string, proposed: ChunkKey): Promise<ChunkKey>;
+  row(hash: string): Promise<ChunkKey | null>;
+  stale(shard: string, kid: string, limit: number): Promise<(ChunkKey & { hash: string })[]>;
+  rekey(shard: string, rows: (ChunkKey & { hash: string; was: string })[]): Promise<unknown>;
+};
+/** The chunk ledger as ChunkKeys; none without its binding (R2 keeps each chunk's sealing alone). */
+export function ledgerKeys(env: Env): ChunkKeys | undefined {
+  if (!env.LEDGERS) return undefined;
+  return {
+    key: (hash, proposed) => chunkKey(env, hash, proposed),
+    row: async (hash) => {
+      const r = await chunkRow(env, hash);
+      return r?.dek ? { dek: r.dek, kid: String(r.kid), nonce: String(r.nonce) } : null;
+    },
+    stale: (shard, kid, limit) => staleKeys(env, shard, kid, limit),
+    rekey: (shard, rows) => rekeyChunks(env, shard, rows),
+  };
+}
+const chunkOf = (k: string) => {
+  const h = /^chunks\/([0-9a-f]{64})$/.exec(k)?.[1];
+  return h ? `sha256-${h}` : null;
+};
 
 /** env.BLOBS as the Hub uses it, sealing every write and opening every read. Without a key, R2 as it is. */
-export function sealedR2(r2: RawR2, keys: DataKeys | null): RawR2 & Partial<Sealing> {
+export function sealedR2(r2: RawR2, keys: DataKeys | null, chunks?: ChunkKeys): RawR2 & Partial<Sealing> {
   if (!keys) return r2;
   const ids = byId(keys);
   // a wrong key fails each read and write that awaits it, not the Worker
   ids.catch(() => {});
   const sealed = async (k: string, v: Uint8Array, o?: Parameters<R2['put']>[2]) => {
-    const dek = crypto.getRandomValues(new Uint8Array(32));
-    const nonce = crypto.getRandomValues(new Uint8Array(8));
-    const key = await crypto.subtle.importKey('raw', dek, { name: 'AES-CTR' }, false, ['encrypt']);
-    const bytes = await ctr(key, nonce, 0, v);
-    const meta = { sealed: 'v1', kid: (await ids).now, nonce: b64(nonce), dek: await wrapKey(keys.now, k, dek) };
+    const { now, keys: known } = await ids;
+    let dek: Uint8Array = crypto.getRandomValues(new Uint8Array(32));
+    let seal: ChunkKey = { dek: await wrapKey(keys.now, k, dek), kid: now, nonce: b64(crypto.getRandomValues(new Uint8Array(8))) };
+    const hash = chunks && chunkOf(k);
+    if (hash) {
+      // a chunk is sealed as the ledger says: the first upload's key, so the same bytes always seal the same
+      const kept = await chunks.key(hash, seal);
+      if (kept.dek !== seal.dek) {
+        const secret = known.get(kept.kid);
+        if (!secret) throw new Error(`chunk ${hash} was sealed with another HUB_DATA_KEY (${kept.kid})`);
+        dek = await unwrapRaw(secret, k, kept.dek);
+        seal = kept;
+      }
+    }
+    const key = await crypto.subtle.importKey('raw', dek as Uint8Array<ArrayBuffer>, { name: 'AES-CTR' }, false, ['encrypt']);
+    const bytes = await ctr(key, unb64(seal.nonce), 0, v);
+    // a chunk keeps a copy of its sealing beside it too: should its ledger row ever be lost, a key kept from then opens it
+    const meta = { sealed: 'v1', ...seal, ...(hash ? { in: 'ledger' } : {}) };
     return r2.put(k, bytes, { ...o, customMetadata: { ...o?.customMetadata, ...meta } });
   };
   // a binding's methods live on its prototype: each is named, none spread
@@ -184,9 +225,12 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null): RawR2 & Partial<Seal
         if (!skip) return got;
         return { size: got.size, customMetadata: m, arrayBuffer: async () => (await got.arrayBuffer()).slice(skip) };
       }
-      const secret = (await ids).keys.get(m.kid!);
-      if (!secret) throw new Error(`R2 ${k} was sealed with another HUB_DATA_KEY (${m.kid})`);
-      const key = await unwrapKey(secret, k, m.dek!);
+      // a chunk's data key as the ledger has it now (wrapped again since, maybe); its own copy if the ledger has none
+      const hash = m.in === 'ledger' && chunks ? chunkOf(k) : null;
+      const kept = (hash && (await chunks!.row(hash))) || { dek: m.dek!, kid: m.kid! };
+      const secret = (await ids).keys.get(kept.kid);
+      if (!secret) throw new Error(`R2 ${k} was sealed with another HUB_DATA_KEY (${kept.kid})`);
+      const key = await unwrapKey(secret, k, kept.dek);
       const nonce = unb64(m.nonce!);
       const body = got.body;
       return {
@@ -197,13 +241,31 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null): RawR2 & Partial<Seal
       };
     },
     keyNow: async () => (await ids).now,
+    ...(chunks
+      ? {
+          async rekey(shard: string, limit: number) {
+            const { now, keys: known } = await ids;
+            const stale = await chunks.stale(shard, now, limit);
+            const rows = [];
+            for (const r of stale) {
+              const secret = known.get(r.kid);
+              if (!secret) throw new Error(`chunk ${r.hash} was sealed with another HUB_DATA_KEY (${r.kid})`);
+              const k = `chunks/${r.hash.slice(7)}`;
+              rows.push({ hash: r.hash, nonce: r.nonce, kid: now, dek: await wrapKey(keys.now, k, await unwrapRaw(secret, k, r.dek)), was: r.dek });
+            }
+            if (rows.length) await chunks.rekey(shard, rows);
+            return rows.length;
+          },
+        }
+      : {}),
     async sealOld(names) {
       let n = 0;
       const { now, keys: known } = await ids;
       for (const k of names) {
         const o = await r2.get(k);
         const m = o?.customMetadata;
-        if (!o || m?.kid === now) continue;
+        // a chunk's data key is wrapped again in the ledger (rekey), never by writing the chunk again
+        if (!o || m?.kid === now || (m?.in === 'ledger' && chunks)) continue;
         if (m?.sealed !== 'v1') {
           await sealed(k, new Uint8Array(await o.arrayBuffer()), { httpMetadata: o.httpMetadata, customMetadata: m });
         } else {
@@ -242,10 +304,28 @@ export async function sealRoute(req: Request, env: Env, u: URL): Promise<Respons
     include: ['customMetadata'],
   });
   const now = await r2.keyNow();
-  const old = page.objects.filter((o) => o.customMetadata?.kid !== now).map((o) => o.key);
+  const old = page.objects.filter((o) => o.customMetadata?.kid !== now && o.customMetadata?.in !== 'ledger').map((o) => o.key);
   const sealed = await r2.sealOld(old);
   if (sealed) await audit(env, who, 'seal', 'blobs', { sealed });
   return json({ seen: page.objects.length, sealed, cursor: page.truncated ? (page.cursor ?? null) : null }, 200, 'no-store');
+}
+
+/** POST /v1/admin/rekey-chunks?shard=<2 hex digits>[&limit=] (MOGA only): wraps again with the key in use up to
+ * `limit` (200) data keys of that ledger shard's chunks sealed with an older one; answers how many, and whether more are
+ * left. null for any other request. scripts/hub-seal-blobs.ts runs it over every shard. */
+export async function rekeyRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
+  if (u.pathname !== '/v1/admin/rekey-chunks') return null;
+  if (req.method !== 'POST') return fail(405, 'method not allowed');
+  const who = await whoIs(req, env);
+  if (!who?.admin) return fail(403, 'only MOGA wraps the Hub keys again');
+  const r2 = env.BLOBS as ReturnType<typeof sealedR2>;
+  if (!r2.rekey) return fail(409, 'this Hub has no HUB_DATA_KEY or chunk ledger');
+  const shard = u.searchParams.get('shard') ?? '';
+  if (!SHARDS.includes(shard)) return fail(400, 'shard: two hex digits');
+  const limit = Math.min(500, Math.max(1, Number(u.searchParams.get('limit')) || 200));
+  const rekeyed = await r2.rekey(shard, limit);
+  if (rekeyed) await audit(env, who, 'rekey', `ledger/${shard}`, { rekeyed });
+  return json({ rekeyed, more: rekeyed === limit }, 200, 'no-store');
 }
 
 /** A room's storage as Room (room.ts) uses it: the project (f:), its change log (l:) and agent asks (a:) sealed, each

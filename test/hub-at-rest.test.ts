@@ -6,10 +6,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { d1, r2, serve } from '../hub/local.ts';
+import { d1, memorySql, r2, serve } from '../hub/local.ts';
 import { seedPerson, seedSession } from '../hub/people.ts';
 import { type Env } from '../hub/worker.ts';
-import { checkKey, dataKeys, keyId, sealedR2, sealedStorage } from '../hub/at-rest.ts';
+import { checkKey, dataKeys, keyId, sealedR2, sealedStorage, type ChunkKeys } from '../hub/at-rest.ts';
+import { chunkRow, LedgerCore, SHARDS, type ChunkKey } from '../hub/ledger.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -161,6 +162,77 @@ test('a Hub with HUB_DATA_KEY seals what a cloud save sends, serves it back, and
   } while (cursor);
   assert.equal(sealed, 1, 'only what was kept before is sealed again');
   assert.ok(!Buffer.from(bucket.raw('feedback/old/a.txt')!).includes('kept before'));
+
+  // every chunk's data key is in the ledger
+  const chunkKeys = bucket.keys().filter((k) => k.startsWith('chunks/'));
+  assert.ok(chunkKeys.length > 0);
+  for (const k of chunkKeys) {
+    const row = await chunkRow(env, `sha256-${k.slice(7)}`);
+    assert.equal(row?.kid, await keyId(KEY), `${k}'s key is in the ledger`);
+  }
+
+  // the Hub's key changes: the chunks' data keys are wrapped again in the ledger, and no chunk is written again
+  const before = new Map(chunkKeys.map((k) => [k, Buffer.from(bucket.raw(k)!)]));
+  const NEW = fresh();
+  env.HUB_DATA_KEY = NEW;
+  env.HUB_DATA_KEY_OLD = KEY;
+  let rekeyed = 0;
+  for (const shard of SHARDS) {
+    const r = (await (await fetch(`${url}/v1/admin/rekey-chunks?shard=${shard}`, asMoga)).json()) as { rekeyed: number; more: boolean };
+    rekeyed += r.rekeyed;
+    assert.equal(r.more, false);
+  }
+  assert.equal(rekeyed, chunkKeys.length);
+  for (const k of chunkKeys) assert.deepEqual(Buffer.from(bucket.raw(k)!), before.get(k), `${k} was not written again`);
+  cursor = '';
+  do {
+    const r = (await (await fetch(`${url}/v1/admin/seal-blobs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, asMoga)).json()) as {
+      cursor: string | null;
+    };
+    cursor = r.cursor;
+  } while (cursor);
+  for (const k of chunkKeys) assert.deepEqual(Buffer.from(bucket.raw(k)!), before.get(k), `seal-blobs leaves ${k} to the ledger`);
+  // the old key gone, everything opens with the new one alone
+  delete env.HUB_DATA_KEY_OLD;
+  const again = (await registry.run('cloud_open', { id: saved.project, name: 'after the key changed' }, createContext(dir))) as { dir: string };
+  assert.equal(fs.readFileSync(path.join(again.dir, 'notes.md'), 'utf8'), 'a secret note');
+  assert.ok(!Buffer.from(bucket.raw('feedback/old/a.txt')!).includes('kept before'));
+});
+
+test("the ledger keeps the first upload's key, carries it through a split, and wraps it again only over what it read", () => {
+  const core = new LedgerCore(memorySql());
+  const hash = `sha256-${'ab'.repeat(32)}`;
+  const at = new Date().toISOString();
+  const first = { dek: 'd1', kid: 'k1', nonce: 'n1' };
+  assert.deepEqual(core.answer({ op: 'key', hash, key: first, at }).key, first);
+  assert.deepEqual(core.answer({ op: 'key', hash, key: { dek: 'd2', kid: 'k1', nonce: 'n2' }, at }).key, first, 'a second upload seals with the first key');
+  assert.deepEqual(core.answer({ op: 'stale', kid: 'k2', limit: 10 }).keys, [{ hash, ...first }]);
+  core.answer({ op: 'rekey', rows: [{ hash, dek: 'x', kid: 'k2', nonce: 'n1', was: 'not what it has' }] });
+  assert.equal(core.row(hash)?.dek, 'd1', 'a wrapping changed meanwhile is left alone');
+  core.answer({ op: 'rekey', rows: [{ hash, dek: 'd1b', kid: 'k2', nonce: 'n1', was: 'd1' }] });
+  assert.deepEqual(core.answer({ op: 'stale', kid: 'k2', limit: 10 }).keys, []);
+  const child = new LedgerCore(memorySql());
+  child.answer({ op: 'adopt', rows: core.some(10) });
+  assert.deepEqual({ dek: child.row(hash)?.dek, kid: child.row(hash)?.kid, nonce: child.row(hash)?.nonce }, { dek: 'd1b', kid: 'k2', nonce: 'n1' });
+});
+
+test('two uploads of the same chunk seal it the same, and a chunk whose ledger row is lost still opens from its own copy', async () => {
+  const kept = new Map<string, ChunkKey>();
+  const chunks: ChunkKeys = {
+    key: async (h, p) => (kept.has(h) ? kept.get(h)! : (kept.set(h, p), p)),
+    row: async (h) => kept.get(h) ?? null,
+    stale: async () => [],
+    rekey: async () => {},
+  };
+  const bucket = r2();
+  const plain = crypto.randomBytes(200);
+  const k = `chunks/${'cd'.repeat(32)}`;
+  await sealedR2(bucket, K, chunks).put(k, plain);
+  const one = Buffer.from(bucket.raw(k)!);
+  await sealedR2(bucket, K, chunks).put(k, plain);
+  assert.deepEqual(Buffer.from(bucket.raw(k)!), one);
+  kept.clear();
+  assert.deepEqual(Buffer.from(await bytesOf(await sealedR2(bucket, K, chunks).get(k))), plain);
 });
 
 test('a room with HUB_DATA_KEY keeps its project sealed, catches a copy up from its sealed log, and reads it after a restart', async () => {

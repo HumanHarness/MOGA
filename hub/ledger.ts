@@ -10,6 +10,9 @@
 //     created   when an upload last claimed it, or a publish touched it: not swept within the hour after
 //     released  when its count last fell to 0: not swept within the hour after (a save may have just read it there)
 //     doomed    when the sweep chose it: from then a count-up, a claim or a put is refused until the sweep drops it
+//     dek, kid, nonce  the chunk's data key wrapped with HUB_DATA_KEY, that key's id, and the CTR nonce (at-rest.ts):
+//               chosen once by the first upload, so every upload of the same bytes seals them the same; changing the
+//               Hub's key wraps dek again here (rekey) and never touches the bytes
 //   meta(k, v)  split: '' | 'splitting' | 'split'; loaded: D1's rows of the shard (before the ledger) were taken
 //
 // A count-up a save, a room's media or a move asks for needs the bytes there and not doomed (need); a reservation's
@@ -25,7 +28,19 @@ export const WIDTH = 2;
 /** How long a chunk let go, claimed or touched is kept before the sweep may take it. */
 export const GRACE_MS = 3_600_000;
 
-type Row = { hash: string; size: number; created: string; spaces: number; released: string | null; doomed: string | null };
+type Row = {
+  hash: string;
+  size: number;
+  created: string;
+  spaces: number;
+  released: string | null;
+  doomed: string | null;
+  dek?: string | null;
+  kid?: string | null;
+  nonce?: string | null;
+};
+/** A chunk's sealing, as at-rest.ts keeps it here. */
+export type ChunkKey = { dek: string; kid: string; nonce: string };
 
 export type LedgerAsk =
   | { op: 'count'; hashes: string[]; by: 1 | -1; need?: string[]; at: string }
@@ -38,8 +53,21 @@ export type LedgerAsk =
   | { op: 'drop'; hashes: string[] }
   | { op: 'adopt'; rows: Row[] }
   | { op: 'row'; hash: string }
+  | { op: 'key'; hash: string; key: ChunkKey; at: string }
+  | { op: 'rekey'; rows: (ChunkKey & { hash: string; was: string })[] }
+  | { op: 'stale'; kid: string; limit: number }
   | { op: 'split' };
-export type LedgerAnswer = { refused?: string[]; retry?: boolean; missing?: string[]; sizes?: Record<string, number>; hashes?: string[]; row?: Row | null };
+export type LedgerAnswer = {
+  refused?: string[];
+  retry?: boolean;
+  missing?: string[];
+  sizes?: Record<string, number>;
+  hashes?: string[];
+  row?: Row | null;
+  /** key: the chunk's sealing, the one asked for if it had none; stale: rows sealed with another key */
+  key?: ChunkKey;
+  keys?: (ChunkKey & { hash: string })[];
+};
 
 const isHash = (h: string) => /^sha256-[0-9a-f]{64}$/.test(h);
 /** The shard of WIDTH digits a chunk is counted in (a split one forwards to its children). */
@@ -57,6 +85,8 @@ export class LedgerCore {
        spaces INTEGER NOT NULL DEFAULT 0, released TEXT, doomed TEXT)`,
     );
     sql.all(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)`);
+    const cols = new Set(sql.all(`PRAGMA table_info(chunks)`).map((c) => String(c.name)));
+    for (const c of ['dek', 'kid', 'nonce']) if (!cols.has(c)) sql.all(`ALTER TABLE chunks ADD COLUMN ${c} TEXT`);
   }
   meta(k: string): string {
     return String(this.sql.all(`SELECT v FROM meta WHERE k = ?`, k)[0]?.v ?? '');
@@ -65,7 +95,11 @@ export class LedgerCore {
     this.sql.all(`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`, k, v);
   }
   row(hash: string): Row | null {
-    return (this.sql.all(`SELECT * FROM chunks WHERE hash = ?`, hash)[0] as Row | undefined) ?? null;
+    const r = this.sql.all(`SELECT * FROM chunks WHERE hash = ?`, hash)[0] as Row | undefined;
+    if (!r) return null;
+    // a chunk sealed before the ledger kept keys (or never) has none: its row reads as it did
+    if (r.dek === null) for (const c of ['dek', 'kid', 'nonce'] as const) delete r[c];
+    return r;
   }
   /** Whether the bytes are here for a count-up or a save to rely on. */
   private present(hash: string) {
@@ -77,6 +111,24 @@ export class LedgerCore {
   answer(a: Exclude<LedgerAsk, { op: 'split' }>): LedgerAnswer {
     return this.sql.tx(() => {
       if (a.op === 'row') return { row: this.row(a.hash) };
+      if (a.op === 'key') {
+        // the first upload's key is the chunk's: a second upload of the same bytes seals them with it too
+        this.sql.all(`INSERT INTO chunks (hash, created) VALUES (?, ?) ON CONFLICT (hash) DO NOTHING`, a.hash, a.at);
+        this.sql.all(`UPDATE chunks SET dek = ?, kid = ?, nonce = ? WHERE hash = ? AND dek IS NULL`, a.key.dek, a.key.kid, a.key.nonce, a.hash);
+        const r = this.row(a.hash)!;
+        return { key: { dek: String(r.dek), kid: String(r.kid), nonce: String(r.nonce) } };
+      }
+      if (a.op === 'rekey') {
+        // only over the wrapping it read: a key wrapped again meanwhile is left as it is
+        for (const r of a.rows) this.sql.all(`UPDATE chunks SET dek = ?, kid = ? WHERE hash = ? AND dek = ?`, r.dek, r.kid, r.hash, r.was);
+        return {};
+      }
+      if (a.op === 'stale')
+        return {
+          keys: this.sql
+            .all(`SELECT hash, dek, kid, nonce FROM chunks WHERE dek IS NOT NULL AND kid != ? ORDER BY hash LIMIT ?`, a.kid, a.limit)
+            .map((r) => ({ hash: String(r.hash), dek: String(r.dek), kid: String(r.kid), nonce: String(r.nonce) })),
+        };
       if (a.op === 'sizes') return { sizes: Object.fromEntries(a.hashes.filter((h) => this.present(h)).map((h) => [h, Number(this.row(h)!.size)])) };
       if (a.op === 'count') {
         if (a.by > 0) {
@@ -141,15 +193,18 @@ export class LedgerCore {
       // a split copies each row whole: copied again after a cut-off, it is the same row
       for (const r of a.rows)
         this.sql.all(
-          `INSERT INTO chunks (hash, size, created, spaces, released, doomed) VALUES (?, ?, ?, ?, ?, ?)
+          `INSERT INTO chunks (hash, size, created, spaces, released, doomed, dek, kid, nonce) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (hash) DO UPDATE SET size = excluded.size, created = excluded.created, spaces = excluded.spaces,
-           released = excluded.released, doomed = excluded.doomed`,
+           released = excluded.released, doomed = excluded.doomed, dek = excluded.dek, kid = excluded.kid, nonce = excluded.nonce`,
           r.hash,
           r.size,
           r.created,
           r.spaces,
           r.released,
           r.doomed,
+          r.dek ?? null,
+          r.kid ?? null,
+          r.nonce ?? null,
         );
       return {};
     });
@@ -222,6 +277,12 @@ export class LedgerHost {
       await this.move();
       return {};
     }
+    if (a.op === 'stale') {
+      const own = this.core.meta('split') === 'split' ? [] : (this.core.answer(a).keys ?? []);
+      if (!this.core.meta('split')) return { keys: own };
+      const kids = await Promise.all([...'0123456789abcdef'].map((d) => this.send(this.name + d, a)));
+      return { keys: [...own, ...kids.flatMap((k) => k.keys ?? [])].slice(0, a.limit) };
+    }
     if (a.op === 'doom') {
       const own = this.core.meta('split') === 'split' ? [] : (this.core.answer(a).hashes ?? []);
       if (!this.core.meta('split')) return { hashes: own };
@@ -229,7 +290,7 @@ export class LedgerHost {
       return { hashes: [...own, ...kids.flatMap((k) => k.hashes ?? [])] };
     }
     if (a.op === 'adopt') return this.core.answer(a);
-    const hashes = a.op === 'claim' || a.op === 'put' || a.op === 'row' ? [a.hash] : a.hashes;
+    const hashes = a.op === 'claim' || a.op === 'put' || a.op === 'row' || a.op === 'key' ? [a.hash] : a.op === 'rekey' ? a.rows.map((r) => r.hash) : a.hashes;
     const local = hashes.filter((h) => this.here(h));
     const away = new Map<string, string[]>();
     for (const h of hashes) if (!this.here(h)) away.set(this.child(h), [...(away.get(this.child(h)) ?? []), h]);
@@ -259,6 +320,7 @@ export class LedgerHost {
       missing: a.op === 'touch' ? all.flatMap((p) => p.missing ?? []) : undefined,
       sizes: a.op === 'sizes' ? Object.assign({}, ...all.map((p) => p.sizes ?? {})) : undefined,
       row: a.op === 'row' ? (all.find((p) => p.row)?.row ?? null) : undefined,
+      key: a.op === 'key' ? all.find((p) => p.key)?.key : undefined,
     };
   }
 
@@ -294,7 +356,8 @@ export class LedgerHost {
 
 /** The ask for these hashes only. */
 function only(a: LedgerAsk, hashes: string[]): Exclude<LedgerAsk, { op: 'split' }> {
-  if (a.op === 'claim' || a.op === 'put' || a.op === 'row') return a;
+  if (a.op === 'claim' || a.op === 'put' || a.op === 'row' || a.op === 'key') return a;
+  if (a.op === 'rekey') return { ...a, rows: a.rows.filter((r) => hashes.includes(r.hash)) };
   if (a.op === 'count' || a.op === 'touch' || a.op === 'sizes' || a.op === 'spare' || a.op === 'drop') return { ...a, hashes } as never;
   return a as never;
 }
@@ -384,6 +447,14 @@ export async function sweepChunks(env: Env, spared: (hashes: string[]) => Promis
     }
   }
 }
+
+/** A chunk's sealing (at-rest.ts): the one it has, or `key` made its own if it has none. */
+export const chunkKey = async (env: Env, hash: string, key: ChunkKey) =>
+  (await ledgerAsk(env, shardOf(hash), { op: 'key', hash, key, at: new Date().toISOString() })).key!;
+/** Up to `limit` of a shard's chunks sealed with a key other than `kid`. */
+export const staleKeys = async (env: Env, shard: string, kid: string, limit: number) => (await ledgerAsk(env, shard, { op: 'stale', kid, limit })).keys ?? [];
+/** Wraps again: each row's dek, over the wrapping `was` it was read with. */
+export const rekeyChunks = (env: Env, shard: string, rows: (ChunkKey & { hash: string; was: string })[]) => ledgerAsk(env, shard, { op: 'rekey', rows });
 
 /** Splits a shard into 16 (MOGA, when one grows too busy): it keeps answering while its rows move. */
 export const splitShard = (env: Env, shard: string) => ledgerAsk(env, shard, { op: 'split' });
