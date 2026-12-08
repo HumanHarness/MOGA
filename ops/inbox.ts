@@ -283,14 +283,61 @@ export async function waitFeedback(
 ) {
   const seconds = Math.min(Math.max(i.seconds ?? 50, 1), 600);
   const start = Date.now();
-  for (;;) {
-    const waited = Math.round((Date.now() - start) / 1000);
-    const peek = await inbox(ctx, { ...(i.composition ? { composition: i.composition } : {}), peek: true, limit: 1 });
-    if (peek.notes.length) return { waited, ...(await read()) };
-    if (Date.now() - start >= seconds * 1000) return { waited, unread: 0, notes: [], timeout: true };
-    ctx.progress?.({ done: waited, total: seconds, message: 'waiting for feedback' });
-    await new Promise((ok) => setTimeout(ok, 1000));
+  const me = whoOf(ctx);
+  const key = `${readerOf(me)}:${process.pid}`;
+  try {
+    for (let n = 0; ; n++) {
+      // the Studio shows that an agent is waiting, so the person's batch goes to it (feedbackState)
+      if (n % 10 === 0) setWaiting(ctx.project, key, { ...(me.client ? { client: me.client } : {}), until: new Date(Date.now() + WAIT_FRESH).toISOString() });
+      const waited = Math.round((Date.now() - start) / 1000);
+      const peek = await inbox(ctx, { ...(i.composition ? { composition: i.composition } : {}), peek: true, limit: 1 });
+      if (peek.notes.length) return { waited, ...(await read()) };
+      if (Date.now() - start >= seconds * 1000) return { waited, unread: 0, notes: [], timeout: true };
+      ctx.progress?.({ done: waited, total: seconds, message: 'waiting for feedback' });
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+  } finally {
+    // a client calls again at once after an answer: keep it shown as waiting a moment longer than the gap
+    setWaiting(ctx.project, key, { ...(me.client ? { client: me.client } : {}), until: new Date(Date.now() + WAIT_GAP).toISOString() });
   }
+}
+
+/** How long a waiting agent stays shown after its last word (wait_feedback refreshes it every 10 s), and after an answer. */
+const WAIT_FRESH = 15_000;
+const WAIT_GAP = 5_000;
+/** The agents waiting in wait_feedback on this computer, { <reader>:<pid>: { client, until } }: `library/waiting.json`,
+ * never synced (ops/sync-kinds.ts). A file, as `moga mcp` runs in a process of its own. */
+type Waiting = Record<string, { client?: string; until: string }>;
+const waitingFile = (p: Project) => path.join(p.dir, 'library', 'waiting.json');
+function waitingOf(p: Project): Waiting {
+  try {
+    return JSON.parse(fs.readFileSync(waitingFile(p), 'utf8')) as Waiting;
+  } catch {
+    return {};
+  }
+}
+function setWaiting(p: Project, key: string, v: Waiting[string]) {
+  const now = new Date().toISOString();
+  const all = Object.fromEntries(Object.entries({ ...waitingOf(p), [key]: v }).filter(([, w]) => w.until > now));
+  fs.mkdirSync(path.dirname(waitingFile(p)), { recursive: true });
+  writeFileAtomic(waitingFile(p), JSON.stringify(all, null, 2) + '\n');
+}
+
+/**
+ * What the Studio's 交给 Agent shows (feedback_state): the agents waiting for feedback now, and which of the person's
+ * notes on a composition (handed over, no longer held) some agent has read.
+ */
+export function feedbackState(p: Project, composition: string) {
+  const now = new Date().toISOString();
+  const waiting = Object.values(waitingOf(p))
+    .filter((w) => w.until > now)
+    .map((w) => ({ ...(w.client ? { client: w.client } : {}) }));
+  const reads = readsOf(p);
+  const agents = Object.entries(reads).filter(([k]) => k.startsWith('agent'));
+  const read = notesIn(p, composition)
+    .filter((e) => !e.held && agents.some(([, r]) => r[e.id] && r[e.id] >= e.createdAt))
+    .map((e) => e.id);
+  return { waiting, read };
 }
 
 /** A composition's notes as the caller may see them: an agent none a person still holds for a batch. */

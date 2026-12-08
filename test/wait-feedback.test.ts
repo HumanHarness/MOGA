@@ -56,3 +56,25 @@ test('notes a person holds reach no agent until they hand the batch over, then a
   const got = await waiting;
   assert.deepEqual(got.notes.map((x: any) => x.id).sort(), [a.id, b.id].sort());
 });
+
+test('the Studio sees an agent waiting, sends one note on its own, and sees when an agent read what it handed', async () => {
+  await run(agent, 'inbox', { all: true });
+  const a = await run(person, 'add_note', { composition: 'teaser', t: 1, text: '只发这条', held: true });
+  const b = await run(person, 'add_note', { composition: 'teaser', t: 2, text: '这条留着', held: true });
+
+  const waiting = run(agent, 'wait_feedback', { seconds: 20 });
+  await new Promise((ok) => setTimeout(ok, 300));
+  // waiting, by its program's name
+  assert.deepEqual((await run(person, 'feedback_state', { composition: 'teaser' })).waiting, [{ client: 'test-agent' }]);
+  assert.equal((await run(person, 'hand_feedback', { composition: 'teaser', ids: [a.id] })).handed, 1);
+  const got = await waiting;
+  assert.deepEqual(
+    got.notes.map((x: any) => x.id),
+    [a.id],
+  );
+  const s = await run(person, 'feedback_state', { composition: 'teaser' });
+  assert.ok(s.read.includes(a.id));
+  assert.ok(!s.read.includes(b.id));
+  // the other is still held
+  assert.equal((await run(person, 'list_notes', { composition: 'teaser' })).find((n: any) => n.id === b.id).held, true);
+});

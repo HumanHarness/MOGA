@@ -26,6 +26,7 @@ export const SYNC_KINDS: SyncKind[] = [
   { pattern: /^(TASTE|README)\.md$/, read: 'text', when: 'live', what: 'the taste and the readme' },
   { pattern: /^(rules|lint|skills)\//, read: 'text', when: 'live', what: "the project's rules, code rules and skills" },
   // media and what is filed with it: the index per property, the bytes by hash
+  { pattern: /^library\/waiting\.json$/, read: 'json', when: 'local', what: 'the agents waiting for feedback on this computer now (wait_feedback)' },
   { pattern: /^library\/media-later\.json$/, read: 'json', when: 'local', what: 'the media still to come to this copy (media-later.ts)' },
   { pattern: /^library\/.+\.json$|^descriptions\.json$/, read: 'json', when: 'live', what: 'the media index and the library filing' },
   { pattern: /^library\//, read: 'bytes', when: 'live', what: "the library's pictures" },

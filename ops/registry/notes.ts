@@ -7,7 +7,7 @@ import type { Note } from '../../core/types.ts';
 import type { Context } from '../context.ts';
 import { asNote, fixOf, onFeedback, statusOf, trackElements } from '../feedback.ts';
 import * as history from '../history.ts';
-import { inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
+import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
 import { type Operation } from '../operation.ts';
 import { MG } from '../project.ts';
@@ -94,12 +94,20 @@ export const NOTE_OPERATIONS: Operation[] = [
     writes: true,
     description:
       'A person hands an agent the notes they kept for a batch (add_note held): every held note (on one composition, or every one) shows to agents at once, as new in their inbox, so wait_feedback returns the whole batch.',
-    input: { type: 'object', properties: { composition: { ...S.composition, description: 'Only the notes on this composition' } } },
+    input: {
+      type: 'object',
+      properties: {
+        composition: { ...S.composition, description: 'Only the notes on this composition' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Only these notes (one sent on its own)' },
+      },
+    },
     run: (ctx, i) => {
       if (i.composition) ctx.project.get('compositions', i.composition);
       return history.exclusive(ctx.project, async () => {
         const lib = new Library(ctx.project);
-        const held = lib.examples({ ...(i.composition ? { composition: i.composition } : {}), all: true }).filter((e) => e.held);
+        const held = lib
+          .examples({ ...(i.composition ? { composition: i.composition } : {}), all: true })
+          .filter((e) => e.held && (!i.ids?.length || i.ids.includes(e.id)));
         // no agent could see it, so none has read it: it comes to each as new
         for (const e of held) {
           delete e.held;
@@ -107,6 +115,18 @@ export const NOTE_OPERATIONS: Operation[] = [
         }
         return { handed: held.length, ids: held.map((e) => e.id) };
       });
+    },
+  },
+  {
+    name: 'feedback_state',
+    fr: 'FR7',
+    idempotent: true,
+    description:
+      "What the Studio's 交给 Agent shows: the agents waiting in wait_feedback now (their program), and which of the person's handed notes on a composition an agent has read.",
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
+    run: (ctx, i) => {
+      ctx.project.get('compositions', i.composition);
+      return feedbackState(ctx.project, i.composition);
     },
   },
   {

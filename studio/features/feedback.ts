@@ -24,7 +24,6 @@ import {
 import { layerFocus, layerSpan } from './layer-focus';
 import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
-import { onRail } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
@@ -416,9 +415,9 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
   const rating = { mentions };
-  // with the chat off the rail an agent of the person's own works from MCP or the CLI: a note waits in the batch they
-  // hand it at once (handFeedback), not one by one as written
-  const quoted = how === 'note' ? { ...rating, quote: false as const, ...(onRail('chat') ? {} : { held: true }) } : rating;
+  // a note waits in the batch the person hands an agent at once (hand-feedback.tsx), the built-in one or one of their
+  // own over MCP, not one by one as written
+  const quoted = how === 'note' ? { ...rating, quote: false as const, held: true } : rating;
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = about ? [] : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
