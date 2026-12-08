@@ -1,6 +1,8 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import { operationResult } from './op-reply';
 import { note, noteError } from './log';
 import { here, scoped, scopedComputed, type Win } from './scope';
 import { outPath, urlPath } from './file-url';
@@ -50,12 +52,11 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
   const at = base.of(s)();
   try {
     const r = await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal });
-    const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
-    if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
+    const result = await operationResult<T>(r, (status) => tr('op.unreadable_reply', { name, status }));
     // the export carries the Studio's own log: it would only repeat itself
     if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     afterOp(name);
-    return body.result;
+    return result;
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
     // never reached MOGA (the server is down, the network failed) gets a reference here

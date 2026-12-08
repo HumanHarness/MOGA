@@ -14,6 +14,7 @@ import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { fileUrl, op, WEB, type Timeline } from '../api';
 import { composition, info, mode, playhead, selection, tabs, tell, timeline } from '../store';
+import { retryReadReply } from '../op-reply';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed } from '../scope';
@@ -376,7 +377,7 @@ async function runEntry(e: Entry): Promise<Entry> {
     let j = started;
     while (j.status === 'running') {
       await sleep(400);
-      j = await op<Job>('jobs', { job: started.id }, w);
+      j = await retryReadReply(() => op<Job>('jobs', { job: started.id }, w), sleep);
       p({ done: j.done, total: j.total });
     }
     if (j.status !== 'done') {
