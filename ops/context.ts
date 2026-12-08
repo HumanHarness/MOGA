@@ -2,6 +2,7 @@ import path from 'node:path';
 import { Project, findProject, REPO } from './project.ts';
 import { Renderer } from './render.ts';
 import { Chats } from '../agent/chat.ts';
+import type { DeckStage } from './presentation-deck.ts';
 
 // Everything an operation needs. One per process; the renderer starts Chromium lazily.
 export type Surface = 'cli' | 'mcp' | 'http';
@@ -10,6 +11,8 @@ export type Context = {
   renderer: Renderer;
   chats: Chats;
   outDir: string;
+  /** On web, the stage for an offline HTML deck is bundled at build time, not by a Node subprocess. */
+  htmlDeckStage?: () => Promise<DeckStage>;
   surface?: Surface;
   /** The conversation turn an agent works for (moga mcp --by <chat>:<message>), kept on the commits it makes. */
   by?: { chat: string; message: string };

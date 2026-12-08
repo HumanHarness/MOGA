@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import { chromium } from 'playwright';
+import { verifyOfflineDeck } from './web-deck-proof.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-boot-'));
@@ -774,3 +775,5 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test('the Web Studio engine exports a standalone presentation the browser can play offline', { timeout: 120_000 }, () => verifyOfflineDeck(browser, base, tmp));

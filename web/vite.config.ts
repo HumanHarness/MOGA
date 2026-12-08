@@ -8,6 +8,7 @@ import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
+import { deckStage } from '../ops/presentation-deck.ts';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
 // (src/node/), and the modules that start processes (ops/render.ts, ops/chromium.ts, agent/engines.ts) for their tab versions.
@@ -60,6 +61,16 @@ function prebuiltComponents(): Plugin {
       }
       return `export default ${JSON.stringify(builds)};`;
     },
+  };
+}
+
+// The worker and page both load these trusted bytes lazily when a person exports an offline deck.
+const DECK_STAGE = 'virtual:moga-deck-stage';
+function prebuiltDeckStage(): Plugin {
+  return {
+    name: 'moga-prebuilt-deck-stage',
+    resolveId: (id) => (id === DECK_STAGE ? '\0' + DECK_STAGE : null),
+    load: (id) => (id === '\0' + DECK_STAGE ? `export default ${JSON.stringify(deckStage())};` : null),
   };
 }
 
@@ -414,6 +425,7 @@ export default defineConfig({
     uatHubGuard(),
     stagePage(),
     prebuiltComponents(),
+    prebuiltDeckStage(),
     relayDev(),
     tabModules(),
     nodePolyfills({
@@ -439,6 +451,7 @@ export default defineConfig({
     plugins: () => [
       uatHubGuard(),
       prebuiltComponents(),
+      prebuiltDeckStage(),
       tabModules(),
       nodePolyfills({
         include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],
