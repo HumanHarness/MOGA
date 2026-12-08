@@ -9,6 +9,8 @@
 // F10 writes the same element with a baked angle of 600 keyframes, one every 4 frames (params-sync.test.tsx), and F11
 // deletes that. F12 zooms the play bar in to its second quarter (time-zoom.test.tsx), Shift+F12 to its first half (curve-zoom.test.tsx). F9 writes a dense one: a minute of an angle keyframed every second frame and a size keyframed on
 // the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
+// Shift+F6 writes it under an adjustment element and opens it (params.test.tsx: the note under its colour), Shift+F3
+// then opens the adjustment element's own tab (its grade as values); F7 deletes it.
 // F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
 import { op } from '../api';
@@ -169,8 +171,25 @@ const DENSE = {
   ],
 };
 
+/** The same element under an adjustment element that grades it cool and grey (params.test.tsx: the note under its colour). */
+const GRADED = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '调色下的参数' },
+  elements: [
+    { id: 'card', type: 'shape', start: 0, end: 4, props: { x: 960, y: 540, w: 1200, h: 640, radius: 48, fill: '{md.sys.color.tertiary}' } },
+    ...DEMO.elements,
+    { id: 'grade', name: 'cool-grade', type: 'adjustment', props: { saturation: 0.3, temperature: -0.6 } },
+  ],
+};
+
 keymap.bind(
   {
+    'shift+f6': () =>
+      void op('put_composition', { name: 'params-graded', composition: GRADED })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-graded##spinner' })),
+    // the adjustment element's own tab: its grade as values (params.test.tsx)
+    'shift+f3': () => void openTab({ kind: 'doc', name: 'layer:params-graded##grade' }),
     f10: () =>
       void op('put_composition', { name: 'params-baked', composition: BAKED })
         .then(() => loadProject())
@@ -191,9 +210,9 @@ keymap.bind(
         .then(watchStage),
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
-      void Promise.all(['params-demo', 'params-dense', 'params-jitter'].map((name) => op('delete_composition', { name }).catch(() => undefined))).then(() =>
-        loadProject(),
-      ),
+      void Promise.all(
+        ['params-demo', 'params-dense', 'params-jitter', 'params-graded'].map((name) => op('delete_composition', { name }).catch(() => undefined)),
+      ).then(() => loadProject()),
     // the play bar zoomed in to its second quarter and a half, as a wheel over it would (time-zoom.test.tsx)
     f12: () => {
       const full = viewRange();

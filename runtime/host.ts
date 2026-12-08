@@ -356,6 +356,8 @@ function drawnNow() {
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
   for (const l of everyEl<HTMLElement>('[data-layer]')) soloOne(l);
+  // an adjustment element left out grades nothing, so an element shown alone shows its own colours (After Effects' solo)
+  window.MOGA?.ungrade(solo.length || hidden.length ? soloedOut : null);
 }
 function soloOne(l: HTMLElement) {
   if (l.dataset.layer !== undefined) l.style.visibility = soloedOut(l.dataset.layer) ? 'hidden' : '';
@@ -632,6 +634,8 @@ async function handle(m: Msg) {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
     applySolo();
+    // the grades it leaves out (or puts back) show on the frame at once
+    if (!loading && !running) drawSoon();
   } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the layers under a point, topmost first, each with its box in composition pixels
     const k = scale();

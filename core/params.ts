@@ -3,7 +3,7 @@
 // back as stops ({ t, v, ease }, what edit_elements' keyframes take), with the moments any of them has a stop at: the
 // keyframes A, B, C a person steps through. Nothing new is stored: the stops are the element's anim segments.
 import { easeSpec } from './core.ts';
-import type { CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
+import type { Compiled, CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
 export const PARAM_TYPES: ParamType[] = ['number', 'color', 'boolean', 'text', 'choice'];
@@ -87,7 +87,7 @@ const clean = (p: Param): Param => Object.fromEntries(Object.entries(p).filter((
 
 /** The values a person tunes on an element: a code element's declared params, a component's schema props (by the
  * schema's order, each with its group), none for any other kind. */
-export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>): Param[] {
+export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>, luts: string[] = []): Param[] {
   if (type === 'code') {
     const declared = (props.params ?? {}) as Record<string, CodeParam>;
     return Object.entries(declared).map(([name, d]) => {
@@ -107,9 +107,53 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
       });
     });
   }
+  if (type === 'adjustment') return adjustmentParams(props, luts);
   if (type === 'component' && schema)
     return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
   return [];
+}
+
+/** An adjustment element's grade as the values a person tunes, each keyframed as its own prop (core/grade.ts gradeOf
+ * reads them, with these ranges and resting values); its LUT's strength only when it has a LUT. Its LUT is a choice
+ * among the project's (`luts`, "/media/luts/<name>.cube"; "" for none), switched, not keyframed; stacking looks is
+ * several adjustment elements, each grading what the one before made. */
+const ADJUSTMENT: { name: string; label: string; min: number; max: number; step: number; unit?: string; rest: number; lut?: true }[] = [
+  { name: 'opacity', label: 'Strength', min: 0, max: 1, step: 0.01, rest: 1 },
+  { name: 'lutMix', label: 'LUT strength', min: 0, max: 1, step: 0.01, rest: 1, lut: true },
+  { name: 'exposure', label: 'Exposure', min: -4, max: 4, step: 0.05, unit: 'EV', rest: 0 },
+  { name: 'contrast', label: 'Contrast', min: -1, max: 1, step: 0.01, rest: 0 },
+  { name: 'saturation', label: 'Saturation', min: 0, max: 2, step: 0.01, rest: 1 },
+  { name: 'temperature', label: 'Temperature', min: -1, max: 1, step: 0.01, rest: 0 },
+  { name: 'tint', label: 'Tint', min: -1, max: 1, step: 0.01, rest: 0 },
+];
+function adjustmentParams(props: Record<string, unknown>, luts: string[]): Param[] {
+  const lut = typeof props.lut === 'string' && props.lut !== '';
+  const look: Param = {
+    name: 'lut',
+    prop: 'lut',
+    label: 'LUT',
+    type: 'choice',
+    options: [...new Set(['', ...luts, ...(lut ? [props.lut as string] : [])])],
+    value: lut ? props.lut : '',
+    keyable: false,
+  };
+  return [
+    look,
+    ...ADJUSTMENT.filter((a) => !a.lut || lut).map((a) =>
+      clean({
+        name: a.name,
+        prop: a.name,
+        label: a.label,
+        type: 'number',
+        min: a.min,
+        max: a.max,
+        step: a.step,
+        unit: a.unit,
+        value: typeof props[a.name] === 'number' ? props[a.name] : a.rest,
+        keyable: true,
+      }),
+    ),
+  ];
 }
 
 /** A segment's ease as a stop says it: a bezier as its four numbers, anything else as written. */
@@ -188,8 +232,8 @@ export const paramSegments = (prop: string, stops: Stop[]): Segment[] =>
 export const withoutStop = (stops: Stop[], t: number, fps: number): Stop[] => stops.filter((s) => Math.round(s.t * fps) !== Math.round(t * fps));
 
 /** The params of a compiled element and its keyframes: each param with its stops, and the moments they make. */
-export function elementParams(layer: CompiledLayer, schema: Pick<ComponentSchema, 'properties'> | undefined, fps: number, tokens: Tokens) {
-  const params = paramsOf(layer.type, layer.props as Record<string, unknown>, schema);
+export function elementParams(layer: CompiledLayer, schema: Pick<ComponentSchema, 'properties'> | undefined, fps: number, tokens: Tokens, luts?: string[]) {
+  const params = paramsOf(layer.type, layer.props as Record<string, unknown>, schema, luts);
   const stops: Record<string, Stop[]> = {};
   for (const p of params) {
     const segs = layer.anim.filter((g) => g.prop === p.prop);
@@ -312,5 +356,36 @@ export function paramTokens(params: { value?: unknown; stops?: Stop[] }[], token
   }
   const out: Tokens = {};
   for (const r of refs) if (tokens[r]) out[r] = tokens[r];
+  return out;
+}
+
+/** An adjustment element that grades an element: its id, name, the LUT it applies and its window (composition time). */
+export type Grader = { id: string; name?: string; lut?: string; start: number; end: number };
+
+/** The adjustment elements that grade an element: those drawn after it in its own group, then those drawn after the
+ * group it is in, and so up to the composition (an adjustment grades everything drawn before it in its group,
+ * runtime/adjust.ts). A composition nested by reference is compiled on its own, so a grade in the outer one never
+ * reaches here when that composition is opened by itself. Nearest first. */
+export function gradersOf(c: Pick<Compiled, 'groups'>, id: string): Grader[] {
+  const groups = new Map(c.groups.map((g) => [g.id, g]));
+  let g = c.groups.find((x) => x.layers.some((l) => l.id === id));
+  let item: { group?: string; layer?: string } = { layer: id };
+  const out: Grader[] = [];
+  while (g) {
+    const i = g.children.findIndex((ch) => (item.layer !== undefined ? ch.layer === item.layer : ch.group === item.group));
+    for (const ch of g.children.slice(i + 1)) {
+      const l = ch.layer !== undefined ? g.layers.find((x) => x.id === ch.layer) : undefined;
+      if (l?.type !== 'adjustment') continue;
+      out.push({
+        id: l.id,
+        ...(l.name !== undefined ? { name: l.name } : {}),
+        ...(typeof l.props.lut === 'string' ? { lut: l.props.lut } : {}),
+        start: +l.start.toFixed(3),
+        end: +l.end.toFixed(3),
+      });
+    }
+    item = { group: g.id };
+    g = g.parent !== null ? groups.get(g.parent) : undefined;
+  }
   return out;
 }

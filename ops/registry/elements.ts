@@ -7,11 +7,38 @@ import { MG } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { propsGuide } from '../../core/props.ts';
-import { easedStop, elementParams, movedStop, paramSegments, paramTokens, segmentsOf, splitStop, withStop, withoutStop, type Stop } from '../../core/params.ts';
+import {
+  easedStop,
+  elementParams,
+  gradersOf,
+  movedStop,
+  paramSegments,
+  paramTokens,
+  segmentsOf,
+  splitStop,
+  withStop,
+  withoutStop,
+  type Stop,
+} from '../../core/params.ts';
 import { mixValue } from '../../core/core.ts';
 import { runScript } from '../script.ts';
 import { FIT_INPUT, fitParam } from './fit-param.ts';
 import { operation, type In, type Operation } from '../operation.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** The project's colour looks, as an adjustment element's lut names them ("/media/luts/<name>.cube"), by name. */
+const projectLuts = (dir: string): string[] => {
+  try {
+    return fs
+      .readdirSync(path.join(dir, 'media', 'luts'))
+      .filter((f) => f.toLowerCase().endsWith('.cube'))
+      .sort()
+      .map((f) => `/media/luts/${f}`);
+  } catch {
+    return [];
+  }
+};
 
 export const ELEMENT_OPERATIONS: Operation[] = [
   {
@@ -298,7 +325,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     name: 'element_params',
     fr: 'FR1',
     description:
-      'The values a person tunes on a code element (its params) or a component element (its schema\'s props): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment; stops: false leaves the stops and keys out. theme and tokens (those the stops name) let a caller work out the values between keyframes itself. Any other kind of element has none.',
+      'The values a person tunes on a code element (its params), a component element (its schema\'s props) or an adjustment element (its grade: lut, a choice among the project\'s colour looks in media/luts, "" for none; opacity as its strength, lutMix when it has a LUT, exposure, contrast, saturation, temperature, tint, each keyframed as its own prop): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment; stops: false leaves the stops and keys out. theme and tokens (those the stops name) let a caller work out the values between keyframes itself. graded: the adjustment elements that colour-grade it on screen (drawn after it in its group or a group it is in; id, name, lut, start, end in the composition\'s time), nearest first, so a colour value set here may show differently in the film. Any other kind of element has no values.',
     input: {
       type: 'object',
       required: ['composition', 'element'],
@@ -321,7 +348,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
       const schema = tag ? ctx.project.components()[tag] : undefined;
       const fps = c.meta.fps;
-      const { params, keys } = elementParams(l, schema, fps, c.tokens);
+      const { params, keys } = elementParams(l, schema, fps, c.tokens, projectLuts(ctx.project.dir));
       const now =
         typeof i.t === 'number' && params.length
           ? ((p) => Object.fromEntries(params.map((x) => [x.name, p[x.prop] ?? x.value])))(MG.layerProps(l, i.t, c))
@@ -339,6 +366,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         params: slim ? params.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'stops'))) : params,
         ...(slim ? {} : { keys, tokens: paramTokens(params, c.tokens) }),
         ...(now ? { now } : {}),
+        ...((g) => (g.length ? { graded: g } : {}))(gradersOf(c, id)),
       };
     },
   },
@@ -347,7 +375,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set one of the values a person tunes on a code element or a component element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2] or "linear", which span the time from the keyframe before; a spring token or a spring by feel { bounce, dur }, which lands when it settles; a named curve such as "outCubic"; or an ease token of the project\'s); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve); ts with ease sets the same curve into several of its keyframes at once, one change. fit smooths a run of a number\'s keyframes into fewer (from and to: the moments of its first and last keyframe, default all of them; count: how many stay, ends included, default 3; or tolerance: as few as stay within that much of the old motion): the ones kept are some of the run\'s own, holding their values, and the curve into each is a speed curve fitted by least squares to the motion it replaces, with the same speed on both sides of each kept keyframe (smooth: false lets it change there); it answers fitted (how many stay) and missed_by (the most the new motion misses the old one by on any frame). Only the named values\' keyframes change.',
+      'Set one of the values a person tunes on a code element, a component element or an adjustment element (element_params lists them), by its name. Without t, where it rests (its "param:<name>" or "attr:<name>" prop, or an adjustment\'s own prop). With t (seconds from the element\'s start) on one that can be keyframed, its value at that moment: the keyframe there takes it, or a keyframe goes in there (the first one starts its keyframes), and the others stay as they are. With t and remove, the keyframe at t goes; with t and to, it moves to that moment (names: several values\' keyframes at t move together); with t and ease, the curve into it changes (a speed curve [x1, y1, x2, y2] or "linear", which span the time from the keyframe before; a spring token or a spring by feel { bounce, dur }, which lands when it settles; a named curve such as "outCubic"; or an ease token of the project\'s); with t and split (no value), a keyframe goes in at t with the value already there and the motion unchanged (a speed curve or linear stretch is cut exactly in two; a spring or named curve gives the new keyframe the same curve); ts with ease sets the same curve into several of its keyframes at once, one change. fit smooths a run of a number\'s keyframes into fewer (from and to: the moments of its first and last keyframe, default all of them; count: how many stay, ends included, default 3; or tolerance: as few as stay within that much of the old motion): the ones kept are some of the run\'s own, holding their values, and the curve into each is a speed curve fitted by least squares to the motion it replaces, with the same speed on both sides of each kept keyframe (smooth: false lets it change there); it answers fitted (how many stay) and missed_by (the most the new motion misses the old one by on any frame). Only the named values\' keyframes change.',
     mutates: true,
     input: {
       type: 'object',
@@ -392,7 +420,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       const l = MG.layerOf(c, id);
       if (!l) throw new Error(`element "${i.element}" not found (elements: ${MG.elementIds(raw).slice(0, 30).join(', ')})`);
       const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
-      const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, c.meta.fps, c.tokens);
+      const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, c.meta.fps, c.tokens, projectLuts(ctx.project.dir));
       const fps = c.meta.fps;
       const ps = names.map((n) => {
         const p = params.find((x) => x.name === n);

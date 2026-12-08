@@ -108,6 +108,29 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(800);
       await app.screenshot(out(`params-color-${colorScheme}`));
       await app.keyboard.press('escape');
+      // no adjustment element over it: no note under its colour
+      expect(app.shows('id:param-graded-tint')).toBe(false);
+
+      // under an adjustment element, its colour says it is graded and by which one
+      await app.keyboard.press('shift+f6');
+      await app.waitFor('id:param-graded-tint', { timeout: 15000 });
+      await app.wait(1500);
+      expect(app.texts().some((t) => t.includes('cool-grade'))).toBe(true);
+      expect(app.shows('id:param-graded-angle')).toBe(false);
+      await app.screenshot(out(`params-graded-${colorScheme}`));
+
+      // the adjustment element's own tab: the whole picture graded, and its grade as values to tune and keyframe
+      await app.keyboard.press('shift+f3');
+      await app.waitFor('id:param-row-saturation', { timeout: 15000 });
+      await app.wait(1500);
+      for (const n of ['lut', 'opacity', 'exposure', 'contrast', 'saturation', 'temperature', 'tint']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
+      expect(app.shows('id:param-key-toggle-saturation')).toBe(true);
+      await app.screenshot(out(`params-grade-${colorScheme}`));
+      // its LUT: a choice among the project's colour looks
+      await app.press('id:param-lut-choice');
+      await app.wait(800);
+      await app.screenshot(out(`params-lut-${colorScheme}`));
+      await app.keyboard.press('escape');
     } finally {
       await app.keyboard.press('f7');
       await app.wait(1500);
