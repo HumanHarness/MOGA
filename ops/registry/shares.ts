@@ -4,6 +4,7 @@
 import type { Operation } from '../operation.ts';
 import * as shares from '../cloud-share.ts';
 import { reportTo } from '../download.ts';
+import { projectE2ee } from '../seal.ts';
 
 const ID = { type: 'string', description: "A cloud project's id (cloud_projects), instead of this project's" };
 const PARTS = {
@@ -43,8 +44,12 @@ export const SHARE_OPERATIONS: Operation[] = [
         id: ID,
       },
     },
-    run: (ctx, i) =>
-      shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, allow_download: i.allow_download, start: i.start, id: i.id }),
+    run: (ctx, i) => {
+      // a link's visitors hold no key: an end-to-end encrypted project's media would not open (ops/seal.ts)
+      if (!i.id && projectE2ee(ctx.project.dir))
+        throw new Error('this project is end-to-end encrypted, so a public link could not show its media: turn that off first (e2ee_project { on: false })');
+      return shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, allow_download: i.allow_download, start: i.start, id: i.id });
+    },
   },
   {
     name: 'cloud_unshare',

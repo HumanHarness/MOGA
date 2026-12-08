@@ -277,6 +277,8 @@ const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
 export function portableConfigOf(c: Record<string, unknown>): Record<string, unknown> {
   const out = { ...c };
   delete out.codebases;
+  // how this project's own files are sealed in its cloud (ops/seal.ts) says nothing to anyone else's copy
+  delete out.e2ee;
   if (Array.isArray(out.references)) {
     out.references = (out.references as unknown[]).filter((r) => typeof r === 'string' && !ABSOLUTE.test(r));
     if (!(out.references as string[]).length) delete out.references;

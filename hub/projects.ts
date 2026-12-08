@@ -13,7 +13,7 @@
 // (space-projects.ts). D1 keeps no row per project or save.
 //
 //   POST   /v1/chunks/missing { hashes }        which of these chunks the Hub lacks                    (signed in)
-//   PUT    /v1/chunks/<sha256-hex>              one chunk, at most CHUNK bytes, checked against its hash (signed in)
+//   PUT    /v1/chunks/<sha256-hex>              one chunk, at most CHUNK bytes (CHUNK + SEALED sealed), checked against its hash (signed in)
 //   GET    /v1/chunks/<sha256-hex>?project=<id> a chunk of your own project; Range
 //   GET    /v1/chunks/<sha256-hex>?package=<hash>  a piece of a listed package's media file (anyone); Range
 //   POST   /v1/projects { name, space? }        a new cloud project; 403 { limit: 'projects', projects, max } past the
@@ -45,6 +45,9 @@ import { metaOf, moveIn, saveIn, setMeta, snapsOf, type MetaAnswer, type Project
 import type { Listed } from './space-projects.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
+/** What an end-to-end encrypted project's chunk adds to its piece (the AES-GCM tag, ops/seal.ts): the Hub never reads a
+ * chunk, so a sealed one is any other chunk, named by the sha256 of its bytes, up to CHUNK + SEALED bytes. */
+export const SEALED = 16;
 export const MAX_FILE = 2 * 1024 ** 3;
 export const MAX_FILES = 20_000;
 /** How many snapshots a project keeps. */
@@ -174,9 +177,9 @@ async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise
   }
   if (!room) return fail(413, `your cloud space (${mb(quota ?? 0)}) is full; delete a cloud project or a private package first`);
   const declared = Number(req.headers.get('content-length') ?? 0);
-  if (declared > CHUNK) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
+  if (declared > CHUNK + SEALED) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
   const bytes = new Uint8Array(await req.arrayBuffer());
-  if (bytes.length > CHUNK) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
+  if (bytes.length > CHUNK + SEALED) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
   const got = 'sha256-' + [...digest].map((x) => x.toString(16).padStart(2, '0')).join('');
   if (got !== hash) return fail(400, `the chunk is ${got}, not ${hash}`);
@@ -293,7 +296,8 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   if (lacking.length) return json({ error: `${lacking.length} chunks are not on the Hub yet; send them first`, missing: lacking }, 409, 'no-store');
   for (const [path, f] of Object.entries(manifest.files)) {
     const sum = f.chunks.reduce((n, c) => n + (have.get(c) ?? 0), 0);
-    if (sum !== f.size) return fail(400, `${path}: its chunks hold ${sum} bytes, not ${f.size}`);
+    // a sealed file's chunks each hold SEALED bytes more than its pieces
+    if (sum !== f.size && sum !== f.size + SEALED * f.chunks.length) return fail(400, `${path}: its chunks hold ${sum} bytes, not ${f.size}`);
   }
   const id = newId('sn');
   const t = now();

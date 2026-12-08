@@ -35,8 +35,9 @@ import {
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { keepView, LIVE_ROOTS, syncedBytes, syncedNow } from './sync-kinds.ts';
-import { hashFile, type Cached } from './cloud.ts';
-import { comingPointer, dropLater } from './media-later.ts';
+import { hashFile, livePointer, type Cached } from './cloud.ts';
+import { trySealOf } from './seal.ts';
+import { dropLater } from './media-later.ts';
 import { flightOf, move, stateOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { overlap, Overs } from './live-over.ts';
@@ -642,10 +643,7 @@ export class LiveSync {
         if (!syncedBytes(f)) out[f] = parseFile(f, fs.readFileSync(path.join(this.dir, f), 'utf8'));
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
         else if (this.away.has(f) && !fs.existsSync(path.join(this.dir, f))) out[f] = this.away.get(f);
-        else {
-          const { size, sha256, chunks } = comingPointer(this.dir, f) ?? hashFile(path.join(this.dir, f), f, this.hashes);
-          out[f] = { $bytes: { size, sha256, chunks } } satisfies Bytes;
-        }
+        else out[f] = livePointer(this.dir, f, this.hashes, this.shadow?.[f]);
       } catch {}
     }
     return out;
@@ -726,7 +724,7 @@ export class LiveSync {
       if (!isBytes(want) || this.dirty.has(rel) || this.fetching.has(rel) || !fs.existsSync(p)) return false;
       let here: { size: number; sha256: string };
       try {
-        here = hashFile(p, rel, this.hashes);
+        here = hashFile(p, rel, this.hashes, trySealOf(this.dir));
       } catch {
         return false;
       }
