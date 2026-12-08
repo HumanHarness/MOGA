@@ -192,7 +192,7 @@ test('a start that fails from a link offers the start screen as well as Reload',
   await context.close();
 });
 
-test("the phone app's engine page starts MOGA and answers what the app asks, in the app's messages", { timeout: 120_000 }, async () => {
+test("the phone app's engine page starts MOGA in a worker and answers what the app asks, in the app's messages", { timeout: 120_000 }, async () => {
   const page = await browser.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -247,6 +247,14 @@ test("the phone app's engine page starts MOGA and answers what the app asks, in 
     );
   const failed = await page.evaluate(() => (globalThis as unknown as Heard).heard.find((m) => m.failed)?.failed);
   assert.equal(failed, undefined);
+  // as in the web version's tab: a large media file is then read from browser storage, not held in the web view
+  assert.ok(
+    page.workers().some((w) => /engine-worker/.test(w.url())),
+    `workers: ${page
+      .workers()
+      .map((w) => w.url())
+      .join(', ')}`,
+  );
   const made = await answer(1, 'new_composition', { name: 'phone-check' });
   assert.equal(made.status, 200);
   assert.ok(made.body.ok, JSON.stringify(made.body));

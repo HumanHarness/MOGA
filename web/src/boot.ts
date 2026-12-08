@@ -1,15 +1,11 @@
 // The web Studio's first script (DP9). It starts MOGA in this page (the project, the registry, the HTTP surface of
 // serve.ts behind the service worker), then starts the Studio: the NSH app packaged from studio/, unchanged, which
 // talks to this origin as the desktop app talks to `moga serve`.
-import { addSink, log, setSource } from '../../core/log.ts';
+import { log, setSource } from '../../core/log.ts';
 import { keepAlive } from './alive.ts';
+import { engineInWorker, startEngineWorker, type EngineAsk as Ask } from './engine-host.ts';
 import { steadyComposition } from './ime.ts';
 import { quietMenu } from '../../runtime/quiet-menu.ts';
-import { channel } from './rpc.ts';
-import { stageHandlers } from './stage-host.ts';
-import { mixHandlers } from './audio-mix.ts';
-import { registerServiceWorker } from './sw-register.ts';
-import { settingsText } from './words.ts';
 import type { BootStep } from './boot-tile.ts';
 import theme from '../../studio/theme.json';
 import themes from '../../studio/themes.json';
@@ -17,10 +13,8 @@ import themes from '../../studio/themes.json';
 /** The loading tile's progress line (src/boot-tile.ts, run before this script). */
 const progress = (globalThis as { mogaBoot?: { step(s: BootStep): void; fail(error: string): void } }).mogaBoot;
 
-type Ask = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
-
 /** Where MOGA's engine runs: a worker of this tab, or (?engine=page, a browser without module workers) the page. */
-const inWorker = new URLSearchParams(location.search).get('engine') !== 'page' && typeof Worker !== 'undefined';
+const inWorker = engineInWorker();
 
 async function run() {
   setSource('web');
@@ -143,39 +137,11 @@ function followGround() {
   setInterval(ground, 2000);
 }
 
-/** MOGA in a worker (engine-worker.ts): this page answers what needs its document, and hands the worker each request
- * the service worker forwards. */
+/** MOGA in a worker (engine-host.ts). */
 async function startWorker() {
   progress?.step('worker');
-  await registerServiceWorker();
-  const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), { type: 'module', name: 'moga-engine' });
-  channel(worker, { ...stageHandlers, ...mixHandlers });
-  // this page's own log lines (a crash noticed at start, a stage's error) go to the engine, whose log a report sends
-  addSink((e) => worker.postMessage({ moga: 'log', entry: e }));
-  progress?.step('project');
-  const started = new Promise<void>((ok, fail) => {
-    const on = (e: MessageEvent) => {
-      const d = e.data as { moga?: string; error?: string; hubUrl?: string };
-      if (d?.moga === 'started') {
-        (globalThis as { mogaHubUrl?: string }).mogaHubUrl = d.hubUrl;
-        ok();
-      } else if (d?.moga === 'failed') fail(new Error(d.error));
-      else return;
-      worker.removeEventListener('message', on);
-    };
-    worker.addEventListener('message', on);
-    worker.addEventListener('error', (e) => fail(new Error(e.message || 'the engine worker failed to start')), { once: true });
-  });
-  worker.postMessage({ moga: 'start', search: location.search, settings: settingsText() });
-  // the Studio's language, picked in Settings (its frame writes localStorage; this page hears it)
-  addEventListener('storage', () => worker.postMessage({ moga: 'settings', settings: settingsText() }));
-  await started;
+  await startEngineWorker({ starting: () => progress?.step('project') });
   ended();
-  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
-    const d = e.data as Ask;
-    if (d?.moga !== 'request') return;
-    worker.postMessage(d, [e.ports[0]]);
-  });
 }
 
 /** MOGA in this page, as before the worker (loaded only then: the page's own script stays small). */
