@@ -391,6 +391,7 @@
         "hub/who.ts",
         "hub/workos.ts",
         "hub/space.ts",
+        "hub/space-projects.ts",
         "hub/billing.ts",
         "hub/billing-live.ts",
         "hub/billing-pay.ts",
@@ -413,8 +414,9 @@
       "modules": [
         "hub/projects.ts",
         "hub/project-life.ts",
-        "hub/move-projects.ts",
         "hub/shares.ts",
+        "hub/project-delete.ts",
+        "hub/room-meta.ts",
         "hub/room-share.ts",
         "ops/cloud.ts",
         "ops/cloud-share.ts",

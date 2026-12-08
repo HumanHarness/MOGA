@@ -9,6 +9,9 @@ import { DatabaseSync } from 'node:sqlite';
 const GB = 1024 ** 3;
 const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
+/** A room's record of a live project (hub/room-meta.ts): a room with none lets nobody in. */
+const LIVE = { id: 'pjplans0000000000000001', owner: 'u1', name: 'p', latest: null, updated: '', life: 'live' };
+
 test('a new account tries Plus for 14 days, then is on Free', () => {
   const db = new DatabaseSync(':memory:');
   const core = new SpaceCore({ all: (q, ...a) => db.prepare(q).all(...(a as never[])) as Record<string, unknown>[], tx: (fn) => fn() });
@@ -145,7 +148,7 @@ test('a device past the limit joins as a reader: nothing of it goes through, not
     },
   });
   const sockets: Sock[] = [];
-  const kept = new Map<string, unknown>();
+  const kept = new Map<string, unknown>([['meta', LIVE]]);
   const storage = {
     get: async (k: string) => kept.get(k),
     list: async () => new Map(),
@@ -240,7 +243,7 @@ test('hellos that name no device are a device each: the second of them only view
     },
   });
   const sockets: Sock[] = [];
-  const kept = new Map<string, unknown>();
+  const kept = new Map<string, unknown>([['meta', LIVE]]);
   const storage = {
     get: async (k: string) => kept.get(k),
     list: async () => new Map(),
@@ -291,7 +294,7 @@ test('the plan counts sign-ins, not the device a copy says: another sign-in sayi
     },
   });
   const sockets: Sock[] = [];
-  const kept = new Map<string, unknown>();
+  const kept = new Map<string, unknown>([['meta', LIVE]]);
   const storage = {
     get: async (k: string) => kept.get(k),
     list: async () => new Map(),
@@ -360,7 +363,7 @@ test('an organization that may not edit makes every device a reader that says wh
       return structuredClone(this.att);
     },
   });
-  const kept = new Map<string, unknown>();
+  const kept = new Map<string, unknown>([['meta', LIVE]]);
   const storage = {
     get: async (k: string) => kept.get(k),
     list: async () => new Map(),
