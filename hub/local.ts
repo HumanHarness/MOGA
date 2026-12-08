@@ -81,7 +81,7 @@ function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown>
 export const spaces = (env: Partial<Env> = {}) =>
   objects(
     () => new SpaceHost(new SpaceCore(memorySql()), env as Env),
-    (s, a: Ask) => s.answer(a),
+    (s, a: Ask) => s.handle(a),
   );
 
 /** The tallies, each writing to D1 as soon as it counts (no alarms here), so a test reads the counts at once. */
@@ -89,9 +89,9 @@ export const tallies = (env: Env) =>
   objects(
     () => new TallyCore(memorySql()),
     async (t, a: TallyAsk) => {
-      const counted = await t.count(a);
+      const r = a.op === 'fan' ? t.fan(a) : { counted: await t.count(a) };
       await t.flush(env);
-      return { counted };
+      return r;
     },
   );
 

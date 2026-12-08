@@ -392,6 +392,7 @@
         "hub/workos.ts",
         "hub/space.ts",
         "hub/space-projects.ts",
+        "hub/space-personal.ts",
         "hub/billing.ts",
         "hub/billing-live.ts",
         "hub/billing-pay.ts",
