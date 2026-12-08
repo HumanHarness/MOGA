@@ -280,7 +280,7 @@ test('text cut off or hanging out inside a component is layout/overflow; text th
   assert.ok(!(await spills('Users', 1)).some((x: any) => x.t < 2 && /Rise/.test(x.message)));
 });
 
-test("a component's Hub cover is cut to what it draws, as the library's card is, so a small one fills the market's card", async () => {
+test("a component's Hub cover is cut to what it draws, as the library's card is, and drawn again sharp, so a small one fills the market's card", async () => {
   const { coverOf } = await import('../ops/item-covers.ts');
   await run('put_component', { tag: 'small-ring', code: RING, schema: { ...RING_SCHEMA, 'x-moga-preview': { w: 240, h: 240 } } });
   const warnings: string[] = [];
@@ -289,7 +289,8 @@ test("a component's Hub cover is cut to what it draws, as the library's card is,
   assert.deepEqual(Object.keys(covers ?? {}).sort(), ['dark.png', 'light.png']);
   for (const png of Object.values(covers!)) {
     const p = PNG.sync.read(Buffer.from(png));
-    assert.ok(p.width < 1920 / 2, `a 240 px ring's cover is ${p.width} wide, not cut`);
+    // its part of the frame is about 530 px wide: drawn at about 2.4 pixels a CSS pixel, not enlarged afterwards
+    assert.ok(p.width >= 1200 && p.width <= 1300, `a 240 px ring's cover is ${p.width} wide, not cut and drawn sharp`);
     assert.ok(Math.abs(p.width / p.height - 16 / 9) < 0.02, `not 16:9: ${p.width}×${p.height}`);
   }
 });

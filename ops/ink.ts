@@ -48,32 +48,52 @@ export function inkBox(p: Pixels): InkBox | null {
   return R < 0 ? null : { x: L, y: T, w: R - L + 1, h: B - T + 1 };
 }
 
-/** A frame cut to a box grown by a margin on every side (a tenth of its longer side, at least 16 px) and, given an
- * aspect, to that shape, kept inside the frame: a small thing then fills the picture it is shown in. */
-export function trimTo(p: Pixels, box: InkBox, aspect?: number): Uint8Array {
+/** The part of a `size` frame a cut keeps: `box` grown by a margin on every side (a tenth of its longer side, at least
+ * 16 px) and, given an aspect, to that shape, kept inside the frame. */
+export function cutRect(size: { width: number; height: number }, box: InkBox, aspect?: number): InkBox {
   const m = Math.max(16, Math.round(Math.max(box.w, box.h) / 10));
-  let w = Math.min(p.width, box.w + 2 * m);
-  let h = Math.min(p.height, box.h + 2 * m);
+  let w = Math.min(size.width, box.w + 2 * m);
+  let h = Math.min(size.height, box.h + 2 * m);
   // grown to the shape of the picture it fills (a library card's), so it covers it without cutting what it draws
   if (aspect) {
-    if (w / h < aspect) w = Math.min(p.width, Math.round(h * aspect));
-    else h = Math.min(p.height, Math.round(w / aspect));
+    if (w / h < aspect) w = Math.min(size.width, Math.round(h * aspect));
+    else h = Math.min(size.height, Math.round(w / aspect));
   }
-  const x = Math.round(Math.min(p.width - w, Math.max(0, box.x + box.w / 2 - w / 2)));
-  const y = Math.round(Math.min(p.height - h, Math.max(0, box.y + box.h / 2 - h / 2)));
-  const out = new PNG({ width: w, height: h });
-  PNG.bitblt(p as PNG, out, x, y, w, h, 0, 0);
+  const x = Math.round(Math.min(size.width - w, Math.max(0, box.x + box.w / 2 - w / 2)));
+  const y = Math.round(Math.min(size.height - h, Math.max(0, box.y + box.h / 2 - h / 2)));
+  return { x, y, w, h };
+}
+
+/** A frame cut to cutRect: a small thing then fills the picture it is shown in. */
+export function trimTo(p: Pixels, box: InkBox, aspect?: number): Uint8Array {
+  const r = cutRect(p, box, aspect);
+  const out = new PNG({ width: r.w, height: r.h });
+  PNG.bitblt(p as PNG, out, r.x, r.y, r.w, r.h, 0, 0);
   return new Uint8Array(PNG.sync.write(out));
+}
+
+/** The box around what any of these frames of one thing draws (one box for all, so they still line up as it moves);
+ * null when none draws anything. */
+function unionBox(pngs: Pixels[]): InkBox | null {
+  const boxes = pngs.map((p) => inkBox(p)).filter((b): b is InkBox => !!b);
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+}
+
+/** The part of these frames trimStills would keep, or null when it would leave them whole. */
+export function trimRect(files: string[], aspect?: number): InkBox | null {
+  const pngs = files.map((f) => PNG.sync.read(fs.readFileSync(f)));
+  const box = unionBox(pngs);
+  return box && cutRect(pngs[0]!, box, aspect);
 }
 
 /** Frames of one thing cut in place to what any of them draws (one box for all, so they still line up as it moves);
  * left whole when none draws anything. */
 export function trimStills(files: string[], aspect?: number) {
   const pngs = files.map((f) => PNG.sync.read(fs.readFileSync(f)));
-  const boxes = pngs.map((p) => inkBox(p)).filter((b): b is InkBox => !!b);
-  if (!boxes.length) return;
-  const x = Math.min(...boxes.map((b) => b.x));
-  const y = Math.min(...boxes.map((b) => b.y));
-  const box = { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+  const box = unionBox(pngs);
+  if (!box) return;
   files.forEach((f, k) => fs.writeFileSync(f, trimTo(pngs[k]!, box, aspect)));
 }
