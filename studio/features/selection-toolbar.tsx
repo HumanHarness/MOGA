@@ -37,7 +37,7 @@ import {
   toggleHide,
   writing,
 } from './feedback';
-import { RangeBar } from './preview-feedback';
+import { TimeChips } from './time-chips';
 import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing } from './toolbar-size';
 import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
@@ -218,9 +218,9 @@ export function SelectionToolbar() {
             {/* where it is and how to look at it (stretch, hide, focus, quote, close); the words, send and the thumbs */}
             <View class="gap-(--space-2)" style={PASS}>
               <View class="flex-row items-center gap-(--space-2)" style={PASS}>
-                {/* the stretch's ends, as wide as the row leaves it */}
-                <View class="min-w-0 flex-1">
-                  <RangeBar compact fill id="toolbar-range" />
+                {/* when it is about: its start, and an end once one is added (time-chips.tsx) */}
+                <View class="min-w-0 flex-1 flex-row">
+                  <TimeChips id="toolbar-range" />
                 </View>
                 <If when={!subject() && pickedTracks().length}>
                   <IconButton

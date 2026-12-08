@@ -1,5 +1,5 @@
-// With only the preview on screen, a piece of feedback still gets a stretch: the selection toolbar has a range
-// slider, the picked part's time as a band, and two handles. Dragging a handle moves that end and the preview with it.
+// With only the preview on screen, a piece of feedback still gets its time: the selection toolbar shows a start chip,
+// and an end once one is added. Each is dragged sideways to move it; the end stays after the start and goes by its ✕.
 // nsh test --target web test/card-range.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
@@ -8,9 +8,8 @@ import { quiet } from './place';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-const spanOf = (s: string) => s.match(/([\d.]+)(?: – ([\d.]+))? s$/);
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`the toolbar's range slider sets when (${colorScheme})`, async () => {
+  test(`the toolbar's time chips set when (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       width: 1440,
       height: 900,
@@ -25,21 +24,45 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('c');
-    await app.waitFor('id:toolbar-range', { timeout: 5000 });
-    // the toolbar's path: 6.20 s (a frame), then 6.20 – 6.53 s (a stretch)
-    await app.waitFor('id:toolbar-picked', { timeout: 3000 });
-    const span = () => app.texts().find((t) => /^\d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
-    const before = spanOf(span());
-    expect(before?.[2]).toBe(undefined);
-    // from a moment, dragging right pulls the end out; the preview follows the handle
-    await app.drag('id:toolbar-range-to', { x: 40 });
-    await app.waitUntil(() => !!spanOf(span())?.[2], { timeout: 3000 });
-    const after = spanOf(span())!;
-    expect(+after[1]!).toBe(+before![1]!);
-    expect(+after[2]! > +after[1]!).toBe(true);
-    // then the start, to the left
+    await app.waitFor('id:toolbar-range-from', { timeout: 5000 });
+    // a moment: the start alone, and a chip that adds an end
+    const times = () =>
+      app
+        .texts()
+        .filter((t) => /^\d+\.\d\d s$/.test(t))
+        .map((t) => +t.slice(0, -2));
+    expect(times()).toEqual([6.2]);
+    expect(app.shows('id:toolbar-range-to')).toBe(false);
+    // the start dragged right moves the moment whole
+    await app.drag('id:toolbar-range-from', { x: 15 });
+    await app.waitUntil(() => times()[0]! > 6.2, { timeout: 3000 });
+    const from = times()[0]!;
+    expect(times().length).toBe(1);
+    // an end added: a second on at most, after the start
+    await app.press('id:toolbar-range-add-end');
+    await app.waitFor('id:toolbar-range-to', { timeout: 3000 });
+    await app.waitUntil(() => times().length === 2, { timeout: 3000 });
+    expect(times()[0]).toBe(from);
+    expect(times()[1]! > from && times()[1]! <= from + 1.001).toBe(true);
+    // the end dragged far left stops a frame after the start, never on it
+    await app.drag('id:toolbar-range-to', { x: -300 });
+    await app.wait(300);
+    expect(times()[1]! > times()[0]!).toBe(true);
+    // the end dragged right, then the start left
+    const to = times()[1]!;
+    await app.drag('id:toolbar-range-to', { x: 30 });
+    await app.waitUntil(() => times()[1]! > to, { timeout: 3000 });
     await app.drag('id:toolbar-range-from', { x: -30 });
-    await app.waitUntil(() => +(spanOf(span())?.[1] ?? 99) < +after[1]!, { timeout: 3000 });
+    await app.waitUntil(() => times()[0]! < from, { timeout: 3000 });
+    // the play bar shows the stretch, its two ends in their colours
+    expect(app.shows('id:note-span-band')).toBe(true);
+    expect(app.shows('id:note-span-from')).toBe(true);
+    expect(app.shows('id:note-span-to')).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`card-range-${colorScheme}`));
+    // the end's ✕: a moment again
+    await app.press('id:toolbar-range-to-remove');
+    await app.waitFor('id:toolbar-range-add-end', { timeout: 3000 });
+    expect(times().length).toBe(1);
+    expect(app.shows('id:note-span-band')).toBe(false);
   }, 60000);

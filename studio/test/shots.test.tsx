@@ -37,6 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await pickOnFrame(app, SEEDED.cta);
     await app.wait(1100);
     await app.screenshot(out(`pick-${colorScheme}`));
+    await app.press('id:toolbar-range-add-end');
     await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
     await app.drag('id:toolbar-range-to', { x: -60 });
     await app.press('id:toolbar-bad');

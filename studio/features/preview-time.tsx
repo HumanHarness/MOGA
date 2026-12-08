@@ -21,6 +21,7 @@ import { bakedRanges, bakeView } from './bake-status';
 import { bakingRanges } from './bake-buffer';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
+import { NoteSpanBar } from './time-chips';
 import { VisibilityBadge } from './visibility';
 import { OthersOnBar } from './presence-stage';
 
@@ -135,6 +136,10 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           playing={playing()}
         />
         <TrimBar from={from()} to={end()} />
+        {/* the selection toolbar's time: where the feedback starts and ends, each end dragged along (time-chips.tsx) */}
+        <If when={props.badge}>
+          <NoteSpanBar from={from()} to={end()} />
+        </If>
         {/* where the others on this composition stopped their playheads (presence-stage.tsx) */}
         <OthersOnBar from={from()} to={end()} width={width()} />
       </View>
