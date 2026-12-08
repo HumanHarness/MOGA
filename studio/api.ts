@@ -209,6 +209,8 @@ export type Info = {
   id: string;
   dir: string;
   name: string;
+  /** A few lines on what the project is for (project_settings). */
+  about?: string;
   /** label and icon: what the composition was given (ui/labels.ts reads them, with the defaults). */
   compositions: { name: string; title: string; duration: number; label?: string; icon?: string }[];
   assets: string[];

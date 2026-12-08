@@ -21,6 +21,7 @@ import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
+import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import { PreviewPane } from './features/preview';
 import { SettingsScreen } from './features/settings';
@@ -548,6 +549,8 @@ function App() {
         <TeamFlowDialog />
         <PublishDialog />
       </If>
+      {/* the 工程 menu's 工程设置…: this window's project, its name and about */}
+      <ProjectSettingsDialog />
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows (a phone says it in 批注, under its stage) */}
       <If when={!phone()}>

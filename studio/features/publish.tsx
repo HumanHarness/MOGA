@@ -148,7 +148,8 @@ export function startPublishWhole() {
     pubTitle.set(info()?.name ?? '');
     pubCover.set(null);
     pubVersion.set('1.0.0');
-    pubDescription.set('');
+    // the project's about (工程设置) is where its description starts
+    pubDescription.set(info()?.about ?? '');
     pubError.set('');
     pubComposition.set(info()?.compositions[0]?.name ?? null);
     startTags({ whole_project: true });
