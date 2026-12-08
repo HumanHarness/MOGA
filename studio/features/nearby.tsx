@@ -43,8 +43,9 @@ const NARROW = 64;
 const WIDE = 168;
 /** A small element is drawn at most this much larger than on the frame, so it stays sharp. */
 const GROW = 3;
-/** A card's picture is cut at this many pixels per point, so it is sharp on a Retina screen. */
-const DENSITY = 2;
+/** The widest a card's picture is cut, in pixels: the row is small, and the picture only tells which element a card is
+ * (the preview shows the frame itself). */
+const CUT_W = 128;
 
 /** What a card says of its element besides its name: a text's words, a clip's length, a picture's size, a component's
  * tag (and the words it draws), else its size on the frame. */
@@ -88,8 +89,8 @@ export function cutFor(box: Region, frame: { w: number; h: number }) {
     y: +(-c.image.top / k).toFixed(2),
     w: +(c.w / k).toFixed(2),
     h: +(TALL / k).toFixed(2),
-    width: Math.round(c.w * DENSITY),
-    height: TALL * DENSITY,
+    width: Math.min(CUT_W, c.w),
+    height: Math.round((TALL * Math.min(CUT_W, c.w)) / c.w),
   };
 }
 
@@ -108,7 +109,7 @@ export function merged(was: Near[], now: Near[]): Near[] {
 }
 
 /** A frame of what is shown, as a still (its file, '' until it is in): the cards' pictures are cut from it. Asked again
- * for another frame or theme; each answer gets its own URL, so a frame drawn again after an edit is not the old one. */
+ * when the pick or the theme changes (PickRows). */
 function frameStill(onIn: () => void) {
   /** The still's file under out/ ('' until it is in), and a count that changes with each one. */
   const url = signal('');
@@ -180,25 +181,30 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     return [...own, ...found()];
   });
   const w = here();
-  // each card's picture, cut from the still at the size the card shows it (cut_still): element → its URL. Cut again when
-  // a still comes in and when the cards change
+  // each card's picture, cut from the still (cut_still): element → its URL. An element is cut once, from the still taken
+  // when the pick changed; a card the row offers later is cut then, from that same still
   const cuts = signal<Record<string, string>>({});
   let cutAsked = 0;
   let cutWait: ReturnType<typeof setTimeout> | undefined;
   const recut = () => {
     const file = untracked(still.url);
     const f = { w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 };
-    const want = untracked(cards).filter((c) => c.box);
+    const had = untracked(cuts);
+    const want = untracked(cards).filter((c) => c.box && !had[c.element]);
     const n = ++cutAsked;
     clearTimeout(cutWait);
-    if (!file || !want.length) return void cuts.set({});
+    if (!file || !want.length) return;
     const fire = () => {
       if (n !== cutAsked) return;
       // reading and cutting the still is work the UI's thread may share: not while the UI is worked
       if (working()) return void (cutWait = setTimeout(fire, 200));
       void op<{ file: string }[]>('cut_still', { file, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
-        (r) => w.run(() => n === cutAsked && cuts.set(Object.fromEntries(want.map((c, i) => [c.element, r[i] ? outUrl(r[i].file) : ''])))),
-        () => w.run(() => n === cutAsked && cuts.set({})),
+        (r) =>
+          w.run(
+            () =>
+              n === cutAsked && cuts.set({ ...untracked(cuts), ...Object.fromEntries(want.flatMap((c, i) => (r[i] ? [[c.element, outUrl(r[i].file)]] : []))) }),
+          ),
+        () => {},
       );
     };
     cutWait = setTimeout(fire, 50);
@@ -225,13 +231,15 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     );
   };
   // asked again when the pick changes or the playhead settles on another frame (not on every frame while it plays); the
-  // still again on another frame or theme
+  // still only when the pick or the theme changes: the cards' pictures say which element each is, and a whole frame drawn
+  // again for every frame stepped held an iPad's UI about 1.5 s each time
   effect(() => {
     const k = key();
     const t = playing() ? -1 : playhead();
     const theme = mode();
     if (t < 0) return;
-    if (k && (t !== kept.t || theme !== kept.theme)) still.ask(t);
+    if (theme !== kept.theme) cuts.set({});
+    if (k && (k !== kept.key || theme !== kept.theme)) still.ask(t);
     if (k === kept.key && t === kept.t) return void (kept.theme = theme);
     const ls = untracked(layers);
     const grow = carding && t === kept.t;
