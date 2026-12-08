@@ -1,10 +1,9 @@
 // A cloud project's card shows the project's cover (project_cover's light picture): the first cloud save sends it, a
 // save with the same cover sends nothing more, a new cover goes with the next save, and making the cover of a project
 // already in the cloud sends it at once. Against the Worker in this process (hub/local.ts).
-import { seedPerson } from '../hub/people.ts';
+import { seedPerson, seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,12 +22,9 @@ const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
-const t = new Date().toISOString();
 await seedPerson(env, 'user_ana', 'Ana', null);
-await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-  .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), 'user_ana', t, t)
-  .run();
-process.env.MOGA_HUB_TOKEN = 'mh_ana';
+await seedSession(env, 'user_ana', 'mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000');
+process.env.MOGA_HUB_TOKEN = 'mh_user_ana.0000000000000000000000000000000000000000000000000000000000000000';
 
 const run = (dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, createContext(dir));
 

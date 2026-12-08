@@ -1,9 +1,8 @@
 // A project folder's link to the cloud (ops/project-link.ts, docs/decisions/sync.md#project-link): one table, and the
 // states no file says (leaving, left) kept across restarts. Run against the local Hub, as project-delete.test.ts.
-import { seedPerson } from '../hub/people.ts';
+import { seedPerson, seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,12 +22,9 @@ const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
-const t = new Date().toISOString();
-const token = 'mh_lin';
+const token = 'mh_user_lin.0000000000000000000000000000000000000000000000000000000000000000';
 await seedPerson(env, 'user_lin', 'Lin', null);
-await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-  .bind(crypto.createHash('sha256').update(token).digest('hex'), 'user_lin', t, t)
-  .run();
+await seedSession(env, 'user_lin', token);
 // on Plus: these tests make more cloud projects than Free keeps (hub/plans.ts projectsOf)
 await fetch(`${url}/v1/admin/plans/user_lin`, {
   method: 'PUT',

@@ -626,10 +626,7 @@ async function logout(env: Env, req: Request): Promise<Response> {
     // the browser's WorkOS sign-in goes too, so signing in again can be someone else (workos.ts endBrowserSessions)
     // (only a session that is signed in gets here: logout comes after whoIs)
     await endBrowserSessions(env, user).catch((e: Error) => console.error(`workos sign-out ${user}: ${e.message}`));
-  } else
-    await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`)
-      .bind(await hex(t))
-      .run();
+  }
   return json({ ok: true }, 200, 'no-store');
 }
 
