@@ -19,7 +19,7 @@ import { call as hubCall, TOOLS as HUB_TOOLS, VERSIONS, type Route } from './mcp
 import { challenge, MCP_PROJECTS } from './oauth.ts';
 import { liveMeta } from './room-meta.ts';
 import { may, whoIs } from './who.ts';
-import { placeLinks } from '../core/place-link.ts';
+import { placeLinks, WEB_APP } from '../core/place-link.ts';
 import { diffFiles, isBytes, type Change, type Files, type Origin } from '../core/sync-patch.ts';
 import { loadEngine } from './engine.ts';
 import type { Applies } from './room-apply.ts';
@@ -152,10 +152,17 @@ async function coreTools() {
 const HUB = HUB_TOOLS.map((t) => ({ ...t, annotations: { ...t.annotations, destructiveHint: false } }));
 const tools = async () => [...PROJECT_TOOLS, ...EDIT_TOOLS, ...(await coreTools()), ...HUB];
 
+/** The web app this Hub's people sign in to: UAT's own on UAT, so a link from it opens where they signed in. */
+const appOf = (env: Env) => (env.MOGA_ENV === 'uat' ? 'https://uat-app.trymoga.app/' : WEB_APP);
+
 const reply = (id: Rpc['id'], result: unknown) => ({ jsonrpc: '2.0', id: id ?? null, result });
 const error = (id: Rpc['id'], code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
-const data = (v: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(v, null, 2) }], structuredContent: v });
+// MCP's structuredContent is an object: a list or a single value goes in one
+const data = (v: unknown) => ({
+  content: [{ type: 'text', text: JSON.stringify(v, null, 2) }],
+  structuredContent: v && typeof v === 'object' && !Array.isArray(v) ? v : { result: v },
+});
 
 const INSTRUCTIONS = `MOGA makes motion videos that people and agents edit as data. This server reaches the person's cloud projects: each is one document that every open copy of it (the MOGA app, a browser, an agent) edits at once.
 Start with list_projects, then open_project for what a project holds and read_file for a composition or any document. list_media says what each media file is and whether its bytes are in the cloud. create_project makes a project; the operations (get_composition, edit_elements, put_composition…, and load_tools with run for the rest) change one as MOGA's own Agent does, and every open copy sees each change at once. To show it moving, render it or look at a frame, give the person open_in_moga's web link: it opens in any browser, the one built into Claude's or ChatGPT's desktop app included. search_components, get_component, search_media and get_tokens search MOGA Hub's public components and media.`;
@@ -225,7 +232,10 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
     const c = typeof a.composition === 'string' && a.composition ? a.composition : undefined;
     if (c && !(`compositions/${c}.json` in p.files)) return text(`${c}: no such composition in ${p.name}; open_project lists them`, true);
     const t = typeof a.t === 'number' && Number.isFinite(a.t) && a.t >= 0 ? a.t : undefined;
-    const links = placeLinks({ project: p.id, ...(c ? { tab: { kind: 'composition' as const, name: c } } : {}), ...(t !== undefined ? { t } : {}) });
+    const links = placeLinks(
+      { project: p.id, ...(c ? { tab: { kind: 'composition' as const, name: c } } : {}), ...(t !== undefined ? { t } : {}) },
+      appOf(env),
+    );
     return data({
       project: p.id,
       name: p.name,
@@ -336,7 +346,7 @@ async function create(env: Env, who: Who, token: string, a: Record<string, unkno
   const files = await (await loadEngine()).newProjectFiles(name, typeof a.lang === 'string' ? a.lang : 'en');
   const done = await applyTo(env, who, b.id, diffFiles({}, files), FROM('new_project', { message: `new project ${name}` }));
   if ('error' in done) return text(`The project ${b.id} was made, but its files were not: ${done.error}`, true);
-  const links = placeLinks({ project: b.id });
+  const links = placeLinks({ project: b.id }, appOf(env));
   return data({ project: b.id, name, compositions: ['main'], rev: done.rev, web: links.web, desktop: links.desktop });
 }
 
