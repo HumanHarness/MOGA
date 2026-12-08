@@ -43,6 +43,7 @@
     "verify:presence": "node formal/presence/check.mjs",
     "verify:access": "node formal/access/check.mjs",
     "verify:system": "node formal/system/check.mjs",
+    "verify:lists": "node formal/lists/check.mjs",
     "verify:move": "node formal/move/check.mjs",
     "verify:agent": "node formal/agent/check.mjs",
     "verify:share": "node formal/share/check.mjs",

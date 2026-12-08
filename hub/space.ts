@@ -19,11 +19,15 @@
 // D1 keeps one count per chunk: how many spaces hold it (chunks.spaces). The sweep deletes a chunk only when no space
 // and no package holds it, so a space counts a chunk up before it keeps it and down after it lets it go: a step cut
 // off between the two leaves the count too high, which keeps a chunk too long and never loses one. A space never built
-// is built once from what D1 kept before (snapshot_chunks, room_chunks); once every space is, the cron empties those.
-// A space's packages are put in line with D1 after each publish, and once a day.
+// is built from its packages in D1. A space's packages are put in line with D1 after each publish, and once a day. A
+// space lets go of what rooms let go 30 days ago, and of lapsed reservations, by its own alarm (Space.alarm): no cron
+// has to know every space.
+//
+// It also keeps the list of its cloud projects (space-projects.ts).
 import { type Env, type Role } from './base.ts';
 import { orgAfter, prepaidAfter, type OrgProfile, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
+import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
 
 export type { Role };
 export type { SubEvent, SubscriptionRecord, SubscriptionStatus, TestSubEvent, TestSubscriptionRecord } from './sub-life.ts';
@@ -41,6 +45,7 @@ export interface Sql {
 }
 
 export type Ask =
+  | ListAsk
   | { op: 'used' }
   /** keep these for scope; refused (nothing kept) when the space would go over limit; dry: only say what it adds */
   | { op: 'link'; scope: string; items: Item[]; limit?: number | null; dry?: boolean }
@@ -92,7 +97,7 @@ export type Ask =
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
 export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
 export type Member = { user: string; role: Role; membership: string | null };
-export type Answer = {
+export type Answer = Partial<ListAnswer> & {
   used: number;
   ok?: boolean;
   adds?: number;
@@ -125,8 +130,11 @@ const isChunk = (h: string) => h.startsWith('sha256-');
 
 export class SpaceCore {
   private sql: Sql;
+  /** its cloud projects (space-projects.ts) */
+  private list: ProjectList;
   constructor(sql: Sql) {
     this.sql = sql;
+    this.list = new ProjectList(sql);
     sql.all(`CREATE TABLE IF NOT EXISTS holds (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, n INTEGER NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS refs (scope TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (scope, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)`);
@@ -299,6 +307,8 @@ export class SpaceCore {
   answer(a: Ask): Answer {
     this.moves = { firsts: [], lasts: [] };
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
+    if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
+      return { used: this.used(), ...this.list.answer(a) };
     if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return this.orgAnswer(a);
     if (a.op === 'plan') {
       const had = this.meta('plan');
@@ -388,6 +398,14 @@ export class SpaceCore {
     for (const h of new Set(rows.map((r) => String(r.hash)))) if (isChunk(h) && !this.held(h)) this.moves.lasts.push(h);
   }
 
+  /** When something here next needs letting go (expire), as a time; null when nothing does. */
+  due(): number | null {
+    const g = this.sql.all(`SELECT min(at) AS at FROM gone`)[0]?.at;
+    const r = this.sql.all(`SELECT min(at) AS at FROM reserved`)[0]?.at;
+    const t = [g ? Date.parse(String(g)) + ROOM_KEEP_MS : NaN, r ? Date.parse(String(r)) + RESERVE_MS : NaN].filter((x) => !Number.isNaN(x));
+    return t.length ? Math.min(...t) : null;
+  }
+
   private expire(before: string, reserved?: string): Answer {
     this.letGo(this.sql.all(`DELETE FROM gone WHERE at < ? RETURNING hash`, before));
     // a reservation no chunk came for in a day: its device is away; it reserves again when back
@@ -470,7 +488,12 @@ export class SpaceCore {
 
 // What a Durable Object is given, as far as the space uses it (Cloudflare's own types are not a dependency here).
 type DOState = {
-  storage: { sql: { exec(q: string, ...a: unknown[]): { toArray(): Row[] } }; transactionSync<T>(fn: () => T): T };
+  storage: {
+    sql: { exec(q: string, ...a: unknown[]): { toArray(): Row[] } };
+    transactionSync<T>(fn: () => T): T;
+    getAlarm(): Promise<number | null>;
+    setAlarm(t: number): Promise<void>;
+  };
 };
 
 /** Moves D1's counts of how many spaces hold these chunks: up (+1) or down (-1, marking when one fell to none). A chunk
@@ -514,6 +537,10 @@ export class SpaceHost {
     this.queue = run.catch(() => {});
     return run;
   }
+  /** When the space next has something to let go (SpaceCore.due). */
+  due() {
+    return this.core.due();
+  }
   private async run(a: Ask): Promise<Answer> {
     const counts = !!this.env.DB;
     const pre = counts ? this.core.wouldHold(a) : [];
@@ -536,12 +563,29 @@ export class SpaceHost {
 /** The space as Cloudflare runs it: SpaceCore over the object's own SQLite, asked over fetch (POST an Ask). */
 export class Space {
   private host: SpaceHost;
+  private state: DOState;
   constructor(state: DOState, env: Env) {
     const s = state.storage;
+    this.state = state;
     this.host = new SpaceHost(new SpaceCore({ all: (q, ...a) => s.sql.exec(q, ...a).toArray(), tx: (fn) => s.transactionSync(fn) }), env);
   }
   async fetch(req: Request): Promise<Response> {
-    return Response.json(await this.host.answer((await req.json()) as Ask));
+    const r = await this.host.answer((await req.json()) as Ask);
+    await this.wake();
+    return Response.json(r);
+  }
+  /** Lets go what rooms let go 30 days ago and reservations a day old, then sleeps until the next is due. */
+  async alarm() {
+    await this.host.answer({
+      op: 'expire',
+      before: new Date(Date.now() - ROOM_KEEP_MS).toISOString(),
+      reserved: new Date(Date.now() - RESERVE_MS).toISOString(),
+    });
+    await this.wake();
+  }
+  private async wake() {
+    const due = this.host.due();
+    if (due !== null && (await this.state.storage.getAlarm()) === null) await this.state.storage.setAlarm(Math.max(due, Date.now() + 60_000));
   }
 }
 
@@ -578,24 +622,9 @@ async function packageScopes(env: Env, owner: string): Promise<Record<string, It
   return group(pieces.results, group(files.results));
 }
 
-/** What a space held before the spaces kept it, as D1 had it (snapshot_chunks, room_chunks), with its packages. */
+/** What a space holds when it is first built: its packages, as D1 has them. */
 async function builtFrom(env: Env, owner: string): Promise<{ scopes: Record<string, Item[]>; gone: Gone[] }> {
-  const snaps = await env.DB.prepare(
-    `SELECT 's:' || sc.snapshot AS scope, sc.hash, c.size FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot
-     JOIN projects p ON p.id = s.project JOIN chunks c ON c.hash = sc.hash WHERE p.owner = ?`,
-  )
-    .bind(owner)
-    .all<{ scope: string; hash: string; size: number }>();
-  const rooms = await env.DB.prepare(
-    `SELECT 'r:' || rc.project AS scope, rc.project, rc.hash, c.size, rc.deleted_at FROM room_chunks rc JOIN projects p ON p.id = rc.project
-     JOIN chunks c ON c.hash = rc.hash WHERE p.owner = ?`,
-  )
-    .bind(owner)
-    .all<{ scope: string; project: string; hash: string; size: number; deleted_at: string | null }>();
-  return {
-    scopes: { ...group(snaps.results, group(rooms.results.filter((r) => !r.deleted_at))), ...(await packageScopes(env, owner)) },
-    gone: rooms.results.filter((r) => r.deleted_at).map((r) => ({ project: r.project, hash: r.hash, at: r.deleted_at! })),
-  };
+  return { scopes: await packageScopes(env, owner), gone: [] };
 }
 
 /** Sends one ask to the space of `owner`, as it is. */
@@ -605,6 +634,9 @@ async function send(env: Env, owner: string, a: Ask): Promise<Answer> {
   const stub = spaces.get(spaces.idFromName(owner));
   return (await (await stub.fetch(new Request('https://space/', { method: 'POST', body: JSON.stringify(a) }))).json()) as Answer;
 }
+
+/** Reads or writes a space's list of its cloud projects (space-projects.ts). */
+export const listAsk = (env: Env, owner: string, a: ListAsk) => send(env, owner, a) as Promise<Answer & ListAnswer>;
 
 /** Keeps, checks or ends a person's session in their own space; a session checked says their organizations too. */
 export const session = (env: Env, user: string, op: 'login' | 'session' | 'logout', hash: string) => send(env, user, { op, hash });
@@ -687,16 +719,9 @@ export async function keepRoomBytes(env: Env, project: string, owner: string, ad
   if (added.length) await ask(env, p.owner, { op: 'settle', project });
 }
 
-/** The daily cron: in every space, lets go what rooms let go 30 days ago, and puts its packages in line with D1. A space
- * never built is built on the way; once every one is, what D1 kept before the spaces is emptied. */
-export async function reconcile(env: Env, keepMs = ROOM_KEEP_MS) {
-  const { results } = await env.DB.prepare(`SELECT DISTINCT owner FROM projects UNION SELECT DISTINCT owner FROM packages WHERE owner IS NOT NULL`).all<{
-    owner: string;
-  }>();
-  const before = new Date(Date.now() - keepMs).toISOString();
-  for (const r of results) {
-    await ask(env, r.owner, { op: 'expire', before, reserved: new Date(Date.now() - RESERVE_MS).toISOString() });
-    await syncPackages(env, r.owner);
-  }
-  await env.DB.batch([env.DB.prepare(`DELETE FROM snapshot_chunks`), env.DB.prepare(`DELETE FROM room_chunks`)]);
+/** The daily cron: puts every publisher's space's packages in line with D1 (the Marketplace is D1's). What rooms let
+ * go and lapsed reservations each space lets go by its own alarm (Space.alarm). */
+export async function reconcile(env: Env) {
+  const { results } = await env.DB.prepare(`SELECT DISTINCT owner FROM packages WHERE owner IS NOT NULL`).all<{ owner: string }>();
+  for (const r of results) await syncPackages(env, r.owner);
 }

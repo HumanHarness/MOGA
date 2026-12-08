@@ -1,17 +1,16 @@
 // A cloud project's own record, kept in its room (docs/decisions/hub.md#project-rooms): whose space it is in, its name,
 // its newest cloud save and its life (hub/project-life.ts). The room is the one place that says whose a project is and
 // whether it is live: a copy joining, a public link opening and a media file linked all read it here, in the room's
-// own storage, and never D1. D1's projects table stays as the index the lists read (a space's projects, the Free
-// limit's count, the daily cron's deletions to resume), written after the room by the same steps until the lists move
-// into the spaces (docs/decisions/hub.md#scaling).
+// own storage, and never D1. Its space keeps it in its list (space-projects.ts, docs/decisions/hub.md#project-lists),
+// written after the room by the same steps. While it is deleting, the room's alarm carries the deletion on.
 //
 // A room with no record holds no project: nobody joins it, no link opens it. Deleting the project keeps the record
 // when the room is emptied, its life `deleting`, then `gone`, so a room whose project is gone refuses everyone however
 // long after. formal/delete/Delete.tla checks it (Tomb).
-import { PROJECT, type ProjectLife } from './project-life.ts';
+import { PROJECT, RESUME_AFTER_MS, type ProjectLife } from './project-life.ts';
 import type { Env, Row } from './base.ts';
 import type { ShareStore } from './room-share.ts';
-import { exportScopes, link, unlink } from './space.ts';
+import { exportScopes, link, listAsk, unlink } from './space.ts';
 
 export type ProjectMeta = {
   id: string;
@@ -37,13 +36,26 @@ export type MetaAsk =
   | { op: 'move'; id: string; to: string; scopes: string[]; quota: number | null };
 export type MetaAnswer = { meta: ProjectMeta | null; error?: string; used?: number };
 
+/** What a room does beside answering: wake itself at a time (its alarm), and carry on a deletion (project-delete.ts). */
+export type MetaHooks = { wake(t: number): Promise<void>; resume(env: Env, meta: ProjectMeta): Promise<void> };
+
 export class MetaCore {
   private s: ShareStore;
   private env: Env | undefined;
+  private hooks: MetaHooks | undefined;
   /** env: the Hub's, whose spaces a move copies the project between (none: a room that moves nothing) */
-  constructor(store: ShareStore, env?: Env) {
+  constructor(store: ShareStore, env?: Env, hooks?: MetaHooks) {
     this.s = store;
     this.env = env;
+    this.hooks = hooks;
+  }
+
+  /** The room's alarm: a project still deleting (the Worker cut off) has its deletion carried on, tried again an hour
+   * later should that fail too. */
+  async alarm() {
+    const m = await this.get();
+    if (!m || m.life === 'live' || !this.env || !this.hooks) return;
+    await this.hooks.resume(this.env, m).catch(() => this.hooks!.wake(Date.now() + 3_600_000));
   }
 
   /** The project's record; null when the room holds no project. */
@@ -65,6 +77,8 @@ export class MetaCore {
       // a room with no record keeps one too: a deleted project's room refuses everyone, whatever it held before
       const meta: ProjectMeta = { ...(had ?? { id: a.id, owner: '', name: '', latest: null, updated: '' }), life: a.life };
       await this.s.put({ meta });
+      // from now, should the deletion stop half way, the room carries it on itself
+      if (a.life === 'deleting' && from === 'live') await this.hooks?.wake(Date.now() + RESUME_AFTER_MS);
       return { meta };
     }
     if (had && had.life !== 'live') return { meta: had, error: 'this project is being deleted' };
@@ -99,10 +113,20 @@ export class MetaCore {
           return { meta: m, error: 'quota', used: r.used };
         }
       }
-      m = await keep({ ...m, owner: a.to, updated: new Date().toISOString(), also: [...new Set([...(m.also ?? []).filter((x) => x !== a.to), from])] });
+      // the new space lists it (space-projects.ts), as the old one did
+      const t = new Date().toISOString();
+      const was = (await listAsk(env, from, { op: 'project', id: a.id })).project;
+      const row = was ?? { id: a.id, name: m.name, latest: m.latest, size: 0, cover: null, created: m.updated, updated: t, deleting: null };
+      await listAsk(env, a.to, { op: 'project_add', row: { ...row, updated: t, deleting: null }, max: null });
+      m = await keep({ ...m, owner: a.to, updated: t, also: [...new Set([...(m.also ?? []).filter((x) => x !== a.to), from])] });
     }
-    // every other space lets go of it (a room's files let go in the last 30 days included: it is counted here now)
-    for (const other of m.also ?? []) if (other !== m.owner) for (const s of all) await unlink(env, other, s);
+    // every other space lets go of it and stops listing it (a room's files let go in the last 30 days included: it is
+    // counted here now)
+    for (const other of m.also ?? [])
+      if (other !== m.owner) {
+        for (const s of all) await unlink(env, other, s);
+        await listAsk(env, other, { op: 'project_drop', id: a.id });
+      }
     m = await keep({ ...m, also: [] });
     return { meta: m };
   }
@@ -124,7 +148,7 @@ export const liveMeta = async (env: Env, id: string) => {
   const m = await metaOf(env, id);
   return m?.life === 'live' ? m : null;
 };
-/** Writes part of a project's record into its room, before D1's index, which follows it. owner: whose it is, should the
+/** Writes part of a project's record into its room, before its space's list, which follows it. owner: whose it is, should the
  * room hold no record yet (only a move changes it: moveIn). A project being deleted takes nothing (throws). */
 export async function setMeta(env: Env, id: string, meta: Partial<Pick<ProjectMeta, 'name' | 'latest' | 'updated'>>, owner?: string) {
   const r = await ask(env, id, { op: 'set', id, meta, ...(owner ? { owner } : {}) });

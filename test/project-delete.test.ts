@@ -30,6 +30,11 @@ await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, use
   .run();
 process.env.MOGA_HUB_TOKEN = token;
 const run = (dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, createContext(dir));
+/** The projects Ana's space lists (space-projects.ts), being deleted or not. */
+const ids = async () => {
+  const { listAsk } = await import('../hub/space.ts');
+  return ((await listAsk(env, 'user_ana', { op: 'projects' })).projects ?? []).map((p) => p.id);
+};
 
 test('a project goes live, deleting, gone, and nowhere else', () => {
   assert.equal(lifeOf({ deleting_at: null }), 'live');
@@ -41,24 +46,19 @@ test('a project goes live, deleting, gone, and nowhere else', () => {
   assert.throws(() => moveProject('live', 'gone'), /cannot go from live to gone/, 'never let go before it is marked');
 });
 
-test('a project half deleted is no one’s to read or save, and the daily cron finishes it and gives its space back', async () => {
+test('a project half deleted is no one’s to read or save, and its room’s alarm finishes it and gives its space back', async () => {
   const dir = tmpProject();
   fs.writeFileSync(path.join(dir, 'notes.txt'), 'a file only this project holds');
   const saved = await run(dir, 'cloud_save');
   assert.ok((await run(dir, 'cloud_projects')).used > 0);
-  // the Worker was cut off after step 1
-  await env.DB.prepare(`UPDATE projects SET deleting_at = '2000-01-01T00:00:00.000Z' WHERE id = ?`).bind(saved.project).run();
-  assert.deepEqual(
-    (await run(dir, 'cloud_projects')).projects.map((p: { id: string }) => p.id),
-    [],
-    'not listed',
-  );
+  // the Worker was cut off after step 1: the room's record says deleting
+  const { metaOf, setLife } = await import('../hub/room-meta.ts');
+  await setLife(env, saved.project, 'deleting');
   await assert.rejects(run(dir, 'cloud_save'), /no such project/, 'nothing saved into it');
-  const { metaOf } = await import('../hub/room-meta.ts');
-  assert.equal((await metaOf(env, saved.project))?.life, 'live', 'the room has not heard yet: the cron tells it');
-  const { resumeDeletions } = await import('../hub/projects.ts');
-  await resumeDeletions(env, 0);
-  assert.equal(await env.DB.prepare(`SELECT id FROM projects WHERE id = ?`).bind(saved.project).first(), null);
+  // the room's alarm (Room.alarm) carries it on from its record alone
+  const { resumeDeletion } = await import('../hub/project-delete.ts');
+  await resumeDeletion(env, (await metaOf(env, saved.project))!);
+  assert.ok(!(await ids()).includes(saved.project), 'its space no longer lists it');
   assert.equal((await run(dir, 'cloud_projects')).used, 0, 'its bytes left the quota');
   const m = await metaOf(env, saved.project);
   assert.equal(m?.life, 'gone', 'its room keeps its record, gone');
@@ -69,9 +69,10 @@ test('a project half deleted is no one’s to read or save, and the daily cron f
 test('deleting again carries on a deletion that stopped half way', async () => {
   const dir = tmpProject();
   const saved = await run(dir, 'cloud_save');
-  await env.DB.prepare(`UPDATE projects SET deleting_at = ? WHERE id = ?`).bind(t, saved.project).run();
+  const { setLife } = await import('../hub/room-meta.ts');
+  await setLife(env, saved.project, 'deleting');
   assert.equal((await run(dir, 'cloud_delete', { id: saved.project })).deleted, true);
-  assert.equal(await env.DB.prepare(`SELECT id FROM projects WHERE id = ?`).bind(saved.project).first(), null);
+  assert.ok(!(await ids()).includes(saved.project));
 });
 
 test('a deleted project’s room lets nobody in, so no one takes over what is left of it', async () => {
@@ -261,7 +262,8 @@ test('deleting gives back the quota its uploads reserved, and a project being de
   assert.equal((await reserveIt({ sha256: 'sha256-' + '8'.repeat(64), size: 5_000_000, chunks: [chunk] })).status, 200);
   assert.equal((await run(dir, 'cloud_projects')).used, before + 5_000_000, 'an upload under way counts');
   // the mark is set; the reservation that raced it is refused
-  await env.DB.prepare(`UPDATE projects SET deleting_at = ? WHERE id = ?`).bind(t, saved.project).run();
+  const { setLife } = await import('../hub/room-meta.ts');
+  await setLife(env, saved.project, 'deleting');
   const late = await reserveIt({ sha256: 'sha256-' + '9'.repeat(64), size: 10, chunks: ['sha256-' + '6'.repeat(64)] });
   assert.equal(late.status, 410);
   assert.ok(isProjectDeleted(((await late.json()) as { error: string }).error));

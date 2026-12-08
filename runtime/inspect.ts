@@ -316,7 +316,7 @@ const SEEN = 0.2,
           const ct = child && nestedTime(p, nt - l.start, child);
           const inner = e.querySelector<HTMLElement>(':scope > .precomp');
           if (child && ct !== null && ct !== undefined && inner && depth < 8) nestedText(inner, child, ct, at, host, depth + 1);
-          if (l.type === 'shape' && !p.d && isColor(p.fill)) own.push({ box, fill: p.fill });
+          if (l.type === 'shape' && !p.d && !p.kind && isColor(p.fill)) own.push({ box, fill: p.fill });
           if (l.type === 'video' || l.type === 'image' || l.type === 'composition') own.push({ box, fill: '' });
         }
       }
@@ -380,7 +380,7 @@ const SEEN = 0.2,
           }
         }
         // a box (a shape with no path) filled with a colour is a surface
-        if (l.type === 'shape' && !p.d && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
+        if (l.type === 'shape' && !p.d && !p.kind && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
         // a composition element's own text, over what this group drew under it (a group's inline elements are its own)
         const nested = l.type === 'composition' ? C.nested?.[String(l.props.composition)] : undefined;
         const nt = nested && p.opacity > 0.9 ? nestedTime(p, t - l.start, nested) : null;

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { d1, spaces } from '../hub/local.ts';
 import { MetaCore, spacesOf, type MetaAsk } from '../hub/room-meta.ts';
 import { memoryStore } from '../hub/room-share.ts';
-import { holds, link, spaceUsed } from '../hub/space.ts';
+import { holds, link, listAsk, spaceUsed } from '../hub/space.ts';
 import type { Env } from '../hub/worker.ts';
 
 const ID = 'pjmeta000000000000000001';
@@ -57,6 +57,9 @@ test('a move cut off half way names both spaces; asked again it finishes, and a 
   await link(env, 'user_ana', `r:${ID}`, [k]);
   const m = new MetaCore(memoryStore(), env);
   await m.answer({ op: 'set', id: ID, meta: { name: 'Teaser' }, owner: 'user_ana' });
+  const row = { id: ID, name: 'Teaser', latest: null, size: 0, cover: null, created: 't', updated: 't', deleting: null };
+  await listAsk(env, 'user_ana', { op: 'project_add', row, max: null });
+  const lists = async (owner: string) => ((await listAsk(env, owner, { op: 'projects' })).projects ?? []).map((p) => p.id);
   const move: MetaAsk = { op: 'move', id: ID, to: 'org_studio', scopes: [], quota: null };
 
   down = 'user_ana';
@@ -66,12 +69,14 @@ test('a move cut off half way names both spaces; asked again it finishes, and a 
   assert.deepEqual(half.also, ['user_ana'], 'and the space it left, not let go of yet');
   assert.deepEqual(spacesOf(half).sort(), ['org_studio', 'user_ana'], 'a deletion now lets go of both');
   assert.equal(await spaceUsed(env, 'user_ana'), 1000, 'counted twice for now');
+  assert.deepEqual([await lists('user_ana'), await lists('org_studio')], [[ID], [ID]], 'and listed in both');
 
   down = null;
   const done = (await m.answer(move)).meta!;
   assert.deepEqual(done.also, [], 'asked again, it finishes');
   assert.equal(await spaceUsed(env, 'user_ana'), 0);
   assert.equal(await holds(env, 'org_studio', k.hash), true);
+  assert.deepEqual([await lists('user_ana'), await lists('org_studio')], [[], [ID]], 'listed in the new space alone');
 
   // over the quota there: what was copied goes, and it stays where it was
   const back = (await m.answer({ op: 'move', id: ID, to: 'user_bo', scopes: [], quota: 10 })) as { meta: { owner: string; also: string[] }; error: string };
@@ -79,6 +84,7 @@ test('a move cut off half way names both spaces; asked again it finishes, and a 
   assert.equal(back.meta.owner, 'org_studio');
   assert.deepEqual(back.meta.also, []);
   assert.equal(await spaceUsed(env, 'user_bo'), 0);
+  assert.deepEqual(await lists('user_bo'), [], 'and not listed there');
 
   await m.answer({ op: 'life', id: ID, life: 'deleting' });
   assert.match((await m.answer(move)).error!, /being deleted/, 'a project being deleted moves nowhere');

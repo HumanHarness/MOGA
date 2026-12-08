@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
+import { listAsk } from '../hub/space.ts';
 import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -119,8 +120,7 @@ function cut(when: RegExp) {
       : real(u as never, i)) as typeof fetch;
   return () => (globalThis.fetch = real);
 }
-const cloudIds = async () =>
-  (await env.DB.prepare(`SELECT id FROM projects WHERE owner = 'user_lin' AND deleting_at IS NULL`).all<{ id: string }>()).results.map((r) => r.id);
+const cloudIds = async () => ((await listAsk(env, 'user_lin', { op: 'projects' })).projects ?? []).map((r) => r.id);
 
 test('a turn-on that made its cloud project and failed to fill it deletes it: nothing is left in the cloud', async () => {
   const dir = tmpProject();

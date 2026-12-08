@@ -42,7 +42,7 @@ export function r2(): R2 & { keys: () => string[] } {
 }
 
 /** SQLite in memory, as a Durable Object's own storage. */
-function memorySql(): Sql {
+export function memorySql(): Sql {
   const db = new DatabaseSync(':memory:');
   return {
     all: (q, ...a) => db.prepare(q).all(...(a as never[])) as Record<string, unknown>[],

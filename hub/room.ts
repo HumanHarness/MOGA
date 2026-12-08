@@ -77,6 +77,7 @@ import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { SHARE_TOKEN, ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
+import { resumeDeletion } from './project-delete.ts';
 import type { SharePart } from '../ops/package-format.ts';
 
 /** What the room says, and to whom ('all', or a copy's name); legacy: the same said to a copy from before, which cannot
@@ -410,6 +411,7 @@ type DOState = {
     put(entries: Record<string, unknown>): Promise<void>;
     delete(keys: string[]): Promise<number>;
     deleteAll(): Promise<void>;
+    setAlarm(t: number): Promise<void>;
   };
 };
 declare const WebSocketPair: { new (): [Socket, Socket] };
@@ -459,7 +461,8 @@ export class Room {
     const Pair = (globalThis as { WebSocketRequestResponsePair?: new (req: string, res: string) => unknown }).WebSocketRequestResponsePair;
     if (Pair) state.setWebSocketAutoResponse?.(new Pair('{"t":"ping"}', '{"t":"pong"}'));
     const s = state.storage;
-    const meta = (this.meta = new MetaCore(s, env));
+    // a deletion that stopped half way is carried on by the room's alarm (project-delete.ts)
+    const meta = (this.meta = new MetaCore(s, env, { wake: (t) => s.setAlarm(t), resume: resumeDeletion }));
     this.store = {
       async bytes(added, gone) {
         // kept under the project in its owner's space; a project being deleted links nothing more (project-life.ts)
@@ -536,17 +539,13 @@ export class Room {
       return Response.json(await run);
     }
     // the Hub's own read of the project for a public link (shares.ts); the Worker passes only WebSockets on to a room
-    if (new URL(req.url).pathname === '/view' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
-      const v = await this.core.view();
-      return new Response(JSON.stringify({ ...v, at: (await this.state.storage.get<string>('at')) ?? null }), {
-        headers: { 'content-type': 'application/json' },
-      });
-    }
+    if (at === '/view' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket')
+      return Response.json({ ...(await this.core.view()), at: (await this.state.storage.get<string>('at')) ?? null });
     // the Hub deleting the project (projects.ts remove): every copy told and closed, the storage emptied
-    if (new URL(req.url).pathname === '/purge' && req.method === 'POST') return Response.json(await this.purge());
+    if (at === '/purge' && req.method === 'POST') return Response.json(await this.purge());
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
-    const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(new URL(req.url).pathname)?.[1];
+    const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(at)?.[1];
     // a room holding no live project lets nobody in (project-life.ts), and empties what it still holds but its record
     const m = await this.meta.get();
     if (!m || m.life !== 'live' || (name && name !== m.id)) {
@@ -562,6 +561,8 @@ export class Room {
     server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null, copy: null, keys: false, net: netOf(req.headers.get('cf-connecting-ip')) });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
+
+  alarm = () => this.meta.alarm();
 
   /** Empties the room of a deleted project (project-life.ts, step 3), in its turn: a message already under way, which
    * may have read the project as live, ends first, so nothing is linked under the project after its space lets go. Each

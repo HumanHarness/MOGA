@@ -1,7 +1,7 @@
 // Making and keeping projects (FR1): new_project, which makes a new project with its main composition (made by
 // new_composition, as any composition is), and what the Home's menu on a project does to it: rename it, copy it, move
 // it to another folder, take it off the list, delete it (the last three closing it first wherever it is open, with
-// close), and project_cover, the picture its card shows. Part of the
+// close), project_cover, the picture its card shows, and project_settings, the open project's name and about. Part of the
 // operation registry (DP6): ops/registry.ts lists them in OPERATIONS at their place, so the order every surface shows
 // stays the same.
 import { spawnSync } from 'node:child_process';
@@ -13,6 +13,7 @@ import { Project as ProjectDir, type CoverChoice } from '../project.ts';
 import { ffmpeg } from '../ffmpeg.ts';
 import * as projects from '../projects.ts';
 import { toTrash } from '../trash.ts';
+import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
 
@@ -151,6 +152,40 @@ export const set_cover: Operation = {
   },
 };
 
+/** The open project's settings, as its 工程 menu's 工程设置… shows them: its name and its about (a few lines on what it
+ * is for), kept in its moga.json. Without a field, says what they are. */
+export const project_settings: Operation = {
+  name: 'project_settings',
+  writes: true,
+  idempotent: true,
+  fr: 'FR1',
+  description:
+    'The settings of the project this call runs in, kept in its moga.json: name (what the start screen and its windows show; its folder and id stay) and about (a few lines on what the project is for; publishing it as a project package starts its description from them; an empty string clears it). Without either, says what they are. Returns { name, about, lang (the language its documents are written in), dir }.',
+  input: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', minLength: 1, maxLength: 80 },
+      about: { type: 'string', maxLength: 2000 },
+    },
+  },
+  run: (ctx, i) => {
+    const f = path.join(ctx.project.dir, 'moga.json');
+    const name = typeof i.name === 'string' ? i.name.trim() : undefined;
+    const about = typeof i.about === 'string' ? i.about.trim() : undefined;
+    if (i.name !== undefined && !name) throw new Error('a project needs a name');
+    if (name !== undefined || about !== undefined) {
+      const { about: was, ...m } = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : ({} as Record<string, unknown>);
+      const kept = about ?? was;
+      writeFileAtomic(f, JSON.stringify({ ...m, ...(name ? { name } : {}), ...(kept ? { about: kept } : {}) }, null, 2) + '\n');
+    }
+    const c = ctx.project.config;
+    return { name: ctx.project.name, about: c.about ?? '', lang: ctx.project.sourceLang, dir: ctx.project.dir };
+  },
+};
+
+/** The ones that work on the project the call runs in, so they wait for one to be picked. */
+export const IN_PROJECT = [project_cover, set_cover, project_settings];
+
 export const PROJECT_OPERATIONS: Operation[] = [
   {
     name: 'new_project',
@@ -271,4 +306,5 @@ export const PROJECT_OPERATIONS: Operation[] = [
   },
   project_cover,
   set_cover,
+  project_settings,
 ];
