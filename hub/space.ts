@@ -30,6 +30,7 @@ import { orgAfter, prepaidAfter, type OrgProfile, type OrgSubEvent, type Prepaid
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
 import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
 import { Personal, sendOwed, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
+import { dropLegacyPerson, legacyPerson } from './legacy.ts';
 import { AuditLog, sendAudit, type AuditAnswer, type AuditAsk, type AuditRecord } from './space-audit.ts';
 
 export type { Role };
@@ -96,6 +97,8 @@ export type Ask =
   /** a person's prepaid period (billing.ts): read it, or apply one paid one-time order atomically, deduplicated */
   | { op: 'prepaid'; apply?: PrepaidEvent }
   | PersonalAsk
+  /** take the person's own data kept in D1 before spaces kept it, if not yet (legacy.ts), and let D1's rows go */
+  | { op: 'carry' }
   | AuditAsk;
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
@@ -123,6 +126,9 @@ export type Answer = Partial<ListAnswer> &
     prepaid?: PrepaidRecord | null;
     billingOutcome?: BillingOutcome;
   };
+
+/** The asks of a person's own data, which their space takes from D1 first (SpaceHost.carry). */
+const PERSONAL = new Set<string>(['presets', 'favorites', 'favorite', 'profile', 'index', 'quota']);
 
 /** How long a new account tries Plus (plans.ts TRIAL_DAYS). */
 const TRIAL_MS = 14 * 24 * 3_600_000;
@@ -324,8 +330,7 @@ export class SpaceCore {
       return { used: this.used(), ...this.list.answer(a) };
     if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return this.orgAnswer(a);
     if (a.op === 'audit_add' || a.op === 'audit_sent') return { used: this.used(), ...this.audit.answer(a) };
-    if (['presets', 'favorites', 'favorite', 'fans_sent', 'profile', 'index', 'index_sent', 'quota'].includes(a.op))
-      return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
+    if (PERSONAL.has(a.op) || a.op === 'fans_sent' || a.op === 'index_sent') return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
     if (a.op === 'plan') {
       const had = this.meta('plan');
       if (a.set)
@@ -555,12 +560,28 @@ export class SpaceHost {
     this.queue = run.catch(() => {});
     return run;
   }
-  /** Answers an ask; a favorite changed, its package's tally hears it at once, and how many keep it comes back. */
-  async handle(a: Ask): Promise<Answer> {
+  /** Answers an ask (owner: whose space; their data D1 kept before is taken first); a favorite's tally hears at once. */
+  async handle(a: Ask, owner?: string): Promise<Answer> {
+    if (owner && (a.op === 'carry' || PERSONAL.has(a.op)) && (await this.carry(owner, a.op === 'carry'))) await this.sendOwed();
+    if (a.op === 'carry') return { used: 0 };
     const r = await this.answer(a);
     if (a.op === 'favorite' && r.changed) r.count = (await this.sendOwed())[a.name];
     else if (r.indexDue) await this.sendOwed();
     return r;
+  }
+  /** Takes the person's own data kept in D1 (legacy.ts) in the space's turn, once (formal/carry/Carry.tla), then lets
+   * D1's rows go; drop: let them go though it was taken before (a carry cut off before D1 heard). True when it took any. */
+  carry(user: string, drop = false): Promise<boolean> {
+    const run = this.queue.then(async () => {
+      if (!this.env.DB || !user.startsWith('user_') || (this.core.personal.carried() && !drop)) return false;
+      const was = this.core.personal.carried();
+      const l = was ? null : await legacyPerson(this.env, user);
+      if (!was) this.core.personal.carry(user, l);
+      if (l || drop) await dropLegacyPerson(this.env, user);
+      return !!l;
+    });
+    this.queue = run.catch(() => {});
+    return run;
   }
   /** When the space next has something to let go or send (SpaceCore.due). */
   due() {
@@ -605,7 +626,7 @@ export class Space {
     this.host = new SpaceHost(new SpaceCore({ all: (q, ...a) => s.sql.exec(q, ...a).toArray(), tx: (fn) => s.transactionSync(fn) }), env);
   }
   async fetch(req: Request): Promise<Response> {
-    const r = await this.host.handle((await req.json()) as Ask);
+    const r = await this.host.handle((await req.json()) as Ask, req.headers.get('x-space') ?? undefined);
     // what it owes (an audit record, a favorite, its profile's row) goes out in a moment, off the asker's request
     await this.wake(2_000);
     return Response.json(r);
@@ -674,7 +695,8 @@ async function send(env: Env, owner: string, a: Ask): Promise<Answer> {
   const spaces = env.SPACES;
   if (!spaces) throw new Error('this Hub has no SPACES binding');
   const stub = spaces.get(spaces.idFromName(owner));
-  return (await (await stub.fetch(new Request('https://space/', { method: 'POST', body: JSON.stringify(a) }))).json()) as Answer;
+  const req = new Request('https://space/', { method: 'POST', body: JSON.stringify(a), headers: { 'x-space': owner } });
+  return (await (await stub.fetch(req)).json()) as Answer;
 }
 
 /** Reads or writes a space's list of its cloud projects (space-projects.ts). */
@@ -703,6 +725,9 @@ export const auditAsk = (env: Env, space: string, record: AuditRecord) => send(e
 
 /** Asks a person's space about their curve presets and favorites (space-personal.ts). */
 export const personalAsk = (env: Env, user: string, a: PersonalAsk) => send(env, user, a);
+
+/** Has a person's space take what D1 kept of their own data before spaces kept it, and D1 let it go (legacy.ts). */
+export const carryAsk = (env: Env, user: string) => send(env, user, { op: 'carry' });
 
 /** Asks a space about its organization, or a person's space about their organizations (orgs.ts). */
 export const orgAsk = (env: Env, space: string, a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>) => send(env, space, a);

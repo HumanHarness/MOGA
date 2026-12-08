@@ -23,9 +23,10 @@
 // late leaves the count right once the space has sent the last.
 import { MAX_PRESETS, merge, type MyCurvePreset } from '../ops/curve-preset-format.ts';
 import type { Env } from './base.ts';
+import type { LegacyPerson } from './legacy.ts';
 
 type Row = Record<string, unknown>;
-type Sql = { all(q: string, ...a: unknown[]): Row[] };
+type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
 
 export type Favorite = { name: string; title: string; born: string; created: string };
 /** A change the package's tally has not taken: keep or not, its number, and the package it is for (by when made). */
@@ -150,6 +151,55 @@ export class Personal {
       if (this.meta('indexed')) this.setMeta('index_due', 1);
     }
     return { profile: next, indexDue: this.indexDue() };
+  }
+
+  /** The person's own data kept in D1 before spaces kept it was taken (or there was none). */
+  carried(): boolean {
+    return !!this.meta('carried');
+  }
+
+  /** Takes what D1 kept of the person (legacy.ts), once, keeping anything the space has already: their profile and
+   * storage setting unless set here, each favorite not kept here (its tally owed it, so the package counts it), their
+   * curve presets merged in as a computer's list is. */
+  carry(user: string, l: LegacyPerson | null) {
+    this.sql.tx(() => {
+      this.sql.all(`INSERT INTO meta (k, v) VALUES ('self', ?) ON CONFLICT (k) DO NOTHING`, user);
+      if (l?.profile && !this.profile()) {
+        const t = new Date().toISOString();
+        this.setMeta('profile', JSON.stringify({ ...l.profile, created: t, updated: t }));
+      }
+      if (l?.listed && !this.meta('indexed')) {
+        this.setMeta('indexed', 1);
+        if (this.profile()) this.setMeta('index_due', 1);
+      }
+      if (l?.quota != null && this.meta('quota') === undefined) this.setMeta('quota', l.quota);
+      let v = Number(this.meta('fans_v') ?? 0);
+      for (const f of l?.favorites ?? []) {
+        if (this.sql.all(`SELECT 1 FROM favorites WHERE name = ?`, f.name).length) continue;
+        // a package deleted since is listed by its title; only one still there is counted by its tally
+        this.sql.all(`INSERT INTO favorites (name, title, born, created) VALUES (?, ?, ?, ?)`, f.name, f.title || f.name, f.born ?? '', f.created_at);
+        if (!f.born) continue;
+        v += 1;
+        this.sql.all(
+          `INSERT INTO fans_out (name, keep, v, born) VALUES (?, 1, ?, ?) ON CONFLICT (name) DO UPDATE SET keep = 1, v = excluded.v, born = excluded.born`,
+          f.name,
+          v,
+          f.born,
+        );
+      }
+      this.setMeta('fans_v', v);
+      if (l?.presets.length)
+        this.presets(
+          l.presets.map((p) => ({
+            id: p.id,
+            name: p.name,
+            ease: JSON.parse(p.ease),
+            updated: Number(p.updated),
+            ...(p.deleted ? { deleted: true as const } : {}),
+          })),
+        );
+      this.setMeta('carried', 1);
+    });
   }
 
   /** What the tally is still owed. */

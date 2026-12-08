@@ -89,6 +89,7 @@ import { curvePresetRoute } from './curve-presets.ts';
 import { itemOut, itemPreview, itemPreviewPath, items, mediaFile, mediaFilePath, mediaInfoPath, refreshedItems, setItemInfo, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
+import { carryRoute } from './carry-over.ts';
 import { shareRoute } from './shares.ts';
 import { personalAsk, session } from './space.ts';
 import { onMarketplace, profileOf, setProfile, signedIn } from './people.ts';
@@ -692,6 +693,7 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       // acting as MOGA (x-moga-as: moga) is for the admin token and staff: anyone else is refused before any route
       (await asMogaRefused(req, env)) ??
       (await auditRoute(req, env, u)) ??
+      (await carryRoute(req, env, u)) ??
       (await feedbackRoute(req, env, u)) ??
       (await curvePresetRoute(req, env, u)) ??
       (await coverRoute(req, env, u)) ??

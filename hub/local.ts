@@ -16,9 +16,14 @@ import type { Files } from '../core/sync-patch.ts';
 
 const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
 
-export function d1(file = ':memory:'): D1 {
+/** D1 in SQLite, every migration applied; before: run on the database before each migration (a test that fills it as a
+ * Hub of an older shape held it, then sees the migrations after carry it over). */
+export function d1(file = ':memory:', before?: (db: DatabaseSync, migration: string) => void): D1 {
   const db = new DatabaseSync(file);
-  for (const m of fs.readdirSync(MIGRATIONS).sort()) db.exec(fs.readFileSync(path.join(MIGRATIONS, m), 'utf8'));
+  for (const m of fs.readdirSync(MIGRATIONS).sort()) {
+    before?.(db, m);
+    db.exec(fs.readFileSync(path.join(MIGRATIONS, m), 'utf8'));
+  }
   const stmt = (sql: string, args: unknown[] = []): any => ({
     bind: (...v: unknown[]) => stmt(sql, v),
     first: async () => (db.prepare(sql).get(...(args as never[])) as object | undefined) ?? null,
@@ -64,7 +69,7 @@ export function memorySql(): Sql {
 }
 
 /** Durable Objects in this process: one object per name, made by `make`, answering `answer`. */
-function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown> | unknown) {
+function objects<T>(make: () => T, answer: (o: T, body: any, req: Request) => Promise<unknown> | unknown) {
   const all = new Map<string, T>();
   return {
     all,
@@ -73,7 +78,7 @@ function objects<T>(make: () => T, answer: (o: T, body: any) => Promise<unknown>
       fetch: async (req: Request) => {
         const name = String(id);
         if (!all.has(name)) all.set(name, make());
-        return Response.json(await answer(all.get(name)!, await req.json()));
+        return Response.json(await answer(all.get(name)!, await req.json(), req));
       },
     }),
   };
@@ -85,8 +90,8 @@ export const spaces = (env: Partial<Env> = {}) =>
   objects(
     () => new SpaceHost(new SpaceCore(memorySql()), env as Env),
     // no alarms here: what a space owes D1's audit trail goes at once, so a test reads it
-    async (s, a: Ask) => {
-      const r = await s.handle(a);
+    async (s, a: Ask, req) => {
+      const r = await s.handle(a, req.headers.get('x-space') ?? undefined);
       if (a.op === 'audit_add') await s.sendOwed();
       return r;
     },

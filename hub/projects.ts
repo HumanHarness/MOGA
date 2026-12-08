@@ -30,6 +30,7 @@
 //   POST   /v1/projects/<id>/reserve { sha256, size }  room for one file of its live-synced room before its first
 //                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
+import { LEGACY_HELD, legacyOwnedBy } from './legacy.ts';
 import { chunkSizes, holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
 import { ORG_ID } from './orgs.ts';
 import { mb, projectLimit, projectsOf, quotaOf } from './plans.ts';
@@ -252,7 +253,7 @@ async function sweep(env: Env) {
   const hour = new Date(Date.now() - 3_600_000).toISOString();
   const { results } = await env.DB.prepare(
     `SELECT hash FROM chunks WHERE spaces = 0 AND created_at < ? AND (released_at IS NULL OR released_at < ?)
-     AND hash NOT IN (SELECT hash FROM package_chunks) LIMIT 500`,
+     AND hash NOT IN (SELECT hash FROM package_chunks) AND hash NOT IN (${LEGACY_HELD}) LIMIT 500`,
   )
     .bind(hour, hour)
     .all<{ hash: string }>();
@@ -368,6 +369,8 @@ async function mine(env: Env, u: URL, who: Who): Promise<Response> {
   const asked = u.searchParams.get('space') ?? who.id;
   if (asked !== 'all' && !may(who, asked)) return fail(404, 'no such organization');
   const spaces = asked === 'all' ? [who.id, ...Object.keys(who.orgs ?? {})] : [asked];
+  // a project kept in D1 before rooms kept projects is taken by its room first, which lists it (legacy.ts)
+  for (const owner of spaces) for (const id of await legacyOwnedBy(env, owner)) await metaOf(env, id);
   // each space's own list (a move cut off half way lists the project in both until it is moved again)
   const lists = await Promise.all(spaces.map(async (owner) => ({ owner, list: (await listAsk(env, owner, { op: 'projects' })).projects ?? [] })));
   const rows = lists.flatMap(({ owner, list }) =>
