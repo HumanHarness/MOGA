@@ -372,7 +372,9 @@ export async function receiveDodoWebhook(req: Request, env: Env): Promise<Respon
     if (!b) return done('unhandled');
     const bad = await checkBinding(env, cfg, b, null);
     if (bad) return bad;
-    const renews = b.status === 'active' || b.status === 'past_due';
+    // stopped at Dodo even when it is set to end with its period: else a cancel taken back in Dodo's portal would charge
+    // again for a plan the Hub, its binding canceled, no longer gives
+    const renews = b.status !== 'canceled';
     const { outcome } = await apply(env, cfg, b, {
       dedupKey: `${cfg.env}:${cfg.businessId}:${type}:${eventId}`,
       eventType: 'subscription.canceled',

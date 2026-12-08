@@ -398,3 +398,29 @@ test("cancelling at once in Dodo's portal still keeps the paid period; a full re
   // the term's end makes it canceled
   assert.equal((await deliver('subscription.expired', d2({ status: 'expired' }), { timestamp: '2099-04-10T08:31:00.000Z' })).body.status, 'canceled');
 });
+
+test('a full refund stops the subscription at Dodo even while it is set to end with its period', async () => {
+  const { addUser, deliver } = await makeHub(DODO);
+  const ivy = await addUser('user_dref2');
+  const chk = await ivy('/v1/billing/checkout', { body: { plan: 'pro', interval: 'monthly' } });
+  const meta = { moga_checkout_id: chk.body.checkout_id };
+  await deliver('subscription.active', subData('sub_ref2', { metadata: meta }), { timestamp: '2099-03-10T08:30:00.000Z' });
+  await deliver('subscription.updated', subData('sub_ref2', { metadata: meta, cancel_at_next_billing_date: true }), { timestamp: '2099-03-11T00:00:00.000Z' });
+  assert.equal((await plan(ivy)).billing.status, 'canceling');
+  payments.set('pay_ref2', 'sub_ref2');
+  captured.length = 0;
+  const full = await deliver(
+    'refund.succeeded',
+    { payload_type: 'Refund', refund_id: 'ref_full2', payment_id: 'pay_ref2', status: 'succeeded', is_partial: false },
+    { timestamp: '2099-03-12T00:00:00.000Z' },
+  );
+  assert.equal(full.body.outcome, 'refunded');
+  assert.deepEqual(
+    captured.map((c) => [c.method, c.path, c.body.status]),
+    [
+      ['GET', '/payments/pay_ref2', undefined],
+      ['PATCH', '/subscriptions/sub_ref2', 'cancelled'],
+    ],
+  );
+  assert.equal((await plan(ivy)).plan, 'free');
+});
