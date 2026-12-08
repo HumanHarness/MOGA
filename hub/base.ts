@@ -30,6 +30,10 @@ export type Env = {
   /** MOGA's own key, the break-glass entry: publishes as "moga" and may act on any package. Day to day a person who runs
    * the Hub signs in and acts as MOGA per request (x-moga-as: moga, who.ts); this one is kept for when that cannot. */
   HUB_ADMIN_TOKEN?: string;
+  /** seals and signs what the Hub's OAuth for MCP clients keeps nowhere (oauth.ts): client ids, states, codes */
+  MCP_OAUTH_SECRET?: string;
+  /** the token ChatGPT's app directory asks to find at /.well-known/openai-apps-challenge (oauth.ts) */
+  OPENAI_APPS_CHALLENGE?: string;
   /** WorkOS's API key: organizations, their members and invitations (orgs.ts); without it there are none */
   WORKOS_API_KEY?: string;
   /** the WorkOS organization whose org-moga-admin role runs the Hub (workos.ts) */
@@ -121,9 +125,9 @@ export type Ctx = { waitUntil(p: Promise<unknown>): void };
 export const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers':
-    'authorization, content-type, x-moga-as, x-moga-project, x-moga-space, x-moga-visibility, x-moga-request, range, if-range, x-moga-placeholders, x-moga-placeholder',
+    'authorization, content-type, x-moga-as, x-moga-project, x-moga-space, x-moga-visibility, x-moga-request, range, if-range, x-moga-placeholders, x-moga-placeholder, mcp-protocol-version, mcp-session-id',
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag, retry-after',
+  'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag, retry-after, www-authenticate',
 };
 export const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
   new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, ...cors } });
