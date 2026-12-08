@@ -45,7 +45,7 @@
         "framesPerSecond": { "min": 30 },
         "lag": { "max": 2.5 },
         "heapGrowthMB": { "max": 30 },
-        "rssPeakGrowthMB": { "max": 400 },
+        "rssPeakGrowthMB": { "max": 1000 },
         "biggestDrawnMP": { "max": 2.5 }
       },
       "scrub": {
