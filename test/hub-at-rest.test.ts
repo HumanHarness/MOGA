@@ -8,12 +8,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
 import { type Env } from '../hub/worker.ts';
-import { checkKey, keyId, sealedR2, sealedStorage } from '../hub/at-rest.ts';
+import { checkKey, dataKeys, keyId, sealedR2, sealedStorage } from '../hub/at-rest.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
 const KEY = crypto.randomBytes(32).toString('base64');
+const K = { now: KEY, old: [] };
+const fresh = () => crypto.randomBytes(32).toString('base64');
 const bytesOf = async (o: { arrayBuffer(): Promise<ArrayBuffer> } | null) => new Uint8Array(await o!.arrayBuffer());
 
 test('a key shorter than 32 characters is refused, and none means R2 as it is', () => {
@@ -25,7 +27,7 @@ test('a key shorter than 32 characters is refused, and none means R2 as it is', 
 
 test('R2 keeps noise of the same size, and every whole or ranged read gives the bytes back', async () => {
   const bucket = r2();
-  const blobs = sealedR2(bucket, KEY);
+  const blobs = sealedR2(bucket, K);
   const plain = crypto.randomBytes(1000 + 7);
   await blobs.put('chunks/abc', plain, { httpMetadata: { contentType: 'application/octet-stream' } });
   const kept = bucket.raw('chunks/abc')!;
@@ -53,7 +55,7 @@ test('R2 keeps noise of the same size, and every whole or ranged read gives the 
 test('a streamed read is opened as it streams, in pieces of any size', async () => {
   const bucket = r2();
   const plain = crypto.randomBytes(5000);
-  await sealedR2(bucket, KEY).put('k', plain);
+  await sealedR2(bucket, K).put('k', plain);
   // R2 on Cloudflare hands a body over as a stream, in pieces that keep no block boundary
   const streaming = {
     ...bucket,
@@ -70,7 +72,7 @@ test('a streamed read is opened as it streams, in pieces of any size', async () 
       return { ...got, body, arrayBuffer: async () => all.buffer };
     },
   };
-  const blobs = sealedR2(streaming, KEY);
+  const blobs = sealedR2(streaming, K);
   for (const range of [undefined, { offset: 3, length: 4000 }, { offset: 4990 }]) {
     const o = await blobs.get('k', range ? { range } : undefined);
     const got = new Uint8Array(await new Response(o!.body).arrayBuffer());
@@ -83,14 +85,14 @@ test('what R2 kept before the key reads as it is, until sealOld seals it; anothe
   const bucket = r2();
   const old = crypto.randomBytes(100);
   await bucket.put('covers/p/x.webp', old);
-  const blobs = sealedR2(bucket, KEY);
+  const blobs = sealedR2(bucket, K);
   assert.deepEqual(Buffer.from(await bytesOf(await blobs.get('covers/p/x.webp'))), old);
   assert.deepEqual(Buffer.from(await bytesOf(await blobs.get('covers/p/x.webp', { range: { offset: 5, length: 10 } }))), old.subarray(5, 15));
   assert.equal(await blobs.sealOld!(['covers/p/x.webp', 'covers/p/gone.webp']), 1);
   assert.notDeepEqual(Buffer.from(bucket.raw('covers/p/x.webp')!), old);
   assert.deepEqual(Buffer.from(await bytesOf(await blobs.get('covers/p/x.webp'))), old);
   assert.equal(await blobs.sealOld!(['covers/p/x.webp']), 0, 'sealed once');
-  const other = sealedR2(bucket, crypto.randomBytes(32).toString('base64'));
+  const other = sealedR2(bucket, { now: fresh(), old: [] });
   const kid = await keyId(KEY);
   await assert.rejects(other.get('covers/p/x.webp'), new RegExp(`another HUB_DATA_KEY \\(${kid}\\)`));
 });
@@ -106,7 +108,7 @@ test("a room's project, change log and asks are sealed, each bound to its key; i
   };
   // a room from before the key
   data.set('f:old.json', { kept: 'plain' });
-  const s = sealedStorage(raw as never as Parameters<typeof sealedStorage>[0], KEY);
+  const s = sealedStorage(raw as never as Parameters<typeof sealedStorage>[0], K);
   await s.put({ name: 'pj1', rev: 3, 'f:moga.json': { title: '秘密的项目' }, 'l:000003': { rev: 3 }, 'a:x': { input: { text: 'hi' } } });
   assert.equal(data.get('name'), 'pj1');
   assert.equal(data.get('rev'), 3);
@@ -192,4 +194,45 @@ test('a room with HUB_DATA_KEY keeps its project sealed, catches a copy up from 
   );
   assert.deepEqual((await room({ HUB_DATA_KEY: KEY }).view()).files, { 'moga.json': { title: '秘密 3' } });
   await assert.rejects(room({}).view(), /another HUB_DATA_KEY/, 'a room without the key refuses what was sealed');
+});
+
+test('the key changes without anyone losing a thing: the old one still opens, sealOld and a room move everything to the new', async () => {
+  assert.throws(() => dataKeys({ HUB_DATA_KEY_OLD: KEY }), /without HUB_DATA_KEY/);
+  const NEW = fresh();
+  const rotated = dataKeys({ HUB_DATA_KEY: NEW, HUB_DATA_KEY_OLD: ` ${KEY} ` })!;
+  assert.deepEqual(rotated, { now: NEW, old: [KEY] });
+
+  const bucket = r2();
+  const plain = crypto.randomBytes(300);
+  await sealedR2(bucket, K).put('chunks/a', plain, { httpMetadata: { contentType: 'video/mp4' } });
+  await sealedR2(bucket, rotated).put('chunks/b', plain);
+  const both = sealedR2(bucket, rotated);
+  assert.deepEqual(Buffer.from(await bytesOf(await both.get('chunks/a', { range: { offset: 20, length: 50 } }))), plain.subarray(20, 70));
+  assert.equal(await both.sealOld!(['chunks/a', 'chunks/b']), 1, 'only what the old key sealed is sealed again');
+  const onlyNew = sealedR2(bucket, { now: NEW, old: [] });
+  assert.deepEqual(Buffer.from(await bytesOf(await onlyNew.get('chunks/a'))), plain);
+  assert.equal((await bucket.get('chunks/a'))!.customMetadata!.kid, await keyId(NEW));
+
+  const data = new Map<string, unknown>();
+  const raw = {
+    get: async (k: string) => data.get(k),
+    list: async (o: { prefix: string }) => new Map([...data.entries()].filter(([k]) => k.startsWith(o.prefix))),
+    put: async (e: Record<string, unknown>) => void Object.entries(e).forEach(([k, v]) => data.set(k, v)),
+    delete: async (ks: string[]) => ks.filter((k) => data.delete(k)).length,
+    deleteAll: async () => data.clear(),
+  } as never as Parameters<typeof sealedStorage>[0];
+  await sealedStorage(raw, K).put({ 'f:moga.json': { title: 'x' } });
+  assert.deepEqual(Object.fromEntries(await sealedStorage(raw, rotated).list({ prefix: 'f:' })), { 'f:moga.json': { title: 'x' } });
+  assert.equal((data.get('f:moga.json') as { kid: string }).kid, await keyId(NEW), 'a room seals with the new key as it reads');
+  assert.deepEqual(await sealedStorage(raw, { now: NEW, old: [] }).get('f:moga.json'), { title: 'x' });
+});
+
+test('a deploy that lost the key or got another one fails loudly instead of sealing with a key nobody kept', async () => {
+  const id = await keyId(KEY);
+  assert.throws(() => dataKeys({ HUB_DATA_KEY_ID: id }), /HUB_DATA_KEY is missing/);
+  const wrong = sealedR2(r2(), dataKeys({ HUB_DATA_KEY: fresh(), HUB_DATA_KEY_ID: id }));
+  await assert.rejects(wrong.put('chunks/x', new Uint8Array(4)), /put the kept key back/);
+  const right = sealedR2(r2(), dataKeys({ HUB_DATA_KEY: KEY, HUB_DATA_KEY_ID: id }));
+  await right.put('chunks/x', new Uint8Array(4));
+  assert.equal((await bytesOf(await right.get('chunks/x'))).length, 4);
 });

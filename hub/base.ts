@@ -39,6 +39,10 @@ export type Env = {
   HUB_ADMIN_TOKEN?: string;
   /** the key the Hub encrypts what R2 and its rooms keep with (at-rest.ts); without it they keep it as sent */
   HUB_DATA_KEY?: string;
+  /** the keys before HUB_DATA_KEY (comma-separated), still opened with while what they sealed is sealed again */
+  HUB_DATA_KEY_OLD?: string;
+  /** the id of the key HUB_DATA_KEY must be (at-rest.ts keyId): a plain var, so a deploy without that key fails loudly */
+  HUB_DATA_KEY_ID?: string;
   /** WorkOS's API key: organizations, their members and invitations (orgs.ts); without it there are none */
   WORKOS_API_KEY?: string;
   /** the WorkOS organization whose org-moga-admin role runs the Hub (workos.ts) */

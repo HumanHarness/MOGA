@@ -13,7 +13,7 @@ export { Space } from './space.ts';
 export { Tally } from './tally.ts';
 import { reconcile } from './space.ts';
 import { resumeDeletions } from './projects.ts';
-import { checkKey, sealedR2 } from './at-rest.ts';
+import { dataKeys, sealedR2 } from './at-rest.ts';
 
 let ready: Promise<void> | undefined;
 const BUILD = {
@@ -26,7 +26,7 @@ const BUILD = {
 };
 
 // what R2 keeps is sealed with HUB_DATA_KEY on its way in and opened on its way out (at-rest.ts)
-const sealed = (env: Env): Env => ({ ...env, BLOBS: sealedR2(env.BLOBS, checkKey(env.HUB_DATA_KEY)) });
+const sealed = (env: Env): Env => ({ ...env, BLOBS: sealedR2(env.BLOBS, dataKeys(env)) });
 
 export default {
   fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...sealed(env), BUILD }, ctx),

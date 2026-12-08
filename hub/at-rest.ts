@@ -7,6 +7,8 @@
 // object keeps its size and a ranged read decrypts on its own. Content-addressed objects keep their names: the same
 // bytes still make the same chunk, and dedup goes on. Objects written before the key are read as they are, until the
 // Hub writes them again (sealOld, POST /v1/admin/seal-blobs).
+// The key can change: the new one goes in HUB_DATA_KEY and the one before in HUB_DATA_KEY_OLD. Writes use the new key,
+// reads take either (each sealed thing names its key's id), and sealOld writes again what the old one sealed.
 // A room's storage: AES-256-GCM per value, bound to the value's key; plain values from before are sealed as read.
 import { audit } from './audit.ts';
 import { fail, json, type Env, type R2 } from './base.ts';
@@ -47,6 +49,33 @@ export function checkKey(secret: string | undefined): string | null {
   if (!secret) return null;
   if (secret.length < 32) throw new Error('HUB_DATA_KEY is too short: make one with `openssl rand -base64 32`');
   return secret;
+}
+
+/** The key the Hub seals with now, and the ones before it that it still opens with while what they sealed is sealed
+ * again (HUB_DATA_KEY_OLD, comma-separated). */
+export type DataKeys = { now: string; old: string[]; /** HUB_DATA_KEY_ID: the id `now` must have */ id?: string };
+/** The Hub's keys from its environment. HUB_DATA_KEY_ID (a plain var, kept in wrangler.jsonc) names the key the Hub
+ * must have: a deploy that lost the secret, or was given another key, fails loudly instead of writing plain or with a
+ * key nobody kept, so nothing already sealed is cut off by mistake. */
+export function dataKeys(env: { HUB_DATA_KEY?: string; HUB_DATA_KEY_OLD?: string; HUB_DATA_KEY_ID?: string }): DataKeys | null {
+  const now = checkKey(env.HUB_DATA_KEY);
+  const old = (env.HUB_DATA_KEY_OLD ?? '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean)
+    .map((k) => checkKey(k)!);
+  if (!now && old.length) throw new Error('HUB_DATA_KEY_OLD is set without HUB_DATA_KEY');
+  if (!now && env.HUB_DATA_KEY_ID) throw new Error(`HUB_DATA_KEY is missing: this Hub seals with key ${env.HUB_DATA_KEY_ID} (HUB_DATA_KEY_ID)`);
+  return now ? { now, old, ...(env.HUB_DATA_KEY_ID ? { id: env.HUB_DATA_KEY_ID } : {}) } : null;
+}
+
+/** Each key by its id, the one in use first. */
+async function byId(keys: DataKeys): Promise<{ now: string; keys: Map<string, string> }> {
+  const m = new Map<string, string>();
+  for (const k of [keys.now, ...keys.old]) m.set(await keyId(k), k);
+  const now = await keyId(keys.now);
+  if (keys.id && keys.id !== now) throw new Error(`HUB_DATA_KEY is key ${now}, not ${keys.id} (HUB_DATA_KEY_ID): put the kept key back`);
+  return { now, keys: m };
 }
 
 const BLOCK = 16;
@@ -90,20 +119,24 @@ function opening(key: CryptoKey, nonce: Uint8Array, from: number, skip: number):
   });
 }
 
-/** env.BLOBS as the Hub uses it, sealing every write and opening every read. Without a key, R2 as it is. */
-/** Seals again each of these objects that R2 still holds plain; how many it sealed. */
+/** Seals again, with the key in use, each of these objects that R2 holds plain or sealed with an older key; how many. */
 type SealOld = (keys: string[]) => Promise<number>;
+/** What sealedR2 adds: sealing again, and the id of the key in use (what is sealed with anything else is old). */
+export type Sealing = { sealOld: SealOld; keyNow: () => Promise<string> };
 
-export function sealedR2(r2: RawR2, secret: string | null | undefined): RawR2 & { sealOld?: SealOld } {
-  if (!secret) return r2;
-  const kid = keyId(secret);
+/** env.BLOBS as the Hub uses it, sealing every write and opening every read. Without a key, R2 as it is. */
+export function sealedR2(r2: RawR2, keys: DataKeys | null): RawR2 & Partial<Sealing> {
+  if (!keys) return r2;
+  const ids = byId(keys);
+  // a wrong key fails each read and write that awaits it, not the Worker
+  ids.catch(() => {});
   const sealed = async (k: string, v: Uint8Array, o?: Parameters<R2['put']>[2]) => {
     const nonce = crypto.getRandomValues(new Uint8Array(8));
-    const bytes = await ctr(await aes(secret, 'AES-CTR', 'r2', k), nonce, 0, v);
-    return r2.put(k, bytes, { ...o, customMetadata: { ...o?.customMetadata, sealed: 'v1', kid: await kid, nonce: b64(nonce) } });
+    const bytes = await ctr(await aes(keys.now, 'AES-CTR', 'r2', k), nonce, 0, v);
+    return r2.put(k, bytes, { ...o, customMetadata: { ...o?.customMetadata, sealed: 'v1', kid: (await ids).now, nonce: b64(nonce) } });
   };
   // a binding's methods live on its prototype: each is named, none spread
-  const wrapped: RawR2 & { sealOld: SealOld } = {
+  const wrapped: RawR2 & Sealing = {
     ...(r2.head ? { head: (k: string) => r2.head!(k) } : {}),
     ...(r2.list ? { list: (o: Parameters<NonNullable<RawR2['list']>>[0]) => r2.list!(o) } : {}),
     delete: (keys) => r2.delete(keys),
@@ -121,7 +154,8 @@ export function sealedR2(r2: RawR2, secret: string | null | undefined): RawR2 & 
         if (!skip) return got;
         return { size: got.size, customMetadata: m, arrayBuffer: async () => (await got.arrayBuffer()).slice(skip) };
       }
-      if (m.kid !== (await kid)) throw new Error(`R2 ${k} was sealed with another HUB_DATA_KEY (${m.kid})`);
+      const secret = (await ids).keys.get(m.kid!);
+      if (!secret) throw new Error(`R2 ${k} was sealed with another HUB_DATA_KEY (${m.kid})`);
       const key = await aes(secret, 'AES-CTR', 'r2', k);
       const nonce = unb64(m.nonce!);
       const body = got.body;
@@ -132,24 +166,24 @@ export function sealedR2(r2: RawR2, secret: string | null | undefined): RawR2 & 
         arrayBuffer: async () => (await ctr(key, nonce, from, new Uint8Array(await got.arrayBuffer()))).slice(skip).buffer as ArrayBuffer,
       };
     },
-    sealOld: (keys) => sealOld(r2, sealed, keys),
+    keyNow: async () => (await ids).now,
+    async sealOld(names) {
+      let n = 0;
+      for (const k of names) {
+        const o = await wrapped.get(k);
+        if (!o || o.customMetadata?.kid === (await ids).now) continue;
+        const { sealed: _s, kid: _k, nonce: _n, ...own } = o.customMetadata ?? {};
+        await sealed(k, new Uint8Array(await o.arrayBuffer()), { httpMetadata: o.httpMetadata, customMetadata: own });
+        n++;
+      }
+      return n;
+    },
   };
   return wrapped;
 }
 
-async function sealOld(r2: RawR2, sealed: (k: string, v: Uint8Array, o?: Parameters<R2['put']>[2]) => Promise<unknown>, keys: string[]): Promise<number> {
-  let n = 0;
-  for (const k of keys) {
-    const o = await r2.get(k);
-    if (!o || o.customMetadata?.sealed) continue;
-    await sealed(k, new Uint8Array(await o.arrayBuffer()), { httpMetadata: o.httpMetadata, customMetadata: o.customMetadata });
-    n++;
-  }
-  return n;
-}
-
 /** POST /v1/admin/seal-blobs[?prefix=&cursor=&limit=] (MOGA only): seals up to `limit` (50) of R2's objects that are
- * still plain, from `cursor` on; answers how many and where to go on (null when the bucket is done). null for any other
+ * still plain or sealed with an older key, from `cursor` on; answers how many and where to go on (null when the bucket is done). null for any other
  * request. scripts/hub-seal-blobs.ts runs it to the end. */
 export async function sealRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
   if (u.pathname !== '/v1/admin/seal-blobs') return null;
@@ -157,7 +191,7 @@ export async function sealRoute(req: Request, env: Env, u: URL): Promise<Respons
   const who = await whoIs(req, env);
   if (!who?.admin) return fail(403, 'only MOGA seals what the Hub keeps');
   const r2 = env.BLOBS as ReturnType<typeof sealedR2>;
-  if (!r2.sealOld || !r2.list) return fail(409, 'this Hub has no HUB_DATA_KEY');
+  if (!r2.sealOld || !r2.keyNow || !r2.list) return fail(409, 'this Hub has no HUB_DATA_KEY');
   const limit = Math.min(200, Math.max(1, Number(u.searchParams.get('limit')) || 50));
   const page = await r2.list({
     prefix: u.searchParams.get('prefix') ?? undefined,
@@ -165,8 +199,9 @@ export async function sealRoute(req: Request, env: Env, u: URL): Promise<Respons
     limit,
     include: ['customMetadata'],
   });
-  const plain = page.objects.filter((o) => o.customMetadata?.sealed !== 'v1').map((o) => o.key);
-  const sealed = await r2.sealOld(plain);
+  const now = await r2.keyNow();
+  const old = page.objects.filter((o) => o.customMetadata?.kid !== now).map((o) => o.key);
+  const sealed = await r2.sealOld(old);
   if (sealed) await audit(env, who, 'seal', 'blobs', { sealed });
   return json({ seen: page.objects.length, sealed, cursor: page.truncated ? (page.cursor ?? null) : null }, 200, 'no-store');
 }
@@ -184,22 +219,32 @@ type Box = { moga_sealed: 1; kid: string; iv: Uint8Array; data: Uint8Array };
 const SEALS = /^[fla]:/;
 const isBox = (v: unknown): v is Box => !!v && typeof v === 'object' && (v as Box).moga_sealed === 1;
 
-export function sealedStorage<S extends Storage>(s: S, secret: string | null | undefined): S {
+export function sealedStorage<S extends Storage>(s: S, keys: DataKeys | null): S {
   // without the key, nothing is sealed, but what was sealed is refused: a room never hands its copies a sealed box
-  const kid = secret ? keyId(secret) : null;
-  const key = secret ? aes(secret, 'AES-GCM', 'room') : null;
+  const ids = keys ? byId(keys) : null;
+  ids?.catch(() => {});
+  const roomKey = new Map<string, Promise<CryptoKey>>();
+  const keyOf = (secret: string) => {
+    let k = roomKey.get(secret);
+    if (!k) roomKey.set(secret, (k = aes(secret, 'AES-GCM', 'room')));
+    return k;
+  };
+  const stale = async (v: unknown) => !!ids && (!isBox(v) || v.kid !== (await ids).now);
   const seal = async (k: string, v: unknown): Promise<unknown> => {
-    if (!key || !kid || !SEALS.test(k) || v === undefined) return v;
+    if (!keys || !ids || !SEALS.test(k) || v === undefined) return v;
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(k) }, await key, te.encode(JSON.stringify(v))));
-    return { moga_sealed: 1, kid: await kid, iv, data } satisfies Box;
+    const data = new Uint8Array(
+      await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(k) }, await keyOf(keys.now), te.encode(JSON.stringify(v))),
+    );
+    return { moga_sealed: 1, kid: (await ids).now, iv, data } satisfies Box;
   };
   const open = async (k: string, v: unknown): Promise<unknown> => {
     if (!isBox(v)) return v;
-    if (!key || v.kid !== (await kid)) throw new Error(`room value ${k} was sealed with another HUB_DATA_KEY (${v.kid})`);
+    const secret = ids && (await ids).keys.get(v.kid);
+    if (!secret) throw new Error(`room value ${k} was sealed with another HUB_DATA_KEY (${v.kid})`);
     const plain = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: v.iv as Uint8Array<ArrayBuffer>, additionalData: te.encode(k) },
-      await key,
+      await keyOf(secret),
       v.data as Uint8Array<ArrayBuffer>,
     );
     return JSON.parse(td.decode(plain));
@@ -208,13 +253,14 @@ export function sealedStorage<S extends Storage>(s: S, secret: string | null | u
     get: async <T>(k: string) => (await open(k, await s.get(k))) as T | undefined,
     async list<T>(o: { prefix: string; start?: string }) {
       const out = new Map<string, T>();
-      const plain: Record<string, unknown> = {};
+      const again: Record<string, unknown> = {};
       for (const [k, v] of await s.list<unknown>(o)) {
-        out.set(k, (await open(k, v)) as T);
-        if (key && SEALS.test(k) && !isBox(v)) plain[k] = await seal(k, v);
+        const value = await open(k, v);
+        out.set(k, value as T);
+        if (SEALS.test(k) && (await stale(v))) again[k] = await seal(k, value);
       }
-      // what a room kept before the key is sealed the first time it is read
-      if (Object.keys(plain).length) await s.put(plain);
+      // what a room kept before the key, or sealed with an older one, is sealed with the key in use the first time it is read
+      if (Object.keys(again).length) await s.put(again);
       return out;
     },
     async put(entries: Record<string, unknown>) {

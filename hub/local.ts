@@ -6,7 +6,7 @@ import * as esbuild from 'esbuild';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import worker, { type D1, type Env } from './worker.ts';
-import { checkKey, sealedR2, type RawR2 } from './at-rest.ts';
+import { dataKeys, sealedR2, type RawR2 } from './at-rest.ts';
 import { SpaceCore, SpaceHost, type Ask, type Sql } from './space.ts';
 import { TallyCore, type TallyAsk } from './tally.ts';
 
@@ -119,7 +119,7 @@ export async function serve(env: Env, port = 0) {
         headers,
         body: req.method === 'GET' || req.method === 'HEAD' || !chunks.length ? undefined : Buffer.concat(chunks),
       }),
-      { BUILD: esbuild, ...env, BLOBS: sealedR2(env.BLOBS, checkKey(env.HUB_DATA_KEY)) },
+      { BUILD: esbuild, ...env, BLOBS: sealedR2(env.BLOBS, dataKeys(env)) },
       { waitUntil: (p) => void pending.push(p) },
     );
     res.writeHead(r.status, Object.fromEntries(r.headers));

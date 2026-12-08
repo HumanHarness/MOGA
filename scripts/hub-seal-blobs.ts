@@ -2,11 +2,19 @@
 // is sealed. It runs as MOGA: a person who runs the Hub signed in here (hub_sign_in; the Hub records who sealed them), or
 // MOGA_HUB_TOKEN for a local Hub.
 //
-//   node scripts/hub-seal-blobs.ts [prefix]    seals every plain object (or those under prefix, e.g. chunks/)
+//   node scripts/hub-seal-blobs.ts [prefix]    seals every object still plain or sealed with HUB_DATA_KEY_OLD (or those
+//                                              under prefix, e.g. chunks/) with the key in use
+//   node scripts/hub-seal-blobs.ts --key-id    reads a key on stdin and prints its id, for HUB_DATA_KEY_ID
 //
-// Run it again any time: a sealed object is passed over. Objects read the same before and after.
+// Run it again any time: an object sealed with the key in use is passed over. Objects read the same before and after.
+import fs from 'node:fs';
+import { checkKey, keyId } from '../hub/at-rest.ts';
 import { actAsMoga, authed, call } from '../ops/hub.ts';
 
+if (process.argv.includes('--key-id')) {
+  console.log(await keyId(checkKey(fs.readFileSync(0, 'utf8').trim())!));
+  process.exit(0);
+}
 actAsMoga();
 const prefix = process.argv[2] ?? '';
 let cursor: string | null = '';
