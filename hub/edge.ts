@@ -13,6 +13,7 @@ export { Space } from './space.ts';
 export { Tally } from './tally.ts';
 import { reconcile } from './space.ts';
 import { resumeDeletions } from './projects.ts';
+import { checkKey, sealedR2 } from './at-rest.ts';
 
 let ready: Promise<void> | undefined;
 const BUILD = {
@@ -24,9 +25,12 @@ const BUILD = {
   },
 };
 
+// what R2 keeps is sealed with HUB_DATA_KEY on its way in and opened on its way out (at-rest.ts)
+const sealed = (env: Env): Env => ({ ...env, BLOBS: sealedR2(env.BLOBS, checkKey(env.HUB_DATA_KEY)) });
+
 export default {
-  fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...env, BUILD }, ctx),
+  fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...sealed(env), BUILD }, ctx),
   // once a day (wrangler.jsonc triggers): every space put in line (space.ts reconcile)
   // and every cloud project deletion that stopped half way carried on (projects.ts resumeDeletions)
-  scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => ctx.waitUntil(resumeDeletions(env).then(() => reconcile(env))),
+  scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => ctx.waitUntil(resumeDeletions(sealed(env)).then(() => reconcile(sealed(env)))),
 };

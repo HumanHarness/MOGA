@@ -413,6 +413,7 @@
         "hub/projects.ts",
         "hub/project-life.ts",
         "hub/move-projects.ts",
+        "hub/at-rest.ts",
         "hub/shares.ts",
         "ops/cloud.ts",
         "ops/cloud-share.ts",

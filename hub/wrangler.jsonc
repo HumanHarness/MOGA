@@ -39,6 +39,8 @@
   // them, their memberships and invitations in WorkOS; without it the Hub has none). WORKOS_CLIENT_ID is the AuthKit client people sign
   // in with: WorkOS project MOGA, environment Production (public; the device flow needs no WorkOS secret key). Without
   // it, signing in answers 503.
+  // HUB_DATA_KEY: the key everything in R2 and every room's project is encrypted with (hub/at-rest.ts,
+  // docs/decisions/hub.md#at-rest); `openssl rand -base64 32`, kept in MOGA's password manager too: losing it loses the data.
   // HUB_ADMIN_ORG: MOGA's own WorkOS organization; its members with the role org-moga-admin run the Hub (workos.ts)
   "vars": { "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR", "HUB_ADMIN_ORG": "org_01M9615CD6PACQR82AS0C1RZA7" },
 }

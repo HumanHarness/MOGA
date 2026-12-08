@@ -106,6 +106,10 @@ _Avoid_: deep link, permalink, URL state
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)
 
+**Encryption at rest** (静态加密):
+What the Hub does to everything it keeps (media chunks, cloud saves, covers, a room's project and change log) before Cloudflare's storage holds it: it seals it with the Hub's own key, so a copy of the bucket or of a room's storage is unreadable without that key. The running Hub still reads it all; it is not end-to-end encryption, and nobody sets anything up for it ([decision](docs/decisions/hub.md#at-rest)).
+_Avoid_: E2EE, zero-knowledge (for this)
+
 **Private package**:
 A package a person published that only lives in their private space: it opens by its link (its page, its file) for them and for MOGA, but is in no list, search or hot tags, and its pages say noindex. Every upload starts private unless its publisher is trusted; it counts toward the private space's quota (1 GB) with their cloud saves.
 _Avoid_: secret, hidden, draft, unlisted (unlisting is the publisher taking a package off the Hub entirely)

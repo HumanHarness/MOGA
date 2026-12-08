@@ -11,12 +11,19 @@ type Stmt = {
   run(): Promise<unknown>;
 };
 export type D1 = { prepare(sql: string): Stmt; batch(s: Stmt[]): Promise<unknown> };
-type Obj = { arrayBuffer(): Promise<ArrayBuffer>; body?: ReadableStream; size?: number };
+type Obj = {
+  arrayBuffer(): Promise<ArrayBuffer>;
+  body?: ReadableStream<Uint8Array>;
+  size?: number;
+  httpMetadata?: { contentType?: string };
+  /** at-rest.ts keeps how an object was sealed here */
+  customMetadata?: Record<string, string>;
+};
 export type R2 = {
   /** with range, only those bytes (R2's own ranged read); size is the whole object's */
   get(key: string, o?: { range?: { offset: number; length?: number } }): Promise<Obj | null>;
   head?(key: string): Promise<{ size: number } | null>;
-  put(key: string, value: Uint8Array, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  put(key: string, value: Uint8Array, o?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> }): Promise<unknown>;
   delete(keys: string | string[]): Promise<unknown>;
 };
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
@@ -30,6 +37,8 @@ export type Env = {
   /** MOGA's own key, the break-glass entry: publishes as "moga" and may act on any package. Day to day a person who runs
    * the Hub signs in and acts as MOGA per request (x-moga-as: moga, who.ts); this one is kept for when that cannot. */
   HUB_ADMIN_TOKEN?: string;
+  /** the key the Hub encrypts what R2 and its rooms keep with (at-rest.ts); without it they keep it as sent */
+  HUB_DATA_KEY?: string;
   /** WorkOS's API key: organizations, their members and invitations (orgs.ts); without it there are none */
   WORKOS_API_KEY?: string;
   /** the WorkOS organization whose org-moga-admin role runs the Hub (workos.ts) */

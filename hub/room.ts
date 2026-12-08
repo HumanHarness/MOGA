@@ -73,6 +73,7 @@ import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat
 import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import type { SharePart } from '../ops/package-format.ts';
+import { checkKey, sealedStorage } from './at-rest.ts';
 
 /** What the room says, and to whom ('all', or a copy's name); legacy: the same said to a copy from before, which cannot
  * read a prop's keyframes changed alone (a hello without `keys`). */
@@ -447,7 +448,8 @@ export class Room {
     // that went silent (a crashed tab) gives its device's place back (alive, plans.ts)
     const Pair = (globalThis as { WebSocketRequestResponsePair?: new (req: string, res: string) => unknown }).WebSocketRequestResponsePair;
     if (Pair) state.setWebSocketAutoResponse?.(new Pair('{"t":"ping"}', '{"t":"pong"}'));
-    const s = state.storage;
+    // the project, its change log and agent asks are sealed with HUB_DATA_KEY (at-rest.ts)
+    const s = sealedStorage(state.storage, checkKey(env.HUB_DATA_KEY));
     this.store = {
       async bytes(added, gone) {
         // the room is named by its cloud project (live_sync), so the chunks are kept under that project

@@ -1,0 +1,195 @@
+// The Hub's own encryption of what R2 and its rooms keep (hub/at-rest.ts): a copy of the bucket or of a room's storage
+// reads as noise, the Hub reads it all back the same (whole or a range), and what it kept before the key still reads.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { d1, r2, serve } from '../hub/local.ts';
+import { type Env } from '../hub/worker.ts';
+import { checkKey, keyId, sealedR2, sealedStorage } from '../hub/at-rest.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
+
+const KEY = crypto.randomBytes(32).toString('base64');
+const bytesOf = async (o: { arrayBuffer(): Promise<ArrayBuffer> } | null) => new Uint8Array(await o!.arrayBuffer());
+
+test('a key shorter than 32 characters is refused, and none means R2 as it is', () => {
+  assert.throws(() => checkKey('short'), /too short/);
+  assert.equal(checkKey(undefined), null);
+  const bucket = r2();
+  assert.equal(sealedR2(bucket, null), bucket);
+});
+
+test('R2 keeps noise of the same size, and every whole or ranged read gives the bytes back', async () => {
+  const bucket = r2();
+  const blobs = sealedR2(bucket, KEY);
+  const plain = crypto.randomBytes(1000 + 7);
+  await blobs.put('chunks/abc', plain, { httpMetadata: { contentType: 'application/octet-stream' } });
+  const kept = bucket.raw('chunks/abc')!;
+  assert.equal(kept.length, plain.length, 'CTR keeps the size, so quotas and ranges stay as they are');
+  assert.notDeepEqual(Buffer.from(kept), plain);
+  assert.equal(Buffer.from(kept).indexOf(plain.subarray(0, 16)), -1);
+  assert.deepEqual(Buffer.from(await bytesOf(await blobs.get('chunks/abc'))), plain);
+  for (const [offset, length] of [
+    [0, 1],
+    [1, 15],
+    [15, 2],
+    [16, 16],
+    [17, 500],
+    [999, 8],
+    [500, undefined],
+  ] as const) {
+    const got = await bytesOf(await blobs.get('chunks/abc', { range: { offset, length } }));
+    assert.deepEqual(Buffer.from(got), plain.subarray(offset, length === undefined ? undefined : offset + length), `range ${offset}+${length}`);
+  }
+  // the same bytes written twice keep their key (dedup) but not the same noise: each write has its own nonce
+  await blobs.put('chunks/abc', plain);
+  assert.notDeepEqual(Buffer.from(bucket.raw('chunks/abc')!), Buffer.from(kept));
+});
+
+test('a streamed read is opened as it streams, in pieces of any size', async () => {
+  const bucket = r2();
+  const plain = crypto.randomBytes(5000);
+  await sealedR2(bucket, KEY).put('k', plain);
+  // R2 on Cloudflare hands a body over as a stream, in pieces that keep no block boundary
+  const streaming = {
+    ...bucket,
+    get: async (k: string, o?: { range?: { offset: number; length?: number } }) => {
+      const got = await bucket.get(k, o);
+      if (!got) return null;
+      const all = new Uint8Array(await got.arrayBuffer());
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < all.length; i += 37) c.enqueue(all.slice(i, i + 37));
+          c.close();
+        },
+      });
+      return { ...got, body, arrayBuffer: async () => all.buffer };
+    },
+  };
+  const blobs = sealedR2(streaming, KEY);
+  for (const range of [undefined, { offset: 3, length: 4000 }, { offset: 4990 }]) {
+    const o = await blobs.get('k', range ? { range } : undefined);
+    const got = new Uint8Array(await new Response(o!.body).arrayBuffer());
+    const from = range?.offset ?? 0;
+    assert.deepEqual(Buffer.from(got), plain.subarray(from, range?.length === undefined ? undefined : from + range.length));
+  }
+});
+
+test('what R2 kept before the key reads as it is, until sealOld seals it; another key is refused', async () => {
+  const bucket = r2();
+  const old = crypto.randomBytes(100);
+  await bucket.put('covers/p/x.webp', old);
+  const blobs = sealedR2(bucket, KEY);
+  assert.deepEqual(Buffer.from(await bytesOf(await blobs.get('covers/p/x.webp'))), old);
+  assert.deepEqual(Buffer.from(await bytesOf(await blobs.get('covers/p/x.webp', { range: { offset: 5, length: 10 } }))), old.subarray(5, 15));
+  assert.equal(await blobs.sealOld!(['covers/p/x.webp', 'covers/p/gone.webp']), 1);
+  assert.notDeepEqual(Buffer.from(bucket.raw('covers/p/x.webp')!), old);
+  assert.deepEqual(Buffer.from(await bytesOf(await blobs.get('covers/p/x.webp'))), old);
+  assert.equal(await blobs.sealOld!(['covers/p/x.webp']), 0, 'sealed once');
+  const other = sealedR2(bucket, crypto.randomBytes(32).toString('base64'));
+  const kid = await keyId(KEY);
+  await assert.rejects(other.get('covers/p/x.webp'), new RegExp(`another HUB_DATA_KEY \\(${kid}\\)`));
+});
+
+test("a room's project, change log and asks are sealed, each bound to its key; its name and revision are not", async () => {
+  const data = new Map<string, unknown>();
+  const raw = {
+    get: async (k: string) => data.get(k),
+    list: async (o: { prefix: string }) => new Map([...data.entries()].filter(([k]) => k.startsWith(o.prefix)).sort(([a], [b]) => (a < b ? -1 : 1))),
+    put: async (e: Record<string, unknown>) => void Object.entries(e).forEach(([k, v]) => data.set(k, v)),
+    delete: async (ks: string[]) => ks.filter((k) => data.delete(k)).length,
+    deleteAll: async () => data.clear(),
+  };
+  // a room from before the key
+  data.set('f:old.json', { kept: 'plain' });
+  const s = sealedStorage(raw as never as Parameters<typeof sealedStorage>[0], KEY);
+  await s.put({ name: 'pj1', rev: 3, 'f:moga.json': { title: '秘密的项目' }, 'l:000003': { rev: 3 }, 'a:x': { input: { text: 'hi' } } });
+  assert.equal(data.get('name'), 'pj1');
+  assert.equal(data.get('rev'), 3);
+  assert.ok(!JSON.stringify([...data.values()]).includes('秘密'), 'the project is not in the storage as text');
+  assert.deepEqual(await s.get('f:moga.json'), { title: '秘密的项目' });
+  const files = await s.list<unknown>({ prefix: 'f:' });
+  assert.deepEqual(Object.fromEntries(files), { 'f:moga.json': { title: '秘密的项目' }, 'f:old.json': { kept: 'plain' } });
+  assert.equal((data.get('f:old.json') as { moga_sealed?: number }).moga_sealed, 1, 'a plain value is sealed the first time it is read');
+  // a value moved under another key does not open
+  data.set('f:other.json', data.get('f:moga.json'));
+  await assert.rejects(s.get('f:other.json'));
+});
+
+test('a Hub with HUB_DATA_KEY seals what a cloud save sends, serves it back, and MOGA seals what it kept before', async () => {
+  process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  const bucket = r2();
+  const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret', HUB_DATA_KEY: KEY };
+  const { server, url } = await serve(env);
+  after(() => server.close());
+  process.env.MOGA_HUB_URL = url;
+  const t = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind('user_ana', 'Ana', t, t).run();
+  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
+    .bind(crypto.createHash('sha256').update('mh_ana').digest('hex'), 'user_ana', t, t)
+    .run();
+  process.env.MOGA_HUB_TOKEN = 'mh_ana';
+  // something R2 kept before the Hub had its key
+  await bucket.put('feedback/old/a.txt', new TextEncoder().encode('kept before'));
+
+  const dir = tmpProject();
+  fs.writeFileSync(path.join(dir, 'notes.md'), 'a secret note');
+  const saved = (await registry.run('cloud_save', {}, createContext(dir))) as { project: string };
+  for (const k of bucket.keys().filter((k) => k.startsWith('chunks/') || k.startsWith('snapshots/'))) {
+    assert.ok(!Buffer.from(bucket.raw(k)!).includes('secret note') && !Buffer.from(bucket.raw(k)!).includes('notes.md'), `${k} is sealed`);
+  }
+  const opened = (await registry.run('cloud_open', { id: saved.project, name: 'opened' }, createContext(dir))) as { dir: string };
+  assert.equal(fs.readFileSync(path.join(opened.dir, 'notes.md'), 'utf8'), 'a secret note');
+
+  const seal = (q = '') => fetch(`${url}/v1/admin/seal-blobs${q}`, { method: 'POST', headers: { authorization: 'Bearer mh_ana' } });
+  assert.equal((await seal()).status, 403, 'only MOGA');
+  const asMoga = { method: 'POST', headers: { authorization: 'Bearer secret' } };
+  let cursor: string | null = '';
+  let sealed = 0;
+  do {
+    const r = (await (await fetch(`${url}/v1/admin/seal-blobs?limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, asMoga)).json()) as {
+      sealed: number;
+      cursor: string | null;
+    };
+    sealed += r.sealed;
+    cursor = r.cursor;
+  } while (cursor);
+  assert.equal(sealed, 1, 'only what was kept before is sealed again');
+  assert.ok(!Buffer.from(bucket.raw('feedback/old/a.txt')!).includes('kept before'));
+});
+
+test('a room with HUB_DATA_KEY keeps its project sealed, catches a copy up from its sealed log, and reads it after a restart', async () => {
+  const data = new Map<string, unknown>();
+  const storage = {
+    get: async (k: string) => data.get(k),
+    list: async (o: { prefix: string; start?: string }) =>
+      new Map([...data.entries()].filter(([k]) => k.startsWith(o.prefix) && (!o.start || k >= o.start)).sort(([a], [b]) => (a < b ? -1 : 1))),
+    put: async (e: Record<string, unknown>) => void Object.entries(e).forEach(([k, v]) => data.set(k, v)),
+    delete: async (ks: string[]) => ks.filter((k) => data.delete(k)).length,
+    deleteAll: async () => data.clear(),
+  };
+  const { Room } = await import('../hub/room.ts');
+  type Core = {
+    receive(c: string, who: unknown, m: unknown): Promise<{ msg: { t: string; applied?: { rev: number }[] } }[]>;
+    view(): Promise<{ files: unknown }>;
+  };
+  const room = (env: unknown) =>
+    (new Room({ acceptWebSocket() {}, getWebSockets: () => [], storage } as never, env as never) as unknown as { core: Core }).core;
+  const core = room({ HUB_DATA_KEY: KEY });
+  const who = { id: 'u1', admin: false };
+  await core.receive('c1', who, { t: 'hello' });
+  for (let i = 1; i <= 3; i++)
+    await core.receive('c1', who, { t: 'change', seq: i, changes: [{ file: 'moga.json', path: [], value: { title: `秘密 ${i}` } }] });
+  assert.ok(!JSON.stringify([...data.values()], (_, v) => (v instanceof Uint8Array ? [...v] : v)).includes('秘密'), 'no title in the storage');
+  const back = await core.receive('c2', who, { t: 'hello', rev: 1 });
+  assert.deepEqual(
+    back[0]!.msg.applied!.map((a) => a.rev),
+    [2, 3],
+  );
+  assert.deepEqual((await room({ HUB_DATA_KEY: KEY }).view()).files, { 'moga.json': { title: '秘密 3' } });
+  await assert.rejects(room({}).view(), /another HUB_DATA_KEY/, 'a room without the key refuses what was sealed');
+});

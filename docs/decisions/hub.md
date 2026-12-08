@@ -371,3 +371,17 @@ Every publish, take-down, review, trust or quota, plan, seats and project move d
 Why per action and not a mode: a staff member is mostly a person (their projects, cloud saves, live sync and packages must stay in their own space, [as decided before](#admins)), and a mode left on would put the next thing they publish under MOGA's name. Why the audit trail: with the token shared, nobody could say who listed or took down a package; with a person behind each act, the role stays WorkOS's to give and take, and MOGA's acts have names.
 
 Enforced by: [staff acting as MOGA](../../test/hub-admins.test.ts).
+
+<a id="at-rest"></a>
+
+## The Hub seals what it keeps with its own key
+
+Decided 2026-12-08 (Vain: "先做默认的服务器端加密"): everything the Hub keeps in R2 and every live-synced room's project is encrypted by the Hub itself before Cloudflare's storage holds it, with one key kept as a Worker secret (`HUB_DATA_KEY`), for every person and organization with nothing to turn on (`hub/at-rest.ts`). Cloudflare already encrypts its disks; this adds a layer only the Hub's key opens, so a copy of the bucket (a leaked R2 token, a misconfigured public bucket, an export) or of a room's storage reads as noise. The running Hub still reads everything: it merges a room's changes, serves public links, measures media and makes covers. Keeping data from the Hub itself is end-to-end encryption, a separate, opt-in layer for media ([E2EE](sync.md#e2ee)).
+
+- **R2.** Every object written through `env.BLOBS` is sealed with AES-256-CTR: its own key, an HMAC of `HUB_DATA_KEY` and the object's key, and a random nonce per write, kept with the key's id in the object's metadata (`sealed: v1`, `kid`, `nonce`). CTR keeps an object's size, so quotas, sizes and ranged reads stay as they were; a range is read from the block it starts in and opened as it streams, so a 32 MB chunk is never held whole. Content-addressed objects keep their names (`chunks/<sha256 of the plain bytes>`): dedup and every client stay as they are. CTR has no tag: chunks and package blobs are checked by their hash where they are read; other objects (covers, avatars, feedback) are trusted as R2 holds them.
+- **Rooms.** A room's project (`f:`), change log (`l:`) and agent asks (`a:`) are each sealed with AES-256-GCM and bound to their storage key, so a value moved under another key does not open. Its name, revision, owner and who was seen stay plain; they are ids and times the Hub looks up.
+- **What was kept before.** An R2 object without `sealed` is read as it is; `POST /v1/admin/seal-blobs` (MOGA, page by page; `scripts/hub-seal-blobs.ts` runs it to the end) writes each plain object again sealed. A room seals its plain values the first time it reads them.
+- **The key.** At least 32 characters (`openssl rand -base64 32`), set with `wrangler secret put HUB_DATA_KEY` and kept in MOGA's password manager besides: losing it loses every sealed object. A Hub without the key keeps writing plain, and a sealed object read with another key, or a sealed room value read with none, is refused rather than handed out as noise. Rotating it later means a second key id beside the first, not re-sealing in place.
+- **Not yet.** D1 (accounts, project titles and lists) stays as Cloudflare keeps it; organizations' own keys (BYOK) are for when one asks.
+
+Enforced by: [encryption at rest](../../test/hub-at-rest.test.ts).

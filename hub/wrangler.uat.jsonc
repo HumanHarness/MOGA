@@ -12,7 +12,7 @@
   "preview_urls": false,
   "routes": [{ "pattern": "uat-hub.trymoga.app", "custom_domain": true }],
   // Preserve UAT-only dashboard vars set on this Worker (e.g. WAFFO_TEST_MODE, WAFFO_TEST_*, HUB_ADMIN_ORG) across deploys;
-  // Worker secrets (WORKOS_API_KEY, WORKOS_WEBHOOK_SECRET, HUB_ADMIN_TOKEN, WAFFO_TEST_PRIVATE_KEY,
+  // Worker secrets (WORKOS_API_KEY, WORKOS_WEBHOOK_SECRET, HUB_ADMIN_TOKEN, HUB_DATA_KEY, WAFFO_TEST_PRIVATE_KEY,
   // WAFFO_TEST_WEBHOOK_PUBLIC_KEY) are managed separately on Cloudflare and always preserved.
   "keep_vars": true,
   // Explicit staging D1 binding (no implicit provisioning). The all-zero UUID is only a local --dry-run placeholder;
