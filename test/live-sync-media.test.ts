@@ -60,7 +60,7 @@ function memoryRoom() {
       if (applied) log.push(structuredClone(applied));
     },
     since: async (rev) => log.filter((a) => a.rev > rev),
-    bytes: (added, gone) => keepRoomBytes(env, ROOM, added, gone),
+    bytes: (added, gone) => keepRoomBytes(env, ROOM, 'user_ana', added, gone),
   });
   const joined = new Set<Socket>();
   let chain = Promise.resolve();

@@ -668,11 +668,11 @@ export async function syncPackages(env: Env, owner: string | null | undefined) {
 }
 
 /** A live-synced room's files point at new chunks (added) or stopped pointing at some (gone): the owner's space counts
- * the ones in use, and keeps the gone ones 30 days outside the quota. */
-export async function keepRoomBytes(env: Env, project: string, added: string[], gone: string[]) {
-  const p = await env.DB.prepare(`SELECT owner, deleting_at FROM projects WHERE id = ?`).bind(project).first<{ owner: string; deleting_at: string | null }>();
-  // a project being deleted links nothing more: its space is letting go of it (project-life.ts)
-  if (!p || p.deleting_at || !env.SPACES) return;
+ * the ones in use, and keeps the gone ones 30 days outside the quota. The room asks it for a live project only, with
+ * the owner its record says (room-meta.ts): a project being deleted links nothing more. */
+export async function keepRoomBytes(env: Env, project: string, owner: string, added: string[], gone: string[]) {
+  if (!env.SPACES) return;
+  const p = { owner };
   if (added.length) {
     const sizes = await chunkSizes(env, added);
     await link(

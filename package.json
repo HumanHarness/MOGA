@@ -43,6 +43,7 @@
     "verify:presence": "node formal/presence/check.mjs",
     "verify:access": "node formal/access/check.mjs",
     "verify:system": "node formal/system/check.mjs",
+    "verify:move": "node formal/move/check.mjs",
     "verify:share": "node formal/share/check.mjs",
     "studio:release": "node scripts/studio-release.ts",
     "studio:web": "node scripts/studio-web.ts",
