@@ -50,9 +50,15 @@
   // nowhere (hub/oauth.ts); without it /oauth/* answers 503. WorkOS must allow the redirect URI <hub>/oauth/callback.
   // OPENAI_APPS_CHALLENGE: the token ChatGPT's app directory asks to find at /.well-known/openai-apps-challenge.
   // HUB_DATA_KEY: the key everything in R2 and every room's project is encrypted with (hub/at-rest.ts,
-  // docs/decisions/hub.md#at-rest); `openssl rand -base64 32`, kept in MOGA's password manager too: losing it loses the data.
+  // docs/decisions/hub.md#at-rest).
   // Never set it by hand: scripts/hub-rotate-key.ts sets it with its id (HUB_DATA_KEY_ID, also a secret) after archiving
   // it to HUB_KEY_ARCHIVE_PUBLIC (vars) and carrying every key before it in its keyring (docs/decisions/hub.md#key-rotation).
+  // HUB_KEY_ARCHIVE_PUBLIC: MOGA's offline archive key, its public half (raw X25519, base64); the private half is only in
+  // MOGA's password manager (made 2026-12-08 by Vain with openssl, docs/decisions/hub.md#key-rotation).
   // HUB_ADMIN_ORG: MOGA's own WorkOS organization; its members with the role org-moga-admin run the Hub (workos.ts)
-  "vars": { "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR", "HUB_ADMIN_ORG": "org_01M9615CD6PACQR82AS0C1RZA7" },
+  "vars": {
+    "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR",
+    "HUB_ADMIN_ORG": "org_01M9615CD6PACQR82AS0C1RZA7",
+    "HUB_KEY_ARCHIVE_PUBLIC": "6NOe8hhaxANVPTZB35/SUbNccmGiatxJ+NnXZ+H7W14=",
+  },
 }
