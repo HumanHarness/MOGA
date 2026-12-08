@@ -110,6 +110,10 @@ _Avoid_: deep link, permalink, URL state
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)
 
+**Cloud render** (云端成品):
+A video a render wrote, sent to a space on MOGA Hub so its people download it on any computer: by a person (上传到云端 on an export) or by an agent rendering on any computer (`cloud_render`), which hands the person a download link instead of passing the file through a chat. Private to the space, counted in its quota, listed in the Home's 云端成品, deleted to give its room back ([decision](docs/decisions/hub.md#cloud-renders)).
+_Avoid_: cloud export, upload (for the thing kept), output
+
 **Encryption at rest** (静态加密):
 What the Hub does to everything it keeps (media chunks, cloud saves, covers, a room's project and change log) before Cloudflare's storage holds it: it seals it with the Hub's own key, so a copy of the bucket or of a room's storage is unreadable without that key. The running Hub still reads it all; it is not end-to-end encryption, and nobody sets anything up for it ([decision](docs/decisions/hub.md#at-rest)).
 _Avoid_: E2EE, zero-knowledge (for this)

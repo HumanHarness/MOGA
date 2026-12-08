@@ -392,6 +392,7 @@
         "hub/workos.ts",
         "hub/space.ts",
         "hub/space-projects.ts",
+        "hub/space-renders.ts",
         "hub/space-personal.ts",
         "hub/people.ts",
         "hub/space-audit.ts",
@@ -414,11 +415,12 @@
     {
       "id": "FR16",
       "fr": "Keep a person's projects and media safe beyond one computer, within the space their plan gives.",
-      "dp": "DP16 Cloud storage: media in content-addressed chunks, a reservation before each upload, cloud saves, a project's life from live to gone, and read-only public links.",
+      "dp": "DP16 Cloud storage: media in content-addressed chunks, a reservation before each upload, cloud saves, cloud renders (a render's video kept in a space to download), a project's life from live to gone, and read-only public links.",
       "level": 4,
       "dependsOn": ["DP1", "DP14", "DP15"],
       "modules": [
         "hub/projects.ts",
+        "hub/renders.ts",
         "hub/project-life.ts",
         "hub/at-rest.ts",
         "hub/keyring.ts",
@@ -428,6 +430,7 @@
         "hub/room-meta.ts",
         "hub/room-share.ts",
         "ops/cloud.ts",
+        "ops/cloud-renders.ts",
         "ops/cloud-share.ts",
         "ops/media-state.ts",
         "ops/media-machine.ts"

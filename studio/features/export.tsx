@@ -1,11 +1,8 @@
-// Export: compositions to video files. Export in the preview's header opens a dialog for the open composition (or every
-// composition open in a tab), and the library's right-click menu opens it for the compositions picked there. The dialog
-// has the settings (what part, which languages, quality, size, file name); pressing Export there pins
-// each composition as it is at that moment (`pin`) and adds one entry per video to the export queue. The queue renders one entry at a time with
-// MOGA's own `render` operation as a background job (what the CLI and MCP run too) and shows them in the Exports
-// panel: waiting, exporting with progress, done, failed or stopped. Because every entry renders its pin, the
-// composition stays editable the whole time. When the queue is done, the desktop shows the file in the system's file
-// manager; the web version downloads each video as it is done.
+// Export: compositions to video files. Export in the preview's header opens a dialog for the open composition (or every one open in a tab), the library's
+// right-click menu for those picked there. The dialog has the settings (part, languages, quality, size, file name); pressing Export pins each composition as it
+// is then (`pin`) and adds one entry per video to the export queue. The queue renders one at a time with MOGA's own `render` as a background job (what the CLI
+// and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; as each renders its pin, the composition stays editable.
+// Once done, the desktop shows the file in its file manager; the web version downloads each video. 上传到云端: export-cloud.tsx.
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
 import { aspect, Offer } from './export-offer';
@@ -29,6 +26,7 @@ import { GuideLayer } from './guide';
 import { spot } from '../ui/spot';
 import { askPermission, notify } from '../notify';
 import { saveFile } from './save-file';
+import { afterRender, CloudAction, cloudLine, type CloudFields } from './export-cloud';
 import {
   Advanced,
   advanced,
@@ -49,7 +47,7 @@ export const EXPORTS = 'exports';
 
 type Theme = 'light' | 'dark';
 type Status = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
-export type Entry = {
+export type Entry = CloudFields & {
   key: number;
   composition: string;
   /** The composition's title, as the library shows it. */
@@ -401,6 +399,7 @@ async function runEntry(e: Entry): Promise<Entry> {
         ...(r?.width && r.height ? { width: r.width, height: r.height } : {}),
       });
       if (out) await w.run(() => delivered(e, out));
+      if (out) afterRender(w, queue.of(w)(), e.key, out, patch);
     }
   } catch (err) {
     p({ status: 'failed', error: (err as Error).message });
@@ -979,7 +978,7 @@ function FileRow(props: { f: FileEntry }) {
 function Row(props: { e: Entry }) {
   const e = () => queue().find((x) => x.key === props.e.key) ?? props.e;
   const state = () => (e().status === 'running' ? tr('export.status_running', { pct: pct(e()) }) : STATUS[e().status]());
-  const what = () => [e().title, e().part, `${e().seconds.toFixed(1)} s`, state()].join(' · ');
+  const what = () => [e().title, e().part, `${e().seconds.toFixed(1)} s`, state(), ...cloudLine(e())].filter(Boolean).join(' · ');
   const settings = () =>
     [
       e().lang ?? tr('export.source_lang'),
@@ -1019,6 +1018,7 @@ function Row(props: { e: Entry }) {
         {/* the settings wrap rather than cut off: the panel is narrow */}
         <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{settings()}</Text>
       </View>
+      <CloudAction e={e()} patch={patch} />
       <If when={e().status === 'waiting' || e().status === 'running'}>
         <IconButton icon="x" label={tr('export.cancel')} size="sm" onPress={() => void stop(e())} testID={`export-stop-${props.e.key}`} />
       </If>

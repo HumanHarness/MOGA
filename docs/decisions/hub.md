@@ -58,6 +58,20 @@ Why chunks and not the one-file `.moga` pack: a Worker request carries at most 1
 
 Enforced by: [cloud saves](../../test/cloud.test.ts).
 
+<a id="cloud-renders"></a>
+
+### Cloud renders: a render's video kept in a space to download, by a person or an agent
+
+Decided 2026-12-08, from the product ask that an agent rendering on its own computer hands the person a finished video to download instead of sending it through a chat. A render's file goes to a space as a cloud render (`hub/renders.ts`, `ops/cloud-renders.ts`, operations `cloud_render`, `cloud_renders`, `cloud_render_link`, `cloud_render_delete`): hashed in the same 32 MB chunks as a save, room for the whole file taken first (a reservation under scope `o:<id>`, so a file that does not fit is refused before its first chunk, 413 with `used`, `quota`, `need`), only the chunks the Hub lacks sent (`PUT /v1/chunks/<hash>`), then marked ready, which lets its reservation go so it never lapses. An upload left half way lapses with its reservation a day after its last chunk, its row with it. The space lists them in its own SQLite (`hub/space-renders.ts`): name, size, type, the cloud project and composition it came from, who sent it (`person` from the Studio's own press, `agent` from MCP, the CLI or MOGA's agent), and its state. Deleting one lets its chunks and its row go in one step of the space.
+
+A cloud render is never public. Its download is a link signed with a secret only the space keeps for that render, good for a day (`GET /v1/renders/<space>/<id>/<name>?t=<expires>.<signature>`, an attachment, byte ranges served across chunks), so a browser or a person without MOGA downloads it with no sign-in, and a deleted render's links stop at once.
+
+Why the space and not the project: a clip an agent renders may not belong to any cloud project (a project only on its computer), and the person finds them in one place, the Home's 云端成品; each keeps the project it came from, to show beside it. Why chunks and a reservation, not a single R2 object: a Worker request carries at most 100 MB, the same video uploaded twice is kept once, and the quota is counted the same way as saves and media.
+
+In the Studio, the Exports panel has 上传到云端 on each video that is waiting, rendering or done: pressed before the end it is marked and goes once done. The Home's sidebar has 云端成品 under 云端, listing one's own with download and delete.
+
+Enforced by: [cloud renders](../../test/cloud-renders.test.ts).
+
 <a id="package-media"></a>
 
 ### Package media: a bundle's video and sound, kept in the same chunks
