@@ -30,10 +30,19 @@ export type RawR2 = R2 & {
   }>;
 };
 
-const masters = new Map<string, Promise<CryptoKey>>();
-const master = (secret: string) => {
-  let k = masters.get(secret);
-  if (!k) masters.set(secret, (k = crypto.subtle.importKey('raw', te.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])));
+/** A value worked out once and kept across requests. Kept as the value, never as its promise: a Worker refuses to settle
+ * a promise one request made in another (handle_cross_request_promise_resolution), so a kept promise fails every later
+ * request that awaits it. */
+export function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let v: { ok: T } | undefined;
+  return async () => (v ??= { ok: await make() }).ok;
+}
+const masters = new Map<string, CryptoKey>();
+const master = async (secret: string) => {
+  const kept = masters.get(secret);
+  if (kept) return kept;
+  const k = await crypto.subtle.importKey('raw', te.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  masters.set(secret, k);
   return k;
 };
 const derive = async (secret: string, ...parts: string[]) =>
@@ -114,16 +123,16 @@ async function openRing(now: string, text: string): Promise<string[]> {
   }
   return out;
 }
-// a keyring is written before its key is set and never changes after: read once per key and kept
-const rings = new Map<string, Promise<string[]>>();
-function ringOf(r2: Pick<R2, 'get'>, now: string, id: string): Promise<string[]> {
-  let r = rings.get(id);
-  if (!r) {
-    r = r2.get(ringAt(id)).then(async (o) => (o ? openRing(now, td.decode(await o.arrayBuffer())) : []));
-    rings.set(id, r);
-    r.catch(() => rings.delete(id));
-  }
-  return r;
+// a keyring is written before its key is set and never changes after: read once per key and kept (as keys, never as a
+// promise: see once)
+const rings = new Map<string, string[]>();
+async function ringOf(r2: Pick<R2, 'get'>, now: string, id: string): Promise<string[]> {
+  const kept = rings.get(id);
+  if (kept) return kept;
+  const o = await r2.get(ringAt(id));
+  const keys = o ? await openRing(now, td.decode(await o.arrayBuffer())) : [];
+  rings.set(id, keys);
+  return keys;
 }
 
 const BLOCK = 16;
@@ -238,11 +247,10 @@ const chunkOf = (k: string) => {
 /** env.BLOBS as the Hub uses it, sealing every write and opening every read. Without a key, R2 as it is. */
 export function sealedR2(r2: RawR2, keys: DataKeys | null, chunks?: ChunkKeys): RawR2 & Partial<Sealing> {
   if (!keys) return r2;
-  const ids = byId(keys);
-  // a wrong key fails each read and write that awaits it, not the Worker
-  ids.catch(() => {});
+  // a wrong key fails each read and write that asks for it, not the Worker
+  const ids = once(() => byId(keys));
   const sealed = async (k: string, v: Uint8Array, o?: Parameters<R2['put']>[2]) => {
-    const { now, keys: known } = await ids;
+    const { now, keys: known } = await ids();
     let dek: Uint8Array = crypto.getRandomValues(new Uint8Array(32));
     let seal: ChunkKey = { dek: await wrapKey(keys.now, k, dek), kid: now, nonce: b64(crypto.getRandomValues(new Uint8Array(8))) };
     const hash = chunks && chunkOf(k);
@@ -284,21 +292,23 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null, chunks?: ChunkKeys): 
       // a chunk's data key as the ledger has it now (wrapped again since, maybe); its own copy if the ledger has none
       const hash = m.in === 'ledger' && chunks ? chunkOf(k) : null;
       const kept = (hash && (await chunks!.row(hash))) || { dek: m.dek!, kid: m.kid! };
-      const secret = (await ids).keys.get(kept.kid);
+      const secret = (await ids()).keys.get(kept.kid);
       if (!secret) throw new Error(`R2 ${k} was sealed with another HUB_DATA_KEY (${kept.kid})`);
       const key = await unwrapKey(secret, k, kept.dek);
       const nonce = unb64(m.nonce!);
-      const body = got.body;
-      return {
+      // R2's body can be read once, as a stream or as bytes: neither is touched until the caller picks one
+      const out = {
         size: got.size,
         customMetadata: m,
-        ...(body ? { body: body.pipeThrough(opening(key, nonce, from, skip)) } : {}),
+        httpMetadata: got.httpMetadata,
         arrayBuffer: async () => (await ctr(key, nonce, from, new Uint8Array(await got.arrayBuffer()))).slice(skip).buffer as ArrayBuffer,
       };
+      if ('body' in got) Object.defineProperty(out, 'body', { enumerable: true, get: () => got.body!.pipeThrough(opening(key, nonce, from, skip)) });
+      return out;
     },
-    keyNow: async () => (await ids).now,
+    keyNow: async () => (await ids()).now,
     keysKnown: async () => {
-      const { now, keys: m } = await ids;
+      const { now, keys: m } = await ids();
       return { now, ids: [...m.keys()], keys: [...m.values()] };
     },
     bucket: r2,
@@ -307,7 +317,7 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null, chunks?: ChunkKeys): 
       // wrapping now: after a key leaked, no copy in R2 opens with it
       if (!chunks) return 0;
       let n = 0;
-      const { now } = await ids;
+      const { now } = await ids();
       for (const k of names) {
         const hash = chunkOf(k);
         const o = hash ? await r2.get(k) : null;
@@ -323,7 +333,7 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null, chunks?: ChunkKeys): 
     ...(chunks
       ? {
           async rekey(shard: string, limit: number) {
-            const { now, keys: known } = await ids;
+            const { now, keys: known } = await ids();
             const stale = await chunks.stale(shard, now, limit);
             const rows = [];
             for (const r of stale) {
@@ -339,7 +349,7 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null, chunks?: ChunkKeys): 
       : {}),
     async sealOld(names) {
       let n = 0;
-      const { now, keys: known } = await ids;
+      const { now, keys: known } = await ids();
       for (const k of names) {
         const o = await r2.get(k);
         const m = o?.customMetadata;
@@ -424,26 +434,28 @@ const isBox = (v: unknown): v is Box => !!v && typeof v === 'object' && (v as Bo
 
 export function sealedStorage<S extends Storage>(s: S, keys: DataKeys | null): S {
   // without the key, nothing is sealed, but what was sealed is refused: a room never hands its copies a sealed box
-  const ids = keys ? byId(keys) : null;
-  ids?.catch(() => {});
-  const roomKey = new Map<string, Promise<CryptoKey>>();
-  const keyOf = (secret: string) => {
-    let k = roomKey.get(secret);
-    if (!k) roomKey.set(secret, (k = aes(secret, 'AES-GCM', 'room')));
+  // a room lives across requests: what it works out once is kept as a value (once)
+  const ids = keys ? once(() => byId(keys)) : null;
+  const roomKey = new Map<string, CryptoKey>();
+  const keyOf = async (secret: string) => {
+    const kept = roomKey.get(secret);
+    if (kept) return kept;
+    const k = await aes(secret, 'AES-GCM', 'room');
+    roomKey.set(secret, k);
     return k;
   };
-  const stale = async (v: unknown) => !!ids && (!isBox(v) || v.kid !== (await ids).now);
+  const stale = async (v: unknown) => !!ids && (!isBox(v) || v.kid !== (await ids()).now);
   const seal = async (k: string, v: unknown): Promise<unknown> => {
     if (!keys || !ids || !SEALS.test(k) || v === undefined) return v;
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = new Uint8Array(
       await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(k) }, await keyOf(keys.now), te.encode(JSON.stringify(v))),
     );
-    return { moga_sealed: 1, kid: (await ids).now, iv, data } satisfies Box;
+    return { moga_sealed: 1, kid: (await ids()).now, iv, data } satisfies Box;
   };
   const open = async (k: string, v: unknown): Promise<unknown> => {
     if (!isBox(v)) return v;
-    const secret = ids && (await ids).keys.get(v.kid);
+    const secret = ids && (await ids()).keys.get(v.kid);
     if (!secret) throw new Error(`room value ${k} was sealed with another HUB_DATA_KEY (${v.kid})`);
     const plain = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: v.iv as Uint8Array<ArrayBuffer>, additionalData: te.encode(k) },

@@ -14,7 +14,7 @@ import { enter } from './assets-folders';
 import { folder, parentOf } from './assets-library';
 import { titleOf } from './assignments';
 import { ChatPane } from './chat';
-import { ExportsPane } from './export';
+import { ExportsPane } from './export-pane';
 import { HistoryPane } from './history';
 import { PhoneFeedback } from './phone-feedback';
 import { PhonePreview } from './phone-preview';

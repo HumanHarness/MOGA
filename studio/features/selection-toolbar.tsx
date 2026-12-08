@@ -11,7 +11,7 @@
 // 历史 panel does not come up on a pick: only when it is asked for.
 import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { TOUCH } from '../ui/touch';
-import { Hint, IconButton, VerdictSplit } from '../ui/button';
+import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
 import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
@@ -36,6 +36,7 @@ import {
   writing,
 } from './feedback';
 import { TimeChips } from './time-chips';
+import { onRail } from '../panels';
 import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing } from './toolbar-size';
 import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
@@ -84,6 +85,10 @@ const MODE_LOOK: Record<SendMode, { title: Key; button: Key; icon: 'message-squa
 /** note keeps it; quote keeps it and quotes it in the composer; send also sends it into the open conversation. What
  * the words @-mention goes with it. */
 const say = (m: SendMode, mentions: string[]) => submit(m, mentions);
+/** With the chat taken off the rail, the person makes with an agent of their own (MCP, the CLI): nothing to quote or
+ * send to, so a note is only kept, on a plain 批注 button. */
+const chatOn = () => onRail('chat');
+const modeNow = (): SendMode => (chatOn() ? sendMode() : 'note');
 
 /** The levels that are only time: the range bar shows them. */
 const TIME_LEVELS = new Set(['frame', 'pick-moment', 'range', 'pick-range']);
@@ -143,7 +148,7 @@ export function SelectionToolbar() {
   let words: ViewRef | undefined;
   // @ in the words opens the palette to pick what it names, which goes in as chips (say-mentions.tsx); the send key says
   // it in the default mode
-  const m = mentionEditor(draft, () => void say(sendMode(), m.mentions()));
+  const m = mentionEditor(draft, () => void say(modeNow(), m.mentions()));
   setSayInput({ focus: () => m.ed.focus(), clear: m.clear });
   // the guide types into the words the way a person does, a letter more each time
   const draftSpot = spot('toolbar-draft', undefined, { value: () => draft(), type: m.type });
@@ -300,25 +305,39 @@ export function SelectionToolbar() {
                   testID="toolbar-actions"
                 >
                   {/* send: what it does is chosen on its menu half, the keys named there */}
-                  <SplitButton
-                    label={tr(MODE_LOOK[sendMode()].button)}
-                    icon={MODE_LOOK[sendMode()].icon}
-                    disabled={!canSubmit()}
-                    onPress={() => void say(sendMode(), m.mentions())}
-                    items={MODES.map((m) => ({
-                      value: m,
-                      title: tr(MODE_LOOK[m].title),
-                      icon: MODE_LOOK[m].icon,
-                      ...(m === sendMode() ? { badge: tr('toolbar.send_default') } : {}),
-                    }))}
-                    value={sendMode()}
-                    onChange={(v) => setSendMode(v as SendMode)}
-                    size={WORDS_H}
-                    menuLabel={tr('toolbar.send_mode')}
-                    align="end"
-                    testID="toolbar-send"
-                    menuTestID="toolbar-send-mode"
-                  />
+                  <If
+                    when={chatOn()}
+                    else={
+                      <Button
+                        label={tr(MODE_LOOK.note.button)}
+                        icon={MODE_LOOK.note.icon}
+                        size={WORDS_H}
+                        disabled={!canSubmit()}
+                        onPress={() => void say('note', m.mentions())}
+                        testID="toolbar-send"
+                      />
+                    }
+                  >
+                    <SplitButton
+                      label={tr(MODE_LOOK[sendMode()].button)}
+                      icon={MODE_LOOK[sendMode()].icon}
+                      disabled={!canSubmit()}
+                      onPress={() => void say(sendMode(), m.mentions())}
+                      items={MODES.map((m) => ({
+                        value: m,
+                        title: tr(MODE_LOOK[m].title),
+                        icon: MODE_LOOK[m].icon,
+                        ...(m === sendMode() ? { badge: tr('toolbar.send_default') } : {}),
+                      }))}
+                      value={sendMode()}
+                      onChange={(v) => setSendMode(v as SendMode)}
+                      size={WORDS_H}
+                      menuLabel={tr('toolbar.send_mode')}
+                      align="end"
+                      testID="toolbar-send"
+                      menuTestID="toolbar-send-mode"
+                    />
+                  </If>
                   <VerdictSplit
                     value={verdict()}
                     onChange={judge}
