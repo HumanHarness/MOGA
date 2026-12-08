@@ -10,7 +10,19 @@ import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
 import { hubUrl, token } from './hub.ts';
-import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, fetchBytes, fetchFile, firstSaveRunning, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
+import {
+  bindingOf,
+  cloudProjects,
+  cloudSave,
+  deleteCloudProject,
+  fetchBytes,
+  fetchFile,
+  firstSaveRunning,
+  reserveFile,
+  unbind,
+  uploadFile,
+  type Progress,
+} from './cloud.ts';
 import { home, idOf, onMoved } from './projects.ts';
 import { sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
