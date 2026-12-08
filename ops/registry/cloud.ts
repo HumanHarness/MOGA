@@ -3,6 +3,7 @@
 // lists these right after the package and Hub operations, so they sit together on every surface.
 import type { Operation } from '../operation.ts';
 import * as cloud from '../cloud.ts';
+import { RENDER_ANYWHERE, RENDER_OPERATIONS } from './cloud-renders.ts';
 import * as sync from '../cloud-sync.ts';
 import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
@@ -23,6 +24,7 @@ export const ACCOUNT_ANYWHERE = [
   'e2ee_status',
   'e2ee_setup',
   'e2ee_unlock',
+  ...RENDER_ANYWHERE,
 ];
 
 export const CLOUD_OPERATIONS: Operation[] = [
@@ -209,6 +211,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     run: (ctx, i) =>
       live.leaveCloud(i.id, [ctx.project.dir, ...listProjects().flatMap((e) => (e.missing ? [] : [e.dir]))], () => cloud.deleteCloudProject(i.id)),
   },
+  ...RENDER_OPERATIONS,
   ...ORG_OPERATIONS,
   ...SHARE_OPERATIONS,
   ...E2EE_OPERATIONS,

@@ -30,8 +30,10 @@
 //   POST   /v1/projects/<id>/reserve { sha256, size }  room for one file of its live-synced room before its first
 //                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
+//   (cloud renders, a render's video kept in a space to download, /v1/me/renders… and /v1/renders/…: renders.ts)
 import { LEGACY_HELD, legacyOwnedBy } from './legacy.ts';
 import { holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
+import { renderRoute } from './renders.ts';
 import { chunkSizes, claimChunk, landChunk, sweepChunks } from './ledger.ts';
 import { ORG_ID } from './orgs.ts';
 import { mb, projectLimit, projectsOf, quotaOf } from './plans.ts';
@@ -490,6 +492,9 @@ async function reserveUpload(env: Env, req: Request, p: Row): Promise<Response> 
 export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Promise<Response | null> {
   const path = u.pathname;
   const m = req.method;
+  // a cloud render's routes (renders.ts): its bytes are chunks like a save's
+  const rendered = await renderRoute(req, env, u);
+  if (rendered) return rendered;
   if (path === '/v1/me/projects' && m === 'GET') {
     const who = await whoIs(req, env);
     return who ? mine(env, u, who) : fail(401, 'not signed in');

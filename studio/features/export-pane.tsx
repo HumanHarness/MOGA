@@ -13,6 +13,7 @@ import { Empty } from '../ui/surface';
 import { here, scoped } from '../scope';
 import { composition, info, mode, timeline } from '../store';
 import { aspect, Offer } from './export-offer';
+import { CloudAction, cloudLine } from './export-cloud';
 import {
   clearFinished,
   exportFile,
@@ -22,6 +23,7 @@ import {
   moreItems,
   openExport,
   openLayerExport,
+  patch,
   pct,
   picked,
   pickedLayer,
@@ -273,7 +275,9 @@ function Row(props: { e: Entry }) {
   const e = () => queue().find((x) => x.key === props.e.key) ?? props.e;
   const open = () => opened() === props.e.key;
   const ext = () => (e().file.split('.').pop() ?? '').toUpperCase();
-  const line = () => {
+  // the status, then where 上传到云端 is (export-cloud.tsx)
+  const line = () => [status(), ...cloudLine(e())].filter(Boolean).join(' · ');
+  const status = () => {
     const x = e();
     if (x.status === 'running') return [x.lang ?? tr('export.source_lang'), tr('export.status_running', { pct: pct(x) })].join(' · ');
     if (x.status === 'waiting') return [tr('export.waiting'), x.part].join(' · ');
@@ -330,6 +334,7 @@ function Row(props: { e: Entry }) {
         <If when={e().status === 'failed' || e().status === 'cancelled'}>
           <IconButton icon="rotate-ccw-clock" label={tr('export.retry')} size="sm" onPress={() => retry(e())} testID={`export-retry-${props.e.key}`} />
         </If>
+        <CloudAction e={e()} patch={patch} />
         <IconButton
           icon={open() ? 'chevron-up' : 'chevron-down'}
           label={open() ? tr('export.details_hide') : tr('export.details')}

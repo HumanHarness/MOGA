@@ -29,6 +29,7 @@ import { type Env, type Role } from './base.ts';
 import { orgAfter, prepaidAfter, type OrgProfile, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
 import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
+import { isRenderAsk, RenderList, renderItems, type RenderAnswer, type RenderAsk } from './space-renders.ts';
 import { Personal, sendOwed, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
 import { dropLegacyPerson, legacyPerson } from './legacy.ts';
 import { AuditLog, sendAudit, type AuditAnswer, type AuditAsk, type AuditRecord } from './space-audit.ts';
@@ -52,6 +53,7 @@ export interface Sql {
 
 export type Ask =
   | ListAsk
+  | RenderAsk
   | { op: 'used' }
   /** keep these for scope; refused (nothing kept) when the space would go over limit; dry: only say what it adds */
   | { op: 'link'; scope: string; items: Item[]; limit?: number | null; dry?: boolean }
@@ -108,6 +110,7 @@ export type PlanRecord = { plan: string; until: string | null; trial: string | n
 export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
 export type Member = { user: string; role: Role; membership: string | null };
 export type Answer = Partial<ListAnswer> &
+  RenderAnswer &
   PersonalAnswer &
   AuditAnswer & {
     used: number;
@@ -149,6 +152,8 @@ export class SpaceCore {
   private sql: Sql;
   /** its cloud projects (space-projects.ts) */
   private list: ProjectList;
+  /** its cloud renders (space-renders.ts) */
+  private renders: RenderList;
   /** a person's own: curve presets, favorites (space-personal.ts) */
   personal: Personal;
   /** its own audit trail, copied to D1's (space-audit.ts) */
@@ -156,6 +161,7 @@ export class SpaceCore {
   constructor(sql: Sql) {
     this.sql = sql;
     this.list = new ProjectList(sql);
+    this.renders = new RenderList(sql);
     sql.all(`CREATE TABLE IF NOT EXISTS holds (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, n INTEGER NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS refs (scope TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (scope, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)`);
@@ -181,7 +187,14 @@ export class SpaceCore {
 
   /** the chunks an ask would begin holding: D1 counts them up before the space keeps them */
   wouldHold(a: Ask): string[] {
-    const items = (a.op === 'link' && !a.dry) || a.op === 'reserve' ? a.items : a.op === 'replace' || a.op === 'reset' ? Object.values(a.scopes).flat() : [];
+    const items =
+      (a.op === 'link' && !a.dry) || a.op === 'reserve'
+        ? a.items
+        : a.op === 'render_add'
+          ? renderItems(a.row)
+          : a.op === 'replace' || a.op === 'reset'
+            ? Object.values(a.scopes).flat()
+            : [];
     const gone = a.op === 'reset' ? (a.gone ?? []).map((g) => g.hash) : [];
     return [...new Set([...items.map((i) => i.hash), ...gone])].filter((h) => isChunk(h) && !this.held(h));
   }
@@ -365,6 +378,7 @@ export class SpaceCore {
     if (a.op === 'settle') return this.sql.tx(() => this.settle(a.project));
     if (a.op === 'release') return this.sql.tx(() => this.settle(a.project, true));
     if (a.op === 'replace') return this.replace(a.prefix, a.scopes);
+    if (isRenderAsk(a)) return this.renders.answer(a, this.renderHooks);
     throw new Error(`a space does not answer ${a.op}`);
   }
 
@@ -436,9 +450,21 @@ export class SpaceCore {
   private expire(before: string, reserved?: string): Answer {
     this.letGo(this.sql.all(`DELETE FROM gone WHERE at < ? RETURNING hash`, before));
     // a reservation no chunk came for in a day: its device is away; it reserves again when back
-    if (reserved) for (const r of this.sql.all(`DELETE FROM reserved WHERE at < ? RETURNING scope`, reserved)) this.unlink(String(r.scope));
+    if (reserved)
+      for (const r of this.sql.all(`DELETE FROM reserved WHERE at < ? RETURNING scope`, reserved)) {
+        this.unlink(String(r.scope));
+        this.renders.lapsed(String(r.scope)); // a cloud render left half way goes with its reservation
+      }
     return { used: this.used() };
   }
+
+  private renderHooks = {
+    reserve: (scope: string, items: Item[], limit: number | null) => this.reserve(scope, items, limit),
+    unreserve: (scope: string) => void this.sql.all(`DELETE FROM reserved WHERE scope = ?`, scope),
+    unlink: (scope: string) => this.unlink(scope),
+    used: () => this.used(),
+    tx: <T>(fn: () => T) => this.sql.tx(fn),
+  };
 
   private reserve(scope: string, items: Item[], limit: number | null): Answer {
     const r = this.link(scope, items, limit, false);
@@ -714,6 +740,9 @@ export const spaceUsed = async (env: Env, owner: string) => (await ask(env, owne
 /** Keeps items for scope in owner's space unless it would go over limit (null: no limit); dry only answers. */
 export const link = (env: Env, owner: string, scope: string, items: Item[], limit: number | null = null, dry = false) =>
   ask(env, owner, { op: 'link', scope, items, limit, dry }) as Promise<Answer & { ok: boolean; adds: number }>;
+
+/** Asks a space about its cloud renders (space-renders.ts). */
+export const renderAsk = (env: Env, owner: string, a: RenderAsk) => ask(env, owner, a);
 
 /** Takes room for one upload's chunks under scope (u:<project>:<sha256>) unless it would go over limit. */
 export const reserve = (env: Env, owner: string, scope: string, items: Item[], limit: number | null) =>
