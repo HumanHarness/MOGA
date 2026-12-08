@@ -130,6 +130,7 @@ test/migrate.test.ts
 test/missing-media.test.ts
 test/motion-components.test.ts
 test/near.test.ts
+test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
 test/ops-motion.test.ts

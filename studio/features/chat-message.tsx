@@ -22,7 +22,7 @@ import {
   selection,
   examples,
   quote,
-  timeline,
+  shownNotes,
   restoreTo,
   versions,
   replySteps,
@@ -77,13 +77,13 @@ export function revisit(q: Quote) {
   if (q.composition !== composition()) openComposition(q.composition);
   playing.set(false);
   playhead.set(q.t);
-  selection.set({ scope: 'frame', t: q.t, region: q.region, layers: q.layers, label: quoteLabel(q, examples(), timeline()?.notes) });
+  selection.set({ scope: 'frame', t: q.t, region: q.region, layers: q.layers, label: quoteLabel(q, examples(), shownNotes()) });
 }
 
 export function QuoteCard(props: { q: Quote; mine: boolean }) {
   const all = chat()?.messages ?? [];
   const q = props.q;
-  const text = q.kind === 'message' ? (q.excerpt ?? all.find((m) => m.id === q.message)?.text ?? '') : quoteLabel(q, examples(), timeline()?.notes);
+  const text = q.kind === 'message' ? (q.excerpt ?? all.find((m) => m.id === q.message)?.text ?? '') : quoteLabel(q, examples(), shownNotes());
   const e = q.kind === 'example' ? examples().find((x) => x.id === q.id) : undefined;
   const card = (
     <View

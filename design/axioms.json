@@ -60,6 +60,7 @@
         "styles/",
         "ops/library.ts",
         "ops/feedback.ts",
+        "ops/note-on.ts",
         "ops/references.ts",
         "ops/browse-media.ts",
         "ops/footage-cache.ts",
