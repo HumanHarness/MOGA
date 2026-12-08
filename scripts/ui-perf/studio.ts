@@ -1,0 +1,379 @@
+// The web Studio opened in a real browser for the UI performance checks (scripts/ui-fuzz.ts, scripts/ui-budget.ts): a
+// build of the web version served on this computer, a project copied from examples/ into the tab's storage (no network
+// and no Marketplace), the Studio past its first-visit cards, and probes that say what the page costs while a person
+// uses it: frame gaps and long work (studio/perf.ts's own probe, watched), memory (the JS heap after a collection on
+// Chromium, the web content process's RSS on WebKit), the pixels every picture and canvas holds, and the operations the
+// Studio asked MOGA for (`/api/ops/<name>`).
+//   Chromium at a desktop's size, or WebKit at an iPad Pro 11's (`browser: 'ipad'`): Linux WebKit is never killed for
+//   its memory as iOS kills a tab, so its memory is compared, not taken as the iPad's.
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { preview, type PreviewServer } from 'vite';
+import { chromium, devices, webkit, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Frame, type Page } from 'playwright';
+
+export const REPO = path.resolve(import.meta.dirname, '../..');
+export type Engine = 'chromium' | 'ipad';
+/** bench/ui-perf.json: the ceilings, and the page errors a browser throws on main that are not this check's to judge */
+export const UI_PERF = JSON.parse(fs.readFileSync(path.join(REPO, 'bench/ui-perf.json'), 'utf8')) as {
+  ignoreErrors: Record<Engine, string[]>;
+  expensiveOps: string[];
+  fuzz: Record<Engine, Record<string, number | null>>;
+  scenarios: Record<Engine, Record<string, Record<string, { max?: number; min?: number }>>>;
+};
+
+/** The Studio's own storage keys on the web (nsh keeps an app's storage under its id). */
+const KEY = (k: string) => `nsh:app.moga.studio:${k}`;
+/** Past the first visit: no analytics card, no appearance card or tour, no launcher, no "what's new". */
+const STORAGE: Record<string, string> = {
+  'moga.ask-analytics': 'off',
+  'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+  'moga.launcher': 'off',
+  'moga.onboarded': '1',
+  'moga.setup': 'done',
+  'moga.seen-version': '9.9.9',
+  'moga.tour': 'done',
+};
+
+export type Studio = {
+  engine: Engine;
+  page: Page;
+  context: BrowserContext;
+  /** the Studio's realm: the frame whose global has `__mogaPerf` */
+  app: () => Promise<Frame>;
+  /** the stage's page (the preview's frame) */
+  stage: () => Frame | undefined;
+  /** operations asked for since the last `takeOps()`, by name */
+  takeOps: () => Record<string, number>;
+  /** errors thrown in the page, and whether the tab crashed */
+  errors: string[];
+  crashed: () => boolean;
+  sample: () => Promise<Sample>;
+  close: () => Promise<void>;
+};
+
+/** What the page holds at one moment. */
+export type Sample = {
+  /** the JS heap in use after a garbage collection (Chromium), MB */
+  heapMB: number | null;
+  /** the resident memory of the browser's page processes (Chromium's renderers, WebKit's web content process), MB */
+  rssMB: number | null;
+  /** DOM nodes in the Studio's page */
+  nodes: number;
+  /** pictures (<img>) on screen, and the pixels their decoded images hold, in megapixels */
+  images: number;
+  imageMP: number;
+  /** the device pixels the pictures are laid out at, in megapixels (a picture laid out larger than the card that cuts it
+   * still costs its whole box to draw and to keep on the GPU), and the largest one */
+  drawnMP: number;
+  biggestDrawnMP: number;
+  biggestDrawn: string;
+  /** canvases in the page and its frames, and their backing pixels in megapixels */
+  canvases: number;
+  canvasMP: number;
+};
+
+export async function serve(dist = path.join(REPO, 'web/dist')): Promise<{ base: string; server: PreviewServer }> {
+  if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error(`no web build in ${dist}: run pnpm web:build`);
+  const server = await preview({
+    configFile: path.join(REPO, 'web/vite.config.ts'),
+    logLevel: 'error',
+    build: { outDir: dist },
+    preview: { port: 0, host: '127.0.0.1' },
+  });
+  return { base: server.resolvedUrls!.local[0]!, server };
+}
+
+/** A browser to open Studios in. WebKit keeps OPFS only in a profile on disk (an ephemeral context fails to open it
+ * "for an unknown transient reason"), so each WebKit context is a persistent one in a temp folder of its own. */
+export type Launched = { newContext: (o: BrowserContextOptions) => Promise<BrowserContext>; close: () => Promise<void> };
+export async function launch(engine: Engine): Promise<Launched> {
+  if (engine === 'ipad') {
+    const dirs: string[] = [];
+    const open: BrowserContext[] = [];
+    return {
+      newContext: async (o) => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-ui-perf-'));
+        dirs.push(dir);
+        const c = await webkit.launchPersistentContext(dir, o);
+        open.push(c);
+        return c;
+      },
+      close: async () => {
+        for (const c of open) await c.close().catch(() => {});
+        for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+      },
+    };
+  }
+  // CHROMIUM=<path> picks a browser Playwright did not install (as test/web-boot.test.ts)
+  const b: Browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+  return { newContext: (o) => b.newContext(o), close: () => b.close() };
+}
+
+/** Every file of an example project, as paths in it and their bytes in base64. */
+function projectFiles(project: string): [string, string][] {
+  const root = path.isAbsolute(project) ? project : path.join(REPO, 'examples', project);
+  if (!fs.existsSync(path.join(root, 'moga.json'))) throw new Error(`no project at ${root}`);
+  const out: [string, string][] = [];
+  const walk = (d: string) => {
+    for (const n of fs.readdirSync(d)) {
+      if (n === 'out' || n === 'node_modules' || n.startsWith('.')) continue;
+      const p = path.join(d, n);
+      if (fs.statSync(p).isDirectory()) walk(p);
+      else out.push([path.relative(root, p), fs.readFileSync(p).toString('base64')]);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/** The Studio in a fresh browser profile with `project` (an example's name, or a folder) as its start project, open in
+ * its window with `composition` in the preview. */
+export async function openStudio(
+  browser: Launched,
+  base: string,
+  opts: { engine: Engine; project: string; composition?: string; colorScheme?: 'light' | 'dark'; storage?: Record<string, string> },
+): Promise<Studio> {
+  const context = await browser.newContext({
+    ...(opts.engine === 'ipad' ? devices['iPad Pro 11 landscape'] : { viewport: { width: 1440, height: 900 } }),
+    locale: 'zh-CN',
+    colorScheme: opts.colorScheme ?? 'light',
+  });
+  const storage = Object.fromEntries(Object.entries({ ...STORAGE, ...opts.storage }).map(([k, v]) => [KEY(k), v]));
+  await context.addInitScript((s: Record<string, string>) => {
+    // every frame runs it; the sandboxed ones (the stage, code layers) have no storage
+    try {
+      for (const [k, v] of Object.entries(s)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
+    } catch {}
+  }, storage);
+  const page = context.pages()[0] ?? (await context.newPage());
+  const errors: string[] = [];
+  let crashed = false;
+  const ignored = (UI_PERF.ignoreErrors[opts.engine] ?? []).map((r) => new RegExp(r));
+  page.on('pageerror', (e) => {
+    if (!ignored.some((r) => r.test(e.message))) errors.push(e.message);
+  });
+  page.on('crash', () => (crashed = true));
+  const ops: Record<string, number> = {};
+  const count = (url: string) => {
+    const m = /\/api\/ops\/([a-z_]+)/.exec(url);
+    if (m) ops[m[1]!] = (ops[m[1]!] ?? 0) + 1;
+  };
+  // the tab's own MOGA answers in a service worker: its fetches are seen on the context, the page's on the page
+  context.on('request', (r) => count(r.url()));
+
+  const started = () => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 120_000 });
+  await page.goto(base);
+  await started();
+  // the project as the tab's start project (web/src/store.ts keeps it in OPFS at moga/project), read on the next load
+  await page.evaluate(async (files: [string, string][]) => {
+    const moga = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga', { create: true });
+    await moga.removeEntry('project', { recursive: true }).catch(() => {});
+    const root = await moga.getDirectoryHandle('project', { create: true });
+    for (const [rel, b64] of files) {
+      let d = root;
+      const parts = rel.split('/');
+      const name = parts.pop()!;
+      for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
+      const w = await (await d.getFileHandle(name, { create: true })).createWritable();
+      await w.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+      await w.close();
+    }
+  }, projectFiles(opts.project));
+  if (opts.composition) await page.evaluate((k: string[]) => localStorage.setItem(k[0]!, k[1]!), [KEY('moga.composition'), opts.composition]);
+  await page.reload();
+  await started();
+  // the start screen lists it first among the recent projects
+  const name = JSON.parse(
+    fs.readFileSync(path.join(path.isAbsolute(opts.project) ? opts.project : path.join(REPO, 'examples', opts.project), 'moga.json'), 'utf8'),
+  ).name as string;
+  // with the launcher off the Studio opens the start project itself; else the start screen lists it first
+  const ready = page.locator('[data-testid="stage-ready"]');
+  const listed = page.getByText(name, { exact: true }).first();
+  await Promise.race([ready.waitFor({ state: 'attached', timeout: 120_000 }), listed.waitFor({ timeout: 120_000 })]);
+  if (!(await ready.count())) await listed.click();
+  await ready.waitFor({ state: 'attached', timeout: 120_000 });
+  await dismiss(page);
+
+  let cdp: CDPSession | null = null;
+  if (opts.engine === 'chromium') {
+    cdp = await context.newCDPSession(page);
+    await cdp.send('HeapProfiler.enable');
+  }
+  const app = async () => {
+    for (const f of page.frames()) if (await f.evaluate(() => !!(globalThis as { __mogaPerf?: unknown }).__mogaPerf).catch(() => false)) return f;
+    return page.mainFrame();
+  };
+  const stage = () =>
+    page
+      .frames()
+      .filter((f) => f.url() === 'about:srcdoc' || /stage\.html/.test(f.url()))
+      .at(-1);
+
+  const sample = async (): Promise<Sample> => {
+    let heapMB: number | null = null;
+    if (cdp) {
+      await cdp.send('HeapProfiler.collectGarbage');
+      const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
+      heapMB = +(usedSize / 2 ** 20).toFixed(1);
+    }
+    const dom = await page.evaluate(() => {
+      const dpr = devicePixelRatio || 1;
+      let images = 0;
+      let imagePx = 0;
+      let drawn = 0;
+      let biggest = 0;
+      let biggestDrawn = '';
+      for (const img of document.querySelectorAll('img')) {
+        if (!img.naturalWidth) continue;
+        images++;
+        imagePx += img.naturalWidth * img.naturalHeight;
+        const r = img.getBoundingClientRect();
+        const px = r.width * dpr * r.height * dpr;
+        drawn += px;
+        if (px > biggest) {
+          biggest = px;
+          const el = img.closest('[data-testid]') as HTMLElement | null;
+          biggestDrawn = `${el?.dataset.testid ?? '?'}: ${img.naturalWidth}×${img.naturalHeight} laid out at ${Math.round(r.width)}×${Math.round(r.height)}`;
+        }
+      }
+      return {
+        nodes: document.getElementsByTagName('*').length,
+        images,
+        imageMP: +(imagePx / 1e6).toFixed(1),
+        drawnMP: +(drawn / 1e6).toFixed(1),
+        biggestMP: +(biggest / 1e6).toFixed(1),
+        biggestDrawn,
+      };
+    });
+    let canvases = 0;
+    let canvasPx = 0;
+    for (const f of page.frames()) {
+      const c = await f
+        .evaluate(() => [...document.querySelectorAll('canvas')].reduce((a, c) => [a[0]! + 1, a[1]! + c.width * c.height], [0, 0]))
+        .catch(() => [0, 0]);
+      canvases += c[0]!;
+      canvasPx += c[1]!;
+    }
+    return {
+      heapMB,
+      rssMB: pageRss(opts.engine),
+      nodes: dom.nodes,
+      images: dom.images,
+      imageMP: dom.imageMP,
+      drawnMP: dom.drawnMP,
+      biggestDrawnMP: dom.biggestMP,
+      biggestDrawn: dom.biggestDrawn,
+      canvases,
+      canvasMP: +(canvasPx / 1e6).toFixed(1),
+    };
+  };
+
+  return {
+    engine: opts.engine,
+    page,
+    context,
+    app,
+    stage,
+    errors,
+    crashed: () => crashed,
+    takeOps: () => {
+      const out = { ...ops };
+      for (const k of Object.keys(ops)) delete ops[k];
+      return out;
+    },
+    sample,
+    close: () => context.close(),
+  };
+}
+
+/** Whatever card or notice stands over the Studio after it opens. */
+export async function dismiss(page: Page) {
+  for (let i = 0; i < 6; i++) {
+    const b = page.getByText(/^(不用了|下一步|开始|完成|跳过|跳过引导|知道了|好的|开始使用)$/).first();
+    if (!(await b.isVisible().catch(() => false))) break;
+    await b.click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(400);
+  }
+  await page.keyboard.press('Escape');
+}
+
+/** Samples the page processes' RSS every 200 ms until the returned function is called, which gives the peak (MB). */
+export function rssPeak(engine: Engine): () => number | null {
+  let peak: number | null = pageRss(engine);
+  const timer = setInterval(() => {
+    const v = pageRss(engine);
+    if (v != null) peak = Math.max(peak ?? 0, v);
+  }, 200);
+  return () => {
+    clearInterval(timer);
+    return peak;
+  };
+}
+
+/** RSS (MB) of the page processes: Chromium's renderers, WebKit's web content processes. Linux only (ps). One browser
+ * runs at a time in these checks, so every such process is this run's. */
+function pageRss(engine: Engine): number | null {
+  if (os.platform() !== 'linux') return null;
+  const is =
+    engine === 'ipad' ? (a: string) => /WebProcess/.test(a) && /webkit|WPE|WebKit/i.test(a) : (a: string) => /--type=renderer/.test(a) && /chrom/i.test(a);
+  let mb = 0;
+  for (const line of execSync('ps -eo rss=,args=').toString().split('\n')) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (m && is(m[2]!)) mb += Number(m[1]) / 1024;
+  }
+  return mb ? Math.round(mb) : null;
+}
+
+/** studio/perf.ts's seconds while watched: frames, late frames, long work, UI updates and DOM changes per part. */
+export type PerfSecond = {
+  at: number;
+  frames: number;
+  late: number;
+  veryLate: number;
+  worstMs: number;
+  long: number;
+  longMs: number;
+  ticks: Record<string, number>;
+  dom: Record<string, number>;
+};
+
+/** Starts studio/perf.ts's frame and DOM watch for the rest of the run; returns a reader of the seconds since a time. */
+export async function watchPerf(s: Studio): Promise<(since: number) => Promise<PerfSecond[]>> {
+  const f = await s.app();
+  await f.evaluate(() => {
+    const p = (globalThis as { __mogaPerf?: { watch: () => () => void } }).__mogaPerf;
+    (globalThis as { __uiPerfStop?: () => void }).__uiPerfStop = p?.watch();
+  });
+  return async (since: number) =>
+    (await (
+      await s.app()
+    )
+      .evaluate((t: number) => {
+        const p = (globalThis as { __mogaPerf?: { seconds: () => { at: number }[]; current: () => object } }).__mogaPerf;
+        return p ? [...p.seconds().filter((x) => x.at > t), { ...p.current(), at: Date.now() }] : [];
+      }, since)
+      .catch(() => [])) as PerfSecond[];
+}
+
+/** A frame loop in the Studio's page that keeps every gap between frames: the worst gap in any stretch, finer than
+ * studio/perf.ts's seconds. */
+export async function frameGaps(page: Page): Promise<{ mark: () => Promise<number>; since: (mark: number) => Promise<number[]> }> {
+  await page.evaluate(() => {
+    const w = globalThis as unknown as { __gaps: number[] };
+    if (w.__gaps) return;
+    w.__gaps = [];
+    let last = performance.now();
+    const tick = (n: number) => {
+      w.__gaps.push(n - last);
+      last = n;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  return {
+    mark: () => page.evaluate(() => (globalThis as unknown as { __gaps: number[] }).__gaps.length).catch(() => 0),
+    since: (mark: number) => page.evaluate((m: number) => (globalThis as unknown as { __gaps: number[] }).__gaps.slice(m), mark).catch(() => []),
+  };
+}

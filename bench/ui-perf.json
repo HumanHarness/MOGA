@@ -1,0 +1,68 @@
+{
+  "$comment": "Ceilings for the UI performance checks (scripts/ui-fuzz.ts, scripts/ui-budget.ts), per browser: chromium is a desktop window in Chromium, ipad is WebKit at an iPad Pro 11's size (Linux WebKit draws in software and is never killed for its memory as iOS kills a tab: compare its numbers, do not read them as an iPad's). They are ceilings a healthy Studio stays under on a CI runner, not one machine's numbers: the kinds of regression they are for (work repeated on every move of a drag, pictures laid out far larger than drawn, a part of the UI redrawing while nothing changes, memory that keeps growing) pass them by a wide margin. Counts of operations are exact on any machine. Change one only with the reason in the commit.",
+  "expensiveOps": ["still", "sheet", "preview", "render", "look"],
+  "ignoreErrors": {
+    "chromium": [],
+    "ipad": ["due to access control checks", "^(TypeError: )?Load failed$", "Blocked a frame at \"null\" from accessing a frame at \"null\""]
+  },
+  "fuzz": {
+    "chromium": {
+      "stepGapMs": 1500,
+      "dragExpensiveOps": 2,
+      "idleDomPerSecond": 60,
+      "idleLongMs": 150,
+      "idleExpensiveOps": 0,
+      "heapGrowthMB": 60,
+      "rssGrowthMB": 800,
+      "rssMB": 2000,
+      "drawnMP": 8,
+      "biggestDrawnMP": 2.5,
+      "canvasMP": 40
+    },
+    "ipad": {
+      "stepGapMs": 6000,
+      "dragExpensiveOps": 2,
+      "idleDomPerSecond": 60,
+      "idleLongMs": 400,
+      "idleExpensiveOps": 0,
+      "heapGrowthMB": null,
+      "rssGrowthMB": 1000,
+      "rssMB": 3000,
+      "drawnMP": 16,
+      "biggestDrawnMP": 10,
+      "canvasMP": 60
+    }
+  },
+  "scenarios": {
+    "chromium": {
+      "open": { "ms": { "max": 45000 }, "heapMB": { "max": 60 }, "rssMB": { "max": 1500 } },
+      "pick": { "toolbarMs": { "max": 2000 }, "stills": { "max": 1 }, "drawnMP": { "max": 4 }, "biggestDrawnMP": { "max": 2.5 } },
+      "picked-idle": { "domPerSecond": { "max": 30 }, "longMs": { "max": 100 }, "expensiveOps": { "max": 0 } },
+      "drag-start": {
+        "expensiveOps": { "max": 2 },
+        "worstFrameMs": { "max": 300 },
+        "framesPerSecond": { "min": 30 },
+        "lag": { "max": 2.5 },
+        "heapGrowthMB": { "max": 30 },
+        "rssPeakGrowthMB": { "max": 400 },
+        "biggestDrawnMP": { "max": 2.5 }
+      },
+      "scrub": {
+        "expensiveOps": { "max": 0 },
+        "worstFrameMs": { "max": 1000 },
+        "framesPerSecond": { "min": 25 },
+        "lag": { "max": 2.5 },
+        "rssPeakGrowthMB": { "max": 1200 }
+      },
+      "play": { "framesPerSecond": { "min": 30 }, "worstFrameMs": { "max": 500 } }
+    },
+    "ipad": {
+      "open": { "ms": { "max": 60000 }, "rssMB": { "max": 2000 } },
+      "pick": { "toolbarMs": { "max": 4000 }, "stills": { "max": 1 }, "drawnMP": { "max": 16 }, "biggestDrawnMP": { "max": 10 } },
+      "picked-idle": { "domPerSecond": { "max": 30 }, "longMs": { "max": 400 }, "expensiveOps": { "max": 0 } },
+      "drag-start": { "expensiveOps": { "max": 2 }, "lag": { "max": 3 }, "rssPeakGrowthMB": { "max": 600 }, "biggestDrawnMP": { "max": 10 } },
+      "scrub": { "expensiveOps": { "max": 0 }, "rssPeakGrowthMB": { "max": 1200 } },
+      "play": { "rssMB": { "max": 3000 } }
+    }
+  }
+}
