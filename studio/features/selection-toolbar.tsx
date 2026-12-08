@@ -9,7 +9,7 @@
 // while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
-import { computed, effect, reduceMotion, Scroll, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { computed, effect, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { TOUCH } from '../ui/touch';
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
@@ -42,11 +42,10 @@ import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing
 import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
-import { colorsOf } from './preview-stage';
 import { CropToggle } from './crop-trim';
 import { keyLabel } from '../shortcuts';
 import { compositionIcon, compositionLabel, elementLook } from './labels';
-import { DEFAULT_LABEL, LOOK, TIME_LABEL, type Label } from '../ui/labels';
+import { DEFAULT_LABEL, LOOK, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
 import { Chip } from '../ui/chip';
 import { KIND_ICON } from './assets-library';
@@ -89,12 +88,12 @@ const MODE_LOOK: Record<SendMode, { title: Key; button: Key; icon: 'message-squa
  * the words @-mention goes with it. */
 const say = (m: SendMode, mentions: string[]) => submit(m, mentions);
 
-/** A level of the path in the icon and colour the Studio draws what it is with everywhere: a moment or a stretch of
- * time in time's own, an element or a nested composition in its kind's (elementLook), an asset, a reference video or
+/** The levels that are only time: the range bar shows them. */
+const TIME_LEVELS = new Set(['frame', 'pick-moment', 'range', 'pick-range']);
+
+/** A level in the icon and colour the Studio draws what it is with everywhere: an element or a nested composition in its kind's (elementLook), an asset, a reference video or
  * a composition as the library draws it. */
 function levelLook(l: { key: string; label: string; element?: string }): { icon: IconName; look?: Label } {
-  if (l.key === 'frame' || l.key === 'pick-moment') return { icon: 'clock', look: TIME_LABEL };
-  if (l.key === 'range' || l.key === 'pick-range') return { icon: 'ruler', look: TIME_LABEL };
   if (l.key === 'layers') return { icon: 'layers' };
   if (l.key === 'layer' || l.key === 'scene') {
     const e = elementLook(l.element ?? l.label);
@@ -140,11 +139,10 @@ export function SelectionToolbar() {
   const textW = signal(0); // the words on one line
   const wantWide = computed(() => draft().includes('\n') || (oneLine() > 0 && textW() > oneLine() - FIELD_PAD));
   const wide = signal(false);
-  // the elements themselves are the 已选 row's chips: the path keeps where they are (the group, the composition, a frame
-  // or a stretch), never a second list of them
-  const shownLevels = computed(() =>
-    !subject() && elementsOf(selection()).length ? levels().filter((l) => l.key !== 'layer' && l.key !== 'layers') : levels(),
-  );
+  // no path of levels: what is picked is its cards, and its time the range bar. Only when no element is picked (批注's
+  // subject, a frame, a nested composition, a track, the whole film) does one chip say what it is about
+  const picksNone = computed(() => !!subject() || !elementsOf(selection()).length);
+  const about = computed(() => (picksNone() ? levels().find((l) => !TIME_LEVELS.has(l.key)) : undefined));
   let words: ViewRef | undefined;
   // @ in the words opens the palette to pick what it names, which goes in as chips (say-mentions.tsx); the send key says
   // it in the default mode
@@ -182,61 +180,36 @@ export function SelectionToolbar() {
           >
             {/* the empty surface: pressed and dragged, the toolbar follows, inside the window */}
             <Ground lift={lift} round="rounded-(--radius-xl)" testID="toolbar-ground" />
+            {/* the band above the cards: nothing but the surface, the place to take the toolbar by (what tests drag) */}
+            <View class="absolute inset-x-0 top-0 h-(--space-6)" style={LABEL} testID="toolbar-top" />
             <View class="flex-1 gap-(--space-3) px-(--space-2) pt-(--space-2)" style={PASS} testID="toolbar-picked">
-              {/* what is picked: its path, on one line that scrolls sideways (each level whole, never cut with …), so a
-              pick that grows never changes the toolbar's size or moves the chips under it. Like the cards, it runs out to
-              the toolbar's sides and takes its own touches (no PASS: iPad Safari would not scroll it) */}
-              <Scroll horizontal class="-mx-(--space-6)" contentClass="flex-row items-center gap-(--space-2) px-(--space-6)" testID="toolbar-path">
-                {shownLevels().map((l, i) => {
-                  // the picked element, or the nested composition it is in, outlined on the preview while hovered or held
-                  const shown = l.element ?? (l.key === 'scene' ? l.label : undefined);
-                  const p = shown ? peek(() => drawnOf([shown])) : undefined;
+              {/* what it is about when no element is picked: one chip in the icon the Studio draws it with everywhere,
+              its kind (画面, 素材, 合成…) in its hint; held or hovered, a nested composition is outlined on the preview */}
+              <If when={about()}>
+                {(level) => {
+                  const shown = () => level().element ?? (level().key === 'scene' ? level().label : undefined);
+                  const p = peek(() => (shown() ? drawnOf([shown()!]) : null));
                   return (
-                    <>
-                      {i ? (
-                        // a › is the surface, as the empty toolbar is: dragged, it moves the toolbar (the levels between
-                        // them scroll the row)
-                        <View
-                          class="shrink-0 self-stretch justify-center"
-                          style={lift.ground.style()}
-                          onStartShouldSetResponder={lift.ground.onStartShouldSetResponder}
-                          onResponderGrant={lift.ground.onResponderGrant}
-                          onResponderMove={lift.ground.onResponderMove}
-                          onResponderRelease={lift.ground.onResponderRelease}
-                          onResponderTerminate={lift.ground.onResponderTerminate}
-                          testID={`toolbar-path-gap-${i}`}
-                        >
-                          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" style={LABEL}>
-                            ›
-                          </Text>
-                        </View>
-                      ) : null}
-                      {/* each level a chip in the system's own icon and colour for what it is, as the cards, the element
-                      list and the library draw it; what kind of level it is (画面, 素材, 合成…) is its hint */}
-                      <View class="shrink-0" {...(p?.hover ?? {})}>
+                    <View class="flex-row" style={PASS}>
+                      <View class="shrink" {...p.hover}>
                         <Chip
-                          label={l.label}
-                          icon={levelLook(l).icon}
-                          ink={LOOK[levelLook(l).look ?? DEFAULT_LABEL].ink}
-                          colors={l.element ? colorsOf()[l.element] : undefined}
-                          selected={l.active}
-                          selectedTone="secondary"
+                          label={level().label}
+                          icon={levelLook(level()).icon}
+                          ink={LOOK[levelLook(level()).look ?? DEFAULT_LABEL].ink}
                           size={TOUCH ? 'lg' : 'sm'}
-                          hint={`${l.detail} ${l.label}`}
-                          onPress={l.go}
-                          onPressDown={p?.press.onPressDown}
-                          onPressUp={p?.press.onPressUp}
-                          testID={`level-${l.key}`}
+                          hint={`${level().detail} ${level().label}`}
+                          onPressDown={p.press.onPressDown}
+                          onPressUp={p.press.onPressUp}
+                          testID={`level-${level().key}`}
                         />
                       </View>
-                    </>
+                    </View>
                   );
-                })}
-              </Scroll>
+                }}
+              </If>
               {/* what is picked, and what sits next to it on the frame: one row of cards (批注's subject is one whole:
-              none), running out to the toolbar's sides so the cards past its edge show there is more to swipe to; its
-              first card still lines up with the path above */}
-              <If when={!subject()}>
+              none), running out to the toolbar's sides so the cards past its edge show there is more to swipe to */}
+              <If when={!picksNone()}>
                 <View class="-mx-(--space-6) flex-1" style={PASS} onLayout={(e) => wrapH.set(e.bounds.size.height)} testID="toolbar-cards-area">
                   <PickRows rows={rows()} onRowH={rowH.set} />
                 </View>

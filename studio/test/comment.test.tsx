@@ -26,11 +26,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('c');
-    // the selection toolbar takes it at once, its words ready; the path shows: this frame, of this film
+    // the selection toolbar takes it at once, its words ready; its chip says what it is about: this film (the frame is
+    // the range bar's)
     await app.waitFor('id:toolbar-draft', { timeout: 5000 });
     await app.waitFor('id:toolbar-picked', { timeout: 3000 });
-    expect(app.shows('id:level-frame')).toBe(true);
     expect(app.shows('id:level-composition')).toBe(true);
+    expect(app.shows('id:toolbar-range')).toBe(true);
     await app.screenshot(out(`comment-frame-${colorScheme}`));
     await app.press('id:toolbar-close');
     await app.wait(300);

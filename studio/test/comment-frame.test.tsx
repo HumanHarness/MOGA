@@ -37,7 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     // the toolbar is about the composition, one whole: no element is picked
     await app.waitFor('id:level-composition', { timeout: 5000 });
-    expect(app.shows('id:level-frame')).toBe(true);
+    expect(app.shows('id:toolbar-range')).toBe(true);
     expect(app.texts().some((t) => t.endsWith('个组件'))).toBe(false);
     expect(app.shows('id:picked-box-headline')).toBe(false);
     await app.wait(400);

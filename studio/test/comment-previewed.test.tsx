@@ -24,7 +24,7 @@ async function at(app: App, t: number) {
  * when it is and what it is about ("1.20 s · f36", then the element or nested composition, if any). */
 async function comment(app: App, text: string, shot: string) {
   await app.press('id:comment-frame');
-  await app.waitFor('id:level-frame', { timeout: 5000 });
+  await app.waitFor('id:toolbar-range', { timeout: 5000 });
   await app.wait(400);
   await app.screenshot(out(shot));
   await app.type('id:toolbar-draft', text);
@@ -63,14 +63,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:picked-box-headline', { timeout: 5000 });
     const rootText = `整片太暗 ${colorScheme} ${RUN}`;
     const shown = await comment(app, rootText, `comment-previewed-root-${colorScheme}`);
-    // the toolbar was about the whole film (整段 teaser), the pick still on the frame
-    expect(shown.includes('整段')).toBe(true);
+    // the toolbar was about the whole film (its chip: teaser), the pick still on the frame
     expect(shown.includes('teaser')).toBe(true);
     expect(app.shows('id:picked-box-headline')).toBe(true);
     // Esc closes 批注's toolbar: back to the pick, as it was
     await app.keyboard.press('escape');
     await app.waitFor('id:toolbar-selected-headline', { timeout: 3000 });
-    expect(app.shows('id:level-frame')).toBe(false);
+    expect(app.shows('id:level-composition')).toBe(false);
     expect(app.shows('id:picked-box-headline')).toBe(true);
     await app.keyboard.press('escape');
     await app.waitUntil(() => !app.shows('id:selection-toolbar'), { timeout: 3000 });
@@ -85,7 +84,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     const nestedText = `片头节奏慢 ${colorScheme} ${RUN}`;
     const inTab = await comment(app, nestedText, `comment-previewed-nested-${colorScheme}`);
     // 合成 intro: the nested composition, one whole
-    expect(inTab.includes('合成')).toBe(true);
     expect(inTab.includes('intro')).toBe(true);
     await app.keyboard.press('escape');
     await app.wait(300);
@@ -110,7 +108,6 @@ for (const colorScheme of ['light', 'dark'] as const)
       await at(app, 3.5);
       const elementText = `卡片圆角太大 ${colorScheme} ${RUN}`;
       const ofElement = await comment(app, elementText, `comment-previewed-element-${colorScheme}`);
-      expect(ofElement.includes('组件')).toBe(true);
       expect(ofElement.includes('demo-card')).toBe(true);
       await app.keyboard.press('escape');
       await app.wait(300);

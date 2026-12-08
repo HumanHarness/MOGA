@@ -42,9 +42,6 @@ export const KIND_LABEL: Record<string, Label> = {
   adjustment: 'clay',
   composition: DEFAULT_LABEL,
 };
-/** Time picked on its own (a frame, the playhead's moment, or a stretch): the selection toolbar's path draws it in
- * this colour. Studio-only, so not in KIND_LABEL (core's list). */
-export const TIME_LABEL: Label = 'red';
 
 /** Each kind of item a package holds, as the Marketplace shows it (core/labels.ts ITEM_LOOK; a bundle is blue). */
 export const ITEM_LOOK = {
