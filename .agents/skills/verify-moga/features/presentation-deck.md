@@ -29,7 +29,7 @@ The HTML carries the whole exported composition, not only the currently shown pa
 
 With project-local fixtures, export and remove the source fixture files, then
 check that audio/video still plays in an offline browser. Sound must stop when
-leaving the page. Repeat with a built component and `--allow-components true`.
+leaving the page. Repeat with a built component and `--allow_components true`.
 The component must animate on the original time and run inside the opaque-origin
 frame. Exercise refusal without opt-in and with a missing or linked media file.
 
@@ -39,3 +39,15 @@ node scripts/tests.ts render test/presentation-deck-media-render.test.ts test/pr
 
 Only enable executable components you trust. Re-encode unsupported codecs first;
 separately referenced nested composition audio is not supported.
+
+## Web Studio download
+
+Open one composition, open **Export**, select **HTML slides** and use
+**Download HTML**. It downloads the whole composition in the current preview
+theme and source language. The executable-component toggle starts off each time.
+Export to video should still be the default and keep its own settings.
+
+The web engine bundles the same player at build time and uses project-local
+bytes. Bring any missing originals into this tab first. Open the downloaded file
+with networking disabled and verify navigation. The feature-map route is CLI
+and Web Studio, not a cloud worker agent operation.

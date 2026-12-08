@@ -8,6 +8,7 @@ import { REPO } from './project.ts';
 import { sandboxDeck, usedDeckComponents } from './presentation-deck-components.ts';
 import type { DeckMedia } from './presentation-deck-media.ts';
 
+export type DeckStage = { css: string; script: string };
 export type Page = { from: number; to: number };
 export type Deck = { doc: Doc; tokens: TokenTree; pages: Page[]; theme: 'light' | 'dark'; media?: DeckMedia };
 
@@ -65,8 +66,9 @@ export function portableDeck(
   return { doc: { ...clean(source), components }, tokens, pages, theme: theme ?? c.meta.theme ?? 'light', media: options.media };
 }
 
-let stageBundle: string | undefined;
-function bundle() {
+let stageBundle: DeckStage | undefined;
+/** The desktop/CLI builds on demand; the web build bundles this once for the browser engine. */
+export function deckStage(): DeckStage {
   if (stageBundle) return stageBundle;
   const mod = (
     globalThis as { process?: { getBuiltinModule?: (m: string) => { createRequire?: (u: string) => (id: string) => unknown } } }
@@ -74,7 +76,7 @@ function bundle() {
   const require = mod?.createRequire?.(import.meta.url);
   if (!require) throw new Error('HTML deck export currently needs the MOGA CLI or desktop app, not Web Studio');
   const { buildSync } = require('esbuild') as typeof import('esbuild');
-  stageBundle = buildSync({
+  const script = buildSync({
     stdin: { contents: 'import "./runtime/runtime.ts"; import "./runtime/deck-player.ts";', resolveDir: REPO },
     bundle: true,
     platform: 'browser',
@@ -83,13 +85,13 @@ function bundle() {
     minify: true,
     write: false,
   }).outputFiles[0]!.text.replace(/<\/script/gi, '<\\/script');
-  return stageBundle;
+  const css = fs.readFileSync(path.join(REPO, 'runtime/stage.html'), 'utf8').match(/<style>([\s\S]*?)<\/style>/)?.[1];
+  if (!css) throw new Error('MOGA stage styles are missing');
+  return (stageBundle = { css, script });
 }
 
-export function deckHtml(deck: Deck, title: string): string {
-  const stage = fs.readFileSync(path.join(REPO, 'runtime/stage.html'), 'utf8').match(/<style>([\s\S]*?)<\/style>/)?.[1];
-  if (!stage) throw new Error('MOGA stage styles are missing');
-  const js = bundle();
+export function deckHtml(deck: Deck, title: string, built: DeckStage = deckStage()): string {
+  const { css: stage, script: js } = built;
   const hash = createHash('sha256').update(js).digest('base64');
   const htmlText = title.replace(/[&<>]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[x]!);
   // Serialize data in its own nonexecuting script; a title or text element cannot close the tag.

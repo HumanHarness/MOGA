@@ -8,7 +8,6 @@ This is MOGA's web version: everything runs in the person's browser. Rendering v
  * agent is not given these (webTool), a call that names one anyway is answered with the reason (webRefusal), and the
  * Studio greys out what calls them (需要桌面版). */
 export const DESKTOP_ONLY: Record<string, string> = {
-  export_html: 'an offline deck bundles the stage with esbuild; use the MOGA CLI on a computer',
   preview: 'a draft video of a stretch is made with ffmpeg. To see a stretch, call look with from/to or a list of times',
   compare: 'measuring against a reference decodes both with ffmpeg',
   reveal: "it shows a file in the computer's file manager",
@@ -27,6 +26,7 @@ export const DESKTOP_ONLY_INPUTS: Record<string, Record<string, { why: string; v
 const PERSON_ONLY = new Set([
   // the person exports the video with the Export button
   'render',
+  'export_html',
   'jobs',
   'cancel',
   'list_projects',

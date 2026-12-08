@@ -36,7 +36,7 @@ export const PRESENTATION_DECK_OPERATIONS: Operation[] = [
         out: { type: 'string', description: 'HTML output path (default: out/<composition>-deck.html).' },
       },
     },
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const ownPin = !ctx.project.isPinned(i.composition);
       const composition = ownPin ? ctx.project.pin(i.composition, i.lang) : i.composition;
       try {
@@ -51,7 +51,7 @@ export const PRESENTATION_DECK_OPERATIONS: Operation[] = [
           media,
           allowComponents: i.allow_components,
         });
-        const html = deckHtml(deck, c.meta.title || name);
+        const html = deckHtml(deck, c.meta.title || name, await ctx.htmlDeckStage?.());
         fs.mkdirSync(path.dirname(out), { recursive: true });
         const partial = out + '.' + randomUUID() + '.partial';
         try {

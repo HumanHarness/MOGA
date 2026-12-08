@@ -99,7 +99,7 @@ audio is not yet supported. The exporter limits embedded media to 48 MiB and
 rejects remote files, missing files, and linked files. Playback depends on browser
 codec support.
 
-Built custom components run only with `--allow-components true` and only for
+Built custom components run only with `--allow_components true` and only for
 projects you trust. Their stage is an opaque-origin sandbox, with CSP restricting
 external resource loads and no permission to navigate the parent. The raw document
 does not carry unused modules. Other code elements and linked fonts are reported,
