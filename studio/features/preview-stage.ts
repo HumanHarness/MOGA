@@ -22,6 +22,7 @@ import {
 } from '../store';
 import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
+import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
@@ -33,15 +34,14 @@ import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { holdWhile } from '../background';
+import { layoutDragging } from '../ui/collapse';
 import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
 /** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
-/** An element near a pick; `t`: over a stretch, the frame its box is from. `At`: a note's moment or stretch. */
 export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
-export type At = { from: number; to?: number };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
@@ -105,9 +105,9 @@ export const post = (m: object) => {
 
 /** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
 export const stageFrame = scoped<(() => { x: number; y: number; width: number; height: number }) | null>(null);
-/** Tells the stage page where the frame is (runtime/host.ts "view"): it draws the frame zoomed and moved in its web view,
- * so a zoomed-in frame costs no more pictures than the whole one. */
+/** Tells the stage page where the frame is (host.ts "view"): zoomed in, it costs no more pictures than the whole one. */
 export function sendView() {
+  if (layoutDragging()) return; // a panel's edge dragged, the stage keeps its size until let go (stage-frame.tsx)
   const f = stageFrame()?.();
   if (f) post({ type: 'view', ...f });
 }
@@ -513,7 +513,8 @@ export function onMessage(data: string) {
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'progress') {
+  } else if (m.type === 'shown') shown();
+  else if (m.type === 'progress') {
     const p = m as { done?: number; total?: number };
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
@@ -672,9 +673,10 @@ scopeEffect(() => {
 scopeEffect(() => {
   if (ready()) post({ type: 'solo', ...looking() });
 });
-// while it plays, the stage keeps the time and the playhead follows it
+// playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
-  if (ready() && !playing()) post({ type: 'frame', t: playhead() });
+  if (!ready() || playing()) return frameReset();
+  drawFrame(playhead(), (t) => post({ type: 'frame', t }), !untracked(reference));
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
@@ -755,8 +757,8 @@ export function hit(t: number, region: Region, to?: number, path?: [number, numb
   return r;
 }
 
-/** What the stage draws nearest to these elements on the frame shown or over `at`, nearest first; asked in line with the hits. */
-export function near(layers: string[], max?: number, at?: At) {
+/** What the stage draws nearest to these elements on the frame shown or over `at` (a note's moment or stretch; `t` of each: the frame its box is from), nearest first; asked in line with the hits. */
+export function near(layers: string[], max?: number, at?: { from: number; to?: number }) {
   const w = here();
   const ask = () =>
     new Promise<Near[]>((resolve) =>
@@ -773,7 +775,7 @@ export function near(layers: string[], max?: number, at?: At) {
 }
 
 /** Every element and nested composition drawn on the frame shown (or at `at`'s start), with its box (gap 0); in line with the hits. */
-export function drawn(at?: At) {
+export function drawn(at?: { from: number; to?: number }) {
   const w = here();
   const ask = () =>
     new Promise<Near[]>((resolve) =>

@@ -452,6 +452,8 @@ function draw() {
   window.MOGA.scrub(t);
   applySolo();
   if (follow.length) sendBoxes();
+  // drawn: the Studio may ask the next (where this page shares its thread, it asks one at a time: frame-owed.ts)
+  reply({ type: 'shown', t });
 }
 function sendBoxes() {
   const boxes = followed();
@@ -557,6 +559,11 @@ async function handle(m: Msg) {
   if (video && m.type === 'drawn') return reply({ type: 'drawn', drawn: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
     return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
+  // where the frame is in this page: it moves and zooms the stage, or a reference video in its place (fit)
+  if (m.type === 'view') {
+    view = { x: Number(m.x) || 0, y: Number(m.y) || 0, width: Number(m.width) || 0, height: Number(m.height) || 0 };
+    return fit();
+  }
   if (video && m.type !== 'load') return;
   if (m.type === 'load') {
     showVideo(false);
@@ -643,9 +650,6 @@ async function handle(m: Msg) {
     tuned = m.tune ?? null;
     window.MOGA.tune(tuned);
     if (!loading && !running) drawSoon();
-  } else if (m.type === 'view') {
-    view = { x: Number(m.x) || 0, y: Number(m.y) || 0, width: Number(m.width) || 0, height: Number(m.height) || 0 };
-    fit();
   } else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];

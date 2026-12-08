@@ -36,16 +36,24 @@ async function forward(e: FetchEvent, u: URL): Promise<Response> {
     let ctl: ReadableStreamDefaultController<Uint8Array>;
     const stream = new ReadableStream<Uint8Array>({
       start: (c) => void (ctl = c),
-      cancel: () => port1.postMessage('close'),
+      cancel: () => stop(),
     });
-    req.signal?.addEventListener('abort', () => port1.postMessage('close'));
+    // the page let the answer go (a bake stopped, a still no longer wanted): the engine is told, and what it had already
+    // sent on its way is dropped here, not put into a stream that is closed
+    let done = false;
+    const stop = () => {
+      done = true;
+      port1.postMessage('close');
+    };
+    req.signal?.addEventListener('abort', stop);
     port1.onmessage = (m: MessageEvent) => {
       const d = m.data as { head?: [number, Record<string, string>]; chunk?: Uint8Array; end?: true };
       if (d.head) {
         const [status, h] = d.head;
         resolve(new Response(status === 204 || status === 304 ? null : stream, { status, headers: h }));
-      } else if (d.chunk) ctl.enqueue(d.chunk);
-      else if (d.end) {
+      } else if (d.chunk) {
+        if (!done) ctl.enqueue(d.chunk);
+      } else if (d.end) {
         try {
           ctl.close();
         } catch {

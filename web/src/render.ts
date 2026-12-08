@@ -69,12 +69,18 @@ function oneAtATime<A>(run: () => Promise<A>): Promise<A> {
 }
 const WARM_MS = 5000;
 let warm: Stage | null = null;
+/** What the warm page shows: the same document again (the feedback toolbar's still, frame after frame as the playhead
+ * steps) is only painted at another frame, not loaded again with all its media, which took about 1.7 s a still on WebKit. */
+let warmKey = '';
 let cool: ReturnType<typeof setTimeout> | undefined;
 async function stillPage(payload: StagePayload, scale: number): Promise<Stage> {
   clearTimeout(cool);
+  const key = `${scale}:${JSON.stringify(payload)}`;
+  if (warm && key === warmKey) return warm;
   if (warm) {
     try {
       await warm.reload(payload, scale);
+      warmKey = key;
       return warm;
     } catch {
       void warm.close();
@@ -82,17 +88,24 @@ async function stillPage(payload: StagePayload, scale: number): Promise<Stage> {
     }
   }
   warm = await StagePage.show(payload, { scale });
+  warmKey = key;
   return warm;
 }
 function doneWith(p: Stage) {
   // a page that threw is not handed on
   if (p !== warm || p.errors.length) {
-    if (p === warm) warm = null;
+    if (p === warm) {
+      warm = null;
+      warmKey = '';
+    }
     void p.close();
     return;
   }
   cool = setTimeout(() => {
-    if (warm === p) warm = null;
+    if (warm === p) {
+      warm = null;
+      warmKey = '';
+    }
     void p.close();
   }, WARM_MS);
 }
