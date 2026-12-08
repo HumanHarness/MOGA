@@ -1,5 +1,5 @@
 // More ways to export, light and dark: the library's right-click menu exports a composition, the dialog exports every
-// composition open in a tab, and the Exports panel lists each video as a list card with its settings and metadata.
+// composition open in a tab, and the Exports panel lists each video in one line, with its settings under it when opened.
 // nsh test --target web test/export-more.test.tsx, against a running `moga serve` with two compositions (teaser and
 // teaser-slash).
 import { open, test } from 'nsh/test';
@@ -54,5 +54,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:export-show-2', { timeout: 180000 });
     await app.wait(600);
     await app.screenshot(out(`export-list-done-${colorScheme}`));
+
+    // a row's settings open under it
+    await app.press('id:export-details-2');
+    await app.waitFor('id:export-detail-2', { timeout: 5000 });
+    await app.wait(400);
+    await app.screenshot(out(`export-list-details-${colorScheme}`));
   }, 240000);
 }
