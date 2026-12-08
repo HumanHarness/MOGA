@@ -29,12 +29,11 @@ node cli/moga.ts cloud_projects
 
 ## Making or renewing the tokens
 
-A person runs the wizard once per Hub, from the repo root, signed in on that computer as someone who runs that Hub (org-moga-admin in MOGA's WorkOS organization; on UAT, in the Staging organization). A MOGA home keeps one sign-in, so keep the UAT one in a home of its own:
+A person runs the wizard once per Hub, from the repo root, signing in, when it asks, as someone who runs that Hub (org-moga-admin in MOGA's WorkOS organization; on UAT, in the Staging organization). It installs the checkout's dependencies itself, and keeps your UAT sign-in apart from the production one:
 
 ```sh
 bash scripts/test-accounts.sh                                   # production, as ~/.moga
-MOGA_HOME=~/.moga-uat MOGA_HUB_URL=https://uat-hub.trymoga.app node cli/moga.ts hub_sign_in   # once, then hub_sign_in_check
-STAFF_MOGA_HOME=~/.moga-uat bash scripts/test-accounts.sh uat   # UAT
+bash scripts/test-accounts.sh uat   # UAT (your own sign-in kept in ~/.moga-uat)
 ```
 
 It signs each account in through the browser (Continue with email, then Email sign-in code; the code arrives in the forwarded inbox), writes `MOGA_TEST_<PLAN>_TOKEN` (or `MOGA_UAT_TEST_<PLAN>_TOKEN`) into `.env.test-accounts` (ignored by Git), and sets each account's plan. Then add the values as environment variables of the Claude Code cloud environment, and of any machine whose agents need them. Running it again replaces the tokens; sign the old ones out to end them.

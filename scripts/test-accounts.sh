@@ -206,9 +206,10 @@ TOTAL_STAGES=6
 # once, here, with an email sign-in code; its Hub session (kept until signed out) lands in .env.test-accounts as
 # MOGA_TEST_<PLAN>_TOKEN (production) or MOGA_UAT_TEST_<PLAN>_TOKEN (UAT), for agents to use with
 # `eval "$(node scripts/test-account.ts <plan> [--uat])"`. Your own sign-in (a person who runs that Hub), in
-# STAFF_MOGA_HOME (default ~/.moga), then sets each account's plan. From the repo root:
+# STAFF_MOGA_HOME (default ~/.moga, or ~/.moga-uat for UAT), then sets each account's plan. From the repo root:
 #   bash scripts/test-accounts.sh            production
-#   STAFF_MOGA_HOME=~/.moga-uat bash scripts/test-accounts.sh uat
+#   bash scripts/test-accounts.sh uat       UAT (your sign-in kept in ~/.moga-uat)
+# It installs this checkout's dependencies itself first.
 ENV_FILE="${ENV_FILE:-.env.test-accounts}"
 TARGET="${1:-prod}"
 case "$TARGET" in
@@ -216,7 +217,7 @@ case "$TARGET" in
   uat) HUB="https://uat-hub.trymoga.app"; PREFIX="MOGA_UAT_TEST" ;;
   *) echo "usage: bash scripts/test-accounts.sh [prod|uat]" >&2; exit 2 ;;
 esac
-STAFF_HOME="${STAFF_MOGA_HOME:-$HOME/.moga}"
+if [[ "$TARGET" == uat ]]; then STAFF_HOME="${STAFF_MOGA_HOME:-$HOME/.moga-uat}"; else STAFF_HOME="${STAFF_MOGA_HOME:-$HOME/.moga}"; fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -239,6 +240,14 @@ signin() {
   return 1
 }
 staff() { MOGA_HOME="$STAFF_HOME" moga "$@"; }
+
+# Before any stage: the Node MOGA needs, and this checkout's dependencies (a clone's node_modules may be older).
+node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+(( node_major >= 26 )) || { echo "MOGA needs Node 26 or later (this is $(node --version 2>/dev/null || echo 'no node')): install it, then run this again." >&2; exit 1; }
+if command -v pnpm >/dev/null; then PNPM=(pnpm); else PNPM=(corepack pnpm); fi
+echo "Installing this checkout's dependencies…"
+(cd "$REPO" && "${PNPM[@]}" install --frozen-lockfile --ignore-scripts --prefer-offline --reporter=silent) \
+  || { echo "Installing dependencies failed (the error is above)." >&2; exit 1; }
 
 banner "MOGA test accounts ($TARGET: $HUB)"
 
