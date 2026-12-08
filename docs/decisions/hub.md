@@ -477,8 +477,22 @@ Decided 2026-12-08 (Vain: "先做默认的服务器端加密"): everything the H
 - **Rooms.** A room's project (`f:`), change log (`l:`) and agent asks (`a:`) are each sealed with AES-256-GCM and bound to their storage key, so a value moved under another key does not open. Its name, revision, owner and who was seen stay plain; they are ids and times the Hub looks up.
 - **What was kept before.** An R2 object without `sealed` is read as it is; `POST /v1/admin/seal-blobs` (MOGA, page by page; `scripts/hub-seal-blobs.ts` runs it to the end) writes each plain object again sealed. A room seals its plain values the first time it reads them.
 - **The key.** At least 32 characters (`openssl rand -base64 32`), set with `wrangler secret put HUB_DATA_KEY` and kept in MOGA's password manager besides: losing it loses every sealed object. A Worker secret stays across deploys until someone deletes it. A sealed object read with another key, or a sealed room value read with none, is refused rather than handed out as noise.
-- **A deploy never cuts people off by mistake** (Vain: no deploy or server change may leave people unable to open their projects). The key's id (`scripts/hub-seal-blobs.ts --key-id`, from stdin) is kept as the plain var `HUB_DATA_KEY_ID` in `wrangler.jsonc`: a Hub whose secret went missing or was set to another key refuses every read and write loudly, so it never writes with a key nobody kept, and putting the kept key back puts everything back.
-- **Changing the key.** The new key goes in `HUB_DATA_KEY` (and its id in `HUB_DATA_KEY_ID`), the one before in `HUB_DATA_KEY_OLD` (comma-separated for more). Writes use the new key; every sealed thing names its key's id, so reads open with either. `scripts/hub-seal-blobs.ts` wraps again every chunk's data key in the ledger and writes the small objects again (no chunk's bytes change), and a room seals its values with the new key as it reads them; once that is done, the old key goes. Nobody loses access at any step.
+- **A deploy never cuts people off by mistake** (Vain: no deploy or server change may leave people unable to open their projects). The key's id is kept beside it as the secret `HUB_DATA_KEY_ID`, set with it in one Worker version: a Hub whose key went missing or was set to another refuses every read and write loudly, so it never writes with a key nobody kept, and putting the kept key back puts everything back.
+- **Changing the key:** [one command](#key-rotation). `HUB_DATA_KEY_OLD` (comma-separated) still adds keys by hand, for a key recovered from the archive.
 - **Not yet.** D1 (accounts, project titles and lists) stays as Cloudflare keeps it; organizations' own keys (BYOK) are for when one asks.
 
 Enforced by: [encryption at rest](../../test/hub-at-rest.test.ts).
+
+<a id="key-rotation"></a>
+
+## The Hub's key changes in one command, every key archived, nothing cut off
+
+Decided 2026-12-08 (Vain: "最好有一套安全的一键 script 轮换机制。自动归档保存退役密钥"; a key may have to change several times, after a leak too, and a person who paid must never find their projects unopenable). `scripts/hub-rotate-key.ts` changes `HUB_DATA_KEY` ([at rest](#at-rest)) in one run, and its first run sets the first key:
+
+1. **Carried and archived first.** The Hub, with the key in use, writes the new key's keyring (`keyring/<id>.json`: every key it opens with, each wrapped with the new key) and archives the new key itself, sealed to MOGA's offline archive key (`key-archive/<id>.json`: X25519 to `HUB_KEY_ARCHIVE_PUBLIC`, a plain var; its private half only in MOGA's password manager, held by two people). Both are read back before the key is used (`POST /v1/admin/keyring`, `hub/keyring.ts`).
+2. **Set together.** `HUB_DATA_KEY` and `HUB_DATA_KEY_ID` in one Worker version (`wrangler secret bulk`). The script waits until `GET /v1/admin/key-id` says the new key is in use and that every key the Hub opened with before still opens.
+3. **Everything moved to it.** Chunks' data keys are wrapped again in the ledger (`rekey-chunks`, no chunk written again), the small objects sealed again (`seal-blobs`), and each room as it is next opened. After a leak, `--leaked` also writes again each chunk's own copy of its sealing, so nothing in R2 opens with the leaked key.
+
+Nothing is ever deleted: the Worker opens every key it ever had through the chain of keyrings (each wrapped with the next), so a room not opened for a year still opens, and every key is in the archive for people (`--recover <entry> <private>`). A stop at any step is safe to run again: a key used before is refused, a key set is never taken away, and sealing again passes over what is done. What a leak cannot undo: bytes copied out while the key was out stay readable to whoever copied them.
+
+Enforced by: [key rotation](../../test/hub-keyring.test.ts).

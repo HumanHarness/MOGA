@@ -6,7 +6,7 @@
 //                                              HUB_DATA_KEY_OLD (or those under prefix, e.g. covers/), then wraps
 //                                              again the chunks' data keys in every ledger shard (chunks are never
 //                                              written again)
-//   node scripts/hub-seal-blobs.ts --key-id    reads a key on stdin and prints its id, for HUB_DATA_KEY_ID
+//   node scripts/hub-seal-blobs.ts --key-id    reads a key on stdin and prints its id
 //
 // Run it again any time: an object sealed with the key in use is passed over. Objects read the same before and after.
 import fs from 'node:fs';
