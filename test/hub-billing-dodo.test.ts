@@ -14,7 +14,7 @@ import { dodoConfig, dodoSubEventType, verifyDodoWebhook } from '../hub/billing-
 import { liveSubAsk, planAsk, session } from '../hub/space.ts';
 
 const API_KEY = 'fixture_dodo_api_key';
-const SECRET_BYTES = randomBytes(24);
+const SECRET_BYTES: Buffer = randomBytes(24);
 const WEBHOOK_KEY = `whsec_${SECRET_BYTES.toString('base64')}`;
 const BUSINESS = 'bus_fixtureBusiness01';
 const PRODUCTS = {
