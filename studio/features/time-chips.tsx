@@ -5,7 +5,7 @@ import { signal, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip } from '../ui/chip';
 import { Hint } from '../ui/button';
-import { LOOK } from '../ui/labels';
+import { LOOK, type Label } from '../ui/labels';
 import { TOUCH } from '../ui/touch';
 import { inContent } from '../ui/zoom';
 import { scrubCursor } from '../ui/cursors';
@@ -13,7 +13,8 @@ import { duration, selection } from '../store';
 import { addEnd, dropEnd, frameLen, hasEnd, moveEnd, moveStart, seek, span, subject } from './feedback';
 
 /** The start's colour and the end's, the same on the chips and on the play bar. */
-export const START = LOOK.green;
+const START_LABEL: Label = 'green';
+export const START = LOOK[START_LABEL];
 export const END = LOOK.red;
 const secs = (t: number) => `${t.toFixed(2)} s`;
 /** Points of travel per frame on a chip: a short drag is a few frames, a long one seconds. */
@@ -69,9 +70,15 @@ export function TimeChips(props: { id: string }) {
   );
 }
 
-/** The feedback's time on the preview's play bar (from–to is the stretch the bar shows): a line in the start's colour
- * where it starts, and with an end, a band to a line in the end's colour. Each line is dragged along the bar to move
- * its end, by frames, as the chips move them. Shown while the selection toolbar is. */
+/** The feedback's stretch, lit on the play bar's own track in the start's colour (none for a moment): what the bar's
+ * `ranges` draw. Shown while the selection toolbar is. */
+export const noteRanges = (): { from: number; to: number; look: Label }[] =>
+  (selection() || subject()) && hasEnd() ? [{ from: span().from, to: span().to, look: START_LABEL }] : [];
+
+/** The feedback's ends on the preview's play bar, as handles of their own beside the playhead's (from–to is the stretch
+ * the bar shows): the start's in the start's colour, the end's in the end's. Each is dragged along the bar by frames,
+ * and the preview shows the frame under the handle dragged, as the playhead's does. Shown while the selection toolbar
+ * is; the stretch between them is lit on the track itself (`noteRanges`). */
 export function NoteSpanBar(props: { from: number; to: number }) {
   const width = signal(0);
   const held = signal<'from' | 'to' | null>(null);
@@ -86,6 +93,7 @@ export function NoteSpanBar(props: { from: number; to: number }) {
       x0 = inContent(e).pageX;
       t0 = span()[which];
       held.set(which);
+      seek(t0);
     },
     onResponderMove: (e: GestureResponderEvent) => {
       const dt = ((inContent(e).pageX - x0) / Math.max(1, width())) * (props.to - props.from);
@@ -96,40 +104,27 @@ export function NoteSpanBar(props: { from: number; to: number }) {
     onResponderRelease: () => held.set(null),
     onResponderTerminate: () => held.set(null),
   });
-  const mark = (which: 'from' | 'to') => (
+  const handle = (which: 'from' | 'to') => (
     <If when={onBar(span()[which])}>
       <View
-        class="absolute items-center"
-        style={{ left: x(span()[which]) - HIT / 2, top: 0, width: HIT, height: HIGH, cursor: scrubCursor(held() === which) }}
+        class="absolute top-0 bottom-0 items-center justify-center"
+        style={{ left: x(span()[which]) - HIT / 2, width: HIT, cursor: scrubCursor(held() === which) }}
         tooltip={<Hint>{tr(which === 'from' ? 'range.start' : 'range.end', { at: secs(span()[which]) })}</Hint>}
         {...drag(which)}
         testID={`note-span-${which}`}
       >
-        <View class={`h-full w-1 rounded-(--radius-full) ${which === 'from' ? START.solid : END.solid}`} />
+        <View class={`h-11 rounded-(--radius-full) ${which === 'from' ? START.solid : END.solid}`} style={{ width: held() === which ? 2 : 4 }} />
       </View>
     </If>
   );
   return (
     <If when={shown()}>
-      <View
-        class="absolute inset-x-0 top-0"
-        style={{ height: HIGH, pointerEvents: 'box-none' }}
-        onLayout={(e) => width.set(e.bounds.size.width)}
-        testID="note-span"
-      >
-        <If when={hasEnd()}>
-          <View
-            class={`absolute rounded-(--radius-full) ${START.box}`}
-            style={{ left: x(span().from), width: Math.max(0, x(span().to) - x(span().from)), top: HIGH / 2 - 2, height: 4, pointerEvents: 'none' }}
-            testID="note-span-band"
-          />
-        </If>
-        {mark('from')}
-        <If when={hasEnd()}>{mark('to')}</If>
+      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={(e) => width.set(e.bounds.size.width)} testID="note-span">
+        {handle('from')}
+        <If when={hasEnd()}>{handle('to')}</If>
       </View>
     </If>
   );
 }
-/** The marks' height on the bar, and how wide a finger may take one by. */
-const HIGH = 12;
-const HIT = TOUCH ? 24 : 12;
+/** How wide a finger or the mouse may take an end's handle by (points). */
+const HIT = TOUCH ? 24 : 16;

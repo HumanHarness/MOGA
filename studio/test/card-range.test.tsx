@@ -16,7 +16,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      // the toolbar kept at the window's top right, off the play bar
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.toolbar-at': JSON.stringify({ x: 4000, b: 4000 }) },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await quiet(app);
@@ -54,15 +55,20 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => times()[1]! > to, { timeout: 3000 });
     await app.drag('id:toolbar-range-from', { x: -30 });
     await app.waitUntil(() => times()[0]! < from, { timeout: 3000 });
-    // the play bar shows the stretch, its two ends in their colours
-    expect(app.shows('id:note-span-band')).toBe(true);
+    // the play bar lights the stretch on its own track, its two ends handles in their colours
+    expect(app.shows('id:playbar-range')).toBe(true);
     expect(app.shows('id:note-span-from')).toBe(true);
     expect(app.shows('id:note-span-to')).toBe(true);
+    // the end's handle dragged on the play bar moves the end (the preview follows it)
+    const end = times()[1]!;
+    await app.drag('id:note-span-to', { x: 40 });
+    await app.waitUntil(() => times()[1]! > end, { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`card-range-${colorScheme}`));
     // the end's ✕: a moment again
     await app.press('id:toolbar-range-to-remove');
     await app.waitFor('id:toolbar-range-add-end', { timeout: 3000 });
     expect(times().length).toBe(1);
-    expect(app.shows('id:note-span-band')).toBe(false);
+    expect(app.shows('id:playbar-range')).toBe(false);
+    expect(app.shows('id:note-span-from')).toBe(true);
   }, 60000);
