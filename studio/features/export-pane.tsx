@@ -285,9 +285,17 @@ function Row(props: { e: Entry }) {
     const x = e();
     return [
       [tr('export.detail_what'), [x.title, x.part, x.lang ?? tr('export.source_lang')].join(' · ')],
-      [tr('export.detail_picture'), [`${x.width}×${x.height}`, `${x.fps} fps`, tr('export.frames', { n: x.frames }), x.quality === 'draft' ? tr('export.draft') : tr('export.final')].join(' · ')],
+      [
+        tr('export.detail_picture'),
+        [`${x.width}×${x.height}`, `${x.fps} fps`, tr('export.frames', { n: x.frames }), x.quality === 'draft' ? tr('export.draft') : tr('export.final')].join(
+          ' · ',
+        ),
+      ],
       [tr('export.detail_encoding'), x.encoding],
-      [tr('export.detail_time'), [tr('export.asked_at', { at: x.at }), x.took ? tr('export.took', { secs: x.took.toFixed(1) }) : ''].filter(Boolean).join(' · ')],
+      [
+        tr('export.detail_time'),
+        [tr('export.asked_at', { at: x.at }), x.took ? tr('export.took', { secs: x.took.toFixed(1) }) : ''].filter(Boolean).join(' · '),
+      ],
       ...(x.out ? [[tr('export.detail_file'), x.out]] : []),
     ];
   };
