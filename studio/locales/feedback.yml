@@ -112,7 +112,7 @@ feedback.agent_read:
   fr: 'L’agent l’a lue'
   pt: 'O agente leu'
 feedback.agent_unread:
-  en: 'Agent hasn''t read it'
+  en: "Agent hasn't read it"
   zh: 'Agent 未读'
   zh-Hant: 'Agent 未讀'
   ja: 'Agent 未読'
@@ -172,7 +172,7 @@ feedback.to_mcp_hint:
   fr: '%{who} attend et reçoit tout le lot d’un coup'
   pt: '%{who} está esperando e recebe o lote todo de uma vez'
 feedback.to_chat_hint:
-  en: 'They go into the chat''s composer as quotes: add a line, then send'
+  en: "They go into the chat's composer as quotes: add a line, then send"
   zh: '整批作为引用放进 chat 输入框，补一句再发'
   zh-Hant: '整批作為引用放進 chat 輸入框，補一句再發'
   ja: '引用としてチャットの入力欄に入ります。一言添えて送信'
