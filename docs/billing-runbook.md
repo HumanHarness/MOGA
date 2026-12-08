@@ -15,6 +15,7 @@ Where to look:
 
   To find a person's orders: `SELECT external_id, order_id, plan, interval, status, created_at FROM billing_live_checkouts WHERE user_id = 'user_…'`.
 
+- **Dodo Payments** (Test Mode for now, [decision](decisions/hub.md#billing-dodo)): its rows share the same tables, with `env` / `mode` `dodo:test_mode`, the Dodo business id as `store_id`, and the Dodo subscription id (`sub_…`) as `order_id`. Its dashboard is `app.dodopayments.com` (Test Mode).
 - **What staff did by hand:** `GET /v1/admin/audit?target=user_…` (every `hub_plan` change, with who made it).
 
 ## Daily check: unhandled events

@@ -395,6 +395,7 @@
         "hub/space-personal.ts",
         "hub/billing.ts",
         "hub/billing-live.ts",
+        "hub/billing-dodo.ts",
         "hub/billing-pay.ts",
         "hub/org-life.ts",
         "hub/org-pay.ts",
