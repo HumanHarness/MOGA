@@ -135,6 +135,22 @@ export async function shared(req: Request, assets: Env['ASSETS'], env?: Pick<Env
   return out;
 }
 
+/**
+ * MOGA's HTTP surface (/api/ops, /api/events, under /p/<id> too) is answered in the tab by its service worker (sw.ts),
+ * never here. A request that reaches the Worker came from a page the service worker does not control (a hard reload,
+ * a browser without service workers, an update between two workers), so it is answered here at once, without a look in
+ * the assets. Builds before #828 reported each failed `track` through `track` again: on 2026-12-08 that looped at
+ * ~7M requests an hour from tabs left open. `track` is answered as done, so such a tab stops at its first report;
+ * anything else says MOGA is not running in this tab, as JSON op() reads, never cached.
+ */
+export const API = /^(?:\/p\/[^/]+)?\/api\//;
+const TRACK = /^(?:\/p\/[^/]+)?\/api\/ops\/track\/?$/;
+export function api(req: Request): Response {
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  if (TRACK.test(new URL(req.url).pathname)) return new Response('{"ok":true,"result":null}', { headers });
+  return new Response(JSON.stringify({ ok: false, error: 'MOGA is not running in this tab: reload the page' }), { status: 503, headers });
+}
+
 type Env = {
   ASSETS: { fetch(req: Request): Promise<Response> };
   BROWSER: BrowserWorker;
@@ -147,6 +163,7 @@ export default {
     if (u.hostname.startsWith('www.')) return Response.redirect(`${u.protocol}//${u.hostname.slice(4)}${u.pathname}${u.search}`, 301);
     if (u.pathname.startsWith('/relay/')) return relay(req);
     if (u.pathname === '/capture') return capture(req, env.BROWSER);
+    if (API.test(u.pathname)) return api(req);
     if (SHARED.test(u.pathname)) return shared(req, env.ASSETS, env);
     return page(req, env.ASSETS, env);
   },
