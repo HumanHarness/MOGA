@@ -1,4 +1,9 @@
 {
+  "cover-title": {
+    "path": "media/cover-title.png",
+    "bytes": 257153,
+    "hash": "34c9fa80a01d7b8d"
+  },
   "go-with-the-flow": {
     "path": "media/go-with-the-flow.mp3",
     "bytes": 1047225,

@@ -1,0 +1,24 @@
+{
+  "title": "Pain points",
+  "description": "A left-aligned list of pain points, one row each: a red icon badge that pops in and then acts out the pain (a cursor missing its target, keys mistyped, a key crossed out, a code bouncing between apps), a bold line and a faint line under it. Row i arrives at at + i × gap. The list is centred in its box vertically.",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "icon": { "type": "string", "enum": ["miss", "keys", "nokey", "code"] }, "title": { "type": "string" }, "sub": { "type": "string" } }
+      },
+      "default": [
+        { "icon": "miss", "title": "光标点不准", "sub": "输入框比指尖还小" },
+        { "icon": "keys", "title": "账号密码一个字一个字敲", "sub": "手机键盘对不上远程桌面" },
+        { "icon": "nokey", "title": "密码管理器用不了", "sub": "钥匙串、1Password 都填不进去" },
+        { "icon": "code", "title": "验证码要来回切", "sub": "短信和验证器在另一个 App" }
+      ],
+      "x-m3e-text": true
+    },
+    "at": { "type": "number", "default": 0.2 },
+    "gap": { "type": "number", "default": 0.46 },
+    "size": { "type": "number", "default": 44, "minimum": 24 }
+  },
+  "x-moga-preview": { "dur": 3.5 }
+}
