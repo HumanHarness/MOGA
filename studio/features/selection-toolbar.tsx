@@ -32,6 +32,7 @@ import {
   type SayMode,
   toggleFocus,
   isFocused,
+  timeless,
   toggleHide,
   writing,
 } from './feedback';
@@ -205,7 +206,7 @@ export function SelectionToolbar() {
                 {/* when it is about: its start, and an end once one is added (time-chips.tsx) */}
                 <View class="min-w-0 flex-1 flex-row">
                   {/* a picture or a text has no time: the note is on it whole */}
-                  <If when={!subject()?.untimed}>
+                  <If when={!subject()?.untimed && !timeless()}>
                     <TimeChips id="toolbar-range" />
                   </If>
                 </View>

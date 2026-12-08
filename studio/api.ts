@@ -118,6 +118,8 @@ export type Note = {
   layer?: string;
   /** The elements it is about when it is about several (picked together, or inside a circled region). */
   layers?: string[];
+  /** The part of the frame circled (composition pixels; an item's own pixels). */
+  region?: Region;
   /** A track picked: every element showing the same asset. */
   track?: string;
   /** What else it points at (@ in the annotation field), each kind:id. */

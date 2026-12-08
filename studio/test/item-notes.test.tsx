@@ -1,6 +1,7 @@
-// 批注 on every kind of library item, not only a composition (ops/note-on.ts): a reference video takes a comment at the
-// playhead, on the play bar's row as a composition's does; a picture, with no play bar, takes one whole from the row
-// under it (item-notes.tsx), with no time chips and no thumbs (a mark keeps a frame); a sound takes one at where it is heard.
+// 批注 on every kind of library item, not only a composition (ops/note-on.ts), each as a composition takes it where it
+// has the same thing to point at: a reference video at the playhead, over a stretch and in a circled part of its frame;
+// a sound at where it is heard and over a stretch of it (its ends on its own bar); a picture, with no time, whole from the
+// row under it (item-notes.tsx) or in a part a box circles on it, with no time chips and no thumbs (a mark keeps a frame).
 // nsh test --target web test/item-notes.test.tsx, against a seeded demo (node scripts/studio-seed.ts) served on 8790,
 // with media/poster.png and media/beat.mp3 added to it.
 import { expect, open, test } from 'nsh/test';
@@ -46,6 +47,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     await app.screenshot(out(`item-notes-video-${colorScheme}`));
     await app.press('id:said-close');
+    // a circled part of the video's frame, over a stretch
+    await app.drag('id:inspector', { x: 160, y: 90 });
+    await app.waitFor('id:picked-region', { timeout: 5000 });
+    await app.press('id:toolbar-range-add-end');
+    await app.waitFor('id:toolbar-range-to', { timeout: 3000 });
+    await app.wait(400);
+    await app.screenshot(out(`item-notes-video-region-${colorScheme}`));
+    const onPart = `这块颜色不对${RUN}${colorScheme[0]}`;
+    await app.type('id:toolbar-draft', onPart);
+    await app.keyboard.press('enter');
+    await app.wait(1200);
+    await app.keyboard.press('Escape');
 
     // a picture: whole, from the row under it; no time and no thumbs
     await app.keyboard.press('F7');
@@ -70,15 +83,38 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     await app.screenshot(out(`item-notes-picture-${colorScheme}`));
     await app.press('id:said-close');
+    // a part circled on the picture: the toolbar is on it, still with no time
+    await app.drag('id:picture-region', { x: 200, y: 120 });
+    await app.waitFor('id:toolbar-draft', { timeout: 5000 });
+    expect(app.shows('id:picked-region')).toBe(true);
+    expect(app.shows('id:toolbar-range')).toBe(false);
+    await app.wait(400);
+    await app.screenshot(out(`item-notes-picture-region-${colorScheme}`));
+    const onPicturePart = `这里留白太少${RUN}${colorScheme[0]}`;
+    await app.type('id:toolbar-draft', onPicturePart);
+    await app.keyboard.press('enter');
+    await app.waitFor(`id:item-notes-list >> label:${onPicturePart}`, { timeout: 5000 });
+    await app.keyboard.press('Escape');
+    await app.waitUntil(() => !app.shows('id:toolbar-draft'), { timeout: 3000 });
+    // its chip opens it with the part drawn again
+    await app.press(`id:item-notes-list >> label:${onPicturePart}`);
+    await app.waitFor('id:picked-region', { timeout: 5000 });
+    await app.press('id:said-close');
 
-    // a sound: at where it is heard
+    // a sound: at where it is heard, then over a stretch with its ends on the sound's own bar
     await app.keyboard.press('F8');
     await app.waitFor('id:item-notes', { timeout: 10000 });
     await app.press('id:comment-frame');
     await app.waitFor('id:toolbar-range', { timeout: 5000 });
+    await app.wait(800);
+    await app.press('id:toolbar-range-add-end');
+    await app.drag('id:toolbar-range-to', { x: 60 });
+    await app.waitFor('id:note-span-to', { timeout: 3000 });
+    await app.wait(400);
+    await app.screenshot(out(`item-notes-sound-range-${colorScheme}`));
     const onSound = `鼓点太吵${RUN}${colorScheme[0]}`;
     await app.type('id:toolbar-draft', onSound);
     await app.keyboard.press('enter');
     await app.waitFor(`id:item-notes-list >> label:${onSound}`, { timeout: 5000 });
     await app.screenshot(out(`item-notes-sound-${colorScheme}`));
-  });
+  }, 90000);

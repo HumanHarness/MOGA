@@ -26,7 +26,7 @@ import {
 } from '../store';
 import { addNote } from '../notes';
 import { layerFocus, layerSpan } from './layer-focus';
-import { heard, held } from './listen';
+import { heard, held, seekSound, stopSound } from './listen';
 import { isSound } from './tab-look';
 import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
@@ -36,7 +36,28 @@ import { here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
 
+/** The sound the tab in front shows (its path under media/), '' for anything else: it keeps time as the play bar does. */
+export const soundTab = () => {
+  const p = mediaFile();
+  return p && isSound(p) ? p : '';
+};
+/** Whether the tab in front is a library item with no time of its own (a picture, a text): its notes have no moment,
+ * only a circled part of a picture. */
+export const timeless = () => !composition() && !!noteOn() && !timeline() && !soundTab();
+/** How long the clock a comment's time is on runs: the film's (or a reference video's), or the sound's in its tab. */
+export const clockEnd = () => {
+  const tl = timeline();
+  if (tl) return tl.duration;
+  const p = soundTab();
+  return p && held() === p && Number.isFinite(heard().d) ? heard().d : 0;
+};
+/** Shows `t` in the tab in front: the playhead moves there, or the sound in its tab does (paused). */
 export const seek = (t: number) => {
+  const p = untracked(soundTab);
+  if (p) {
+    stopSound();
+    return seekSound(p, Math.max(0, t));
+  }
   playing.set(false);
   playhead.set(Math.max(0, t));
 };
@@ -214,18 +235,25 @@ function detailOf(kind: string, name: string): string {
   if (kind === 'skill') return tr('library.kind.skill');
   return tr('library.kind.code');
 }
+/** An item (kind:name) as the toolbar names it: its file name, and its kind in the library's words. */
+function itemNamed(on: string) {
+  const kind = on.slice(0, on.indexOf(':'));
+  const name = on.slice(kind.length + 1);
+  return { label: name.split('/').pop() ?? name, detail: detailOf(kind, name) };
+}
 /** What a comment in a tab that is not a composition's is on: the item, at the playhead where it plays on the stage (an
  * asset, a reference video), at where it is heard (a sound), else whole (a picture, a text). */
 function itemPreviewed(): Subject | null {
   const on = untracked(noteOn);
   if (!on) return null;
-  const kind = on.slice(0, on.indexOf(':'));
-  const name = on.slice(kind.length + 1);
-  const label = name.split('/').pop() ?? name;
-  const detail = detailOf(kind, name);
+  const { label, detail } = itemNamed(on);
   if (untracked(timeline)) return { t: +untracked(playhead).toFixed(3), label, detail, on };
   const p = untracked(mediaFile);
-  if (p && isSound(p)) return { t: held() === p ? +heard().t.toFixed(3) : 0, label, detail, on };
+  if (p && isSound(p)) {
+    // held, so its length is known and its time chips move it
+    if (held() !== p) seekSound(p, 0);
+    return { t: held() === p ? +heard().t.toFixed(3) : 0, label, detail, on };
+  }
   return { t: 0, label, detail, on, untimed: true };
 }
 /** Whether a good or bad mark can be made in the tab in front: a composition, an asset or a reference video (a mark keeps
@@ -305,6 +333,9 @@ export const levels = scopedComputed((): Level[] => {
   }
   const s = selection();
   const tl = timeline();
+  // a part circled on a picture: the picture, whole (it has no frame or elements around the part)
+  const on = noteOn();
+  if (s && !tl && on) return [{ key: 'item', ...itemNamed(on), active: true, go: () => {}, on }];
   if (!s || !tl) return [];
   const out: Level[] = [];
   // a frame (not a circled part of one) or a stretch picked on the ruler is its own innermost level
@@ -367,7 +398,7 @@ export const span = scopedComputed(() => {
 });
 /** Moves one end of the selection's stretch (and the preview with it). */
 export function setEnd(end: 'from' | 'to', t: number) {
-  const d = timeline()?.duration ?? 0;
+  const d = clockEnd();
   const v = +Math.max(0, Math.min(d, t)).toFixed(3);
   const cur = span();
   const next = end === 'from' ? { from: Math.min(v, cur.to), to: cur.to } : { from: cur.from, to: Math.max(v, cur.from) };
@@ -376,7 +407,7 @@ export function setEnd(end: 'from' | 'to', t: number) {
 /** Sets the selection's stretch to from–to (to = from: a moment) and shows `at` on the preview. */
 export function setSpan(from: number, to: number, at = from) {
   const s = selection();
-  const d = timeline()?.duration ?? 0;
+  const d = clockEnd();
   const at0 = (t: number) => +Math.max(0, Math.min(d, t)).toFixed(3);
   const next = { from: at0(from), to: at0(Math.max(from, to)) };
   const ranged = next.to > next.from;
@@ -412,7 +443,7 @@ export function moveEnd(t: number) {
 /** Gives a moment an end: a second on, no further than its elements' time ends (or the film), a frame on at least. */
 export function addEnd() {
   const { from } = span();
-  const d = timeline()?.duration ?? 0;
+  const d = clockEnd();
   const l = life();
   const cap = l && l.end > from + frameLen() ? l.end : d;
   setSpan(from, Math.min(d, Math.max(from + frameLen(), Math.min(from + 1, cap))), from);
@@ -492,7 +523,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
           {
             t: span().from,
             ...(span().to > span().from ? { to: span().to } : {}),
-            ...(about?.untimed ? { untimed: true } : {}),
+            ...(about?.untimed || (item && timeless()) ? { untimed: true } : {}),
             scene: about ? about.scene : s.scene,
             // a nested composition picked whole: the note is on it, not on the film
             // on an item (an asset, a video): about the item at its moment or in its circled part, not its elements
