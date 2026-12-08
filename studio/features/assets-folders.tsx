@@ -6,7 +6,7 @@ import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { op } from '../api';
 import { askName } from '../ui/ask';
-import { info, tell, tellError } from '../store';
+import { tell, tellError } from '../store';
 import { beforeProject } from '../before-project';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopeEffect } from '../scope';
@@ -139,7 +139,7 @@ export function Crumbs() {
         testID="crumb-top"
       >
         <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${folder() ? 'text-muted-foreground' : 'font-medium text-foreground'}`}>
-          {info()?.name ?? tr('library.project')}
+          {tr('panel.library')}
         </Text>
       </Press>
       {parts().map((p, k) => (

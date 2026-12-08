@@ -52,8 +52,13 @@ export function cameFrom(dir: string, later: number): { later?: number; from?: P
   return { ...(later ? { later } : {}), ...(from ? { from } : {}), ...(view ? { view } : {}) };
 }
 
-/** cameFrom, and the cover picked by hand (set_cover) if one was: what info tells of a project besides its work. */
-export const cameFromAndCover = (dir: string, later: number, cover: unknown) => ({ ...cameFrom(dir, later), ...(cover ? { cover } : {}) });
+/** cameFrom, and what was set by hand: the cover (set_cover) and the about (project_settings), if they were. What info
+ * tells of a project besides its work. */
+export const cameFromAndSet = (dir: string, later: number, set: { cover?: unknown; about?: string }) => ({
+  ...cameFrom(dir, later),
+  ...(set.cover ? { cover: set.cover } : {}),
+  ...(set.about ? { about: set.about } : {}),
+});
 
 /** The public link a project is a view of, if it is one (cloud-share.ts shareOpen). */
 export function viewIn(dir: string): ShareView | undefined {

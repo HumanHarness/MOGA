@@ -23,6 +23,7 @@ import { account, Avatar, contentsLine } from './account';
 import { loadOrgs, myOrgs } from './org-data';
 import { inSpace, loadSpacePackages, SpacePackages, SpaceSwitch, spaceLine } from './cloud-space';
 import { exportProject, packProject } from './projects';
+import { openProjectSettings } from './project-settings';
 import { startPublishWhole } from './publish';
 import { sharePublicly } from './public-share';
 import type { HubCard } from './online';
@@ -53,7 +54,7 @@ type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSiz
 export const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
 
 /** The control bar's 工程 menu: what is done with the whole project, apart from what the library exports of its items.
- * A .moga file, a copy in a project folder, or a project package on the Marketplace that whoever opens it gets as a
+ * Its settings first (its name and about, project-settings.tsx), then a .moga file, a copy in a project folder, or a project package on the Marketplace that whoever opens it gets as a
  * project of their own (publish.tsx). */
 export function ProjectMenu() {
   return (
@@ -64,6 +65,7 @@ export function ProjectMenu() {
       value={null}
       align="end"
       items={[
+        { value: 'settings', title: tr('projects.settings_menu'), icon: 'sliders-horizontal' },
         { value: 'pack', title: tr('cloud.project_pack'), icon: 'box' },
         // a tab cannot reach the computer's folders (agent/web-note.ts DESKTOP_ONLY)
         {
@@ -76,7 +78,17 @@ export function ProjectMenu() {
         // a read-only link to the cloud project, anyone opens it (public-share.tsx)
         { value: 'public', title: tr('public.menu'), icon: 'globe' },
       ]}
-      onChange={(v) => (v === 'pack' ? void packProject() : v === 'folder' ? void exportProject() : v === 'public' ? sharePublicly() : startPublishWhole())}
+      onChange={(v) =>
+        v === 'settings'
+          ? void openProjectSettings()
+          : v === 'pack'
+            ? void packProject()
+            : v === 'folder'
+              ? void exportProject()
+              : v === 'public'
+                ? sharePublicly()
+                : startPublishWhole()
+      }
       wide
       testID="project-menu"
     />
