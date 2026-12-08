@@ -30,6 +30,8 @@
 //                                                                    (counts a module load, not a download: counts.ts)
 //   GET  /t/m3-expressive.css, /t/<name>(.tailwind.css|.css|.json)  design tokens as CSS variables, Tailwind or DTCG
 //   POST /mcp, GET /llms.txt, /llms-full.txt, /cli.js, /cli.tgz      for agents and terminals (mcp.ts)
+//   POST /mcp/projects                       a person's cloud projects, for an agent signed in with OAuth (mcp-projects.ts)
+//   /.well-known/oauth-*, /oauth/register|authorize|callback|token   that sign-in (oauth.ts)
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
 //                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
@@ -99,6 +101,8 @@ import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
+import { projectsMcpRoute } from './mcp-projects.ts';
+import { oauthRoute } from './oauth.ts';
 import { becomeCreator, creatorOf } from './creators.ts';
 import { applyPublish, planPublish, PRIVATE, reviewFor, reviewRoute } from './review.ts';
 import { compareVersions, refreshLatest } from './versions.ts';
@@ -465,7 +469,16 @@ async function token(env: Env, req: Request): Promise<Response> {
   if (b.error === 'authorization_pending' || b.error === 'slow_down') return json({ pending: true, slow: b.error === 'slow_down' }, 202, 'no-store');
   if (!r.ok || !b.user?.id)
     return fail(401, b.error === 'expired_token' ? 'the code expired; sign in again' : (b.error_description ?? 'signing in did not finish'));
+  const token = await sessionFor(env, b.user);
+  if (!token) return fail(502, `the sign-in brought a user id the Hub does not read: ${b.user.id}`);
   const w = b.user;
+  return json({ token, user: await me(env, new URL(req.url), w.id, await signedInAdmin(env, w.id)) }, 200, 'no-store');
+}
+
+/** A person WorkOS just signed in: their row (made, or their picture taken again) and a new session of the Hub's own,
+ * kept in their space. null when WorkOS brought a user id the Hub does not read. Browser, device and MCP sign-ins
+ * (oauth.ts) all end here. */
+export async function sessionFor(env: Env, w: WorkosUser): Promise<string | null> {
   const t = now();
   const had = await env.DB.prepare(`SELECT id, avatar FROM users WHERE id = ?`).bind(w.id).first();
   if (!had)
@@ -479,9 +492,9 @@ async function token(env: Env, req: Request): Promise<Response> {
   const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
   // the token names its person, whose own space keeps the session (space.ts): checking it later reads no D1
   const token = `mh_${w.id}.${secret}`;
-  if (!SESSION.test(token)) return fail(502, `the sign-in brought a user id the Hub does not read: ${w.id}`);
+  if (!SESSION.test(token)) return null;
   await session(env, w.id, 'login', await hex(token));
-  return json({ token, user: await me(env, new URL(req.url), w.id, await signedInAdmin(env, w.id)) }, 200, 'no-store');
+  return token;
 }
 
 async function me(env: Env, u: URL, id: string, staff = false) {
@@ -700,6 +713,15 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       (await tagRoute(req, env, u)) ??
       (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
       // the agent routes answer from the public ones above, as a request from outside would
+      // an agent signing in as a person (oauth.ts), and the signed-in MCP server it then reaches (mcp-projects.ts)
+      (await oauthRoute(req, u, env, sessionFor)) ??
+      (await projectsMcpRoute(req, u, env, (p, init) =>
+        hub.fetch(
+          new Request(new URL(p, u.origin), { ...init, headers: { 'cf-connecting-ip': ipOf(req), ...(init?.headers as Record<string, string>) } }),
+          env,
+          ctx,
+        ),
+      )) ??
       (await agentRoute(req, u, (p) => hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': ipOf(req) } }), env, ctx)));
     if (pr) return pr;
     if (req.method === 'GET') {
