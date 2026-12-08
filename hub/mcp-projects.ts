@@ -6,15 +6,23 @@
 //
 // Reads need no copy of the project: the room's documents (Room /view) and its record (room-meta.ts) are the project
 // as every copy has it. Every read checks the record is live and that the person may act for its owner (who.ts may),
-// as a copy joining the room does. An edit is MOGA's own: open_in_moga gives the link that opens the project in MOGA
-// (the browser, the app), where its Agent edits it as one more copy in the room.
+// as a copy joining the room does.
+//
+// Edits are MOGA's own operations, the ones `moga mcp` gives an agent on a computer, by the same names and JSON Schemas
+// with the project's id added: the engine (engine.ts, engine/run.ts) runs one on the files the room holds now, and what it
+// changed goes to the room (Room POST /apply) as one more copy's change, which every open copy sees at once.
+// create_project makes a cloud project as new_project makes one. What needs a machine (a render, a frame to look at, a
+// download) is MOGA's in the browser or the app: open_in_moga gives the link, which also opens in the browser built
+// into Claude's or ChatGPT's desktop app.
 import { cors, type Env, type Who } from './base.ts';
 import { call as hubCall, TOOLS as HUB_TOOLS, VERSIONS, type Route } from './mcp.ts';
 import { challenge, MCP_PROJECTS } from './oauth.ts';
 import { liveMeta } from './room-meta.ts';
 import { may, whoIs } from './who.ts';
-import { isBytes, type Files } from '../core/sync-patch.ts';
-import { placeLinks } from '../core/place-link.ts';
+import { placeLinks, WEB_APP } from '../core/place-link.ts';
+import { diffFiles, formatFile, isBytes, type Change, type Files, type Origin } from '../core/sync-patch.ts';
+import { loadEngine } from './engine.ts';
+import type { Applies } from './room-apply.ts';
 
 type Rpc = { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: Record<string, unknown> };
 
@@ -76,15 +84,88 @@ export const PROJECT_TOOLS = [
   },
 ] as const;
 
-const TOOLS = [...PROJECT_TOOLS, ...HUB_TOOLS.map((t) => ({ ...t, annotations: { ...t.annotations, destructiveHint: false } }))];
+const edit = (title: string, destructive = false) => ({
+  title,
+  readOnlyHint: false,
+  destructiveHint: destructive,
+  idempotentHint: false,
+  openWorldHint: false,
+});
+
+/** The tools that make and change: create_project, the engine's core operations (each with project added), and
+ * load_tools and run for the rest of them, as `moga mcp` offers them. */
+export const EDIT_TOOLS = [
+  {
+    name: 'create_project',
+    title: 'Create a cloud project',
+    description:
+      "Make a new MOGA cloud project in the person's space (or an organization's, by its id from list_projects): moga.json and its main composition `main` (1920×1080, 30 fps, 10 s, empty), as new_project makes one. Returns its id; the other tools take it as project. Give the person open_in_moga's web link to watch it as it is made.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 80, description: 'Project name' },
+        lang: { type: 'string', description: "The person's language: zh titles the main composition in Chinese, anything else in English. Default en." },
+        space: { type: 'string', description: "An organization's id to keep it in (list_projects shows them); default the person's own space." },
+      },
+      required: ['name'],
+    },
+    annotations: edit('Create a cloud project'),
+  },
+  {
+    name: 'load_tools',
+    title: 'Load more MOGA operations',
+    description:
+      "The rest of MOGA's operations a cloud project takes here: with no names, their names; with names, each one's description and JSON Schema, to call with run.",
+    inputSchema: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } } } },
+    annotations: read('Load more MOGA operations'),
+  },
+  {
+    name: 'run',
+    title: 'Run a MOGA operation',
+    description:
+      "Run one of MOGA's operations (load_tools lists them) on a cloud project, with its input as load_tools gives its schema. What it changes reaches every open copy of the project at once.",
+    inputSchema: {
+      type: 'object',
+      properties: { project: PROJECT_ARG, op: { type: 'string' }, input: { type: 'object' } },
+      required: ['project', 'op'],
+    },
+    annotations: edit('Run a MOGA operation', true),
+  },
+];
+
+/** The engine's core operations as tools: the operation's own schema, with project added. */
+async function coreTools() {
+  const e = await loadEngine();
+  return e.REMOTE_CORE.map((n) => {
+    const o = e.describeOp(n);
+    const input = o.input as { properties?: Record<string, unknown>; required?: string[] };
+    return {
+      name: n,
+      title: n.replace(/_/g, ' '),
+      description: o.description,
+      inputSchema: { ...input, type: 'object', properties: { project: PROJECT_ARG, ...input.properties }, required: ['project', ...(input.required ?? [])] },
+      annotations: o.mutates ? edit(n) : read(n),
+    };
+  });
+}
+
+const HUB = HUB_TOOLS.map((t) => ({ ...t, annotations: { ...t.annotations, destructiveHint: false } }));
+const tools = async () => [...PROJECT_TOOLS, ...EDIT_TOOLS, ...(await coreTools()), ...HUB];
+
+/** The web app this Hub's people sign in to: UAT's own on UAT, so a link from it opens where they signed in. */
+const appOf = (env: Env) => (env.MOGA_ENV === 'uat' ? 'https://uat-app.trymoga.app/' : WEB_APP);
 
 const reply = (id: Rpc['id'], result: unknown) => ({ jsonrpc: '2.0', id: id ?? null, result });
 const error = (id: Rpc['id'], code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
-const data = (v: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(v, null, 2) }], structuredContent: v });
+// MCP's structuredContent is an object: a list or a single value goes in one
+const data = (v: unknown) => ({
+  content: [{ type: 'text', text: JSON.stringify(v, null, 2) }],
+  structuredContent: v && typeof v === 'object' && !Array.isArray(v) ? v : { result: v },
+});
 
 const INSTRUCTIONS = `MOGA makes motion videos that people and agents edit as data. This server reaches the person's cloud projects: each is one document that every open copy of it (the MOGA app, a browser, an agent) edits at once.
-Start with list_projects, then open_project for what a project holds and read_file for a composition or any document. list_media says what each media file is and whether its bytes are in the cloud. These tools read; when the person wants a change made, open_in_moga gives the link that opens the project in MOGA, whose own Agent edits it. search_components, get_component, search_media and get_tokens search MOGA Hub's public components and media.`;
+Start with list_projects, then open_project for what a project holds and read_file for a composition or any document. list_media says what each media file is and whether its bytes are in the cloud. create_project makes a project; the operations (get_composition, edit_elements, put_composition…, and load_tools with run for the rest) change one as MOGA's own Agent does, and every open copy sees each change at once. To show it moving, render it or look at a frame, give the person open_in_moga's web link: it opens in any browser, the one built into Claude's or ChatGPT's desktop app included. search_components, get_component, search_media and get_tokens search MOGA Hub's public components and media.`;
 
 /** A project the person may read, as its room has it now; a string says why not. */
 async function project(env: Env, who: Who, id: unknown): Promise<{ id: string; name: string; owner: string; rev: number; files: Files } | string> {
@@ -150,13 +231,19 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
     if (typeof p === 'string') return text(p, true);
     const c = typeof a.composition === 'string' && a.composition ? a.composition : undefined;
     if (c && !(`compositions/${c}.json` in p.files)) return text(`${c}: no such composition in ${p.name}; open_project lists them`, true);
+    // a project made by an agent here before it saved one (or by an older Hub) opens only once it has a save
+    const saved = await firstSave(token, p.id, p.name, p.files, route);
     const t = typeof a.t === 'number' && Number.isFinite(a.t) && a.t >= 0 ? a.t : undefined;
-    const links = placeLinks({ project: p.id, ...(c ? { tab: { kind: 'composition' as const, name: c } } : {}), ...(t !== undefined ? { t } : {}) });
+    const links = placeLinks(
+      { project: p.id, ...(c ? { tab: { kind: 'composition' as const, name: c } } : {}), ...(t !== undefined ? { t } : {}) },
+      appOf(env),
+    );
     return data({
       project: p.id,
       name: p.name,
       web: links.web,
       desktop: links.desktop,
+      ...(saved ? { note: `MOGA may not open it yet: ${saved}` } : {}),
       how: `Give the person the web link: it opens "${p.name}" in MOGA in any browser, the one built into Claude's or ChatGPT's desktop app included, signed in as them; MOGA's Agent there edits, checks and renders it. The desktop link opens it in the MOGA app on their computer. An agent with a computer of its own can also work on it there with MOGA's MCP server (npx -y moga-studio mcp; hub_sign_in, then cloud_open { id: "${p.id}" }): live, every edit in every open copy at once, while the MOGA app runs on that computer (moga serve, which downloads every media file); without it, the copy is kept in step by saving and pulling, not live.`,
     });
   }
@@ -201,7 +288,112 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
         .map((f) => ({ path: f, size: sizeOf(p.files[f]) })),
     });
   }
+  if (name === 'create_project') return create(env, who, token, a, route);
+  if (name === 'load_tools') {
+    const e = await loadEngine();
+    const names = Array.isArray(a.names) ? a.names.map(String) : [];
+    if (!names.length) return data({ operations: e.offered(), how: 'load_tools { names } for their schemas; run { project, op, input } to call one' });
+    return data({ operations: names.map((n) => (e.runsHere(n) ? e.describeOp(n) : { name: n, error: 'not an operation that runs here' })) });
+  }
+  if (name === 'run') return operate(env, who, a.project, String(a.op ?? ''), a.input ?? {});
+  if ((await loadEngine()).REMOTE_CORE.includes(name)) {
+    const { project: id, ...input } = a;
+    return operate(env, who, id, name, input);
+  }
   return hubCall(name, a, route, origin);
+}
+
+/** Where an edit made here came from, for the history of every other copy. */
+const FROM = (op: string, input: unknown): Origin => ({
+  device: { id: 'hub-mcp', name: 'MOGA MCP' },
+  commits: [{ op, message: String((input as { message?: unknown })?.message ?? op).slice(0, 200), author: { kind: 'agent', name: 'MCP' } }],
+});
+
+/** Sends changes to a project's room, as the person; what the room said. */
+async function applyTo(env: Env, who: Who, id: string, changes: Change[], from: Origin): Promise<Applies> {
+  const r = await env
+    .ROOMS!.get(env.ROOMS!.idFromName(id))
+    .fetch(
+      new Request('https://room/apply', { method: 'POST', body: JSON.stringify({ who, changes, from }), headers: { 'content-type': 'application/json' } }),
+    );
+  return r.ok ? ((await r.json()) as Applies) : { error: `the project's room answered ${r.status}` };
+}
+
+/** Runs one of MOGA's operations on a cloud project as its room has it now, and sends what it changed to the room. */
+async function operate(env: Env, who: Who, id: unknown, op: string, input: unknown) {
+  const p = await project(env, who, id);
+  if (typeof p === 'string') return text(p, true);
+  const e = await loadEngine();
+  if (!e.runsHere(op))
+    return text(
+      `${op}: not an operation that runs here (load_tools lists them). A render or a look at a frame is MOGA's in the browser: open_in_moga gives the link.`,
+      true,
+    );
+  const { result, changes } = await e.runOn(p.files, op, input, 'mcp');
+  if (!changes.length) return data(result ?? { ok: true });
+  const r = await applyTo(env, who, p.id, changes, FROM(op, input));
+  if ('error' in r) return text(`${op} ran, but the project's room refused its change: ${r.error}`, true);
+  return data({ ...(result && typeof result === 'object' && !Array.isArray(result) ? result : { result }), rev: r.rev });
+}
+
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** A first save of a project that has none: MOGA opens a cloud project from its newest save and then joins its room
+ * (ops/cloud.ts cloudOpen), so a project made here gets one of what its room holds, its documents sent as chunks and its
+ * media named by the chunks the room already points at. A project that has a save keeps it: the room is newer anyway. */
+async function firstSave(token: string, id: string, name: string, files: Files, route: Route): Promise<string | null> {
+  const auth = { authorization: `Bearer ${token}` };
+  const card = (await (await route(`/v1/projects/${id}`, { headers: auth })).json().catch(() => ({}))) as { latest?: string | null };
+  if (card.latest) return null;
+  const manifest: { format: 1; name: string; files: Record<string, { size: number; sha256: string; chunks: string[] }> } = { format: 1, name, files: {} };
+  for (const [rel, v] of Object.entries(files)) {
+    if (isBytes(v)) {
+      const b = (v as { $bytes: { size: number; sha256: string; chunks: string[] } }).$bytes;
+      manifest.files[rel] = { size: b.size, sha256: b.sha256, chunks: b.chunks };
+      continue;
+    }
+    const bytes = new TextEncoder().encode(formatFile(rel, v));
+    const sha = `sha256-${hex(await crypto.subtle.digest('SHA-256', bytes))}`;
+    if (bytes.length) {
+      const put = await route(`/v1/chunks/${sha}`, { method: 'PUT', headers: auth, body: bytes });
+      if (!put.ok) return `its document ${rel} was not kept (${put.status})`;
+    }
+    manifest.files[rel] = { size: bytes.length, sha256: sha, chunks: bytes.length ? [sha] : [] };
+  }
+  const r = await route(`/v1/projects/${id}/snapshots`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ manifest, base: null }),
+  });
+  return r.ok ? null : `its first save was refused (${r.status}): ${((await r.json().catch(() => ({}))) as { error?: string }).error ?? ''}`;
+}
+
+/** create_project: a cloud project made in the person's space (projects.ts), then its files as new_project makes them. */
+async function create(env: Env, who: Who, token: string, a: Record<string, unknown>, route: Route) {
+  const name = String(a.name ?? '').trim();
+  const r = await route('/v1/projects', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ name, ...(typeof a.space === 'string' && a.space ? { space: a.space } : {}) }),
+  });
+  const b = (await r.json().catch(() => ({}))) as { id?: string; error?: string; max?: number };
+  if (!r.ok || !b.id) return text(`MOGA Hub did not make the project (${r.status}): ${b.error ?? ''}`, true);
+  const files = await (await loadEngine()).newProjectFiles(name, typeof a.lang === 'string' ? a.lang : 'en');
+  // saved first: the Hub lists a project at its first save, and lets one go that has none a day after it was made
+  // (docs/decisions/sync.md#create); then its room holds the same files, for every copy that joins
+  const saved = await firstSave(token, b.id, name, files, route);
+  const done = await applyTo(env, who, b.id, diffFiles({}, files), FROM('new_project', { message: `new project ${name}` }));
+  if ('error' in done) return text(`The project ${b.id} was made, but its files were not: ${done.error}`, true);
+  const links = placeLinks({ project: b.id }, appOf(env));
+  return data({
+    project: b.id,
+    name,
+    compositions: ['main'],
+    rev: done.rev,
+    web: links.web,
+    desktop: links.desktop,
+    ...(saved ? { note: `MOGA may not open it yet: ${saved}` } : {}),
+  });
 }
 
 /** POST /mcp/projects: the signed-in server; null for any other path. A request with no valid session answers 401 with
@@ -244,12 +436,13 @@ export async function projectsMcpRoute(req: Request, u: URL, env: Env, route: Ro
       out = reply(msg.id, {});
       break;
     case 'tools/list':
-      out = reply(msg.id, { tools: TOOLS });
+      out = reply(msg.id, { tools: await tools() });
       break;
     case 'tools/call': {
       const name = String(p.name);
       const args = (p.arguments as Record<string, unknown>) ?? {};
-      const r = TOOLS.some((t) => t.name === name) ? await call(env, who, token, name, args, route, u.origin).catch((e: Error) => text(e.message, true)) : null;
+      const known = (await tools()).some((t) => t.name === name);
+      const r = known ? await call(env, who, token, name, args, route, u.origin).catch((e: Error) => text(e.message, true)) : null;
       out = r ? reply(msg.id, r) : error(msg.id, -32602, `no tool ${name}`);
       break;
     }

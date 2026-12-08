@@ -94,7 +94,7 @@ test('they stay themselves: their own profile, their own space', async () => {
   assert.equal((await ana('/v1/me', { body: { name: 'Ana B' } })).body.name, 'Ana B');
   const made = await ana('/v1/projects', { body: { name: 'mine' } });
   assert.equal(made.status, 201);
-  assert.equal((await ana('/v1/me/projects')).body.projects.length, 1);
+  assert.equal(made.body.space, 'user_ana');
 });
 
 test('hub_me shows a person who runs the Hub, and hub_plan reads and sets a plan as them', async () => {

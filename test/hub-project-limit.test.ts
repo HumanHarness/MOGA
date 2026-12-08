@@ -1,6 +1,7 @@
 // Free keeps at most 3 cloud projects (hub/plans.ts projectsOf, docs/decisions/hub.md#project-limit): a new one past
 // the limit is refused with the numbers the Studio needs to offer the plan; those kept from before stay and save as
-// before; deleting one or paying makes room. Against the Worker in this process, its rooms in memory.
+// before; deleting one or paying makes room. A project is listed and counted from its first save
+// (docs/decisions/sync.md#create), which counts again. Against the Worker in this process, its rooms in memory.
 import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,6 +62,7 @@ test('Free makes no fourth cloud project; those kept from a trial stay and save;
   for (const n of ['a', 'b', 'c', 'd', 'e']) {
     const r = await make(ana, n);
     assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await save(ana, r.body.id)).status, 201);
     ids.push(r.body.id);
   }
   assert.equal((await ana('/v1/me/projects')).body.max_projects, null);
@@ -78,11 +80,32 @@ test('Free makes no fourth cloud project; those kept from a trial stay and save;
 
   // down to 2, one more fits, then the limit holds again
   for (const id of ids.slice(0, 3)) assert.equal((await ana(`/v1/projects/${id}`, { method: 'DELETE' })).status, 200);
-  assert.equal((await make(ana, 'g')).status, 201);
+  const g = await make(ana, 'g');
+  assert.equal(g.status, 201);
+  assert.equal((await save(ana, g.body.id)).status, 201);
   assert.equal((await make(ana, 'h')).status, 403);
 
   // paying lifts it
   await moga('/v1/admin/plans/user_ana', { method: 'PUT', body: { plan: 'plus', until: null } });
   assert.equal((await make(ana, 'h')).status, 201);
   assert.equal((await moga('/v1/projects', { body: { name: 'MOGA has no limit' } })).status, 201);
+});
+
+test('a project is listed and counted from its first save; two made for the last place, the second save is refused', async () => {
+  const bo = await person('user_bo');
+  await moga('/v1/admin/plans/user_bo', { method: 'PUT', body: { plan: 'free', trial: null } });
+  for (const n of ['a', 'b']) assert.equal((await save(bo, (await make(bo, n)).body.id)).status, 201);
+  // made, not saved yet: in no list, counted nowhere, yet it opens by its id for its maker
+  const x = (await make(bo, 'x')).body.id as string;
+  const y = (await make(bo, 'y')).body.id as string;
+  const list = (await bo('/v1/me/projects')).body;
+  assert.deepEqual([list.projects.length, list.counted], [2, 2], 'made projects are not listed before they save');
+  assert.equal((await bo(`/v1/projects/${x}`)).status, 200);
+  // the first save takes the last place; the other is refused, and goes
+  assert.equal((await save(bo, x)).status, 201);
+  const late = await save(bo, y);
+  assert.equal(late.status, 403);
+  assert.equal(late.body.limit, 'projects');
+  assert.equal((await bo(`/v1/projects/${y}`)).status, 404, 'refused at its first save, the project is let go');
+  assert.deepEqual((await bo('/v1/me/projects')).body.projects.map((p: { id: string }) => p.id).includes(x), true);
 });

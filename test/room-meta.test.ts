@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { d1, spaces } from '../hub/local.ts';
-import { KEEP, MetaCore, spacesOf, type MetaAsk } from '../hub/room-meta.ts';
+import { KEEP, MetaCore, spacesOf, UNSAVED_MS, type MetaAsk } from '../hub/room-meta.ts';
 import { memoryStore } from '../hub/room-share.ts';
 import { holds, link, listAsk, spaceUsed } from '../hub/space.ts';
 import type { Env } from '../hub/worker.ts';
@@ -143,4 +143,52 @@ test('a save takes its chunks where the room says, refuses one behind or over qu
   assert.equal((await m.answer({ op: 'life', id: ID, life: 'deleting' })).snaps!.length, KEEP);
   assert.match((await m.answer(save(14, { owner: 'org_studio' }))).error!, /being deleted/);
   assert.deepEqual((await m.answer({ op: 'life', id: ID, life: 'gone' })).snaps, []);
+});
+
+test('a day after it was made: a project never saved keeps its room documents as its first save and is listed, or is let go', async () => {
+  const env = { DB: d1(), BLOBS: { delete: async () => {} } } as unknown as Env;
+  env.SPACES = spaces(env) as never;
+  const woke: number[] = [];
+  const let_go: string[] = [];
+  let holding = true;
+  const k = { hash: 'sha256-' + 'c'.repeat(64), size: 20 };
+  const hooks = {
+    wake: async (t: number) => void woke.push(t),
+    resume: async (_: Env, m: { id: string }) => void let_go.push(m.id),
+    keep: async () => (holding ? { snap: { id: 'snkept', size: 20, files: 1, public: false, created: 't' }, items: [k] } : null),
+  };
+  const listed = async (id: string) => (await listAsk(env, 'user_ana', { op: 'project', id })).project;
+
+  // made: woken a day later, in no list
+  const kept = new MetaCore(memoryStore(), env, hooks);
+  const t = Date.now();
+  await kept.answer({ op: 'set', id: ID, meta: { name: 'Teaser', updated: 't0' }, owner: 'user_ana' });
+  assert.equal(woke.length, 1);
+  assert.ok(woke[0]! - t >= UNSAVED_MS - 1000, 'settled a day after it was made');
+  assert.equal(await listed(ID), null, 'listed only by its first save');
+  // its room holds documents: they are its first save, and it is listed
+  await kept.alarm();
+  assert.equal((await kept.get())!.latest, 'snkept');
+  assert.equal((await listed(ID))!.latest, 'snkept');
+  assert.equal(await holds(env, 'user_ana', k.hash), true);
+  assert.deepEqual(let_go, []);
+
+  // its room holds nothing: it is let go
+  holding = false;
+  const empty = new MetaCore(memoryStore(), env, hooks);
+  const other = 'pjmeta000000000000000002';
+  await empty.answer({ op: 'set', id: other, meta: { name: 'Empty' }, owner: 'user_ana' });
+  await empty.alarm();
+  assert.deepEqual(let_go, [other]);
+  assert.equal(await listed(other), null);
+
+  // saved by its maker, cut off before its space listed it: listed now
+  const cut = new MetaCore(memoryStore(), env, hooks);
+  const third = 'pjmeta000000000000000003';
+  await cut.answer({ op: 'set', id: third, meta: { name: 'Cut' }, owner: 'user_ana' });
+  const snap = { id: 'snmaker', size: 5, files: 1, public: false, created: 't1' };
+  await cut.answer({ op: 'save', id: third, owner: 'user_ana', snap, name: 'Cut', items: [], quota: null, base: null });
+  await cut.alarm();
+  assert.equal((await listed(third))!.latest, 'snmaker');
+  assert.deepEqual(let_go, [other], 'a saved project is never let go');
 });

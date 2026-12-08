@@ -7,6 +7,11 @@
   // node:crypto for package hashes and Waffo Pancake Test Mode signatures
   "compatibility_flags": ["nodejs_compat"],
   "main": "edge.ts",
+  // the engine the signed-in MCP server edits cloud projects with (engine.ts): built before each deploy or dev run, and
+  // uploaded as a module of its own that the Worker imports on the first edit, so no other request loads it
+  "build": { "command": "pnpm run hub:engine" },
+  "find_additional_modules": true,
+  "rules": [{ "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false }],
   // UAT Hub is served solely on its fixed custom domain (uat-hub.trymoga.app); workers.dev and preview URLs are disabled
   "workers_dev": false,
   "preview_urls": false,
