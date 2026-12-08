@@ -27,6 +27,7 @@ const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line) 
 
 /** The projects by the day they were last opened, as of now. */
 const byDay = (rows: Row<ProjectEntry>[]) => groupByOpened(rows, new Date());
+type Day = ReturnType<typeof byDay>[number];
 
 /** A view's title, a line under it, and its tools at the end. */
 function Head(props: { title: string; line?: string; tools?: JSX.Element; testID?: string }) {
@@ -82,14 +83,16 @@ function Projects(props: { rows: Row<ProjectEntry>[]; came: boolean; empty: stri
         <CardGrid projects={props.rows} testID={props.testID} />
       ) : (
         <View class="gap-(--space-5)" testID={props.testID}>
-          {byDay(props.rows).map((g) => (
-            <View class="gap-(--space-2)" testID={`launch-when-${g.when}`}>
-              <Text class="px-(--space-2) text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground">
-                {tr(`launcher.when.${g.when}`)}
-              </Text>
-              <CardGrid projects={g.projects} />
-            </View>
-          ))}
+          <Each of={byDay(props.rows)} key={(g: Day) => g.when}>
+            {(g: () => Day) => (
+              <View class="gap-(--space-2)" testID={`launch-when-${g().when}`}>
+                <Text class="px-(--space-2) text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground">
+                  {tr(`launcher.when.${g().when}`)}
+                </Text>
+                <CardGrid projects={g().projects} />
+              </View>
+            )}
+          </Each>
         </View>
       )}
     </>

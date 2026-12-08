@@ -498,11 +498,9 @@ function LivePanel() {
       <If when={keys()}>
         <Section title={tr('cloud.moving')}>
           <View class="gap-(--space-3)" testID="cloud-moving">
-            {keys()
-              .split('\n')
-              .map((k) => (
-                <Moving at={k} />
-              ))}
+            <Each of={keys().split('\n')} key={(k: string) => k}>
+              {(k: () => string) => <Moving at={k()} />}
+            </Each>
           </View>
         </Section>
       </If>

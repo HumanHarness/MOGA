@@ -143,6 +143,7 @@ test/preview-framing.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
 test/progress-follow.test.ts
+test/progress-lists-lint.test.ts
 test/project-delete.test.ts
 test/project-link.test.ts
 test/project-now.test.ts
