@@ -22,6 +22,7 @@ import {
 } from '../store';
 import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
+import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
@@ -33,6 +34,7 @@ import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { holdWhile } from '../background';
+import { layoutDragging } from '../ui/collapse';
 import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
@@ -103,9 +105,9 @@ export const post = (m: object) => {
 
 /** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
 export const stageFrame = scoped<(() => { x: number; y: number; width: number; height: number }) | null>(null);
-/** Tells the stage page where the frame is (runtime/host.ts "view"): it draws the frame zoomed and moved in its web view,
- * so a zoomed-in frame costs no more pictures than the whole one. */
+/** Tells the stage page where the frame is (host.ts "view"): zoomed in, it costs no more pictures than the whole one. */
 export function sendView() {
+  if (layoutDragging()) return; // a panel's edge dragged, the stage keeps its size until let go (stage-frame.tsx)
   const f = stageFrame()?.();
   if (f) post({ type: 'view', ...f });
 }
@@ -511,7 +513,8 @@ export function onMessage(data: string) {
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'progress') {
+  } else if (m.type === 'shown') shown();
+  else if (m.type === 'progress') {
     const p = m as { done?: number; total?: number };
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
@@ -670,9 +673,10 @@ scopeEffect(() => {
 scopeEffect(() => {
   if (ready()) post({ type: 'solo', ...looking() });
 });
-// while it plays, the stage keeps the time and the playhead follows it
+// playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
-  if (ready() && !playing()) post({ type: 'frame', t: playhead() });
+  if (!ready() || playing()) return frameReset();
+  drawFrame(playhead(), (t) => post({ type: 'frame', t }), !untracked(reference));
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */

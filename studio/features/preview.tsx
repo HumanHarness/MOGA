@@ -684,7 +684,7 @@ export function PreviewPane() {
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <ZoomedFrame zoom={zoom} stage={<StageFrame />}>
+                    <ZoomedFrame zoom={zoom} stage={<StageFrame size={zoom.shown().mask} />}>
                       <PickedRegion width={shown().image.width} />
                       <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
                       <Outlines width={shown().image.width} />

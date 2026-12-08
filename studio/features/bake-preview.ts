@@ -60,6 +60,16 @@ function priority(name: string, s: number, at: number, key: string) {
   return s >= from ? 5000 - (s - from) : 3000 - s;
 }
 
+/** Aborted when either is. */
+function either(a: AbortSignal, b: AbortSignal): AbortSignal {
+  const c = new AbortController();
+  const stop = () => c.abort();
+  if (a.aborted || b.aborted) stop();
+  a.addEventListener('abort', stop, { once: true });
+  b.addEventListener('abort', stop, { once: true });
+  return c.signal;
+}
+
 /** Bakes every second of the composition shown, in the order above, again after each edit. */
 export function bakeAsShown() {
   if (!BAKES) return;
@@ -78,6 +88,9 @@ export function bakeAsShown() {
     const now = () => generation.get(w.key) === gen;
     const view = `${name}|${theme}|${motion}|${scale}|${gen}`;
     startView(view);
+    // a second baking for the settings or the edit before stops as these change: baked at full blur and resolution after
+    // the preview was set lower, it kept an iPad as busy as before, and the change seemed not to take
+    const gone = new AbortController();
     const seconds = Math.ceil(tl.duration);
     for (let s = 0; s < seconds; s++) {
       /** How many capture views this second's bake paints with: 1 when it started while playing. */
@@ -97,8 +110,9 @@ export function bakeAsShown() {
           (running ? views === ALONGSIDE_VIEWS : w.run(() => s > Math.floor(playhead()))) &&
           w.run(() => playing() && !playingBaked()),
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
-        run: async (signal) => {
+        run: async (stopped) => {
           if (!now() || w.closed) return;
+          const signal = either(stopped, gone.signal);
           views = w.run(() => playing()) ? ALONGSIDE_VIEWS : undefined;
           running = true;
           w.run(() => baking(view, s));
@@ -128,5 +142,6 @@ export function bakeAsShown() {
         },
       });
     }
+    return () => gone.abort();
   });
 }
