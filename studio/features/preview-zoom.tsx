@@ -139,7 +139,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
 
 /** The frame's box: the whole frame at 1×; zoomed in, the frame cut to the body, the part shown where the view is, and
  * the chip over its corner while the pointer is there (`chip`). The children are the frame's own (the stage and what is drawn over it), at the zoomed size. */
-export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; children?: JSX.Element }) {
+export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; stage?: JSX.Element; children?: JSX.Element }) {
   const f = () => props.zoom.shown();
   return (
     <View
@@ -148,6 +148,8 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; child
       onStartShouldSetResponder={() => true}
       testID="stage-mask"
     >
+      {/* the stage's web view is only the part that shows: the stage page draws the frame zoomed and moved in it */}
+      {props.stage}
       <View
         class="absolute"
         style={{

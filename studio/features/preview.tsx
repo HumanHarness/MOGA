@@ -637,6 +637,11 @@ export function PreviewPane() {
   // zoomed in, the frame grows past its box up to the whole room and is cut to it (preview-zoom.tsx)
   const zoom = previewZoom(room, () => comparing() || !showing());
   const shown = zoom.shown;
+  // the stage page draws the whole frame where it is in the part that shows (runtime/host.ts "view")
+  effect(() => {
+    const f = shown();
+    if (ready()) post({ type: 'view', x: f.image.x, y: f.image.y, width: f.image.width });
+  });
   const bodyWheel = aroundWheel(() => frameWidth(), showing);
   const d = computed(() => duration() || 1);
   // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
@@ -673,18 +678,20 @@ export function PreviewPane() {
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <ZoomedFrame zoom={zoom}>
-                      <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
-                        <If when={stageHtml()}>
-                          <StageView />
-                        </If>
-                        {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
-                tells a stage that never loaded from a picture that misses the WebView */}
-                        <If when={ready()}>
-                          <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
-                        </If>
-                        <PickedRegion width={shown().image.width} />
-                      </View>
+                    <ZoomedFrame
+                      zoom={zoom}
+                      stage={
+                        <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
+                          <If when={stageHtml()}>
+                            <StageView />
+                          </If>
+                          <If when={ready()}>
+                            <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                          </If>
+                        </View>
+                      }
+                    >
+                      <PickedRegion width={shown().image.width} />
                       <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
                       <Outlines width={shown().image.width} />
                       <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
