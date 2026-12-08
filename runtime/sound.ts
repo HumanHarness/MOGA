@@ -38,6 +38,22 @@ const outs = new Set<GainNode>();
 export function setVolume(v: number) {
   level = Math.max(0, Math.min(1.5, Number.isFinite(v) ? v : 1));
   for (const g of outs) g.gain.setTargetAtTime(level, g.context.currentTime, 0.015);
+  for (const el of heard) tune(el);
+}
+
+/** Media elements that play their own sound (a reference video, host.ts), heard at the listening volume. */
+const heard = new Set<HTMLMediaElement>();
+/** A media element plays at most as recorded (volume 1), so above 1 it plays at 1; at 0 it is muted. */
+function tune(el: HTMLMediaElement) {
+  el.muted = level === 0;
+  el.volume = Math.min(1, level);
+}
+/** Lets a media element's own sound be heard, at the listening volume now and as it changes; returns how to stop.
+ * Its owner calls it again before each play, to unmute one it muted when the page could not start sound. */
+export function hear(el: HTMLMediaElement): () => void {
+  heard.add(el);
+  tune(el);
+  return () => void heard.delete(el);
 }
 
 /** Where the sounds go when the page may not play them itself (the host's app), or null. */
