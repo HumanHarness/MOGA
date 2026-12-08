@@ -155,7 +155,7 @@ test('the room is purged in its turn: a message under way ends first, then every
   finish();
   assert.deepEqual(await purged, { closed: 2 });
   assert.deepEqual(order, ['message', 'purge']);
-  assert.deepEqual([...f.data.keys()].sort(), ['meta', 'name'], 'the Durable Object keeps nothing but the project’s record');
+  assert.deepEqual([...f.data.keys()].sort(), ['meta', 'name', 'snaps'], 'the Durable Object keeps nothing but the project’s record and saves');
   assert.equal((f.data.get('meta') as { life: string }).life, 'deleting');
   for (const s of f.sockets) {
     assert.equal(s.closed, DELETED.code);
@@ -179,7 +179,7 @@ test('a socket to a deleted project’s room hears "deleted" and leaves nothing 
   assert.equal(accepted.length, 1);
   assert.equal(accepted[0]!.closed, DELETED.code);
   assert.equal(JSON.parse(accepted[0]!.sent[0]!).code, 'deleted');
-  assert.deepEqual([...f.data.keys()].sort(), ['meta', 'name'], 'what was left of the room is emptied, all but its record');
+  assert.deepEqual([...f.data.keys()].sort(), ['meta', 'name', 'snaps'], 'what was left of the room is emptied, all but its record and saves');
 });
 
 test('a room with no project, or one being deleted, lets nobody in and links nothing under it', async () => {

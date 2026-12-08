@@ -127,8 +127,8 @@ export const rooms = (view: (name: string) => unknown = () => ({ rev: 0, at: nul
             const out = (await r.share.answer(a as ShareAsk, name)) as { share?: unknown };
             return (a as ShareAsk).op === 'check' && out.share ? { ...out, meta: await r.meta.get() } : out;
           }
-          // emptied, all but the project's record (Room.purge)
-          for (const k of r.store.all.keys()) if (k !== 'meta' && k !== 'name') r.store.all.delete(k);
+          // emptied, all but the project's record and saves (Room.purge)
+          for (const k of r.store.all.keys()) if (k !== 'meta' && k !== 'name' && k !== 'snaps') r.store.all.delete(k);
           return { closed: 0 };
         });
         turns.set(

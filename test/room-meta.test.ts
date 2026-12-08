@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { d1, spaces } from '../hub/local.ts';
-import { MetaCore, spacesOf, type MetaAsk } from '../hub/room-meta.ts';
+import { KEEP, MetaCore, spacesOf, type MetaAsk } from '../hub/room-meta.ts';
 import { memoryStore } from '../hub/room-share.ts';
 import { holds, link, listAsk, spaceUsed } from '../hub/space.ts';
 import type { Env } from '../hub/worker.ts';
@@ -60,7 +60,7 @@ test('a move cut off half way names both spaces; asked again it finishes, and a 
   const row = { id: ID, name: 'Teaser', latest: null, size: 0, cover: null, created: 't', updated: 't', deleting: null };
   await listAsk(env, 'user_ana', { op: 'project_add', row, max: null });
   const lists = async (owner: string) => ((await listAsk(env, owner, { op: 'projects' })).projects ?? []).map((p) => p.id);
-  const move: MetaAsk = { op: 'move', id: ID, to: 'org_studio', scopes: [], quota: null };
+  const move: MetaAsk = { op: 'move', id: ID, to: 'org_studio', quota: null };
 
   down = 'user_ana';
   await assert.rejects(m.answer(move), /cut off/);
@@ -79,7 +79,7 @@ test('a move cut off half way names both spaces; asked again it finishes, and a 
   assert.deepEqual([await lists('user_ana'), await lists('org_studio')], [[], [ID]], 'listed in the new space alone');
 
   // over the quota there: what was copied goes, and it stays where it was
-  const back = (await m.answer({ op: 'move', id: ID, to: 'user_bo', scopes: [], quota: 10 })) as { meta: { owner: string; also: string[] }; error: string };
+  const back = (await m.answer({ op: 'move', id: ID, to: 'user_bo', quota: 10 })) as { meta: { owner: string; also: string[] }; error: string };
   assert.equal(back.error, 'quota');
   assert.equal(back.meta.owner, 'org_studio');
   assert.deepEqual(back.meta.also, []);
@@ -88,4 +88,59 @@ test('a move cut off half way names both spaces; asked again it finishes, and a 
 
   await m.answer({ op: 'life', id: ID, life: 'deleting' });
   assert.match((await m.answer(move)).error!, /being deleted/, 'a project being deleted moves nowhere');
+});
+
+test('a save takes its chunks where the room says, refuses one behind or over quota, and keeps the newest KEEP', async () => {
+  const gone: string[] = [];
+  const env = { DB: d1(), BLOBS: { delete: async (k: string[]) => void gone.push(...k) } } as unknown as Env;
+  env.SPACES = spaces(env) as never;
+  const m = new MetaCore(memoryStore(), env);
+  await m.answer({ op: 'set', id: ID, meta: { name: 'Teaser' }, owner: 'user_ana' });
+  const k = (c: string) => ({ hash: 'sha256-' + c.repeat(64), size: 100 });
+  const save = (n: number, more: Partial<Extract<MetaAsk, { op: 'save' }>> = {}): MetaAsk => ({
+    op: 'save',
+    id: ID,
+    owner: 'user_ana',
+    snap: { id: `sn${n}`, size: 100, files: 1, public: false, created: `t${String(n).padStart(2, '0')}` },
+    name: `Teaser ${n}`,
+    items: [k((n % 16).toString(16))],
+    quota: null,
+    ...more,
+  });
+  const first = await m.answer(save(1, { base: null }));
+  assert.equal(first.meta!.latest, 'sn1');
+  assert.equal(first.meta!.name, 'Teaser 1');
+  assert.equal(await holds(env, 'user_ana', k('1').hash), true);
+  assert.equal((await m.answer(save(2, { base: null }))).error, 'conflict', 'one in since: refused');
+  assert.equal((await m.answer(save(2, { base: null, force: true }))).meta!.latest, 'sn2', 'unless forced');
+  const pub = await m.answer({ ...save(3), snap: { ...(save(3) as { snap: object }).snap, public: true } } as MetaAsk);
+  assert.equal(pub.meta!.latest, 'sn2', 'a public copy leaves the newest save as it was');
+  const over = await m.answer(save(4, { quota: 250 }));
+  assert.equal(over.error, 'quota');
+  assert.equal(over.used, 400);
+  assert.equal(await holds(env, 'user_ana', k('4').hash), false, 'nothing kept of it');
+  assert.equal((await m.answer(save(4, { owner: 'user_bo' }))).error, 'moved', "another space's quota: ask again");
+  for (let n = 4; n <= 12; n++) await m.answer(save(n));
+  const snaps = (await m.answer({ op: 'snaps' })).snaps!;
+  assert.equal(snaps.length, KEEP);
+  assert.deepEqual(
+    snaps.map((s) => s.id),
+    ['sn12', 'sn11', 'sn10', 'sn9', 'sn8', 'sn7', 'sn6', 'sn5', 'sn4', 'sn3'],
+    'newest first',
+  );
+  assert.deepEqual(gone, ['snapshots/sn1.json', 'snapshots/sn2.json'], 'the oldest let go, manifests and all');
+  assert.equal(await holds(env, 'user_ana', k('1').hash), false);
+
+  // after a move, the next save is counted in the new space
+  await m.answer({ op: 'move', id: ID, to: 'org_studio', quota: null });
+  assert.equal(await spaceUsed(env, 'user_ana'), 0);
+  assert.equal((await m.answer(save(13))).error, 'moved');
+  await m.answer(save(13, { owner: 'org_studio' }));
+  assert.equal(await holds(env, 'org_studio', k('d').hash), true);
+  assert.equal(await spaceUsed(env, 'user_ana'), 0, 'never in the space it left');
+
+  // deleting: its saves are read with the record, and kept when the room is emptied until it is gone
+  assert.equal((await m.answer({ op: 'life', id: ID, life: 'deleting' })).snaps!.length, KEEP);
+  assert.match((await m.answer(save(14, { owner: 'org_studio' }))).error!, /being deleted/);
+  assert.deepEqual((await m.answer({ op: 'life', id: ID, life: 'gone' })).snaps, []);
 });

@@ -22,9 +22,10 @@ const env: Env = {
   DB: d1(),
   BLOBS: r2(),
   HUB_ADMIN_TOKEN: 'secret',
-  // each project's room keeps its link and counts (room-share.ts); what it holds of a live-synced project is the test's
-  ROOMS: localRooms((name) => rooms.get(name) ?? { rev: 0, at: null, files: {} }),
 };
+// each project's room keeps its record and saves (room-meta.ts), its link and counts (room-share.ts); what it holds of a
+// live-synced project is the test's
+env.ROOMS = localRooms((name) => rooms.get(name) ?? { rev: 0, at: null, files: {} }, env);
 const { server, url } = await serve(env);
 after(() => server.close());
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));

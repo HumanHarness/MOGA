@@ -566,7 +566,7 @@ export class Room {
 
   /** Empties the room of a deleted project (project-life.ts, step 3), in its turn: a message already under way, which
    * may have read the project as live, ends first, so nothing is linked under the project after its space lets go. Each
-   * copy hears "deleted" and keeps its folder; then the storage goes, all but the project's record (room-meta.ts): a
+   * copy hears "deleted" and keeps its folder; then the storage goes, all but the project's record and saves (room-meta.ts): a
    * room with no record would be anyone's to start. Safe to run again. */
   purge(): Promise<{ closed: number }> {
     const run = this.turn.then(async () => {
@@ -581,9 +581,9 @@ export class Room {
         }
         closed++;
       }
-      const meta = await this.meta.get();
+      const [meta, snaps] = [await this.meta.get(), await this.meta.snaps()];
       await this.state.storage.deleteAll();
-      if (meta) await this.state.storage.put({ meta, name: meta.id });
+      if (meta) await this.state.storage.put({ meta, name: meta.id, snaps });
       // what this instance had loaded goes too: a socket that comes before it sleeps finds the project gone (ownerOf)
       this.core = new RoomCore(this.store);
       return { closed };
