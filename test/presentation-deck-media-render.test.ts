@@ -95,7 +95,10 @@ for (const withComponent of [false, true])
           () => (window as unknown as { audioProbe: { opened: { skip: number; duration: number; hasSignal: boolean }[]; ended: number } }).audioProbe,
         );
       assert.deepEqual((await voice()).opened, []);
-      if (withComponent) assert.equal(await scope.locator(tag).textContent(), '29');
+      if (withComponent) {
+        await scope.locator('#stage[data-frame="29"]').waitFor();
+        assert.equal(await scope.locator(tag).textContent(), '29');
+      }
       const clip = scope.locator('#stage video');
       await clip.waitFor();
       await scope.waitForFunction(() => !!document.querySelector('video')?.videoWidth);
@@ -111,7 +114,8 @@ for (const withComponent of [false, true])
       assert.deepEqual((await voice()).opened[0], { skip: 0.2, duration: 1.5, hasSignal: true });
       await scope.waitForFunction(() => document.getElementById('deck-window')?.dataset.playing === 'false');
       await scope.waitForFunction(() => (window as unknown as { audioProbe: { ended: number } }).audioProbe.ended === 1);
-      assert.equal(await scope.locator('#stage').getAttribute('data-frame'), '29');
+      // The page clock can stop before the final asynchronous video seek has painted.
+      await scope.locator('#stage[data-frame="29"]').waitFor();
 
       await scope.locator('#deck-window').press('r');
       await scope.waitForFunction(() => (window as unknown as { audioProbe: { opened: unknown[] } }).audioProbe.opened.length === 2);
