@@ -7,7 +7,6 @@
 import { Clipboard, openUrl, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
-import { Chip } from '../ui/chip';
 import { IconButton } from '../ui/button';
 import { ListCard, ListRow } from '../ui/list';
 import { RowSkeleton } from '../ui/skeleton';
@@ -138,18 +137,16 @@ export function RenderList() {
               count={all.length}
               icon="film"
               headline={r.name}
-              supporting={[bytes(r.size), when(r.created), r.composition ?? ''].filter(Boolean).join(' · ')}
+              supporting={[
+                r.by === 'agent' ? tr('renders.by_agent') : tr('renders.by_person'),
+                r.state !== 'ready' ? tr('renders.uploading') : '',
+                bytes(r.size),
+                when(r.created),
+                r.composition ?? '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
               dim={r.state !== 'ready'}
-              chips={
-                <View class="flex-row flex-wrap gap-(--space-2)">
-                  <Chip
-                    label={r.by === 'agent' ? tr('renders.by_agent') : tr('renders.by_person')}
-                    icon={r.by === 'agent' ? 'bot' : 'user'}
-                    testID={`home-render-by-${r.id}`}
-                  />
-                  {r.state !== 'ready' ? <Chip label={tr('renders.uploading')} icon="cloud-upload" testID={`home-render-state-${r.id}`} /> : null}
-                </View>
-              }
               trailing={
                 <View class="flex-row gap-(--space-1)">
                   <IconButton
