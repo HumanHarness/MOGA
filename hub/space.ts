@@ -23,11 +23,13 @@
 // space lets go of what rooms let go 30 days ago, and of lapsed reservations, by its own alarm (Space.alarm): no cron
 // has to know every space.
 //
-// It also keeps the list of its cloud projects (space-projects.ts).
+// It also keeps the list of its cloud projects (space-projects.ts), and a person's curve presets and favorites
+// (space-personal.ts), telling each package's tally who keeps it (tally.ts).
 import { type Env, type Role } from './base.ts';
 import { orgAfter, prepaidAfter, type OrgProfile, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
 import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
+import { fan, Personal, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
 
 export type { Role };
 export type { SubEvent, SubscriptionRecord, SubscriptionStatus, TestSubEvent, TestSubscriptionRecord } from './sub-life.ts';
@@ -91,31 +93,33 @@ export type Ask =
   /** an organization's seat subscription: apply one verified event atomically (billing.ts), deduplicated */
   | { op: 'org_event'; event: OrgSubEvent }
   /** a person's prepaid period (billing.ts): read it, or apply one paid one-time order atomically, deduplicated */
-  | { op: 'prepaid'; apply?: PrepaidEvent };
+  | { op: 'prepaid'; apply?: PrepaidEvent }
+  | PersonalAsk;
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
 export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
 export type Member = { user: string; role: Role; membership: string | null };
-export type Answer = Partial<ListAnswer> & {
-  used: number;
-  ok?: boolean;
-  adds?: number;
-  rebuild?: true;
-  org?: OrgProfile | null;
-  members?: Member[];
-  orgs?: Record<string, Role>;
-  /** when orgs was last read from WorkOS */
-  orgsAt?: string | null;
-  /** the person runs MOGA Hub (the org-moga-admin role in MOGA's WorkOS organization), as last read with orgs */
-  staff?: boolean;
-  scopes?: Record<string, Item[]>;
-  plan?: PlanRecord | null;
-  testSub?: SubscriptionRecord | null;
-  liveSub?: SubscriptionRecord | null;
-  prepaid?: PrepaidRecord | null;
-  billingOutcome?: BillingOutcome;
-};
+export type Answer = Partial<ListAnswer> &
+  PersonalAnswer & {
+    used: number;
+    ok?: boolean;
+    adds?: number;
+    rebuild?: true;
+    org?: OrgProfile | null;
+    members?: Member[];
+    orgs?: Record<string, Role>;
+    /** when orgs was last read from WorkOS */
+    orgsAt?: string | null;
+    /** the person runs MOGA Hub (the org-moga-admin role in MOGA's WorkOS organization), as last read with orgs */
+    staff?: boolean;
+    scopes?: Record<string, Item[]>;
+    plan?: PlanRecord | null;
+    testSub?: SubscriptionRecord | null;
+    liveSub?: SubscriptionRecord | null;
+    prepaid?: PrepaidRecord | null;
+    billingOutcome?: BillingOutcome;
+  };
 
 /** How long a new account tries Plus (plans.ts TRIAL_DAYS). */
 const TRIAL_MS = 14 * 24 * 3_600_000;
@@ -132,6 +136,8 @@ export class SpaceCore {
   private sql: Sql;
   /** its cloud projects (space-projects.ts) */
   private list: ProjectList;
+  /** a person's own: curve presets, favorites (space-personal.ts) */
+  personal: Personal;
   constructor(sql: Sql) {
     this.sql = sql;
     this.list = new ProjectList(sql);
@@ -143,6 +149,7 @@ export class SpaceCore {
     sql.all(`CREATE TABLE IF NOT EXISTS gone (project TEXT NOT NULL, hash TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS billing_events (k TEXT PRIMARY KEY, at TEXT NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS reserved (scope TEXT PRIMARY KEY, at TEXT NOT NULL)`);
+    this.personal = new Personal(sql);
   }
 
   /** chunks the last ask began holding (firsts) and stopped holding (lasts): what D1's counts move by */
@@ -310,6 +317,7 @@ export class SpaceCore {
     if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
       return { used: this.used(), ...this.list.answer(a) };
     if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return this.orgAnswer(a);
+    if (a.op === 'presets' || a.op === 'favorites' || a.op === 'favorite' || a.op === 'fans_sent') return { used: this.used(), ...this.personal.answer(a) };
     if (a.op === 'plan') {
       const had = this.meta('plan');
       if (a.set)
@@ -402,7 +410,9 @@ export class SpaceCore {
   due(): number | null {
     const g = this.sql.all(`SELECT min(at) AS at FROM gone`)[0]?.at;
     const r = this.sql.all(`SELECT min(at) AS at FROM reserved`)[0]?.at;
-    const t = [g ? Date.parse(String(g)) + ROOM_KEEP_MS : NaN, r ? Date.parse(String(r)) + RESERVE_MS : NaN].filter((x) => !Number.isNaN(x));
+    // a package's tally not yet told of a favorite: now (Space.wake waits a minute)
+    const owed = this.personal.owed().length ? Date.now() : NaN;
+    const t = [g ? Date.parse(String(g)) + ROOM_KEEP_MS : NaN, r ? Date.parse(String(r)) + RESERVE_MS : NaN, owed].filter((x) => !Number.isNaN(x));
     return t.length ? Math.min(...t) : null;
   }
 
@@ -537,9 +547,35 @@ export class SpaceHost {
     this.queue = run.catch(() => {});
     return run;
   }
-  /** When the space next has something to let go (SpaceCore.due). */
+  /** Answers an ask; a favorite changed, its package's tally hears it at once, and how many keep it comes back. */
+  async handle(a: Ask): Promise<Answer> {
+    const r = await this.answer(a);
+    if (a.op === 'favorite' && r.changed) r.count = (await this.sendFans())[a.name];
+    return r;
+  }
+  /** When the space next has something to let go or send (SpaceCore.due). */
   due() {
     return this.core.due();
+  }
+  /** Tells each package's tally what this person's space owes it (space-personal.ts), in the space's turn; one that
+   * does not answer is told again by the space's alarm. Answers each package's count as its tally gave it. */
+  sendFans(): Promise<Record<string, number>> {
+    const run = this.queue.then(async () => {
+      const counts: Record<string, number> = {};
+      const user = this.core.personal.self();
+      if (!this.env.TALLIES || !user) return counts;
+      for (const o of this.core.personal.owed()) {
+        try {
+          counts[o.name] = await fan(this.env, { op: 'fan', name: o.name, user, keep: o.keep, v: o.v, born: o.born });
+          this.core.personal.answer({ op: 'fans_sent', name: o.name, v: o.v });
+        } catch {
+          // the alarm tells it again
+        }
+      }
+      return counts;
+    });
+    this.queue = run.catch(() => {});
+    return run;
   }
   private async run(a: Ask): Promise<Answer> {
     const counts = !!this.env.DB;
@@ -570,7 +606,7 @@ export class Space {
     this.host = new SpaceHost(new SpaceCore({ all: (q, ...a) => s.sql.exec(q, ...a).toArray(), tx: (fn) => s.transactionSync(fn) }), env);
   }
   async fetch(req: Request): Promise<Response> {
-    const r = await this.host.answer((await req.json()) as Ask);
+    const r = await this.host.handle((await req.json()) as Ask);
     await this.wake();
     return Response.json(r);
   }
@@ -581,6 +617,7 @@ export class Space {
       before: new Date(Date.now() - ROOM_KEEP_MS).toISOString(),
       reserved: new Date(Date.now() - RESERVE_MS).toISOString(),
     });
+    await this.host.sendFans();
     await this.wake();
   }
   private async wake() {
@@ -655,6 +692,9 @@ export const prepaidAsk = (env: Env, user: string, apply?: PrepaidEvent) => send
 
 /** Applies one verified seat-subscription event to an organization's space (billing.ts). */
 export const orgEventAsk = (env: Env, org: string, event: OrgSubEvent) => send(env, org, { op: 'org_event', event });
+
+/** Asks a person's space about their curve presets and favorites (space-personal.ts). */
+export const personalAsk = (env: Env, user: string, a: PersonalAsk) => send(env, user, a);
 
 /** Asks a space about its organization, or a person's space about their organizations (orgs.ts). */
 export const orgAsk = (env: Env, space: string, a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>) => send(env, space, a);

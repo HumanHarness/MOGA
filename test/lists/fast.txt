@@ -74,6 +74,7 @@ test/hub-billing-live.test.ts
 test/hub-billing.test.ts
 test/hub-browser-sign-in.test.ts
 test/hub-counts.test.ts
+test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
@@ -165,6 +166,7 @@ test/send-keys.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
+test/space-personal.test.ts
 test/space-projects.test.ts
 test/state-tables.test.ts
 test/sync-kinds.test.ts

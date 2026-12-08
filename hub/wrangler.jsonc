@@ -38,7 +38,9 @@
   // POST /v1/workos/events: a membership changed reads its person again at once); WORKOS_API_KEY (organizations: hub/orgs.ts makes
   // them, their memberships and invitations in WorkOS; without it the Hub has none). WORKOS_CLIENT_ID is the AuthKit client people sign
   // in with: WorkOS project MOGA, environment Production (public; the device flow needs no WorkOS secret key). Without
-  // it, signing in answers 503.
+  // it, signing in answers 503. MCP_OAUTH_SECRET (any long random string) seals what the OAuth for MCP clients keeps
+  // nowhere (hub/oauth.ts); without it /oauth/* answers 503. WorkOS must allow the redirect URI <hub>/oauth/callback.
+  // OPENAI_APPS_CHALLENGE: the token ChatGPT's app directory asks to find at /.well-known/openai-apps-challenge.
   // HUB_ADMIN_ORG: MOGA's own WorkOS organization; its members with the role org-moga-admin run the Hub (workos.ts)
   "vars": { "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR", "HUB_ADMIN_ORG": "org_01M9615CD6PACQR82AS0C1RZA7" },
 }

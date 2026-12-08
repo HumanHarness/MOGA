@@ -30,6 +30,8 @@
 //                                                                    (counts a module load, not a download: counts.ts)
 //   GET  /t/m3-expressive.css, /t/<name>(.tailwind.css|.css|.json)  design tokens as CSS variables, Tailwind or DTCG
 //   POST /mcp, GET /llms.txt, /llms-full.txt, /cli.js, /cli.tgz      for agents and terminals (mcp.ts)
+//   POST /mcp/projects                       a person's cloud projects, for an agent signed in with OAuth (mcp-projects.ts)
+//   /.well-known/oauth-*, /oauth/register|authorize|callback|token   that sign-in (oauth.ts)
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
 //                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
@@ -88,7 +90,7 @@ import { itemOut, itemPreview, itemPreviewPath, items, mediaFile, mediaFilePath,
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { shareRoute } from './shares.ts';
-import { session } from './space.ts';
+import { personalAsk, session } from './space.ts';
 import { endBrowserSessions, signedInAdmin, type WorkosUser } from './workos.ts';
 import { orgRoute, planOf } from './orgs.ts';
 import { asMogaRefused, may, SESSION, spaceOf, whoIs } from './who.ts';
@@ -98,6 +100,8 @@ import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
+import { projectsMcpRoute } from './mcp-projects.ts';
+import { oauthRoute } from './oauth.ts';
 import { becomeCreator, creatorOf } from './creators.ts';
 import { applyPublish, planPublish, PRIVATE, reviewFor, reviewRoute } from './review.ts';
 import { compareVersions, refreshLatest } from './versions.ts';
@@ -464,7 +468,16 @@ async function token(env: Env, req: Request): Promise<Response> {
   if (b.error === 'authorization_pending' || b.error === 'slow_down') return json({ pending: true, slow: b.error === 'slow_down' }, 202, 'no-store');
   if (!r.ok || !b.user?.id)
     return fail(401, b.error === 'expired_token' ? 'the code expired; sign in again' : (b.error_description ?? 'signing in did not finish'));
+  const token = await sessionFor(env, b.user);
+  if (!token) return fail(502, `the sign-in brought a user id the Hub does not read: ${b.user.id}`);
   const w = b.user;
+  return json({ token, user: await me(env, new URL(req.url), w.id, await signedInAdmin(env, w.id)) }, 200, 'no-store');
+}
+
+/** A person WorkOS just signed in: their row (made, or their picture taken again) and a new session of the Hub's own,
+ * kept in their space. null when WorkOS brought a user id the Hub does not read. Browser, device and MCP sign-ins
+ * (oauth.ts) all end here. */
+export async function sessionFor(env: Env, w: WorkosUser): Promise<string | null> {
   const t = now();
   const had = await env.DB.prepare(`SELECT id, avatar FROM users WHERE id = ?`).bind(w.id).first();
   if (!had)
@@ -478,9 +491,9 @@ async function token(env: Env, req: Request): Promise<Response> {
   const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
   // the token names its person, whose own space keeps the session (space.ts): checking it later reads no D1
   const token = `mh_${w.id}.${secret}`;
-  if (!SESSION.test(token)) return fail(502, `the sign-in brought a user id the Hub does not read: ${w.id}`);
+  if (!SESSION.test(token)) return null;
   await session(env, w.id, 'login', await hex(token));
-  return json({ token, user: await me(env, new URL(req.url), w.id, await signedInAdmin(env, w.id)) }, 200, 'no-store');
+  return token;
 }
 
 async function me(env: Env, u: URL, id: string, staff = false) {
@@ -536,36 +549,44 @@ async function myPackages(env: Env, u: URL, who: Who): Promise<Response> {
   return json({ packages: results.map((r) => ({ ...card(r, u.origin), ...(r.review_reason ? { review_reason: r.review_reason } : {}) })) }, 200, 'no-store');
 }
 
-// Favorites: a signed-in person keeps packages on a list of their own; each package counts how many keep it. A package
-// taken off the Hub (unlisted, every version taken down, or deleted) stays on the list, marked unavailable, and can
-// still be removed from it; it can no longer be added.
+// Favorites: a signed-in person keeps packages on a list of their own, in their space (space-personal.ts); each
+// package's tally counts how many keep it and writes that to its card (tally.ts, docs/decisions/hub.md#personal-spaces).
+// A package taken off the Hub (unlisted, every version taken down, or deleted) stays on the list, marked unavailable,
+// and can still be removed from it; it can no longer be added. One deleted whose name another took is shown deleted:
+// the list names a package by when it was made.
 
 /** Why a favorite can no longer be imported, or undefined while it can. */
-const unavailable = (r: Row): 'deleted' | 'unlisted' | 'taken-down' | undefined =>
-  r.deleted_at || r.pkg_name === null || r.pkg_name === undefined ? 'deleted' : !r.listed ? 'unlisted' : !r.latest ? 'taken-down' : undefined;
+const unavailable = (r: Row | undefined, born: string): 'deleted' | 'unlisted' | 'taken-down' | undefined =>
+  !r || r.created_at !== born ? 'deleted' : !r.listed ? 'unlisted' : !r.latest ? 'taken-down' : undefined;
 
 async function favorites(env: Env, u: URL, who: Who): Promise<Response> {
-  const { results } = await env.DB.prepare(
-    `SELECT p.*, f.name AS fav_name, f.title AS fav_title, f.created_at AS favorited, f.deleted_at, p.name AS pkg_name,
-       v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}
-     FROM favorites f LEFT JOIN packages p ON p.name = f.name AND f.deleted_at IS NULL
-     LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
-     LEFT JOIN users u ON u.id = p.owner
-     WHERE f.user_id = ? ORDER BY f.created_at DESC`,
-  )
-    .bind(who.id)
-    .all();
+  const kept = (await personalAsk(env, who.id, { op: 'favorites' })).favorites ?? [];
+  const rows = new Map<string, Row>();
+  for (let i = 0; i < kept.length; i += 90) {
+    const part = kept.slice(i, i + 90).map((f) => f.name);
+    const { results } = await env.DB.prepare(
+      `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.thumbs, v.manifest, ${OWNER}
+       FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
+       LEFT JOIN users u ON u.id = p.owner
+       WHERE p.name IN (${part.map(() => '?').join(',')})`,
+    )
+      .bind(...part)
+      .all();
+    for (const r of results) rows.set(String(r.name), r);
+  }
   return json(
     {
-      favorites: results.map((r) => {
-        const gone = unavailable(r);
+      favorites: kept.map((f) => {
+        const r = rows.get(f.name);
+        const gone = unavailable(r, f.born);
+        const same = r && r.created_at === f.born;
         return {
-          name: r.fav_name,
-          title: r.pkg_name ? r.title : r.fav_title,
-          favorited: r.favorited,
+          name: f.name,
+          title: same ? r.title : f.title,
+          favorited: f.created,
           available: !gone,
           ...(gone ? { unavailable: gone } : {}),
-          ...(r.pkg_name ? { package: card({ ...r, name: r.pkg_name }, u.origin) } : {}),
+          ...(same ? { package: card(r, u.origin) } : {}),
         };
       }),
     },
@@ -576,31 +597,17 @@ async function favorites(env: Env, u: URL, who: Who): Promise<Response> {
 
 async function favorite(env: Env, who: Who, name: string, keep: boolean): Promise<Response> {
   if (who.admin) return fail(400, 'MOGA keeps no favorites');
-  const had = await env.DB.prepare(`SELECT deleted_at FROM favorites WHERE user_id = ? AND name = ?`).bind(who.id, name).first<{ deleted_at: string | null }>();
-  const counted = !!had && !had.deleted_at;
+  const p = await env.DB.prepare(`SELECT title, listed, latest, visibility, favorites, created_at FROM packages WHERE name = ?`)
+    .bind(name)
+    .first<{ title: string; listed: number; latest: string | null; visibility: string; favorites: number; created_at: string }>();
   if (keep) {
-    const p = await env.DB.prepare(`SELECT title, listed, latest, visibility FROM packages WHERE name = ?`)
-      .bind(name)
-      .first<{ title: string; listed: number; latest: string | null; visibility: string }>();
     if (!p) return fail(404, `no package ${name}`);
     if (!p.listed || !p.latest) return fail(410, `${name} is no longer on the hub`);
     if (p.visibility !== 'public') return fail(403, `${name} is private`);
-    if (!counted)
-      await env.DB.batch([
-        env.DB.prepare(
-          `INSERT INTO favorites (user_id, name, title, created_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT (user_id, name) DO UPDATE SET title = excluded.title, created_at = excluded.created_at, deleted_at = NULL`,
-        ).bind(who.id, name, p.title, now()),
-        env.DB.prepare(`UPDATE packages SET favorites = favorites + 1 WHERE name = ?`).bind(name),
-      ]);
-  } else if (had) {
-    await env.DB.batch([
-      env.DB.prepare(`DELETE FROM favorites WHERE user_id = ? AND name = ?`).bind(who.id, name),
-      ...(counted ? [env.DB.prepare(`UPDATE packages SET favorites = max(favorites - 1, 0) WHERE name = ?`).bind(name)] : []),
-    ]);
   }
-  const n = await env.DB.prepare(`SELECT favorites FROM packages WHERE name = ?`).bind(name).first<{ favorites: number }>();
-  return json({ name, favorited: keep, favorites: n?.favorites ?? 0 }, 200, 'no-store');
+  // kept in their space in one step; its tally hears it at once (or from the space's alarm) and answers the count
+  const r = await personalAsk(env, who.id, { op: 'favorite', user: who.id, name, keep, ...(keep ? { title: p!.title, born: p!.created_at } : {}) });
+  return json({ name, favorited: keep, favorites: r.count ?? p?.favorites ?? 0 }, 200, 'no-store');
 }
 
 /** The package name after /v1/me/favorites/, or null. */
@@ -698,6 +705,15 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       (await tagRoute(req, env, u)) ??
       (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
       // the agent routes answer from the public ones above, as a request from outside would
+      // an agent signing in as a person (oauth.ts), and the signed-in MCP server it then reaches (mcp-projects.ts)
+      (await oauthRoute(req, u, env, sessionFor)) ??
+      (await projectsMcpRoute(req, u, env, (p, init) =>
+        hub.fetch(
+          new Request(new URL(p, u.origin), { ...init, headers: { 'cf-connecting-ip': ipOf(req), ...(init?.headers as Record<string, string>) } }),
+          env,
+          ctx,
+        ),
+      )) ??
       (await agentRoute(req, u, (p) => hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': ipOf(req) } }), env, ctx)));
     if (pr) return pr;
     if (req.method === 'GET') {

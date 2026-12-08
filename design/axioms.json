@@ -392,6 +392,7 @@
         "hub/workos.ts",
         "hub/space.ts",
         "hub/space-projects.ts",
+        "hub/space-personal.ts",
         "hub/billing.ts",
         "hub/billing-live.ts",
         "hub/billing-dodo.ts",
@@ -428,11 +429,13 @@
     {
       "id": "FR17",
       "fr": "Let several devices and people edit one project at once without losing anyone's change.",
-      "dp": "DP17 Live sync: one room per project that orders every change, the copy on each device that keeps its own changes on top of the room's, who is on the project now, and the edge entry that routes every request to the Hub.",
+      "dp": "DP17 Live sync: one room per project that orders every change, the copy on each device that keeps its own changes on top of the room's, who is on the project now, the Hub's signed-in MCP server through which an agent with no MOGA of its own reaches a cloud project, and the edge entry that routes every request to the Hub.",
       "level": 5,
-      "dependsOn": ["DP1", "DP14", "DP15", "DP16"],
+      "dependsOn": ["DP1", "DP2", "DP14", "DP15", "DP16"],
       "modules": [
         "hub/room.ts",
+        "hub/oauth.ts",
+        "hub/mcp-projects.ts",
         "hub/edge.ts",
         "hub/local.ts",
         "hub/worker.ts",
