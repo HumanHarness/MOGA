@@ -13,6 +13,7 @@ import { untracked } from 'nsh';
 import { pressing } from '../background';
 import { here, perScope, scoped } from '../scope';
 import { sharedThread } from './preview-quality';
+import { drewAt } from './zoom-underlay';
 
 /** Whether the playhead's frame is not drawn yet: drawing, or waiting to be. */
 export const frameOwed = scoped(false);
@@ -42,6 +43,8 @@ const own = perScope((): Pace => ({ drawing: false, next: null, movedAt: 0, cost
 /** What drawing the frame at `t` will cost, as far as is known (ms). */
 const costAt = (o: Pace, t: number) => o.costs.get(Math.floor(t)) ?? o.most;
 let send: (t: number) => void = () => {};
+/** Whether drawing the frame at `t` holds the UI's thread longer than a step of the hand may (see above). */
+export const heavyAt = (t: number) => sharedThread && costAt(own(), t) > LIVE_MS;
 
 /** Draws the frame at `t` with `draw`: at once, or where the stage shares the UI's thread (and `paced`), as above. */
 export function drawFrame(t: number, draw: (t: number) => void, paced = true) {
@@ -86,8 +89,12 @@ export function shown() {
     o.costs.set(s, Math.max(o.costs.get(s) ?? 0, took));
     o.most = Math.max(o.most, took);
   }
+  const drew = o.drawing ? o.sending : null;
   o.drawing = false;
-  if (o.next === null) return void frameOwed.set(false);
+  if (o.next === null) {
+    if (drew !== null) drewAt(drew);
+    return void frameOwed.set(false);
+  }
   o.timer = setTimeout(() => requestAnimationFrame(() => w.run(() => go(o))), BREATHE_MS);
 }
 

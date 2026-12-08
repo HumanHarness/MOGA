@@ -1,11 +1,27 @@
 // The preview's zoom in the Studio: the view kept per thing shown, the gestures that change it and the chip over a
 // zoomed-in frame. The rules (framing, zoom about the pointer, which wheel does what) are in preview-view.ts.
-import { computed, signal, Text, View, type GestureResponderEvent, type KeyEvent, type JSX, type MouseEvent, type PinchEvent, type WheelEvent } from 'nsh';
+import {
+  computed,
+  Image,
+  signal,
+  Text,
+  untracked,
+  View,
+  type GestureResponderEvent,
+  type KeyEvent,
+  type JSX,
+  type MouseEvent,
+  type PinchEvent,
+  type WheelEvent,
+} from 'nsh';
 import { ARROW, dragCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
-import { asset, composition, playing, reference, timeline } from '../store';
+import { asset, composition, playhead, playing, reference, timeline } from '../store';
+import { heavyAt } from './frame-owed';
+import { underlay } from './zoom-underlay';
+import { viewable } from '../api';
 import { bind, here, scoped } from '../scope';
 import { pressing } from '../background';
 import { sendView, stageFrame } from './preview-stage';
@@ -100,6 +116,8 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     sendView();
   };
   const glide = (v: ZoomView) => {
+    // a frame light to draw is drawn sharp at each step; only a heavy one, where it would hold the UI, is held
+    if (!held() && !w.run(() => heavyAt(untracked(playhead)))) return set(v);
     if (!held()) held.set(shown());
     kept.set({ of: shownNow(), view: v });
     clearTimeout(rest);
@@ -187,6 +205,15 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; stage
       onStartShouldSetResponder={() => true}
       testID="stage-mask"
     >
+      {/* while a zoom or pan holds the stage, the whole frame's picture under it: what the held stage never drew shows
+      that instead of nothing (zoom-underlay.ts) */}
+      <If when={props.zoom.gliding() && underlay()?.t === playhead()}>
+        <Image
+          src={viewable(underlay()?.url ?? '')}
+          style={{ position: 'absolute', left: f().image.x, top: f().image.y, width: f().image.width, height: f().image.height }}
+          testID="stage-underlay"
+        />
+      </If>
       {/* the stage's web view is the part that shows, not the whole zoomed frame: the stage page moves and zooms the frame
       in it (sendView) */}
       {props.stage}
