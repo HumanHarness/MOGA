@@ -140,6 +140,7 @@ test/presence-cloud.test.ts
 test/presence-where.test.ts
 test/presence.test.ts
 test/preview-framing.test.ts
+test/preview-steady-lint.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
 test/progress-follow.test.ts
