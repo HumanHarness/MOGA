@@ -165,6 +165,8 @@ export type Timeline = {
     type: string;
     /** A component layer drawing one of the project's own components: its tag (what pack_component packs). */
     component?: string;
+    /** A group (an inline composition): its own colour label and icon. */
+    group?: { label?: string; icon?: string };
     /** name: what the element is called (unique in its composition), when it has one. */
     parts: { scene: string; layer: string; name?: string; start: number; end: number }[];
   }[];

@@ -31,7 +31,6 @@ import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
 import { openElement } from './open-element';
-import { REF_ICON } from './draft';
 import { mentionOptions } from './chat-mentions';
 import { iconOfEntry, inkOfEntry, Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
@@ -91,6 +90,7 @@ function onScreen(): El[] {
         id: p.layer,
         ...(p.name ? { name: p.name } : {}),
         type: k.type,
+        ...(k.composition ? { shows: k.composition } : {}),
         in: p.scene,
         time: `${p.start.toFixed(1)}–${p.end.toFixed(1)} s`,
         at: t,
@@ -207,6 +207,8 @@ const keptOf = (e: El): El => ({
   id: e.id,
   ...(e.name ? { name: e.name } : {}),
   ...(e.type ? { type: e.type } : {}),
+  ...(e.shows ? { shows: e.shows } : {}),
+  ...(e.group ? { group: e.group } : {}),
   ...(e.in ? { in: e.in } : {}),
   ...(e.time ? { time: e.time } : {}),
   ...(e.text ? { text: e.text } : {}),
@@ -619,7 +621,7 @@ export function Palette() {
         {(picking() ? PICK_CHIPS : CHIPS).map((k) => (
           <Chip
             label={k === 'element' ? tr('palette.element') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
-            icon={k === 'element' ? REF_ICON.layer : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
+            icon={k === 'element' ? 'box' : k === 'feedback' ? 'message-square' : KIND_ICON[k]}
             ink={k === 'feedback' ? undefined : chipInk(k)}
             count={k !== 'element' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
             selected={kinds().includes(k)}

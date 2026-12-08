@@ -6,6 +6,7 @@ import { composition, info, tabs, playhead, examples, references, media, timelin
 import { clock, span } from './draft';
 import { localDetail } from './assets';
 import { quoteSelection } from './feedback';
+import { elementLook } from './labels';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 
@@ -146,9 +147,9 @@ export function mentionOptions(query: string): Option[] {
           label: p.layer,
           detail: tr('chat.layer_now', { scene: p.scene }),
           group: tr('chat.g.now'),
-          icon: 'component',
+          icon: elementLook(p.layer, tl.composition).icon,
           search: '组件 element layer',
-          ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
+          ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl.composition ?? undefined, label: p.layer },
         });
   }
   for (const t of tabs()) {
@@ -253,8 +254,8 @@ export function mentionOptions(query: string): Option[] {
         label: p.layer,
         detail: tr('chat.layer_detail', { scene: p.scene }),
         group: tr('chat.g.in_frame'),
-        icon: 'component',
-        ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
+        icon: elementLook(p.layer, tl!.composition).icon,
+        ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl!.composition ?? undefined, label: p.layer },
       });
   // every word must match the path, the description or the tags: "cta 不好", "teaser/endcard", "@agent"
   const words = query

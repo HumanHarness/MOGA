@@ -4,7 +4,7 @@
 // alone (回滚: everything else the reply did stays), or takes it back and says why (退回并说明): the reason becomes a bad
 // note on the element and goes to the agent, which tries again. Nothing here edits: the agent edits, a person judges.
 import { iconOfComposition } from '../ui/labels';
-import { compositionIcon } from './labels';
+import { compositionIcon, elementLook } from './labels';
 import { computed, effect, Storage, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { IconButton, SplitButton } from '../ui/button';
@@ -43,10 +43,12 @@ export async function loadChanges(from: string, to: string) {
   return c;
 }
 
-export const KIND_ICON: Record<Unit['kind'], IconName> = { layer: 'layers', scene: 'film', composition: 'clapperboard', asset: 'shapes', file: 'sticky-note' };
-/** A unit's icon: a composition's or nested composition's own (core/labels.ts), else its kind's. Its colour stays its
+export const KIND_ICON: Record<Exclude<Unit['kind'], 'layer'>, IconName> = { scene: 'film', composition: 'clapperboard', asset: 'shapes', file: 'sticky-note' };
+/** A unit's icon: an element's own (labels.ts elementLook), a composition's or nested composition's own
+ * (core/labels.ts), else its kind's. Its colour stays its
  * change's (added, removed, changed): what happened to it matters more there than which one it is. */
 export function unitIcon(u: Unit): IconName {
+  if (u.kind === 'layer') return elementLook(u.layer!, u.composition).icon;
   if (u.kind === 'composition') return compositionIcon(u.composition);
   if (u.kind === 'scene') {
     const s = timeline()?.scenes.find((x) => x.id === u.scene);
