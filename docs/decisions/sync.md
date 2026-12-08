@@ -340,12 +340,49 @@ Delivery is pull, as in WeftCut's tacks (its ADR 0185): `inbox` answers what is 
 
 Why per reader, not one seen mark: with several people and agents, "an agent read it" does not tell a person whether their colleague has. Why not a blocking wait: it holds the agent's call open and returns as polling. An agent may close feedback an agent opened (a question, a finding); on a person's it says it is fixed and the person decides (`review_note`).
 
+<a id="remote-mcp"></a>
+
+## A cloud agent edits a cloud project: the Hub's remote MCP server
+
+Decided 2026-12-08. An agent with no MOGA on its computer (Claude, ChatGPT, any MCP client) works on a person's cloud projects through `https://hub.trymoga.app/mcp/projects`, signed in as that person. The anonymous `/mcp` (components, tokens, Hub media) stays as it is; the new server is its own address because a client signs in to an MCP server as a whole, and an anonymous one must keep working with no account.
+
+**Signing in is OAuth 2.1 with the Hub as its authorization server** (`hub/oauth.ts`), the person signing in with WorkOS as everywhere else:
+
+- `/.well-known/oauth-protected-resource/mcp/projects` (RFC 9728) names the Hub as the authorization server; `/.well-known/oauth-authorization-server` (RFC 8414) lists its endpoints. An MCP request without a valid token answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`, which starts the client's sign-in.
+- A client registers itself (`POST /oauth/register`, RFC 7591) or names itself by a URL whose JSON lists its redirect URIs (Client ID Metadata Documents, MCP 2025-11-25). Registration keeps nothing: the client id is its redirect URIs and name, signed by the Hub (`MCP_OAUTH_SECRET`), so no table grows with every client that registers.
+- `/oauth/authorize` checks the redirect URI against the client and sends the person to WorkOS's sign-in with the Hub's own PKCE challenge; what it must remember (the client's request and the Hub's verifier) travels in `state`, sealed with AES-GCM under the same secret. `/oauth/callback` takes WorkOS's code, makes a Hub session for the person exactly as a browser sign-in does, and hands the client a code sealed the same way, bound to its PKCE challenge, its redirect URI and five minutes. `/oauth/token` checks the verifier and answers the session token (`mh_<user>.<secret>`), so every check the Hub already makes of a signed-in person (their spaces, their organizations, their plan) holds for an agent unchanged, and signing out ends it. A code used twice answers the same session (PKCE binds it to the client that asked); _later_: scopes narrower than the whole account, and an access token that expires with a refresh token.
+- WorkOS has one redirect URI more to allow: `https://hub.trymoga.app/oauth/callback`.
+
+**Reading needs no copy.** The project's documents are in its room (`/view`) and its media's bytes in R2 by hash, so the Worker answers reads itself: `list_projects` (the person's and their organizations' cloud projects, from `/v1/me/projects`), `open_project` (its compositions, assets, media with their state and the room's revision), `read_file` (one document as the room has it now) and `list_media` (each file's id, type, duration, size, what a person said about it, and whether its bytes are in the cloud). Every tool checks the room's record (`room-meta.ts`) and `may` before reading, as a joining copy does.
+
+**Editing happens in MOGA, which the remote server opens.** An edit is an operation (the rule everywhere), and operations need what a Worker has not: a file system, Ajv's compiled schemas, esbuild, a browser for `look` and `render`. So the remote server does not edit: `open_in_moga` answers the project's links ([project links](hub.md#place-links), at a composition and a moment if asked), and the agent hands the person the web one. It opens the project in MOGA in any browser, the one built into Claude's and ChatGPT's desktop apps included, signed in as them; MOGA's own Agent edits, checks and renders it there, as one more copy in the room, and the desktop link does the same in the MOGA app. An agent with a computer of its own (Claude Code, Codex, a cloud thread) may instead run MOGA there as an MCP server (`npx -y moga-studio mcp`, `hub_sign_in` with a device code, `cloud_open`), which the same answer says: live while the MOGA app (`moga serve`) runs on that computer, the one copy there, which also downloads every media file ([local agents](#local-agents)); without it the copy keeps in step by saving and pulling. What a chat with no MOGA open does is read, plan and advise with the tools above.
+
+Why not run MOGA for the agent on the Hub's side (decided 2026-12-08, against a machine per project): it buys full editing only for agents with no computer, at 1.5 to 2 weeks of work and a machine bill (Cloudflare Containers about $0.05 to $0.08 an hour awake, their memory the cost; boat.dev's VMs $0.018 an hour with a $20 monthly floor, Europe only), plus a pool and queue for Free. An engine inside a Durable Object has no browser, so no `look` or `render`, and would take weeks; raw document edits from the Worker would skip the operations and their checks. How often agents in the directories call `open_in_moga`, and whether people then open the link, decides whether a machine comes later, and the paragraph below is what it must keep.
+
+**Should the Hub ever run MOGA for an agent: an edit answers ok only once the room applied it, and never "maybe"** (`formal/agent/Agent.tla`, `pnpm verify:agent`, checked now so the design is ready). A machine can be stopped at any moment (idle, a deploy, the provider moving it, Free's session running out), and each start is a new copy with a new id, so the room's fence of a copy's numbers ([reconnect](#reconnect)) never covers what a new start sends. So:
+
+- an edit's answer waits for the room's `applied`, not for the machine's own files;
+- an edit whose machine stopped before its answer is settled by the Worker in the room's turn: the room fences that copy's numbers (as a hello does) and says whether the edit landed, so the agent hears ok or "not applied", never "it may have", and a message of the stopped copy still on the wire is ignored when it arrives;
+- a machine that starts again takes its documents from the room, never from what its disk kept (only media files, by hash, are reused), so nothing it applied and never sent lands later as a new copy's change.
+
+Checked for every order of calls, sends, arrivals, stops and starts: an edit the agent was told landed is in the room (`Acked`), and one it was told did not land never lands, so trying it again never applies it twice (`Settled`). Answering once the machine's files have it breaks `Acked`; saying "not applied" without the fence, or sending what a kept disk had not sent, breaks `Settled`.
+
+**Directories.** Both take the server as it is: streamable HTTP at a stable https URL, OAuth with a person signing in, and every tool with a `title` and `readOnlyHint` or `destructiveHint` (all of them read).
+
+- **Claude's** ([submission](https://claude.com/docs/connectors/building/submission)): from the developer portal (claude.ai/directory/manage, any paid Claude plan), choosing MCP connector. It asks for a documentation URL, a privacy policy URL, a support contact, an icon, a name, a one-liner and a description, use cases, the company, how people sign in (the Hub registers Claude dynamically, so no client is entered), data handling, a confirmation that every tool was run as a custom connector, and seven policy acknowledgements. It is listed as a Community connector after an automatic scan; a Verified review asks for a test account by email. `open_in_moga`'s links are the allowed link URIs: `https://app.trymoga.app` and `moga:`.
+- **ChatGPT's** ([submission](https://developers.openai.com/apps-sdk/deploy/submission)): a plugin ZIP whose `mcp.json` names exactly one remote server, with `extensions["com.openai"].auth` `oauth`, its authorization and token URLs and `client.mode` `dcr` (with `registrationUrl`) or `cimd`, both of which the Hub serves; submitted by an organization owner after individual or business verification. It asks for a website, support, privacy policy and terms of service URLs, a logo, the domain proved by a token at `/.well-known/openai-apps-challenge` (the Hub answers `OPENAI_APPS_CHALLENGE`), a test account with sample data and no MFA, five test cases that should call tools and three that should not, a video walkthrough and release notes.
+
+**Order of work:**
+
+1. Sign-in, reading and the hand-off: OAuth, `list_projects`, `open_project`, `read_file`, `list_media`, `open_in_moga`, with the Hub's anonymous tools alongside. WorkOS allows the Hub's `/oauth/callback`; `MCP_OAUTH_SECRET` is set.
+2. Directory listings: privacy policy and terms pages, example prompts, a test account with a sample cloud project, and the two submissions.
+3. Only if the listings show agents with no computer asking to edit: a machine per project, as checked above.
+
 <a id="later"></a>
 
 ## Later
 
 - **Several people on one project.** The room already applies changes from any number of copies and every change records who made it, so this is permissions (inviting, editing or reading), presence (who is here, what they selected, where an agent is working) and undo per person on top.
-- **A remote MCP server** (`/mcp` with OAuth, for the Claude and ChatGPT directories): one more copy of the project, in the room, with previews drawn by an open Studio tab when there is one. It waits for live sync.
 
 <a id="phases"></a>
 
