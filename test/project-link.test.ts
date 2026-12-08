@@ -27,6 +27,12 @@ await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUE
 await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
   .bind(crypto.createHash('sha256').update(token).digest('hex'), 'user_lin', t, t)
   .run();
+// on Plus: these tests make more cloud projects than Free keeps (hub/plans.ts projectsOf)
+await fetch(`${url}/v1/admin/plans/user_lin`, {
+  method: 'PUT',
+  headers: { authorization: 'Bearer secret' },
+  body: JSON.stringify({ plan: 'plus', until: null }),
+});
 process.env.MOGA_HUB_TOKEN = token;
 const run = (dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, createContext(dir));
 const linksFile = () => path.join(process.env.MOGA_HOME!, 'sync', 'links.json');
