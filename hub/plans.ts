@@ -16,6 +16,7 @@ import { ownQuota } from './people.ts';
 import { fail, governs, json, type Env, type Who } from './base.ts';
 import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.ts';
 import { liveCheckoutOpen } from './billing-live.ts';
+import { dodoCheckoutOpen } from './billing-dodo.ts';
 import { orgAsk, planAsk, type OrgProfile, type BillingInterval, type PlanRecord, type PrepaidRecord, type SubscriptionRecord } from './space.ts';
 import { whoIs } from './who.ts';
 import { audit } from './audit.ts';
@@ -144,7 +145,7 @@ export function orgQuota(o: OrgProfile, now = new Date().toISOString()) {
  * WAFFO_TEST_MODE is enabled. */
 export async function planOf(env: Env, user: string) {
   const ans = env.SPACES ? await planAsk(env, user) : null;
-  const live = { liveSub: ans?.liveSub ?? null, checkout: liveCheckoutOpen(env, user) };
+  const live = { liveSub: ans?.liveSub ?? null, checkout: liveCheckoutOpen(env, user) || dodoCheckoutOpen(env, user) };
   if (!testBillingEnabled(env)) return personPlan(ans?.plan, undefined, live);
   const allowed = testAllowedFor(env, user);
   return personPlan(ans?.plan, undefined, {

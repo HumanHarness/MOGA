@@ -12,6 +12,7 @@ import { fail, json, now, type Env, type Who } from './base.ts';
 import { planAsk, type OrgProfile, type PaidPlan } from './space.ts';
 import { whoIs } from './who.ts';
 import { liveBillingRoute } from './billing-live.ts';
+import { dodoBillingRoute } from './billing-dodo.ts';
 import { orgStateOf } from './org-life.ts';
 import {
   CANCEL_PATH,
@@ -302,8 +303,11 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
   );
 }
 
-/** Routes for Waffo Pancake billing, live (billing-live.ts) and Test Mode; null for any other request. */
+/** Routes for billing: Dodo Payments where it serves (billing-dodo.ts), else Waffo Pancake, live (billing-live.ts) and
+ * Test Mode; null for any other request. */
 export async function billingRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
+  const dodo = await dodoBillingRoute(req, env, u);
+  if (dodo) return dodo;
   const live = await liveBillingRoute(req, env, u);
   if (live) return live;
   if (u.pathname === '/v1/billing/test/checkout') return startTestCheckout(req, env);

@@ -180,7 +180,7 @@ async function cancelPlan(req: Request, env: Env): Promise<Response> {
   const pay = await payer(req, env);
   if (pay instanceof Response) return pay;
   const sub = await runningSub(env, pay.id);
-  if (!sub || sub.status === 'canceling') return fail(409, 'there is no renewing subscription to cancel');
+  if (!sub || sub.provider !== 'waffo' || sub.status === 'canceling') return fail(409, 'there is no renewing subscription to cancel');
   const r = await waffo(pay.cfg, CANCEL_PATH, { orderId: sub.orderId });
   return r.ok ? json({ ok: true, canceling: true, until: sub.periodEnd }, 200, 'no-store') : fail(r.status, r.message);
 }

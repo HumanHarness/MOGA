@@ -127,7 +127,11 @@ export class Renderer extends EventEmitter {
     }
   }
   /** Frames of a document made on the spot (a component previewed on its own), with the script errors its page threw. */
-  docStills(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
+  docStills(
+    doc: Doc,
+    frames: number[],
+    o: { theme?: Theme; outDir: string; scale?: number; clip?: { x: number; y: number; w: number; h: number } },
+  ): Promise<{ files: Still[]; errors: string[] }> {
     return oneAtATime(() => this.docStillsNow(doc, frames, o));
   }
   private async docStillsNow(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {

@@ -5,7 +5,9 @@ import path from 'node:path';
 import { COMPONENT_ERRORS, lintDoc } from '../../core/lint.ts';
 import { previewDoc, previewHint } from '../component-build.ts';
 import { readProjectComponents } from '../components.ts';
-import { trimStills } from '../ink.ts';
+import { trimRect, trimStills } from '../ink.ts';
+import { PNG } from 'pngjs';
+import fs from 'node:fs';
 import type { Operation } from '../operation.ts';
 import { MG } from '../project.ts';
 import { contactSheet } from '../render.ts';
@@ -57,10 +59,7 @@ export const PREVIEW_COMPONENT: Operation = {
       const r = await ctx.renderer.docStills(ctx.project.withStageComponents(doc), frames, { theme, outDir: path.join(out, theme) });
       r.errors.forEach((e) => errors.add(e));
       if (i.trim)
-        trimStills(
-          r.files.map((f) => f.file),
-          16 / 9,
-        );
+        await cutSharp(r.files, (o) => ctx.renderer.docStills(ctx.project.withStageComponents(doc), frames, { theme, ...o }), path.join(out, `${theme}-sharp`));
       stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
       // one frame is its own sheet
       sheets[theme] = rel(
@@ -71,3 +70,38 @@ export const PREVIEW_COMPONENT: Operation = {
     return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
   },
 };
+
+/** How wide a cut frame is drawn at least, when its part of the frame is narrower: a card's cover (the library's, the
+ * Hub's at up to 2 MB) stays sharp at twice a card's width. */
+const SHARP_W = 1280;
+/** At most this many pixels a CSS pixel. */
+const MAX_SCALE = 8;
+
+/** Cuts each frame to what any of them draws (trimStills); a small part is drawn again at more pixels a CSS pixel and
+ * only that part, so the cut is sharp rather than enlarged. A renderer that draws no more pixels (the web version)
+ * keeps the plain cut. */
+async function cutSharp(
+  files: { file: string }[],
+  draw: (o: { outDir: string; scale: number; clip: { x: number; y: number; w: number; h: number } }) => Promise<{ files: { file: string }[] }>,
+  outDir: string,
+) {
+  const paths = files.map((f) => f.file);
+  const rect = trimRect(paths, 16 / 9);
+  const scale = rect ? Math.min(MAX_SCALE, +(SHARP_W / rect.w).toFixed(2)) : 1;
+  if (rect && scale >= 1.5) {
+    try {
+      const sharp = await draw({ outDir, scale, clip: rect });
+      const size = sharp.files[0] && PNG.sync.read(fs.readFileSync(sharp.files[0].file));
+      // drawn as asked: the part alone, at the scale asked
+      if (size && sharp.files.length === paths.length && Math.abs(size.width - rect.w * scale) <= 2) {
+        sharp.files.forEach((f, k) => fs.renameSync(f.file, paths[k]!));
+        fs.rmSync(outDir, { recursive: true, force: true });
+        return;
+      }
+    } catch {
+      // the plain cut below
+    }
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+  trimStills(paths, 16 / 9);
+}

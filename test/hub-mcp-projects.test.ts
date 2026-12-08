@@ -147,6 +147,16 @@ test('registration keeps nothing and refuses redirect URIs that could run in the
   assert.equal((await reg({ redirect_uris: ['http://evil.example/cb'] })).status, 400, 'plain http only on a loopback address');
   assert.equal((await reg({ redirect_uris: ['https://x.example/cb#frag'] })).status, 400);
   assert.equal((await reg({ redirect_uris: ['http://127.0.0.1:3334/cb'] })).status, 201, 'a CLI listening on this computer');
+  // a CLI registers its loopback address with no port and listens on whichever is free (RFC 8252 7.3, Claude Code)
+  const cli = ((await (await reg({ redirect_uris: ['http://localhost/callback'] })).json()) as { client_id: string }).client_id;
+  const cliAsk = (redirect: string) =>
+    fetch(
+      `${base}/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: cli, redirect_uri: redirect, code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' })}`,
+      { redirect: 'manual' },
+    );
+  assert.equal((await cliAsk('http://localhost:49678/callback')).status, 302, 'any port on the loopback address it registered');
+  assert.equal((await cliAsk('http://localhost:49678/other')).status, 400, 'not another path');
+  assert.equal((await cliAsk('http://127.0.0.1:49678/callback')).status, 400, 'not another host');
   const { client_id } = (await (await reg({ redirect_uris: [REDIRECT] })).json()) as { client_id: string };
   const forged = client_id.replace(/^mc_[^.]+/, `mc_${Buffer.from(JSON.stringify({ redirect_uris: ['https://evil.example/cb'] })).toString('base64url')}`);
   const q = (id: string, redirect: string) =>
