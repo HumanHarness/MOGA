@@ -98,6 +98,7 @@ test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/launch.test.ts
+test/ledger.test.ts
 test/library-sort.test.ts
 test/library.test.ts
 test/limits.test.ts

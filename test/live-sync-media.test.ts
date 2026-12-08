@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
+import { chunkRow } from '../hub/ledger.ts';
 import type { Env } from '../hub/worker.ts';
 import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
@@ -118,9 +119,13 @@ const write = (s: LiveSync, f: string, b: Buffer) => {
   s.noteWrite(path.join(s.dir, f));
 };
 const has = (s: LiveSync, f: string) => fs.existsSync(path.join(s.dir, f));
-/** The chunks the owner's space keeps for the room's files now, and how many spaces D1 says hold one. */
+/** The chunks the owner's space keeps for the room's files now, and how many spaces the chunk ledger says hold one. */
 const roomChunks = async () => (await exportScopes(env, 'user_ana', [`r:${ROOM}`]))[`r:${ROOM}`] ?? [];
-const holders = async (hash: string) => (await env.DB.prepare(`SELECT spaces FROM chunks WHERE hash = ?`).bind(hash).first<{ spaces: number }>())?.spaces;
+const sizeAndSpaces = async (hash: string) => {
+  const r = await chunkRow(env, hash);
+  return r && { size: r.size, spaces: r.spaces };
+};
+const holders = async (hash: string) => (await chunkRow(env, hash))?.spaces;
 
 test('a file added in one copy is uploaded, then fetched by the other and put in place whole', async () => {
   write(one, 'media/clip.mp4', clip);
@@ -185,7 +190,7 @@ test('a file bigger than the room left is refused before its first chunk, and th
   assert.equal(said.device, thisDevice().name);
   assert.ok((said.need ?? 0) > 0, 'with how much more room it needs');
   assert.equal(mediaStateOf(two.dir, 'media/too-big.mp4').phase, 'elsewhere');
-  const row = await env.DB.prepare(`SELECT size FROM chunks WHERE hash = ?`).bind(hash).first<{ size: number }>();
+  const row = await chunkRow(env, hash);
   assert.ok(!row?.size, 'not one chunk of it was sent');
   assert.equal(await usage(env, 'user_ana'), used, `nothing taken: ${used} then ${await usage(env, 'user_ana')}`);
   assert.equal(has(two, 'media/too-big.mp4'), false);
@@ -209,18 +214,14 @@ test("a reservation holds its chunks before they come (the sweep leaves them, ch
     body: JSON.stringify({ sha256: sha, size: bytes.length, chunks: [sha] }),
   });
   assert.equal(r.status, 200, await r.text());
-  assert.deepEqual(
-    { ...(await env.DB.prepare(`SELECT size, spaces FROM chunks WHERE hash = ?`).bind(sha).first()) },
-    { size: 0, spaces: 1 },
-    'held before it came',
-  );
+  assert.deepEqual(await sizeAndSpaces(sha), { size: 0, spaces: 1 }, 'held before it came');
   const lacks = (await (await fetch(`${url}/v1/chunks/missing`, { method: 'POST', headers: auth, body: JSON.stringify({ hashes: [sha] }) })).json()) as {
     missing: string[];
   };
   assert.deepEqual(lacks.missing, [sha]);
   write(one, 'media/reserved.mp4', bytes);
   await until(() => has(two, 'media/reserved.mp4'), 'the other copy gets it');
-  assert.deepEqual({ ...(await env.DB.prepare(`SELECT size, spaces FROM chunks WHERE hash = ?`).bind(sha).first()) }, { size: bytes.length, spaces: 1 });
+  assert.deepEqual(await sizeAndSpaces(sha), { size: bytes.length, spaces: 1 });
   assert.deepEqual(await exportScopes(env, 'user_ana', [`u:${ROOM}:${sha}`]), {}, 'the reservation is let go once the room links the file');
 });
 

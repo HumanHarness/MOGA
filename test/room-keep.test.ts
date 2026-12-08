@@ -4,17 +4,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { d1, r2 } from '../hub/local.ts';
+import { d1, ledgers, r2 } from '../hub/local.ts';
 import { keepRoom } from '../hub/room-keep.ts';
-import { chunkSizes } from '../hub/space.ts';
+import { chunkSizes } from '../hub/ledger.ts';
 import type { Env } from '../hub/worker.ts';
 
 const meta = { id: 'pjkeep000000000000000001', owner: 'user_ana', name: 'Teaser', latest: null, updated: 't', life: 'live' as const };
 
 test("a room's documents and media on the Hub become a save; media not on the Hub and an empty room keep nothing", async () => {
   const env = { DB: d1(), BLOBS: r2() } as unknown as Env;
+  env.LEDGERS = ledgers(env);
   const media = 'sha256-' + 'a'.repeat(64);
-  await env.DB.prepare(`INSERT INTO chunks (hash, size, created_at) VALUES (?, ?, ?)`).bind(media, 1000, 't').run();
+  await env.DB.prepare(`INSERT INTO legacy_chunks (hash, size, created_at) VALUES (?, ?, ?)`).bind(media, 1000, 't').run();
   assert.equal(await keepRoom(env, meta, { 'media/a.mp4': { $bytes: { size: 1000, sha256: media, chunks: [media] } } }), null, 'no document: nothing kept');
 
   const kept = (await keepRoom(env, meta, {

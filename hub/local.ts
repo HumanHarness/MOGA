@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import worker, { type D1, type Env, type R2 } from './worker.ts';
 import { SpaceCore, SpaceHost, type Ask, type Sql } from './space.ts';
 import { TallyCore, type TallyAsk } from './tally.ts';
+import { LedgerCore, LedgerHost, ledgerAsk, type LedgerAsk } from './ledger.ts';
 import { memoryStore, ShareCore, type ShareAsk } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { RoomCore } from './room.ts';
@@ -69,7 +70,7 @@ export function memorySql(): Sql {
 }
 
 /** Durable Objects in this process: one object per name, made by `make`, answering `answer`. */
-function objects<T>(make: () => T, answer: (o: T, body: any, req: Request) => Promise<unknown> | unknown) {
+function objects<T>(make: (name: string) => T, answer: (o: T, body: any, req: Request) => Promise<unknown> | unknown) {
   const all = new Map<string, T>();
   return {
     all,
@@ -77,7 +78,7 @@ function objects<T>(make: () => T, answer: (o: T, body: any, req: Request) => Pr
     get: (id: unknown) => ({
       fetch: async (req: Request) => {
         const name = String(id);
-        if (!all.has(name)) all.set(name, make());
+        if (!all.has(name)) all.set(name, make(name));
         return Response.json(await answer(all.get(name)!, await req.json(), req));
       },
     }),
@@ -86,8 +87,9 @@ function objects<T>(make: () => T, answer: (o: T, body: any, req: Request) => Pr
 
 /** The spaces as Durable Objects would keep them: one SQLite database in memory per space, moving env's counts of
  * who holds each chunk (none without env.DB). */
-export const spaces = (env: Partial<Env> = {}) =>
-  objects(
+export const spaces = (env: Partial<Env> = {}) => {
+  if (env.DB) env.LEDGERS ??= ledgers(env as Env);
+  return objects(
     () => new SpaceHost(new SpaceCore(memorySql()), env as Env),
     // no alarms here: what a space owes D1's audit trail goes at once, so a test reads it
     async (s, a: Ask, req) => {
@@ -95,6 +97,14 @@ export const spaces = (env: Partial<Env> = {}) =>
       if (a.op === 'audit_add') await s.sendOwed();
       return r;
     },
+  );
+};
+
+/** The chunk ledger's shards (ledger.ts), each over SQLite in memory, taking D1's legacy_chunks rows as on Cloudflare. */
+export const ledgers = (env: Env) =>
+  objects(
+    (name) => new LedgerHost(new LedgerCore(memorySql()), name, (shard, a) => ledgerAsk(env, shard, a), env),
+    (l, a: LedgerAsk) => l.answer(a),
   );
 
 /** The tallies, each writing to D1 as soon as it counts (no alarms here), so a test reads the counts at once. */
@@ -175,6 +185,7 @@ export const rooms = (view: (name: string) => unknown = () => null, env?: Env) =
 export async function serve(env: Env, port = 0) {
   env.SPACES ??= spaces(env);
   env.TALLIES ??= tallies(env);
+  env.LEDGERS ??= ledgers(env);
   env.ROOMS ??= rooms(undefined, env);
   const pending: Promise<unknown>[] = [];
   const server = http.createServer(async (req, res) => {

@@ -11,6 +11,8 @@ import { d1, r2, serve } from '../hub/local.ts';
 import { seedSession } from '../hub/people.ts';
 import { MetaCore } from '../hub/room-meta.ts';
 import { carryAll } from '../hub/carry-over.ts';
+import { chunkRow, claimChunk, landChunk } from '../hub/ledger.ts';
+import { sweep } from '../hub/projects.ts';
 import { personalAsk } from '../hub/space.ts';
 import { tokenOf } from '../ops/cloud-share.ts';
 
@@ -138,7 +140,7 @@ test('an old project lists, opens with its saves, and its old link opens at its 
   assert.equal((await row(`SELECT count(*) AS n FROM legacy_snapshots`)).n, 0);
   assert.ok(await row(`SELECT 1 FROM legacy_links WHERE token = ?`, OLD));
   // the space holds the saves' chunks now
-  assert.equal((await row(`SELECT spaces FROM chunks WHERE hash = ?`, c2)).spaces, 1);
+  assert.equal((await chunkRow(env, c2))?.spaces, 1);
 
   // the CLI reads the old URL's token as it reads a new one
   assert.equal(tokenOf(`https://app.trymoga.app/s/${OLD}`), OLD);
@@ -243,11 +245,12 @@ test('a room cut off half way through taking its project takes it again whole, o
 test('the sweep leaves a chunk a project not yet taken uses', async () => {
   const db = env.DB!;
   const c3 = `sha256-${hex('three')}`;
-  await db.prepare(`INSERT INTO chunks (hash, size, created_at, spaces) VALUES (?, 5, ?, 0)`).bind(c3, T0).run();
   await db.prepare(`INSERT INTO legacy_snapshot_chunks (snapshot, hash) VALUES ('snxxxxxxxxxxxxxxxxxxxx', ?)`).bind(c3).run();
+  assert.ok(await claimChunk(env, c3));
   await env.BLOBS!.put(`chunks/${c3.slice(7)}`, new TextEncoder().encode('three'));
-  // a save sweeps afterwards
-  await call(`/v1/projects/${P1}/snapshots`, ANA, { body: { manifest, force: true } });
-  await Promise.all(pending);
+  assert.ok(await landChunk(env, c3, 5));
+  // nobody counts it, and the hour is long past: only D1's old list keeps it
+  await sweep(env, Date.now() + 2 * 3_600_000);
   assert.ok(await env.BLOBS!.get(`chunks/${c3.slice(7)}`));
+  assert.ok(await chunkRow(env, c3));
 });

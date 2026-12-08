@@ -88,7 +88,8 @@ import { feedbackRoute } from './feedback.ts';
 import { curvePresetRoute } from './curve-presets.ts';
 import { itemOut, itemPreview, itemPreviewPath, items, mediaFile, mediaFilePath, mediaInfoPath, refreshedItems, setItemInfo, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
-import { chunkSizes, projectRoute } from './projects.ts';
+import { projectRoute } from './projects.ts';
+import { chunkSizes, touchPieces } from './ledger.ts';
 import { carryRoute } from './carry-over.ts';
 import { shareRoute } from './shares.ts';
 import { personalAsk, session } from './space.ts';
@@ -264,15 +265,17 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const tag = m.kind === 'component' ? m.tag : '';
   // a bundle's media files come as chunks first (PUT /v1/chunks/<hash>); the package lists their pieces
   const pieces = [...new Set(Object.values(pkg.remote).flatMap((r) => r.chunks))];
+  const have = pieces.length ? await chunkSizes(env, pieces) : new Map<string, number>();
   if (pieces.length) {
-    const have = await chunkSizes(env, pieces);
     const lacking = pieces.filter((h) => !have.has(h));
     if (lacking.length) return json({ error: `send its media first: ${lacking.length} chunk(s) are not on the Hub`, missing: lacking }, 409, 'no-store');
     for (const [rel, r] of Object.entries(pkg.remote))
       if (r.chunks.reduce((n, h, i) => (i < r.chunks.length - 1 && have.get(h) !== CHUNK ? NaN : n + have.get(h)!), 0) !== r.size)
         return fail(400, `${rel}: its pieces on the Hub do not add up to its size`);
   }
-  const keepPieces = pieces.map((h) => env.DB.prepare(`INSERT INTO package_chunks (package, hash) VALUES (?, ?) ON CONFLICT DO NOTHING`).bind(m.hash, h));
+  const keepPieces = pieces.map((h) =>
+    env.DB.prepare(`INSERT INTO package_chunks (package, hash, size) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).bind(m.hash, h, have.get(h) ?? 0),
+  );
   const owner = await env.DB.prepare(`SELECT owner, kind, visibility FROM packages WHERE name = ?`)
     .bind(m.name)
     .first<{ owner: string | null; kind: string; visibility: string }>();
@@ -289,6 +292,9 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   if (plan instanceof Response) return plan;
   if (had) {
     if (keepPieces.length) await env.DB.batch(keepPieces);
+    // listed in package_chunks first, then touched in the chunk ledger (ledger.ts, formal/ledger Touch)
+    const lost = await touchPieces(env, pieces);
+    if (lost) return lost;
     // the same content again: what it holds is listed now if it was published before items were
     await env.DB.prepare(`UPDATE versions SET items = ? WHERE name = ? AND version = ? AND items IS NULL`)
       .bind(JSON.stringify(itemsOf(m, pkg.files)), m.name, m.version)
@@ -354,6 +360,8 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     ...(Object.keys(pkg.previews).length ? [env.DB.prepare(`UPDATE versions SET thumbs = NULL WHERE hash = ?`).bind(m.hash)] : []),
     ...keepPieces,
   ]);
+  const lost = await touchPieces(env, pieces);
+  if (lost) return lost;
   const latest = await refreshLatest(env, m.name);
   const seen = await applyPublish(env, m.name, space, m.version, plan!);
   if (who.admin) await audit(env, who, 'publish', `${m.name}@${m.version}`, { hash: m.hash, ...(owner ? {} : { new: true }) });

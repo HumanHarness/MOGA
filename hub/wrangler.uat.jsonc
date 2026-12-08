@@ -37,12 +37,14 @@
       { "name": "ROOMS", "class_name": "Room" },
       { "name": "SPACES", "class_name": "Space" },
       { "name": "TALLIES", "class_name": "Tally" },
+      { "name": "LEDGERS", "class_name": "Ledger" },
     ],
   },
   "migrations": [
     { "tag": "rooms", "new_sqlite_classes": ["Room"] },
     { "tag": "spaces", "new_sqlite_classes": ["Space"] },
     { "tag": "tallies", "new_sqlite_classes": ["Tally"] },
+    { "tag": "ledgers", "new_sqlite_classes": ["Ledger"] },
   ],
   // once a day: UAT rooms' 30-day-old deletions let go, UAT spaces reconciled (space.ts reconcile)
   "triggers": { "crons": ["17 3 * * *"] },

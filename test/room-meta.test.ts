@@ -8,6 +8,15 @@ import { KEEP, MetaCore, spacesOf, UNSAVED_MS, type MetaAsk } from '../hub/room-
 import { memoryStore } from '../hub/room-share.ts';
 import { holds, link, listAsk, spaceUsed } from '../hub/space.ts';
 import type { Env } from '../hub/worker.ts';
+import { claimChunk, landChunk } from '../hub/ledger.ts';
+
+/** These chunks' bytes on the Hub, as an upload leaves them (a save or a room's link needs them there: ledger.ts). */
+const onHub = async (env: Env, ...hashes: string[]) => {
+  for (const h of hashes) {
+    await claimChunk(env, h);
+    await landChunk(env, h, 1);
+  }
+};
 
 const ID = 'pjmeta000000000000000001';
 
@@ -54,6 +63,7 @@ test('a move cut off half way names both spaces; asked again it finishes, and a 
     }),
   } as never;
   const k = { hash: 'sha256-' + 'a'.repeat(64), size: 1000 };
+  await onHub(env, k.hash);
   await link(env, 'user_ana', `r:${ID}`, [k]);
   const m = new MetaCore(memoryStore(), env);
   await m.answer({ op: 'set', id: ID, meta: { name: 'Teaser' }, owner: 'user_ana' });
@@ -97,6 +107,7 @@ test('a save takes its chunks where the room says, refuses one behind or over qu
   const m = new MetaCore(memoryStore(), env);
   await m.answer({ op: 'set', id: ID, meta: { name: 'Teaser' }, owner: 'user_ana' });
   const k = (c: string) => ({ hash: 'sha256-' + c.repeat(64), size: 100 });
+  await onHub(env, ...[...'0123456789abcdef'].map((c) => k(c).hash));
   const save = (n: number, more: Partial<Extract<MetaAsk, { op: 'save' }>> = {}): MetaAsk => ({
     op: 'save',
     id: ID,
@@ -152,6 +163,7 @@ test('a day after it was made: a project never saved keeps its room documents as
   const let_go: string[] = [];
   let holding = true;
   const k = { hash: 'sha256-' + 'c'.repeat(64), size: 20 };
+  await onHub(env, k.hash);
   const hooks = {
     wake: async (t: number) => void woke.push(t),
     resume: async (_: Env, m: { id: string }) => void let_go.push(m.id),

@@ -16,18 +16,21 @@
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub" }],
   // live sync: a room per synced project (room.ts), its project kept in the object's own SQLite storage; a space per
   // person (later per organization) counting the storage they keep (space.ts); a tally per package counting its
-  // downloads, written to D1 once a minute (tally.ts)
+  // downloads, written to D1 once a minute (tally.ts); a chunk ledger shard per hash prefix, each chunk's size and how
+  // many spaces hold it (ledger.ts)
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
       { "name": "SPACES", "class_name": "Space" },
       { "name": "TALLIES", "class_name": "Tally" },
+      { "name": "LEDGERS", "class_name": "Ledger" },
     ],
   },
   "migrations": [
     { "tag": "rooms", "new_sqlite_classes": ["Room"] },
     { "tag": "spaces", "new_sqlite_classes": ["Space"] },
     { "tag": "tallies", "new_sqlite_classes": ["Tally"] },
+    { "tag": "ledgers", "new_sqlite_classes": ["Ledger"] },
   ],
   // once a day: rooms' 30-day-old deletions let go, packages put in line (space.ts reconcile)
   "triggers": { "crons": ["17 3 * * *"] },

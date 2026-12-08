@@ -32,6 +32,8 @@ import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts'
 import { Personal, sendOwed, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
 import { dropLegacyPerson, legacyPerson } from './legacy.ts';
 import { AuditLog, sendAudit, type AuditAnswer, type AuditAsk, type AuditRecord } from './space-audit.ts';
+import { chunkSizes, countChunks } from './ledger.ts';
+export { chunkSizes };
 
 export type { Role };
 export type { SubEvent, SubscriptionRecord, SubscriptionStatus, TestSubEvent, TestSubscriptionRecord } from './sub-life.ts';
@@ -125,6 +127,8 @@ export type Answer = Partial<ListAnswer> &
     liveSub?: SubscriptionRecord | null;
     prepaid?: PrepaidRecord | null;
     billingOutcome?: BillingOutcome;
+    /** a link's chunks the Hub lacks (or is deleting): nothing was kept */
+    missing?: string[];
   };
 
 /** The asks of a person's own data, which their space takes from D1 first (SpaceHost.carry). */
@@ -519,34 +523,10 @@ type DOState = {
   };
 };
 
-/** Moves D1's counts of how many spaces hold these chunks: up (+1) or down (-1, marking when one fell to none). A chunk
- * counted up before it is uploaded (a reservation's, sync.md#media-quota) gets its row then, size 0 until it comes, so
- * the sweep never takes a chunk a space holds and chunks/missing still lists it as missing. */
-async function count(env: Env, hashes: string[], by: 1 | -1) {
-  const t = new Date().toISOString();
-  const stmts = [];
-  if (by > 0)
-    for (const h of hashes)
-      stmts.push(
-        env.DB.prepare(
-          `INSERT INTO chunks (hash, size, created_at, spaces) VALUES (?, 0, ?, 1) ON CONFLICT (hash) DO UPDATE SET spaces = spaces + 1, released_at = NULL`,
-        ).bind(h, t),
-      );
-  else
-    for (let i = 0; i < hashes.length; i += 90) {
-      const part = hashes.slice(i, i + 90);
-      const marks = part.map(() => '?').join(',');
-      stmts.push(
-        env.DB.prepare(
-          `UPDATE chunks SET spaces = max(spaces - 1, 0), released_at = CASE WHEN spaces <= 1 THEN ? ELSE released_at END WHERE hash IN (${marks})`,
-        ).bind(t, ...part),
-      );
-    }
-  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
-}
-
-/** A space answering asks one at a time, D1's counts moved around each: up before it keeps a chunk, down after it lets
- * one go (and back down for one it was to keep and did not, over its quota). */
+/** A space answering asks one at a time, the chunk ledger's counts moved around each (ledger.ts): up before it keeps a
+ * chunk, down after it lets one go (and back down for one it was to keep and did not, over its quota). A link (a save, a
+ * room's media, a move) needs the bytes there: refused by the ledger (missing, or the sweep taking them), it keeps
+ * nothing and answers which (missing), so the save sends them again. */
 export class SpaceHost {
   private core: SpaceCore;
   private env: Env;
@@ -600,18 +580,21 @@ export class SpaceHost {
   private async run(a: Ask): Promise<Answer> {
     const counts = !!this.env.DB;
     const pre = counts ? this.core.wouldHold(a) : [];
-    if (pre.length) await count(this.env, pre, 1);
+    if (pre.length) {
+      const missing = await countChunks(this.env, pre, 1, a.op === 'link' ? pre : []);
+      if (missing.length) return { used: this.core.used(), ok: false, adds: 0, missing };
+    }
     let r: Answer;
     try {
       r = this.core.answer(a);
     } catch (e) {
-      if (pre.length) await count(this.env, pre, -1);
+      if (pre.length) await countChunks(this.env, pre, -1);
       throw e;
     }
     const { firsts, lasts } = this.core.moves;
     const kept = new Set(firsts);
     const down = [...pre.filter((h) => !kept.has(h)), ...lasts];
-    if (counts && down.length) await count(this.env, down, -1);
+    if (counts && down.length) await countChunks(this.env, down, -1);
     return r;
   }
 }
@@ -652,19 +635,6 @@ export class Space {
   }
 }
 
-/** The bytes of these chunks the Hub has, by hash. */
-export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  for (let i = 0; i < hashes.length; i += 90) {
-    const part = hashes.slice(i, i + 90);
-    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE size > 0 AND hash IN (${part.map(() => '?').join(',')})`)
-      .bind(...part)
-      .all<{ hash: string; size: number }>();
-    for (const r of results) out.set(r.hash, r.size);
-  }
-  return out;
-}
-
 const group = (rows: { scope: string; hash: string; size: number }[], into: Record<string, Item[]> = {}) => {
   for (const r of rows) (into[r.scope] ??= []).push({ hash: r.hash, size: Number(r.size) });
   return into;
@@ -677,9 +647,7 @@ async function packageScopes(env: Env, owner: string): Promise<Record<string, It
   const files = await env.DB.prepare(`SELECT 'v:' || hash AS scope, 'pkg:' || hash AS hash, size FROM (${counted})`)
     .bind(owner)
     .all<{ scope: string; hash: string; size: number }>();
-  const pieces = await env.DB.prepare(
-    `SELECT 'v:' || pc.package AS scope, pc.hash, c.size FROM package_chunks pc JOIN chunks c ON c.hash = pc.hash WHERE pc.package IN (SELECT hash FROM (${counted}))`,
-  )
+  const pieces = await env.DB.prepare(`SELECT 'v:' || package AS scope, hash, size FROM package_chunks WHERE package IN (SELECT hash FROM (${counted}))`)
     .bind(owner)
     .all<{ scope: string; hash: string; size: number }>();
   return group(pieces.results, group(files.results));

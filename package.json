@@ -53,6 +53,7 @@
     "verify:profile": "node formal/profile/check.mjs",
     "verify:audit": "node formal/audit/check.mjs",
     "verify:carry": "node formal/carry/check.mjs",
+    "verify:ledger": "node formal/ledger/check.mjs",
     "studio:release": "node scripts/studio-release.ts",
     "studio:web": "node scripts/studio-web.ts",
     "npm:package": "node scripts/npm-package.ts",

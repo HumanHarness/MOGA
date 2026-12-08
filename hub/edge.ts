@@ -11,8 +11,11 @@ export { Room } from './room.ts';
 export { Space } from './space.ts';
 // each package's tally of downloads and module loads: the Durable Object class wrangler.jsonc binds as TALLIES
 export { Tally } from './tally.ts';
+// the chunk ledger's shards: the Durable Object class wrangler.jsonc binds as LEDGERS
+export { Ledger } from './ledger.ts';
 import { reconcile } from './space.ts';
 import { carryAll } from './carry-over.ts';
+import { sweep } from './projects.ts';
 
 let ready: Promise<void> | undefined;
 const BUILD = {
@@ -27,7 +30,9 @@ const BUILD = {
 export default {
   fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...env, BUILD }, ctx),
   // once a day (wrangler.jsonc triggers): every publisher's packages put in line (space.ts reconcile), and what D1 kept
-  // before rooms and spaces did carried into any still owed it (carry-over.ts). A deletion that stopped half way is
+  // before rooms and spaces did carried into any still owed it (carry-over.ts), then chunks nobody holds deleted (the
+  // chunk ledger's sweep, projects.ts sweep). A deletion that stopped half way is
   // carried on by its room's alarm, what a room let go by its space's alarm
-  scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => ctx.waitUntil(Promise.all([carryAll(env), reconcile(env)])),
+  scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) =>
+    ctx.waitUntil(Promise.all([carryAll(env).then(() => sweep(env)), reconcile(env)])),
 };
