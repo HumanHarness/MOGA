@@ -78,7 +78,7 @@ function Row(props: { n: Note; index: number; count: number }) {
           <If when={n.held}>
             <If when={chatOn()}>
               <IconButton
-                icon="message-square"
+                icon="send"
                 label={tr('feedback.send_one_chat')}
                 size="sm"
                 onPress={() => void handFeedback('chat', [n.id])}
@@ -86,7 +86,7 @@ function Row(props: { n: Note; index: number; count: number }) {
               />
             </If>
             <IconButton
-              icon="send"
+              icon="bot"
               label={tr('feedback.send_one')}
               size="sm"
               onPress={() => void handFeedback('agents', [n.id])}
@@ -132,7 +132,7 @@ export function HandFeedback() {
             when={held()}
             else={<IconButton icon="list" label={tr('feedback.batch')} variant={open() ? 'tonal' : 'standard'} onPress={toggle} testID="hand-feedback" />}
           >
-            <Button label={tr('feedback.hand', { n: held() })} icon="send" variant="filled" onPress={toggle} testID="hand-feedback" />
+            <Button label={tr('feedback.hand', { n: held() })} icon="list" variant="filled" onPress={toggle} testID="hand-feedback" />
           </If>
           <If when={waiting()}>
             {/* an agent of the person's own waits in wait_feedback */}
@@ -163,25 +163,26 @@ export function HandFeedback() {
           </If>
         </Scroll>
         <If when={shown() === 'kept' && held()}>
-          <View class="gap-(--space-2) pt-(--space-1)">
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="batch-target-hint">
-              {waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}
-            </Text>
-            <View class="flex-row flex-wrap items-center justify-end gap-(--space-2)">
-              {/* 发消息: the built-in agent, only with its chat on the rail */}
-              <If when={chatOn()}>
+          <View class="flex-row flex-wrap items-center justify-end gap-(--space-2) pt-(--space-1)">
+            {/* 发消息: the built-in agent, only with its chat on the rail; what each does is on its hint */}
+            <If when={chatOn()}>
+              <View tooltip={<Hint>{tr('feedback.chat_hint')}</Hint>}>
                 <Button
                   label={tr('feedback.hand_chat')}
                   icon="message-square"
+                  iconBadge="send"
                   variant="tonal"
                   onPress={() => void handFeedback('chat').then(() => open.set(false))}
                   testID="batch-to-chat"
                 />
-              </If>
-              {/* 留批注: agents outside MOGA, the one waiting or else the inbox */}
+              </View>
+            </If>
+            {/* 留批注: agents outside MOGA, the one waiting or else the inbox */}
+            <View tooltip={<Hint>{waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}</Hint>} testID="batch-leave-hint">
               <Button
                 label={tr('feedback.leave')}
-                icon="send"
+                icon="bot"
+                iconBadge="message-square-plus"
                 variant="filled"
                 onPress={() => void handFeedback('agents').then(() => open.set(false))}
                 testID="batch-send-all"

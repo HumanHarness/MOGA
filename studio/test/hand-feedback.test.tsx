@@ -87,6 +87,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitUntil(() => app.texts().includes('发消息') && app.texts().includes('留批注'), { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`hand-two-${colorScheme}`));
+    // each says on hover where it goes
+    await app.hover('id:batch-send-all');
+    await app.waitUntil(() => app.texts().some((x) => x.startsWith('交给外部 Agent（MCP、CLI）')), { timeout: 5000 });
+    await app.wait(300);
+    await app.screenshot(out(`hand-leave-hint-${colorScheme}`));
+    await app.hover('id:batch-to-chat');
+    await app.waitUntil(() => app.texts().some((x) => x.startsWith('交给内置 Agent：')), { timeout: 5000 });
     await app.press('id:batch-to-chat');
     await app.waitUntil(() => app.count('id:draft-chip') === 1, { timeout: 5000 });
     await app.wait(300);
