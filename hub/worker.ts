@@ -94,7 +94,6 @@ import { orgRoute, planOf } from './orgs.ts';
 import { asMogaRefused, may, SESSION, spaceOf, whoIs } from './who.ts';
 import { audit, auditRoute } from './audit.ts';
 import { owned, remove, setListed, yank } from './takedown.ts';
-import { moveRoute } from './move-projects.ts';
 import { refreshTags, tagRoute, tagWhere } from './tags.ts';
 import { normaliseTag } from '../ops/tags.ts';
 import { registryRoute } from './registry.ts';
@@ -696,7 +695,6 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       (await orgRoute(req, env, u)) ??
       (await reviewRoute(req, env, u)) ??
       (await projectRoute(req, env, ctx, u)) ??
-      (await moveRoute(req, env, u)) ??
       (await tagRoute(req, env, u)) ??
       (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
       // the agent routes answer from the public ones above, as a request from outside would
