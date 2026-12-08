@@ -81,7 +81,13 @@ try {
     biggestDrawn: picked.biggestDrawn,
   });
 
-  // picked and left alone
+  // picked and left alone, once what the pick asked for is in (the cards' pictures, and their entrance): on WebKit
+  // they come later, and their arrival is not idle work
+  for (let quiet = 0, n = 0; quiet < 2 && n < 20; n++) {
+    await page.waitForTimeout(500);
+    quiet = Object.keys(s.takeOps()).some((k) => EXPENSIVE.has(k)) ? 0 : quiet + 1;
+  }
+  await page.waitForTimeout(1000);
   s.takeOps();
   const i0 = Date.now();
   await page.mouse.move(2, 2);
