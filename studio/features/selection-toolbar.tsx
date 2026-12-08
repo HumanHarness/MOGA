@@ -46,7 +46,7 @@ import { colorsOf } from './preview-stage';
 import { CropToggle } from './crop-trim';
 import { keyLabel } from '../shortcuts';
 import { compositionIcon, compositionLabel, elementLook } from './labels';
-import { DEFAULT_LABEL, KIND_LABEL, LOOK, type Label } from '../ui/labels';
+import { DEFAULT_LABEL, LOOK, TIME_LABEL, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
 import { Chip } from '../ui/chip';
 import { KIND_ICON } from './assets-library';
@@ -93,8 +93,8 @@ const say = (m: SendMode, mentions: string[]) => submit(m, mentions);
  * time in time's own, an element or a nested composition in its kind's (elementLook), an asset, a reference video or
  * a composition as the library draws it. */
 function levelLook(l: { key: string; label: string; element?: string }): { icon: IconName; look?: Label } {
-  if (l.key === 'frame' || l.key === 'pick-moment') return { icon: 'clock', look: KIND_LABEL.frame };
-  if (l.key === 'range' || l.key === 'pick-range') return { icon: 'ruler', look: KIND_LABEL.range };
+  if (l.key === 'frame' || l.key === 'pick-moment') return { icon: 'clock', look: TIME_LABEL };
+  if (l.key === 'range' || l.key === 'pick-range') return { icon: 'ruler', look: TIME_LABEL };
   if (l.key === 'layers') return { icon: 'layers' };
   if (l.key === 'layer' || l.key === 'scene') {
     const e = elementLook(l.element ?? l.label);

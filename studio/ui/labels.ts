@@ -41,10 +41,10 @@ export const KIND_LABEL: Record<string, Label> = {
   // a colour grade, as the Marketplace's 调色风格 (ITEM_LOOK lut)
   adjustment: 'clay',
   composition: DEFAULT_LABEL,
-  // time picked on its own: a frame (the playhead's moment) or a stretch, in the playhead's colour
-  frame: 'red',
-  range: 'red',
 };
+/** Time picked on its own (a frame, the playhead's moment, or a stretch): the selection toolbar's path draws it in
+ * this colour. Studio-only, so not in KIND_LABEL (core's list). */
+export const TIME_LABEL: Label = 'red';
 
 /** Each kind of item a package holds, as the Marketplace shows it (core/labels.ts ITEM_LOOK; a bundle is blue). */
 export const ITEM_LOOK = {
