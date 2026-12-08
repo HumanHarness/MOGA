@@ -93,9 +93,10 @@ export async function fuzz(opts: {
       await page.keyboard.press('Escape');
       await page.mouse.move(2, 2);
       await page.waitForTimeout(1500);
-      // what is still coming in (the project opening, a still answered late on a slow runner) is not idle work: the
-      // window starts once a whole second passed with nothing asked for but `backgroundOps`, or after 15 s, when a loop shows anyway
-      for (let quiet = 0, n = 0; quiet < 2 && n < 30; n++) {
+      // what is still coming in (the project opening, a still answered late on a slow runner) is not idle work, nor is
+      // what waits for the Studio to be quiet 2 s (studio/background.ts QUIET_MS: the library's covers, one at a time):
+      // the window starts once 3 s passed with nothing asked for but `backgroundOps`, or after 30 s, when a loop shows anyway
+      for (let quiet = 0, n = 0; quiet < 6 && n < 60; n++) {
         await page.waitForTimeout(500);
         quiet = Object.keys(s.takeOps()).some((k) => !BACKGROUND.has(k)) ? 0 : quiet + 1;
       }

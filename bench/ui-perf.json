@@ -36,7 +36,7 @@
   },
   "scenarios": {
     "chromium": {
-      "open": { "ms": { "max": 45000 }, "heapMB": { "max": 60 }, "rssMB": { "max": 1500 } },
+      "open": { "ms": { "max": 45000 }, "heapMB": { "max": 60 }, "rssMB": { "max": 1500 }, "calls": { "max": 120 }, "infoCalls": { "max": 8 } },
       "pick": { "toolbarMs": { "max": 2000 }, "stills": { "max": 1 }, "drawnMP": { "max": 4 }, "biggestDrawnMP": { "max": 2.5 } },
       "picked-idle": { "domPerSecond": { "max": 30 }, "longMs": { "max": 100 }, "expensiveOps": { "max": 0 } },
       "drag-start": {
@@ -58,7 +58,7 @@
       "play": { "framesPerSecond": { "min": 30 }, "worstFrameMs": { "max": 500 } }
     },
     "ipad": {
-      "open": { "ms": { "max": 60000 }, "rssMB": { "max": 2000 } },
+      "open": { "ms": { "max": 60000 }, "rssMB": { "max": 2000 }, "calls": { "max": 100 }, "infoCalls": { "max": 8 } },
       "pick": { "toolbarMs": { "max": 4000 }, "stills": { "max": 1 }, "drawnMP": { "max": 16 }, "biggestDrawnMP": { "max": 10 } },
       "picked-idle": { "domPerSecond": { "max": 30 }, "longMs": { "max": 400 }, "expensiveOps": { "max": 0 } },
       "drag-start": { "expensiveOps": { "max": 2 }, "lag": { "max": 3 }, "rssPeakGrowthMB": { "max": 600 }, "biggestDrawnMP": { "max": 10 } },
