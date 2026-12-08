@@ -1,0 +1,80 @@
+// The composition's sound track (meta.sounds) as compiling makes it: each audio element's sound, and each video
+// element's own sound (原声, docs/decisions/document-model.md#own-sound), with a keyframed volume sampled into its
+// level curve. The preview (runtime/sound.ts), the render (ops/sound-mix.ts) and the web export (web/src/audio-mix.ts)
+// mix this one list. Split from core.ts.
+import type { CompiledLayer, CompiledSegment, Sound, Tokens, Value } from './types.ts';
+
+/** A prop's value along its keyframes (core.ts keyedAt), handed in so this module does not import core.ts. */
+export type KeyedAt = (segs: CompiledSegment[], base: Value, lt: number, tokens: Tokens, theme: string) => Value;
+
+/** An audio element's sound: from `at` (seconds) for `dur`, its props in, volume, fadeIn and fadeOut, a keyframed
+ * volume as its curve. None without a file. */
+export function audioSound(
+  id: string,
+  p: Record<string, unknown>,
+  anim: CompiledSegment[],
+  at: number,
+  dur: number,
+  tokens: Tokens,
+  theme: string,
+  keyedAt: KeyedAt,
+): Sound | null {
+  const sound: Sound = { src: String(p.src ?? ''), id, at, dur };
+  if (!sound.src) return null;
+  for (const k of ['in', 'volume', 'fadeIn', 'fadeOut'] as const) if (typeof p[k] === 'number') sound[k] = p[k];
+  // a keyframed volume: its curve, sampled, in place of the one level
+  const keyed = anim.filter((g) => g.prop === 'volume');
+  if (keyed.length && Number.isFinite(dur)) {
+    sound.gain = volumeEnvelope(keyed, (p.volume ?? 1) as Value, dur, tokens, theme, keyedAt);
+    delete sound.volume;
+  }
+  return sound;
+}
+
+/** A video element's own sound (as an editor's clip has), shown from `at` for `len` seconds: from where its footage
+ * plays (props.start into the element, `in` seconds into the file) for as long as it shows, at its volume or keyframed
+ * volume. None when it is muted, at volume 0, or plays at another speed (rate, or `in` keyframed to fast-forward),
+ * which sound at its own speed would leave behind the picture. */
+export function videoSound(cl: CompiledLayer, at: number, len: number, tokens: Tokens, theme: string, keyedAt: KeyedAt): Sound | null {
+  const p = cl.props;
+  const src = String(p.src ?? '');
+  if (!src || p.muted === true) return null;
+  if ((p.rate !== undefined && Number(p.rate) !== 1) || cl.anim.some((g) => g.prop === 'in' || g.prop === 'rate' || g.prop === 'start')) return null;
+  const begin = Math.max(0, Number(p.start) || 0);
+  const dur = Math.max(0, len - begin);
+  if (!(dur > 0)) return null;
+  const sound: Sound = { src, id: cl.id, video: true, at: at + begin, in: Math.max(0, Number(p.in) || 0), dur };
+  for (const k of ['volume', 'fadeIn', 'fadeOut'] as const) if (typeof p[k] === 'number') sound[k] = p[k];
+  const keyed = cl.anim.filter((g) => g.prop === 'volume');
+  if (keyed.length) {
+    sound.gain = volumeEnvelope(keyed, (p.volume ?? 1) as Value, dur, tokens, theme, keyedAt, begin);
+    delete sound.volume;
+    if (sound.gain.every(([, v]) => v === 0)) return null;
+  } else if (sound.volume === 0) return null;
+  return sound;
+}
+
+/** Points of a sound's keyframed volume (seconds from its start, level), SOUND_RATE a second and
+ * only where it bends, so a mixer joins them with straight lines and hears the curve. `from`: the element's seconds
+ * where the sound starts (a video's props.start), since its keyframes count from the element's start. */
+const SOUND_RATE = 60;
+export function volumeEnvelope(
+  segs: CompiledSegment[],
+  base: Value,
+  dur: number,
+  tokens: Tokens,
+  theme: string,
+  keyedAt: KeyedAt,
+  from = 0,
+): [number, number][] {
+  const n = Math.max(1, Math.ceil(dur * SOUND_RATE));
+  const at = (k: number) => Math.min(dur, k / SOUND_RATE);
+  const vs = Array.from({ length: n + 1 }, (_, k) => Math.max(0, Number(keyedAt(segs, base, from + at(k), tokens, theme)) || 0));
+  const out: [number, number][] = [];
+  for (let k = 0; k <= n; k++) {
+    // a point between two it lies on the line of adds nothing
+    if (k > 0 && k < n && Math.abs(vs[k]! - (vs[k - 1]! + vs[k + 1]!) / 2) < 1e-4) continue;
+    out.push([+at(k).toFixed(4), +vs[k]!.toFixed(4)]);
+  }
+  return out;
+}

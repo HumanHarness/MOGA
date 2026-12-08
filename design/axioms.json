@@ -28,6 +28,7 @@
       "level": 1,
       "modules": [
         "core/core.ts",
+        "core/sound-track.ts",
         "core/pointer-path.ts",
         "core/bake-key.ts",
         "core/frame-keyer.ts",

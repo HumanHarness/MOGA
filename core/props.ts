@@ -49,7 +49,7 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
   ],
   shape: ['fill', 'stroke', 'strokeWidth', 'radius', 'shadow', 'd', 'kind', 'sides', 'inner', 'draw', 'drawStart', 'points'],
   image: ['src', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
-  video: ['src', 'in', 'start', 'rate', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
+  video: ['src', 'in', 'start', 'rate', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow', 'volume', 'muted', 'fadeIn', 'fadeOut'],
   audio: ['src', 'in', 'volume', 'fadeIn', 'fadeOut'],
   composition: ['composition', 'in', 'start', 'rate', 'loop', 'hold', 'fit', 'crop', 'radius', 'shadow'],
   group: [],

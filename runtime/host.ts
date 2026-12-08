@@ -50,7 +50,7 @@
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
-import { handSoundTo, setVolume } from './sound.ts';
+import { handSoundTo, hear, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
@@ -413,11 +413,15 @@ function withFiles<T>(v: T): T {
 
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
+/** Stops the reference's sound following the listening volume. */
+let unhear = () => {};
 function showVideo(on: boolean) {
   const stage = document.getElementById('stage');
   if (stage) stage.style.visibility = on ? 'hidden' : '';
   if (!on && video) {
     if (ownUrl(video.src)) URL.revokeObjectURL(video.src);
+    unhear();
+    video.pause();
     video.remove();
     video = null;
   }
@@ -428,7 +432,11 @@ async function loadReference(ref: string, src?: string, seq?: number) {
   const handed = files.get(ref.replace(/^\.?\//, ''));
   const url = handed ?? (src ? URL.createObjectURL(await (await fetch(src)).blob()) : '../reference?path=' + encodeURIComponent(ref));
   showVideo(true);
-  video ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto' });
+  // its own sound is heard, at the listening volume, as a composition's sounds are
+  if (!video) {
+    video = Object.assign(document.createElement('video'), { playsInline: true, preload: 'auto' });
+    unhear = hear(video);
+  }
   fit();
   document.body.appendChild(video);
   await new Promise<void>((ok, fail) => {
@@ -532,7 +540,14 @@ function playVideo(from: number) {
     requestAnimationFrame(tick);
   };
   v.onended = () => video === v && reply({ type: 'ended' });
-  v.play().then(tick, (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` }));
+  unhear = hear(v);
+  const failed = (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` });
+  v.play().then(tick, (e: Error) => {
+    // a page that may not start sound (no tap in it) still plays the picture: muted, until the next play
+    if (e.name !== 'NotAllowedError' || v.muted) return failed(e);
+    v.muted = true;
+    v.play().then(tick, failed);
+  });
 }
 
 async function handle(m: Msg) {

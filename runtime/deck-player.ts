@@ -42,7 +42,8 @@ function mediaDoc(): Doc {
     const data = bytesOf(base64);
     const url = URL.createObjectURL(new Blob(mime.startsWith('video/') ? [data] : [], { type: mime }));
     urls.set(src, url);
-    sources.set(url, mime.startsWith('audio/') ? { data } : {});
+    // a video's bytes too: its own sound is decoded from them
+    sources.set(url, { data });
   }
   // Only source fields equal to an exported media key become local Blob URLs. Other project strings remain data.
   const walk = (value: unknown): any => {
@@ -107,12 +108,14 @@ async function soundClock(sounds: Sound[], from: number, to: number, wanted: num
   const plan = sounds.filter((s) => (s.at ?? 0) < to && (s.at ?? 0) + (s.dur ?? Infinity) > from);
   const [, buffers] = await Promise.all([
     Promise.race([resuming, new Promise<void>((_, reject) => setTimeout(() => reject(new Error('Browser has not allowed audio playback')), 1200))]),
-    Promise.all(plan.map((s) => decode(ctx, s.src))),
+    // a video with no sound of its own decodes to nothing and is left out; any other sound that cannot be read fails
+    Promise.all(plan.map((s) => (s.video ? decode(ctx, s.src).catch(() => null) : decode(ctx, s.src)))),
   ]);
   if (generation !== wanted) return () => 0;
   const zero = ctx.currentTime + 0.025;
   for (const [k, s] of plan.entries()) {
-    const buffer = buffers[k]!;
+    const buffer = buffers[k];
+    if (!buffer) continue;
     const at = s.at ?? 0;
     const start = Math.max(from, at);
     const skip = (s.in ?? 0) + start - at;

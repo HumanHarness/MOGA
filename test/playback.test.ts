@@ -288,6 +288,15 @@ test('a reference video plays in its own <video>: Play runs it and says its time
   );
   const times = () => page.evaluate(() => ((window as any).heard as { type: string; t?: number }[]).filter((a) => a.type === 'time').map((a) => a.t!));
   const at = () => page.evaluate(() => document.querySelector('video')!.currentTime);
+  // its own sound is heard, at the listening volume the app sets
+  const sound = () => page.evaluate(() => ({ muted: document.querySelector('video')!.muted, volume: document.querySelector('video')!.volume }));
+  assert.deepEqual(await sound(), { muted: false, volume: 1 }, 'a reference video is not muted');
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'volume', volume: 0.5 }), '*'));
+  await page.waitForFunction(() => document.querySelector('video')!.volume === 0.5);
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'volume', volume: 0 }), '*'));
+  await page.waitForFunction(() => document.querySelector('video')!.muted);
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'volume', volume: 1 }), '*'));
+  await page.waitForFunction(() => !document.querySelector('video')!.muted);
   await page.evaluate(() => postMessage(JSON.stringify({ type: 'play', t: 0.5 }), '*'));
   await page.waitForFunction(() => ((window as any).heard as { type: string }[]).filter((a) => a.type === 'time').length >= 10);
   const played = await times();

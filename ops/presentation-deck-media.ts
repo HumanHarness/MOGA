@@ -26,7 +26,8 @@ function matches(bytes: Buffer, mime: string): boolean {
 
 export function collectDeckMedia(projectDir: string, c: Compiled): DeckMedia {
   const docs = [c, ...Object.values(c.nested ?? {})];
-  if (docs.slice(1).some((d) => d.meta.sounds?.length))
+  // a video's own sound in one stays unheard there, as its other sounds cannot be heard at all
+  if (docs.slice(1).some((d) => d.meta.sounds?.some((s) => !s.video)))
     throw new Error('An HTML deck cannot yet play audio inside a separately referenced composition; place the audio on the main composition’s clock.');
   const wanted = new Map<string, Kind>();
   const add = (src: unknown, kind: Kind, label: string) => {
@@ -46,7 +47,8 @@ export function collectDeckMedia(projectDir: string, c: Compiled): DeckMedia {
       if ((l.type || (a && a.type)) === 'audio') add(l.props?.src ?? (a && a.props?.src), 'audio', l.id);
     }
   }
-  for (const sound of c.meta.sounds ?? []) add(sound.src, 'audio', sound.id ?? 'composition audio');
+  // a video's own sound is read from the video's bytes, carried once as the video
+  for (const sound of c.meta.sounds ?? []) if (!sound.video) add(sound.src, 'audio', sound.id ?? 'composition audio');
   if (!wanted.size) return {};
   const project = fs.realpathSync(projectDir);
   const root = path.join(project, 'media');

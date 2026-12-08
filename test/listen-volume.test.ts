@@ -52,7 +52,7 @@ Object.assign(globalThis, {
   fetch: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }),
 });
 
-const { Sounds, setVolume, voices } = await import('../runtime/sound.ts');
+const { Sounds, hear, setVolume, voices } = await import('../runtime/sound.ts');
 
 /** The nodes a source's sound passes through on its way to the speakers. */
 const path = (from: Node): Node[] => (from.to[0] ? [from.to[0], ...path(from.to[0])] : []);
@@ -91,5 +91,23 @@ test('each sound keeps its own level: the listening volume is only on the way ou
   setVolume(0.2);
   const v = voices([{ src: 'music.mp3', at: 0, volume: 0.8 }], 0, (s) => s);
   assert.deepEqual(v[0]!.fade, [[0, 0.8]]);
+  setVolume(1);
+});
+
+test("a reference video's own sound is heard at the listening volume: muted at 0, at most as recorded above 1", () => {
+  setVolume(0.6);
+  const el = { muted: true, volume: 1 } as HTMLMediaElement;
+  const stop = hear(el);
+  assert.equal(el.muted, false, 'it is no longer muted');
+  assert.equal(el.volume, 0.6);
+  setVolume(0);
+  assert.equal(el.muted, true);
+  setVolume(1.5);
+  assert.equal(el.muted, false);
+  assert.equal(el.volume, 1, 'a media element plays at most as recorded');
+  // once let go (another tab), it no longer follows
+  stop();
+  setVolume(0.3);
+  assert.equal(el.volume, 1);
   setVolume(1);
 });

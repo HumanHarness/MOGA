@@ -6,7 +6,7 @@
     "runtime/runtime.ts": 1039,
     "agent/chat.ts": 1048,
     "ops/render.ts": 894,
-    "core/core.ts": 879,
+    "core/core.ts": 868,
     "studio/features/guide.tsx": 846
   }
 }

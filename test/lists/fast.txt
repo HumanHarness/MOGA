@@ -203,6 +203,7 @@ test/undo.test.ts
 test/usage.test.ts
 test/used-in.test.ts
 test/value-tune.test.ts
+test/video-sound.test.ts
 test/wait-feedback.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
