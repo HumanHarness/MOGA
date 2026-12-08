@@ -203,9 +203,9 @@ keymap.bind(
         .then(watchStage),
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
-      void Promise.all(['params-demo', 'params-dense', 'params-jitter', 'params-graded'].map((name) => op('delete_composition', { name }).catch(() => undefined))).then(() =>
-        loadProject(),
-      ),
+      void Promise.all(
+        ['params-demo', 'params-dense', 'params-jitter', 'params-graded'].map((name) => op('delete_composition', { name }).catch(() => undefined)),
+      ).then(() => loadProject()),
     // the play bar zoomed in to its second quarter and a half, as a wheel over it would (time-zoom.test.tsx)
     f12: () => {
       const full = viewRange();
