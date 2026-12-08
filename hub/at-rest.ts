@@ -296,13 +296,15 @@ export function sealedR2(r2: RawR2, keys: DataKeys | null, chunks?: ChunkKeys): 
       if (!secret) throw new Error(`R2 ${k} was sealed with another HUB_DATA_KEY (${kept.kid})`);
       const key = await unwrapKey(secret, k, kept.dek);
       const nonce = unb64(m.nonce!);
-      const body = got.body;
-      return {
+      // R2's body can be read once, as a stream or as bytes: neither is touched until the caller picks one
+      const out = {
         size: got.size,
         customMetadata: m,
-        ...(body ? { body: body.pipeThrough(opening(key, nonce, from, skip)) } : {}),
+        httpMetadata: got.httpMetadata,
         arrayBuffer: async () => (await ctr(key, nonce, from, new Uint8Array(await got.arrayBuffer()))).slice(skip).buffer as ArrayBuffer,
       };
+      if ('body' in got) Object.defineProperty(out, 'body', { enumerable: true, get: () => got.body!.pipeThrough(opening(key, nonce, from, skip)) });
+      return out;
     },
     keyNow: async () => (await ids()).now,
     keysKnown: async () => {

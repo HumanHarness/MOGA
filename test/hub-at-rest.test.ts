@@ -322,3 +322,35 @@ test('a wrapped data key opens only for its own object', async () => {
   await bucket.put('covers/b.webp', bucket.raw('covers/b.webp')!, { customMetadata: { ...(await bucket.get('covers/b.webp'))!.customMetadata!, dek: a.dek! } });
   await assert.rejects(blobs.get('covers/b.webp').then((o) => o!.arrayBuffer()));
 });
+
+test("a sealed object's body is read once, as R2's is: as a stream or as bytes, whichever the caller asks for", async () => {
+  const bucket = r2();
+  const plain = crypto.randomBytes(3000);
+  await sealedR2(bucket, K).put('covers/once.webp', plain);
+  // R2 on Cloudflare: touching body uses it up, and arrayBuffer after that throws (and the other way round)
+  const once = {
+    ...bucket,
+    get: async (k: string, o?: { range?: { offset: number; length?: number } }) => {
+      const got = await bucket.get(k, o);
+      if (!got) return null;
+      const all = new Uint8Array(await got.arrayBuffer());
+      let used = false;
+      const use = () => {
+        if (used) throw new TypeError('Body has already been used');
+        used = true;
+      };
+      return {
+        size: got.size,
+        customMetadata: got.customMetadata,
+        get body() {
+          use();
+          return new Response(all).body!;
+        },
+        arrayBuffer: async () => (use(), all.buffer),
+      };
+    },
+  };
+  const blobs = sealedR2(once, K);
+  assert.deepEqual(Buffer.from(await bytesOf(await blobs.get('covers/once.webp'))), plain);
+  assert.deepEqual(Buffer.from(await new Response((await blobs.get('covers/once.webp'))!.body).arrayBuffer()), plain);
+});
