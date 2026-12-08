@@ -207,6 +207,12 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   const made = (await tool(token, 'create_project', { name: 'Launch' })).structuredContent;
   assert.match(made.project, /^pj/);
   assert.equal(made.web, `https://app.trymoga.app/?project=${made.project}`);
+  assert.equal(made.note, undefined);
+  // MOGA opens a cloud project from its newest save, then joins its room: one made here has a save of what it holds
+  const card = (await (await fetch(`${base}/v1/projects/${made.project}`, { headers: { authorization: `Bearer ${token}` } })).json()) as {
+    latest: string | null;
+  };
+  assert.ok(card.latest, 'it has a save MOGA opens');
   const open = (await tool(token, 'open_project', { project: made.project })).structuredContent;
   assert.deepEqual(
     open.compositions.map((c: { name: string; width: number; fps: number }) => [c.name, c.width, c.fps]),
