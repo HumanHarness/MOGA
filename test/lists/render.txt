@@ -13,6 +13,7 @@ test/media-pack.test.ts
 test/nested-pick.test.ts
 test/open-package.test.ts
 test/playback.test.ts
+test/presentation-deck-render.test.ts
 test/project-cover.test.ts
 test/references.test.ts
 test/render-jobs.test.ts
