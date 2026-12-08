@@ -1,6 +1,6 @@
 // One item of the Marketplace on its own, as its page on trymoga.app/market shows it: opened from its card (a press on
-// its cover or title, in a list or in its package's 包含的内容), over what was there, and 返回 goes back to it. What it
-// is, large and playing, before anything is imported: a component or a composition on a stage of its own
+// its cover or title, in a list or in its package's 包含的内容), over what was there, under a head of ‹ and its name
+// (‹ goes back to it). What it is, large and playing, before anything is imported: a component or a composition on a stage of its own
 // (market-stage.tsx), so it plays on the Home too, where no project's preview tab is; a video plays muted and looping from its file (a <video>: inline,
 // muted so it may start by itself on iPad and in WebKit, the poster its cover until the first frame), under the
 // preview's own play bar, held and dragged or swiped sideways to move through it (market-player.tsx); a sound plays from its preview (one sound at a time: listen.ts) over its waveform, filled as far as it has
@@ -148,7 +148,29 @@ const factsOf = (i: HubItem) =>
     i.media?.credit?.license ?? i.package.license ?? '',
   ].filter(Boolean);
 
-export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: Pick<Items, 'found'>; onPackage: (c: HubCard) => void }) {
+/** A detail view's head: ‹ back to the list, and the name of what it shows. `page`: the Home's, the size and place of
+ * its views' titles, over the page's own; in the rail's panel, a panel's head. */
+export function DetailHead(props: { title: string; page?: boolean; onBack: () => void; testID: string }) {
+  return (
+    <View
+      class={`shrink-0 flex-row items-center gap-(--space-1) ${props.page ? 'min-h-14 pl-(--space-5) pr-(--space-7) pt-(--space-5) pb-(--space-3)' : 'h-(--panel-header) px-(--space-2)'}`}
+      testID={`${props.testID}-head`}
+    >
+      <IconButton icon="chevron-left" label={tr('market.back')} onPress={props.onBack} testID={`${props.testID}-back`} />
+      <Text
+        class={`min-w-0 flex-1 truncate text-foreground ${props.page ? 'text-(length:--type-title-large) leading-(--type-title-large-line)' : 'text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium'}`}
+        testID={`${props.testID}-title`}
+      >
+        {props.title}
+      </Text>
+    </View>
+  );
+}
+
+/** The ground a detail view covers the list with: the page's own on the Home, the panel's in the rail. */
+export const detailGround = (page?: boolean) => (page ? 'bg-surface-container-lowest' : 'bg-surface-container-low');
+
+export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: Pick<Items, 'found'>; onPackage: (c: HubCard) => void; page?: boolean }) {
   const i = () => props.item()!;
   const importing = signal('');
   // its own word on whether it is in (导入 here marks the list it was opened from too)
@@ -164,10 +186,8 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
     props.item.set(null);
   };
   return (
-    <View class="absolute inset-0 gap-(--space-2) bg-surface-container-low" testID="item-detail">
-      <View class="flex-row items-center px-(--space-2)">
-        <Button label={tr('market.back')} icon="arrow-left" variant="text" size="sm" onPress={back} testID="item-detail-back" />
-      </View>
+    <View class={`absolute inset-0 gap-(--space-2) ${detailGround(props.page)}`} testID="item-detail">
+      <DetailHead title={i().title} page={props.page} onBack={back} testID="item-detail" />
       <Scroll class="flex-1" contentClass="w-full max-w-4xl self-center gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="item-detail-body">
         {staged(i()) ? (
           <ItemStage i={i()} inline />
@@ -195,9 +215,6 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
               <Text class={`${SMALL} text-primary underline`}>{tr('market.part_of', { pack: i().package.title || i().package.name })}</Text>
             </Press>
           </View>
-          <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-medium text-foreground" testID="item-detail-title">
-            {i().title}
-          </Text>
           <View class="flex-row items-center gap-(--space-2)">
             <Avatar user={i().package.publisher ?? { name: '?' }} size={20} />
             <Text class={`flex-1 truncate ${SMALL} text-muted-foreground`}>{`${i().package.name} · ${publisherName(i().package)}`}</Text>
