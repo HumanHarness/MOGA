@@ -2,9 +2,9 @@
 // ui/labels.ts), and what it is called. The tab strip, the tab column, the pinned grid and the hover card share it.
 import { t as tr } from 'nsh/i18n';
 import type { IconName, Tone } from '../ui/icon';
-import { LOOK, iconOfComposition, kindLabel, labelOf, type Label } from '../ui/labels';
-import { info, references, timeline, type Tab } from '../store';
-import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
+import { LOOK, kindLabel, type Label } from '../ui/labels';
+import { info, references, type Tab } from '../store';
+import { compositionIcon, compositionLabel, elementLook, type ElementLook } from './labels';
 import { layerFocusOf } from './layer-focus';
 
 export const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
@@ -17,17 +17,12 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
   market: 'store',
 };
 /** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
-const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component', tokens: 'swatch-book' };
-/** A layer's tab looks as its element does in the list (a component, code, a colour grade, a group…), while its composition's
- * timeline is the one loaded; else as a component. */
-function layerLook(name: string): { icon: IconName; label?: Label } {
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', tokens: 'swatch-book' };
+/** A layer's tab looks as its element does in the list (a component, code, a colour grade, a group…), whichever
+ * composition is loaded. */
+function layerLook(name: string): ElementLook {
   const f = layerFocusOf(name);
-  const tl = timeline();
-  if (!f || tl?.composition !== f.composition) return { icon: 'component' };
-  // an inline composition (a group) as the element list shows it, with its own icon and label
-  const g = tl.scenes.find((s) => s.id === f.layer);
-  if (g) return { icon: iconOfComposition(g.icon), label: labelOf(g.label) };
-  return { icon: elementIcon(f.layer), label: elementLabel(f.layer) };
+  return f ? elementLook(f.layer, f.composition) : elementLook(name.slice(name.lastIndexOf('#') + 1));
 }
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);

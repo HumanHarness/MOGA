@@ -353,7 +353,7 @@ chat.good_n:
   pt: 'bom %{n}'
 chat.layer_detail:
   en: 'Element · %{scene}'
-  zh: '组件 · %{scene}'
+  zh: '元素 · %{scene}'
   zh-Hant: '元件 · %{scene}'
   ja: '要素 · %{scene}'
   ko: '요소 · %{scene}'
@@ -363,7 +363,7 @@ chat.layer_detail:
   pt: 'Elemento · %{scene}'
 chat.layer_now:
   en: 'Element · %{scene} · in frame'
-  zh: '组件 · %{scene} · 画面里'
+  zh: '元素 · %{scene} · 画面里'
   zh-Hant: '元件 · %{scene} · 畫面裡'
   ja: '要素 · %{scene} · 画面内'
   ko: '요소 · %{scene} · 화면 안'

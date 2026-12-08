@@ -5,55 +5,27 @@
 // sought (open-element.ts). What the call removed, or what is gone since, is a muted chip that cannot be pressed.
 import { computed, effect, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, type Message, type ToolCall } from '../api';
-import { info, openTab, references, versions, type Tab } from '../store';
+import type { Message, ToolCall } from '../api';
+import { info, openTab, references, type Tab } from '../store';
 import { openSide, PREVIEW } from '../panels';
 import { seek } from './feedback';
 import { KIND_ICON } from './assets-library';
 import type { IconName } from '../ui/icon';
-import { here, scoped } from '../scope';
 import { Chip } from '../ui/chip';
-import { labelOf, type Label } from '../ui/labels';
-import { compositionIcon, compositionLabel, iconOfTrack, trackLabel } from './labels';
+import type { Label } from '../ui/labels';
+import { compositionIcon, compositionLabel, lookOfHit } from './labels';
+import { ask, elementsIn } from './element-types';
 import { itemsOf, touchesOf, type Item, type Touch, type TouchKind } from './call-touches';
 import { openElement } from './open-element';
 import { unitsOf } from './review';
 
-/** An element as search kind element finds it. */
-type Hit = { id: string; name?: string; type?: string; in?: string };
-/** Every element of a composition: every element has an id, so a pattern on it finds them all. */
-const EVERY = '/^id: /';
-const MOST = 500;
 /** How many chips a call shows; the rest are one chip that counts them (a whole composition written touches many). */
 const SHOWN = 12;
 
-/** The elements of each composition asked for, by the project as it was when asked ("<project>@<version>|<name>"):
- * read again after each change to the history. */
-const found = scoped<Record<string, Hit[] | null>>({});
-/** What the project is now: its id and its latest version. */
-const now = () => `${info()?.id ?? ''}@${versions()[0]?.id ?? ''}`;
-const isComposition = (name: string) => !!info()?.compositions.some((c) => c.name === name);
-
-/** A composition's elements as the project is now: none for one that is gone, null while they are on their way. */
-function elementsIn(composition: string): Hit[] | null {
-  if (!isComposition(composition)) return [];
-  return found()[`${now()}|${composition}`] ?? null;
-}
-/** Reads a composition's elements, once per version of the project; what was read for an earlier version goes. */
-export function ask(composition: string) {
-  const key = `${now()}|${composition}`;
-  if (!isComposition(composition) || key in found()) return;
-  const s = here();
-  const fresh = (all: Record<string, Hit[] | null>) => Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith(`${now()}|`)));
-  found.set({ ...fresh(found()), [key]: null });
-  void op<Hit[]>('search', { kind: 'element', q: EVERY, composition, limit: MOST }, s).then(
-    (r) => s.run(() => key in found() && found.set({ ...found(), [key]: r.filter((x) => x.id !== 'meta') })),
-    () => s.run(() => key in found() && found.set({ ...found(), [key]: [] })),
-  );
-}
-
 /** A chip as it is drawn: what it says and shows, whether it is gone, and what a press opens. */
 export type Shown = { key: string; name: string; icon: IconName; look?: Label; gone: boolean; change: TouchKind; testID: string; open: () => void };
+
+const isComposition = (name: string) => !!info()?.compositions.some((c) => c.name === name);
 
 /** A touched element: its name and kind as the composition has them, and whether it is still there. */
 export function elementChip(t: Touch): Shown {
@@ -62,12 +34,12 @@ export function elementChip(t: Touch): Shown {
   const hit = els?.find((e) => e.id === t.id);
   // while its composition's elements are on their way, an element not removed is taken to be there
   const gone = t.kind === 'removed' || !there || (els !== null && !hit);
-  const track = { type: hit?.type ?? '' };
+  const look = lookOfHit(hit);
   return {
     key: `e:${t.composition}#${t.id}`,
     name: hit?.name ?? t.id,
-    icon: iconOfTrack(track),
-    look: trackLabel(track) ?? labelOf(undefined),
+    icon: look.icon,
+    look: look.label,
     gone,
     change: t.kind,
     testID: `tool-call-element-${t.kind}-${t.id}`,
