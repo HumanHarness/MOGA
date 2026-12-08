@@ -490,5 +490,14 @@
     "playwright": ["DP4"],
     "@modelcontextprotocol/sdk": ["DP6"],
     "@anthropic-ai/claude-agent-sdk": ["DP8"]
-  }
+  },
+  "protocols": [
+    {
+      "$comment": "Messages over a socket: the import check cannot see that one end relies on how the other answers.",
+      "name": "live sync",
+      "contract": "core/sync-patch.ts",
+      "ends": ["ops/live-copy.ts", "hub/room.ts"],
+      "model": "formal/system/System.tla"
+    }
+  ]
 }
