@@ -25,10 +25,10 @@ export function sandboxDeck(innerHtml: string, title: string): string {
   // srcdoc remains usable with frame-src 'none'; the embedding policy also rejects a remote frame navigation.
   // Inline methods and arbitrary module URLs still need their own strict CSP in the stage document.
   return `<!doctype html>
-<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="und"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>${attr(title)}</title>
-<style>html,body{margin:0;width:100%;height:100%;background:#131718}iframe{display:block;width:100%;height:100%;border:0}</style></head>
+<style>html,body{margin:0;width:100%;height:100%;background:#000}iframe{display:block;width:100%;height:100%;border:0}</style></head>
 <body><iframe id="deck-sandbox" title="${attr(title)}" sandbox="allow-scripts" srcdoc="${attr(innerHtml)}"></iframe></body></html>
 `;
 }

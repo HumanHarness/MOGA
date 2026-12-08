@@ -45,10 +45,27 @@ export async function verifyOfflineDeck(browser: Browser, base: string, tmp: str
     fs.writeFileSync(saved, html);
     await context.setOffline(true);
     await page.goto(new URL('file://' + saved).href);
-    await page.waitForFunction(() => document.getElementById('deck-page')?.textContent === '1 / 2');
-    await page.locator('#deck-next').click();
-    assert.equal(await page.locator('#deck-page').textContent(), '2 / 2');
+    await page.waitForFunction(() => document.getElementById('deck-window')?.dataset.page === '1');
+    assert.equal(await page.locator('body > :not(script)').count(), 1, 'only the composition occupies the document');
+    assert.equal(await page.locator('nav, footer, #deck-page').count(), 0);
+    assert.equal(await page.locator('#deck-window').evaluate((e) => e.clientHeight), await page.evaluate(() => innerHeight));
+    await page.locator('#deck-window').press('ArrowRight');
+    assert.equal(await page.locator('#deck-window').getAttribute('data-page'), '2');
     assert.equal(await page.locator('[data-layer="second-page-title"]').textContent(), 'second-page');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await page.locator('#deck-window').getAttribute('data-page'), '1');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const swipe = async (x: number, y: number, dx: number, dy: number) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await swipe(250, 250, -100, 0);
+    assert.equal(await page.locator('#deck-window').getAttribute('data-page'), '2');
+    await swipe(250, 250, 0, 100);
+    assert.equal(await page.locator('#deck-window').getAttribute('data-page'), '1');
+    assert.equal(await page.locator('#deck-window').getAttribute('data-playing'), 'false', 'swiping does not also tap to play');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

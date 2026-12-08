@@ -58,7 +58,7 @@ for (const withComponent of [false, true])
     await fs.rename(path.join(dir, result.out), standalone);
     await fs.rm(media, { recursive: true });
 
-    const browser = await chromium.launch({ args: ['--no-sandbox'] });
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--no-sandbox'] });
     try {
       const page = await browser.newPage({ offline: true, reducedMotion: 'reduce' });
       const errors: string[] = [];
@@ -89,7 +89,7 @@ for (const withComponent of [false, true])
       const scope = withComponent ? await (await page.locator('#deck-sandbox').elementHandle())!.contentFrame() : page;
       assert.ok(scope);
 
-      await scope.waitForFunction(() => document.getElementById('deck-page')?.textContent === '1 / 2');
+      await scope.waitForFunction(() => document.getElementById('deck-window')?.dataset.page === '1');
       const voice = () =>
         scope.evaluate(
           () => (window as unknown as { audioProbe: { opened: { skip: number; duration: number; hasSignal: boolean }[]; ended: number } }).audioProbe,
@@ -102,28 +102,27 @@ for (const withComponent of [false, true])
       assert.equal(await clip.evaluate((v: HTMLVideoElement) => v.videoWidth), 160);
       assert.match((await clip.getAttribute('src')) ?? '', /^blob:/);
 
-      await scope.locator('#deck-replay').click();
+      await scope.locator('#deck-window').click();
       await scope.waitForFunction(() => {
         const frame = Number(document.getElementById('stage')?.dataset.frame);
         const v = document.querySelector('video');
         return frame >= 4 && frame < 23 && !!v && Math.abs(v.currentTime - (0.25 + frame / 20)) < 0.1;
       });
       assert.deepEqual((await voice()).opened[0], { skip: 0.2, duration: 1.5, hasSignal: true });
-      await scope.waitForFunction(() => document.getElementById('deck-play')?.textContent === '播放');
+      await scope.waitForFunction(() => document.getElementById('deck-window')?.dataset.playing === 'false');
       await scope.waitForFunction(() => (window as unknown as { audioProbe: { ended: number } }).audioProbe.ended === 1);
       assert.equal(await scope.locator('#stage').getAttribute('data-frame'), '29');
 
-      await scope.locator('#deck-replay').click();
+      await scope.locator('#deck-window').press('r');
       await scope.waitForFunction(() => (window as unknown as { audioProbe: { opened: unknown[] } }).audioProbe.opened.length === 2);
-      await scope.locator('#deck-next').click();
+      await scope.locator('#deck-window').press('ArrowRight');
       await scope.waitForFunction(() => (window as unknown as { audioProbe: { ended: number } }).audioProbe.ended === 2);
-      assert.equal(await scope.locator('#deck-play').textContent(), '播放');
-      await scope.locator('#deck-replay').click();
+      assert.equal(await scope.locator('#deck-window').getAttribute('data-playing'), 'false');
+      await scope.locator('#deck-window').press('r');
       await scope.waitForFunction(() => (window as unknown as { audioProbe: { opened: unknown[] } }).audioProbe.opened.length === 3);
       assert.equal((await voice()).opened[2]!.skip, 1.7);
       assert.deepEqual(errors, []);
       assert.deepEqual(remote, []);
-      assert.equal(await scope.locator('#deck-status').textContent(), '');
     } finally {
       await browser.close();
     }

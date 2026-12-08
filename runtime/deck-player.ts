@@ -1,16 +1,11 @@
 // Controls for a portable HTML deck. The existing MOGA stage draws every frame on the composition's clock.
 import { gainAt, type Doc, type Sound, type TokenTree } from '../core/types.ts';
+import { bindDeckInput } from './deck-input.ts';
 import './protocol.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const viewport = el('deck-window');
 const stage = el('stage');
-const prev = el<HTMLButtonElement>('deck-prev');
-const next = el<HTMLButtonElement>('deck-next');
-const play = el<HTMLButtonElement>('deck-play');
-const replay = el<HTMLButtonElement>('deck-replay');
-const counter = el('deck-page');
-const status = el('deck-status');
 
 type Deck = {
   doc: Doc;
@@ -59,14 +54,6 @@ function mediaDoc(): Doc {
   return sources.size ? walk(doc) : doc;
 }
 
-function controls() {
-  prev.disabled = index === 0;
-  next.disabled = index === pages.length - 1;
-  play.disabled = replay.disabled = false;
-  play.textContent = active ? '暂停' : '播放';
-  counter.textContent = `${index + 1} / ${pages.length}`;
-}
-
 async function draw() {
   if (drawing) return;
   drawing = true;
@@ -99,6 +86,7 @@ function stop() {
   if (ticket !== undefined) cancelAnimationFrame(ticket);
   ticket = undefined;
   active = false;
+  viewport.dataset.playing = 'false';
   for (const v of voices) v.stop();
   voices.clear();
 }
@@ -106,7 +94,7 @@ function stop() {
 function decode(ctx: AudioContext, src: string): Promise<AudioBuffer> {
   if (!decoded.has(src)) {
     const data = sources.get(src)?.data;
-    if (!data) return Promise.reject(new Error('音频素材不在离线演示中'));
+    if (!data) return Promise.reject(new Error('Audio is missing from the standalone deck'));
     decoded.set(src, ctx.decodeAudioData(data.slice(0)));
   }
   return decoded.get(src)!;
@@ -118,7 +106,7 @@ async function soundClock(sounds: Sound[], from: number, to: number, wanted: num
   const resuming = ctx.resume();
   const plan = sounds.filter((s) => (s.at ?? 0) < to && (s.at ?? 0) + (s.dur ?? Infinity) > from);
   const [, buffers] = await Promise.all([
-    Promise.race([resuming, new Promise<void>((_, reject) => setTimeout(() => reject(new Error('浏览器尚未允许播放音频')), 1200))]),
+    Promise.race([resuming, new Promise<void>((_, reject) => setTimeout(() => reject(new Error('Browser has not allowed audio playback')), 1200))]),
     Promise.all(plan.map((s) => decode(ctx, s.src))),
   ]);
   if (generation !== wanted) return () => 0;
@@ -168,13 +156,13 @@ async function start() {
   const from = first / fps;
   const to = p.to / fps;
   active = true;
-  controls();
+  viewport.dataset.playing = 'true';
   let elapsed: (() => number) | undefined;
   if (sounds?.some((s) => (s.at ?? 0) < to && (s.at ?? 0) + (s.dur ?? Infinity) > from)) {
     try {
       elapsed = await soundClock(sounds, from, to, wanted);
     } catch (error) {
-      if (generation === wanted) status.textContent = '音频无法播放：' + (error instanceof Error ? error.message : String(error));
+      if (generation === wanted) console.warn('Deck audio unavailable:', error);
     }
   }
   if (generation !== wanted) return;
@@ -182,10 +170,8 @@ async function start() {
   const step = (now: number) => {
     const n = first + Math.max(0, Math.floor((elapsed ? elapsed() : (now - t0) / 1000) * fps));
     if (Math.min(p.to - 1, n) !== frame) paint(Math.min(p.to - 1, n));
-    if (n >= p.to) {
-      stop();
-      controls();
-    } else ticket = requestAnimationFrame(step);
+    if (n >= p.to) stop();
+    else ticket = requestAnimationFrame(step);
   };
   ticket = requestAnimationFrame(step);
 }
@@ -196,7 +182,7 @@ function go(wanted: number, gesture = false) {
   index = wanted;
   const p = pages[index]!;
   paint(reduced.matches ? p.to - 1 : p.from);
-  controls();
+  viewport.dataset.page = String(index + 1);
   // Keep initial sound behind an actual user gesture; browsers block audible autoplay.
   if (!reduced.matches && (gesture || !window.MOGA.compiled.meta.sounds?.length)) void start();
 }
@@ -213,7 +199,7 @@ async function open() {
   stage.addEventListener(
     'error',
     (e) => {
-      if (e.target instanceof HTMLVideoElement) status.textContent = '视频无法播放：浏览器不支持素材的编码，或文件已损坏。';
+      if (e.target instanceof HTMLVideoElement) console.warn('Deck video unavailable:', e.target.error?.message);
     },
     true,
   );
@@ -221,23 +207,19 @@ async function open() {
   await window.MOGA.load({ ...source, meta: { ...source.meta, theme } }, tokens, { at: 0, wait: 2000 });
   new ResizeObserver(fit).observe(viewport);
   fit();
-  prev.addEventListener('click', () => go(index - 1, true));
-  next.addEventListener('click', () => go(index + 1, true));
-  play.addEventListener('click', () => (active ? (stop(), controls()) : void start()));
-  replay.addEventListener('click', () => {
-    stop();
-    paint(pages[index]!.from);
-    void start();
-  });
-  addEventListener('keydown', (e) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-    e.preventDefault();
-    go(index + (e.key === 'ArrowRight' ? 1 : -1), true);
+  bindDeckInput(viewport, {
+    turn: (step) => go(index + step, true),
+    toggle: () => (active ? stop() : void start()),
+    replay: () => {
+      stop();
+      paint(pages[index]!.from);
+      void start();
+    },
   });
   go(0);
 }
 
 void open().catch((error: unknown) => {
   stop();
-  status.textContent = '无法打开演示：' + (error instanceof Error ? error.message : String(error));
+  console.error('Could not open deck:', error);
 });

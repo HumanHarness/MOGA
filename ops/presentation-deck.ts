@@ -97,21 +97,15 @@ export function deckHtml(deck: Deck, title: string, built: DeckStage = deckStage
   // Serialize data in its own nonexecuting script; a title or text element cannot close the tag.
   const json = JSON.stringify(deck).replace(/</g, '\\u003c');
   const html = `<!doctype html>
-<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="und"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'${deck.doc.components ? ' blob:' : ''};${deck.media ? ' media-src blob:;' : ''} style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${htmlText}</title>
 <style>${stage}
-html,body{background:#131718;color:#e6eeeb;color-scheme:dark}
-body{display:grid;grid-template-rows:minmax(0,1fr) auto;font:15px/1.4 system-ui,sans-serif;}
-#deck-window{position:relative;overflow:hidden;min-height:0}
+html,body{background:#000}
+#deck-window{position:relative;width:100%;height:100%;overflow:hidden;touch-action:pinch-zoom}
 #stage{font-family:Roboto,Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.65rem;padding:.75rem;background:#202a27}
-button{font:inherit;color:inherit;background:#30433b;border:1px solid #5c7469;padding:.45rem .8rem;border-radius:.45rem;cursor:pointer}
-button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:2px solid #d3f2b7;outline-offset:3px}
-#deck-page{font-variant-numeric:tabular-nums;min-width:3.5rem;text-align:center}
 </style></head><body>
-<main id="deck-window" aria-label="${htmlText.replace(/"/g, '&quot;')}"><div id="stage"></div></main>
-<nav aria-label="演示控制"><button id="deck-prev" disabled>上一页</button><output id="deck-page" aria-live="polite"></output><button id="deck-next" disabled>下一页</button><button id="deck-play" disabled>播放</button><button id="deck-replay" disabled>重播</button><output id="deck-status" role="status"></output></nav>
+<main id="deck-window" tabindex="-1" aria-label="${htmlText.replace(/"/g, '&quot;')}"><div id="stage"></div></main>
 <script id="deck-data" type="application/json">${json}</script><script>${js}</script>
 </body></html>\n`;
   return deck.doc.components ? sandboxDeck(html, title) : html;

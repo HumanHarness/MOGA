@@ -57,7 +57,7 @@ test('an opted-in offline deck runs renderAt on its original timeline in an isol
   const ctx = createContext(dir);
   await assert.rejects(registry.run('export_html', { composition: 'deck-counter' }, ctx), /executable project components/);
   const r = (await registry.run('export_html', { composition: 'deck-counter', allow_components: true, breaks: [1] }, ctx)) as { out: string };
-  const browser = await chromium.launch({ args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--no-sandbox'] });
   try {
     const page = await browser.newPage({ reducedMotion: 'reduce' });
     const attempted: string[] = [];
@@ -74,9 +74,9 @@ test('an opted-in offline deck runs renderAt on its original timeline in an isol
     assert.equal(await component.getAttribute('data-parent-blocked'), 'yes');
     await frame.locator(tag + '[data-fetch-blocked="yes"]').waitFor();
     assert.equal(await page.locator('body').getAttribute('data-component-leak'), null);
-    await frame.getByRole('button', { name: '下一页' }).click();
+    await frame.locator('#deck-window').press('ArrowRight');
     assert.equal(await component.textContent(), '39');
-    await frame.getByRole('button', { name: '重播' }).click();
+    await frame.locator('#deck-window').press('r');
     await component.evaluate(
       (e) =>
         new Promise<void>((resolve) => {
