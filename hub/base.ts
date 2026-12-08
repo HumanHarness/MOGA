@@ -32,6 +32,8 @@ export type Env = {
   HUB_ADMIN_TOKEN?: string;
   /** seals and signs what the Hub's OAuth for MCP clients keeps nowhere (oauth.ts): client ids, states, codes */
   MCP_OAUTH_SECRET?: string;
+  /** the token ChatGPT's app directory asks to find at /.well-known/openai-apps-challenge (oauth.ts) */
+  OPENAI_APPS_CHALLENGE?: string;
   /** WorkOS's API key: organizations, their members and invitations (orgs.ts); without it there are none */
   WORKOS_API_KEY?: string;
   /** the WorkOS organization whose org-moga-admin role runs the Hub (workos.ts) */

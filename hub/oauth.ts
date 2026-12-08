@@ -170,6 +170,9 @@ export async function oauthRoute(req: Request, u: URL, env: Env, mint: Mint): Pr
     return out(resourceMetadata(u.origin));
   if (req.method === 'GET' && (p === '/.well-known/oauth-authorization-server' || p === '/.well-known/openid-configuration'))
     return out(serverMetadata(u.origin));
+  // ChatGPT's directory proves the domain by a token served here as plain text (docs/decisions/sync.md#remote-mcp)
+  if (req.method === 'GET' && p === '/.well-known/openai-apps-challenge')
+    return env.OPENAI_APPS_CHALLENGE ? page(200, env.OPENAI_APPS_CHALLENGE) : page(404, 'no challenge on this hub');
   if (!p.startsWith('/oauth/')) return null;
   const secret = env.MCP_OAUTH_SECRET;
   if (!secret || !env.WORKOS_CLIENT_ID) return oauthError('temporarily_unavailable', 'signing in agents is not set up on this hub', 503);

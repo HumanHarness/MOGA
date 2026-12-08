@@ -157,7 +157,7 @@ async function call(env: Env, who: Who, token: string, name: string, a: Record<s
       name: p.name,
       web: links.web,
       desktop: links.desktop,
-      how: `Give the person the web link: it opens "${p.name}" in MOGA in any browser, the one built into Claude's or ChatGPT's desktop app included, signed in as them; MOGA's Agent there edits, checks and renders it. The desktop link opens it in the MOGA app on their computer. An agent with a shell of its own can instead run MOGA as an MCP server (npx -y moga-studio mcp), sign in with hub_sign_in and open it with cloud_open { id: "${p.id}" }.`,
+      how: `Give the person the web link: it opens "${p.name}" in MOGA in any browser, the one built into Claude's or ChatGPT's desktop app included, signed in as them; MOGA's Agent there edits, checks and renders it. The desktop link opens it in the MOGA app on their computer. An agent with a computer of its own can also work on it there with MOGA's MCP server (npx -y moga-studio mcp; hub_sign_in, then cloud_open { id: "${p.id}" }): live, every edit in every open copy at once, while the MOGA app runs on that computer (moga serve, which downloads every media file); without it, the copy is kept in step by saving and pulling, not live.`,
     });
   }
   if (name === 'open_project' || name === 'read_file' || name === 'list_media') {
