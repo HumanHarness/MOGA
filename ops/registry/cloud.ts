@@ -11,8 +11,9 @@ import { SHARE_OPERATIONS } from './shares.ts';
 import { listProjects, openProject } from '../projects.ts';
 import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
 
-/** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one. */
-export const ACCOUNT_ANYWHERE = ['hub_sign_in', 'hub_sign_in_check', 'hub_sign_out', 'hub_me', 'cloud_projects', 'cloud_open'];
+/** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one.
+ * So does setting a person's plan (staff), which has nothing to do with a project. */
+export const ACCOUNT_ANYWHERE = ['hub_sign_in', 'hub_sign_in_check', 'hub_sign_out', 'hub_me', 'cloud_projects', 'cloud_open', 'hub_plan'];
 
 export const CLOUD_OPERATIONS: Operation[] = [
   {
