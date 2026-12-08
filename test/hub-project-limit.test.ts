@@ -1,6 +1,7 @@
 // Free keeps at most 3 cloud projects (hub/plans.ts projectsOf, docs/decisions/hub.md#project-limit): a new one past
 // the limit is refused with the numbers the Studio needs to offer the plan; those kept from before stay and save as
 // before; deleting one or paying makes room. Against the Worker in this process, its rooms in memory.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -31,7 +32,7 @@ const caller =
     return { status: r.status, body: text ? JSON.parse(text) : null };
   };
 async function person(id: string) {
-  await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, '', '')`).bind(id, id).run();
+  await seedPerson(env, id, id, null);
   const token = tokenOf(id);
   await session(env, id, 'login', createHash('sha256').update(token).digest('hex'));
   return caller(token);

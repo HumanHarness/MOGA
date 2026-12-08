@@ -1,6 +1,7 @@
 // Organizations on MOGA Hub (hub/orgs.ts, docs/decisions/hub.md#organizations): a space several people share, its
 // members and invitations kept by WorkOS (a stand-in here), its roles, seats and quota by its space. Against the Worker
 // in this process.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -88,7 +89,7 @@ const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).dige
 
 /** Signs a person in: their user row, and a session in their own space. */
 async function person(id: string, name: string, email: string) {
-  await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, name, email).run();
+  await seedPerson(env, id, name, email);
   const token = tokenOf(id);
   await session(env, id, 'login', createHash('sha256').update(token).digest('hex'));
   return async (path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; raw?: Uint8Array } = {}) => {

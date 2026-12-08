@@ -1,5 +1,6 @@
 // Whole projects on MOGA Hub (hub/projects.ts) and the operations that use them (ops/cloud.ts): cloud saves, two
 // computers saving one project, quotas, and opening a copy of a project made public before projects were packages. Against the Worker in this process (hub/local.ts).
+import { ownQuota, seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -24,7 +25,7 @@ after(() => server.close());
 const t = new Date().toISOString();
 async function person(id: string, name: string) {
   const token = `mh_${id}`;
-  await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind(id, name, t, t).run();
+  await seedPerson(env, id, name, null);
   await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
     .bind(crypto.createHash('sha256').update(token).digest('hex'), id, t, t)
     .run();
@@ -114,14 +115,12 @@ test('another computer opens the cloud project; a save there and here does not s
 test('a save over the quota is refused and keeps nothing', async () => {
   as(ana);
   const before = (await run(laptop, 'cloud_projects')).used;
-  await env.DB.prepare(`UPDATE users SET quota = ? WHERE id = 'user_ana'`)
-    .bind(before + 10)
-    .run();
+  await ownQuota(env, 'user_ana', before + 10);
   write(laptop, 'media/big.bin', 'x'.repeat(5000));
   await assert.rejects(run(laptop, 'cloud_save'), /needs .* of cloud space/);
   assert.equal((await run(laptop, 'cloud_projects')).used, before);
   fs.rmSync(path.join(laptop, 'media/big.bin'));
-  await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  await ownQuota(env, 'user_ana', null);
 });
 
 test('a cloud project is not made public here (a project package is); delete gives the space back', async () => {

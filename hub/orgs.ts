@@ -30,6 +30,7 @@
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
+import { profileOf } from './people.ts';
 import { fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
 import { billingRoute, cancelOrder, openOrgCheckout, type OrgBuy } from './billing-pay.ts';
 import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
@@ -56,15 +57,15 @@ async function view(env: Env, id: string, u: URL) {
   const members = v.members ?? [];
   const people = new Map<string, { name: string; email: string | null; avatar: string | null }>();
   if (members.length) {
-    const { results } = await env.DB.prepare(`SELECT id, name, email, avatar FROM users WHERE id IN (${members.map(() => '?').join(',')})`)
-      .bind(...members.map((m) => m.user))
-      .all<{ id: string; name: string; email: string | null; avatar: string | null }>();
-    for (const r of results)
-      people.set(r.id, {
-        name: r.name,
-        email: r.email,
-        avatar: r.avatar && /^https?:/.test(r.avatar) ? r.avatar : r.avatar ? `${u.origin}/v1/avatars/${r.id}` : null,
-      });
+    // each member's profile, from their own space (people.ts)
+    const got = await Promise.all(members.map(async (m) => [m.user, await profileOf(env, m.user)] as const));
+    for (const [id, r] of got)
+      if (r)
+        people.set(id, {
+          name: r.name,
+          email: r.email,
+          avatar: r.avatar && /^https?:/.test(r.avatar) ? r.avatar : r.avatar ? `${u.origin}/v1/avatars/${id}` : null,
+        });
   }
   const invitations = await pendingInvitations(env, id);
   const state = orgStateOf(o);

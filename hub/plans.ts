@@ -12,6 +12,7 @@
 //   add-ons   storage for a while (bytes until when), stacked on a space's plan. When one ends, what is over the quota
 //             stays, readable and deletable, but nothing new is kept there (space.ts refuses a link over the quota):
 //             never deleted by the Hub.
+import { ownQuota } from './people.ts';
 import { fail, governs, json, type Env, type Who } from './base.ts';
 import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.ts';
 import { liveCheckoutOpen } from './billing-live.ts';
@@ -163,9 +164,8 @@ export async function quotaOf(env: Env, who: Who): Promise<number | null> {
     const o = (await orgAsk(env, who.id, { op: 'org' })).org;
     return o && ORG_ALLOWS[orgStateOf(o)].includes('write') ? orgQuota(o) : 0;
   }
-  const r = await env.DB.prepare(`SELECT quota FROM users WHERE id = ?`).bind(who.id).first<{ quota: number | null }>();
-  // MOGA's own setting for this person, else this Hub's (tests), else their plan's
-  return r?.quota ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
+  // MOGA's own setting for this person (kept in their space, people.ts), else this Hub's (tests), else their plan's
+  return (await ownQuota(env, who.id)) ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
 }
 
 /** How many cloud projects a space may keep (docs/decisions/hub.md#project-limit); null: no limit (MOGA itself, an

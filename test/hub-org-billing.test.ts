@@ -2,6 +2,7 @@
 // (hub/org-life.ts, hub/billing.ts, hub/orgs.ts, docs/decisions/hub.md#lifecycle): an organization opens only once
 // paid, its subscription's events move it through its states, a prepaid period keeps it open until a date, its seats
 // change, a person owns only so many, and deleting one stops what it pays. WorkOS and Waffo are stand-ins here.
+import { seedPerson } from '../hub/people.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -125,7 +126,7 @@ after(() => server.close());
 
 const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
 async function person(id: string) {
-  await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, id, `${id}@example.com`).run();
+  await seedPerson(env, id, id, `${id}@example.com`);
   await session(env, id, 'login', createHash('sha256').update(tokenOf(id)).digest('hex'));
   await planAsk(env, id, { trial: '2020-01-01T00:00:00.000Z' });
   return (p: string, init: { method?: string; body?: unknown } = {}) =>
