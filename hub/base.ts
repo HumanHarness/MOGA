@@ -111,6 +111,23 @@ export type Env = {
   WAFFO_LIVE_CHECKOUT?: string;
   /** optional comma-separated Hub user ids that alone may open a checkout (a whitelist before sales open to all) */
   WAFFO_LIVE_ALLOW_USERS?: string;
+  /** Dodo Payments personal subscriptions (billing-dodo.ts, docs/decisions/hub.md#billing-dodo): off until its config
+   * is complete. Only test_mode (the default) is accepted for now; live_mode is no config. */
+  DODO_PAYMENTS_ENVIRONMENT?: string;
+  /** Dodo secret API key, a Worker secret */
+  DODO_PAYMENTS_API_KEY?: string;
+  /** Dodo webhook signing secret (whsec_…), a Worker secret */
+  DODO_PAYMENTS_WEBHOOK_KEY?: string;
+  /** the Dodo business (bus_…) that owns the products; its webhooks alone are taken */
+  DODO_BUSINESS_ID?: string;
+  /** JSON object mapping plus_monthly … studio_yearly to pdt_… ids */
+  DODO_PRODUCTS?: string;
+  /** Dodo API base URL (default https://test.dodopayments.com; tests point it at a stand-in) */
+  DODO_API?: string;
+  /** new checkouts go to Dodo only when "on" (or "1", "true"); its webhook, cancelling and portal work whatever it says */
+  DODO_CHECKOUT?: string;
+  /** optional comma-separated Hub user ids whose checkouts alone go to Dodo */
+  DODO_ALLOW_USERS?: string;
   /** Deployment environment marker ('uat' on moga-hub-uat; unset in production). */
   MOGA_ENV?: string;
   /** Commit SHA deployed to this Worker (set by UAT deploy workflow). */

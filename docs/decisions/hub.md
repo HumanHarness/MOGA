@@ -397,6 +397,19 @@ What staff do for a refund, a complaint or a chargeback: [billing support runboo
 
 Enforced by: [live billing](../../test/hub-billing-live.test.ts).
 
+<a id="billing-dodo"></a>
+
+### Dodo Payments: cards beside Waffo, Test Mode first
+
+Decided 2026-12-08: on 2026-12-07 Waffo's risk team paused card, Apple Pay and Google Pay for MOGA's store pending an AIGC review, and Waffo's WeChat Pay and Alipay cannot pay for a subscription. Dodo Payments (a Merchant of Record: it is the seller, collects sales tax and VAT and handles chargebacks) sells the same six personal subscriptions by card, Apple Pay and Google Pay, as a second provider beside Waffo (`hub/billing-dodo.ts`).
+
+- **Test Mode only, for now.** `DODO_PAYMENTS_ENVIRONMENT` is `test_mode` (the default); `live_mode` is no config, so nothing is charged until the flow is proven on UAT and this section says otherwise. Its config: `DODO_PAYMENTS_API_KEY` and `DODO_PAYMENTS_WEBHOOK_KEY` (`whsec_…`) as Worker secrets, `DODO_BUSINESS_ID` (`bus_…`), `DODO_PRODUCTS` with all six distinct `pdt_…` ids; without all of it every Dodo route stands aside.
+- **One plan record, two providers.** The Studio and the operations do not change: `POST /v1/billing/checkout` goes to Dodo when `DODO_CHECKOUT` is on (and, with `DODO_ALLOW_USERS`, for those listed), else to Waffo; cancelling and the portal follow the provider of the person's subscription (`SubscriptionRecord.provider`, `waffo` or `dodo`). Dodo's events land in the same `live_sub` record through the same `subAfter`, so what a subscription pays for (`liveSubPays`, `GRACE_DAYS`) is the same whoever sold it. It shares Waffo's live tables: bindings with env `dodo:test_mode` and the business id as store, events in `billing_live_events` under the same mode, keyed by `webhook-id`.
+- **Verified, bound, once.** `POST /v1/webhooks/dodo` checks the Standard Webhooks signature (HMAC-SHA256 over `webhook-id.webhook-timestamp.body`, five minutes' tolerance) over the raw body first, then the business, then the binding: the checkout puts its `moga_checkout_id` in Dodo's metadata, and the first verified event that names it with a subscription (`payment.succeeded`, or the subscription itself) binds that subscription to the checkout, never to another. A subscription event that nothing binds yet answers 409, so Dodo delivers it again after its payment. Each event is applied once in the person's space; a canceled subscription never comes back.
+- **Dodo's states in MOGA's words.** Read from the subscription each webhook carries: `active` is active (canceling when `cancel_at_next_billing_date` is set and the period has not ended), `past_due` and `on_hold` (a renewal that failed) are past_due, `cancelled` with the period still running is canceling and otherwise canceled, `expired` and `failed` are canceled; `paused` and `pending` change nothing. A full refund (`is_partial: false`) ends the plan at once and cancels the subscription at Dodo (`refunded`, or `refunded_still_renews` for MOGA to stop by hand); a partial refund, a dispute, or a plan changed in Dodo's portal is recorded as `unhandled`.
+
+Enforced by: [Dodo billing](../../test/hub-billing-dodo.test.ts).
+
 <a id="as-moga"></a>
 
 ## Staff act as MOGA per action; the admin token is break-glass
