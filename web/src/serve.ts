@@ -228,22 +228,31 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
           : asset
             ? p.assetDoc(asset, lang)
             : p.stageDoc(composition, lang);
-        // what live sync left in the cloud comes first (sent inline, the frame cannot ask for it later)
-        void Promise.all(mediaPaths(doc).map((rel) => liveBring(o.projectDir, rel))).finally(() => {
-          res.writeHead(200, { 'content-type': 'application/json' });
-          // refs: the media named, each with its stamp, for the app to hand the frame as files (blob: URLs there, read
-          // from storage as they play); 1: the media inlined as data: URLs (whole files in the message, kept for the compare)
-          if (u.searchParams.get('inline') === 'refs') {
-            const shown = inlineCode(doc, o.projectDir);
-            const media = Object.fromEntries(
-              mediaPaths(shown).flatMap((rel) => {
-                const st = fs.statSync(path.join(o.projectDir, rel), { throwIfNoEntry: false });
-                return st?.isFile() ? [[rel, `${st.size}-${Math.round(st.mtimeMs)}`]] : [];
-              }),
-            );
-            res.end(JSON.stringify({ doc: shown, tokens: p.tokens(), media }));
-          } else res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
-        });
+        // What live sync left in the cloud comes first: the frame cannot ask for it later. Build the
+        // whole JSON before writing a success header, and answer failures in the async work too.
+        void Promise.all(mediaPaths(doc).map((rel) => liveBring(o.projectDir, rel)))
+          .then(() => {
+            // refs: the media named, each with its stamp, for the app to hand the frame as files; 1: the
+            // media inlined as data: URLs (whole files in the message, kept for the compare).
+            let payload;
+            if (u.searchParams.get('inline') === 'refs') {
+              const shown = inlineCode(doc, o.projectDir);
+              const media = Object.fromEntries(
+                mediaPaths(shown).flatMap((rel) => {
+                  const st = fs.statSync(path.join(o.projectDir, rel), { throwIfNoEntry: false });
+                  return st?.isFile() ? [[rel, `${st.size}-${Math.round(st.mtimeMs)}`]] : [];
+                }),
+              );
+              payload = JSON.stringify({ doc: shown, tokens: p.tokens(), media });
+            } else payload = JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() });
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(payload);
+          })
+          .catch((e: unknown) => {
+            if (closed.aborted || res.headersSent) return;
+            res.writeHead(500, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+          });
       } catch (e) {
         // an answer, not a hang: the preview says it cannot open
         res.writeHead(404, { 'content-type': 'application/json' });

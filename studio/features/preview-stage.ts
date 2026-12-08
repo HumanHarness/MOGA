@@ -4,6 +4,7 @@
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
 import { base, inAppStage, WEB } from '../api';
+import { filesFor, readPreviewDocument, readPreviewStamp } from './preview-document';
 import {
   asset,
   composition,
@@ -113,31 +114,6 @@ export function sendView() {
   if (f) post({ type: 'view', ...f });
 }
 
-/**
- * The web version's media for the stage's frame, which has no origin to fetch from and is sent strings only: each file
- * it does not have yet (by path and stamp, size and time) as a data: URL, which the frame turns into a blob: URL once
- * and keeps (runtime/host.ts "files"). A file goes over once per page, not with every load as when the document carried
- * its media inline.
- */
-async function filesFor(media: Record<string, string>): Promise<Record<string, { stamp: string; data: string }>> {
-  const own = st();
-  const owed = Object.entries(media).filter(([rel, stamp]) => own.handed.get(rel) !== stamp);
-  const read = await Promise.all(
-    owed.map(async ([rel, stamp]) => {
-      const r = await fetch(`${base()}/${rel.split('/').map(encodeURIComponent).join('/')}`);
-      if (!r.ok) throw new Error(`${rel}: HTTP ${r.status}`);
-      const blob = await r.blob();
-      const data = await new Promise<string>((ok, fail) => {
-        const fr = new FileReader();
-        fr.onload = () => ok(String(fr.result));
-        fr.onerror = () => fail(fr.error ?? new Error(`${rel}: unreadable`));
-        fr.readAsDataURL(blob);
-      });
-      return [rel, { stamp, data }] as const;
-    }),
-  );
-  return Object.fromEntries(read);
-}
 /** Hands files to the stage's frame, ahead of the load that names them (messages arrive in order). */
 function handFiles(files: Record<string, { stamp: string; data: string }>) {
   const own = st();
@@ -612,14 +588,15 @@ export function load() {
     own.sentAt = now();
     mark(seq, 'sent');
   };
+  const current = () => seq === own.loadSeq;
+  const at = base();
   if (reference()) {
     const ref = reference();
     if (!WEB) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
     const rel = ref.replace(/^\.?\//, '');
-    return void fetch(`${base()}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
-      .then(async (r) => (r.ok ? ((await r.json()) as { stamp: string }).stamp : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((stamp) => filesFor({ [rel]: stamp }))
+    return void readPreviewStamp(at, rel, current)
+      .then((stamp) => (current() ? filesFor(at, own.handed, { [rel]: stamp }) : {}))
       .then((files) =>
         w.run(() => {
           if (seq !== own.loadSeq) return;
@@ -637,17 +614,12 @@ export function load() {
   // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, and its
   // media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
-  fetch(`${base()}/api/stage?${q}`)
-    .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string } }))
-    .then(async ({ status, body }) => {
-      return { status, body, files: await filesFor(body.media ?? {}) };
-    })
+  readPreviewDocument(at, q, current)
+    .then(async (body) => ({ body, files: current() ? await filesFor(at, own.handed, body.media ?? {}) : {} }))
     // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
-    .then(({ status, body, files }) =>
+    .then(({ body, files }) =>
       w.run(() => {
-        // the frame cannot fetch a document itself: without one there is nothing to send, only a reason to show
-        if (!body.doc) return fail(seq, 'document', body.error || `HTTP ${status}`);
-        if (seq !== own.loadSeq) return;
+        if (!current()) return;
         handFiles(files);
         mark(seq, 'document');
         send({ ...msg, doc: body.doc, tokens: body.tokens });

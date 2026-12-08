@@ -251,3 +251,13 @@ op.use_template:
   de: 'Vorlage verwendet'
   fr: 'Modèle utilisé'
   pt: 'Modelo usado'
+op.unreadable_reply:
+  en: 'MOGA did not return a complete reply for %{name} (HTTP %{status}).'
+  zh: 'MOGA 未返回 %{name} 的完整响应（HTTP %{status}）。'
+  zh-Hant: 'MOGA 未傳回 %{name} 的完整回應（HTTP %{status}）。'
+  ja: 'MOGA から %{name} の完全な応答がありませんでした（HTTP %{status}）。'
+  ko: 'MOGA가 %{name}의 완전한 응답을 반환하지 않았습니다(HTTP %{status}).'
+  es: 'MOGA no devolvió una respuesta completa para %{name} (HTTP %{status}).'
+  de: 'MOGA hat keine vollständige Antwort für %{name} zurückgegeben (HTTP %{status}).'
+  fr: 'MOGA n’a pas renvoyé de réponse complète pour %{name} (HTTP %{status}).'
+  pt: 'O MOGA não retornou uma resposta completa para %{name} (HTTP %{status}).'
