@@ -17,7 +17,7 @@ import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
 import { spot } from '../ui/spot';
 import { RichEditor } from 'nsh/base';
-import { composition, launching, selection, timeline } from '../store';
+import { launching, selection, timeline } from '../store';
 import {
   canSubmit,
   draft,
@@ -26,8 +26,6 @@ import {
   levels,
   pickedHidden,
   pickedTracks,
-  quoteSelection,
-  quotePreviewed,
   subject,
   setSayInput,
   submit,
@@ -37,13 +35,12 @@ import {
   toggleHide,
   writing,
 } from './feedback';
-import { RangeBar } from './preview-feedback';
+import { TimeChips } from './time-chips';
 import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing } from './toolbar-size';
 import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { CropToggle } from './crop-trim';
-import { keyLabel } from '../shortcuts';
 import { compositionIcon, compositionLabel, elementLook } from './labels';
 import { DEFAULT_LABEL, LOOK, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
@@ -218,13 +215,14 @@ export function SelectionToolbar() {
             {/* where it is and how to look at it (stretch, hide, focus, quote, close); the words, send and the thumbs */}
             <View class="gap-(--space-2)" style={PASS}>
               <View class="flex-row items-center gap-(--space-2)" style={PASS}>
-                {/* the stretch's ends, as wide as the row leaves it */}
-                <View class="min-w-0 flex-1">
-                  <RangeBar compact fill id="toolbar-range" />
+                {/* when it is about: its start, and an end once one is added (time-chips.tsx) */}
+                <View class="min-w-0 flex-1 flex-row">
+                  <TimeChips id="toolbar-range" />
                 </View>
                 <If when={!subject() && pickedTracks().length}>
                   <IconButton
-                    icon={pickedHidden() ? 'eye-off' : 'eye'}
+                    // what a press does, as play shows pause while it plays: hide (eye crossed out), or show again
+                    icon={pickedHidden() ? 'eye' : 'eye-off'}
                     label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
                     size={SIZE}
                     selected={pickedHidden()}
@@ -234,7 +232,7 @@ export function SelectionToolbar() {
                 </If>
                 <If when={!subject() && (selection()?.layer || pickedTracks().length)}>
                   <IconButton
-                    icon="scan"
+                    icon="scan-eye"
                     label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
                     size={SIZE}
                     selected={isFocused()}
@@ -244,15 +242,6 @@ export function SelectionToolbar() {
                 </If>
                 <If when={!subject()}>
                   <CropToggle />
-                </If>
-                <If when={composition()}>
-                  <IconButton
-                    icon="quote"
-                    label={`${tr('preview.quote_to_chat')} (${keyLabel('cite')})`}
-                    size={SIZE}
-                    onPress={() => (subject() ? quotePreviewed() : quoteSelection(selection()))}
-                    testID="toolbar-quote"
-                  />
                 </If>
                 <IconButton
                   icon="x"

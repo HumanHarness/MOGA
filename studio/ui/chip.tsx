@@ -145,6 +145,7 @@ export function Chip(props: {
     <Button
       onPress={props.onRemove}
       accessibilityLabel={tr('common.remove', { name: props.label })}
+      testID={props.testID ? `${props.testID}-remove` : undefined}
       class={`${props.size === 'lg' ? '-my-(--space-2) -mr-(--space-4) h-11 w-11' : 'h-5 w-5'} shrink-0 items-center justify-center rounded-(--radius-full) hover:bg-accent`}
     >
       <View>
