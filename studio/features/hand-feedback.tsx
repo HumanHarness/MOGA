@@ -4,7 +4,7 @@
 // It sends the whole batch to whoever listens: an agent of the person's own waiting in wait_feedback (over MCP, the CLI),
 // the built-in one (its notes go into the chat's composer as quotes), or, with neither, the inbox the next agent reads.
 // With both, it goes to the waiting one unless the person picks the chat, kept on this device.
-import { cleanup, effect, Scroll, signal, Storage, Text, View } from 'nsh';
+import { cleanup, Scroll, signal, Storage, Text, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -106,12 +106,9 @@ export function HandFeedback() {
   const open = signal(false);
   const tab = signal<'kept' | 'handed'>('kept');
   // who listens changes with no file of the composition changing: looked at every few seconds while it shows
-  effect(() => {
-    if (!composition()) return;
-    void look();
-    const timer = setInterval(() => void look(), 4000);
-    return () => clearInterval(timer);
-  });
+  void look();
+  const timer = setInterval(() => void look(), 4000);
+  cleanup(() => clearInterval(timer));
   cleanup(() => state.set({ waiting: [], read: [] }));
   const shown = () => (held() ? tab() : 'handed');
   const rows = () => (shown() === 'kept' ? kept() : handed());
@@ -140,7 +137,7 @@ export function HandFeedback() {
           <If when={waiting()}>
             {/* an agent of the person's own waits in wait_feedback */}
             <View
-              class="absolute right-(--space-0) top-(--space-0) h-2.5 w-2.5 rounded-(--radius-full) border-2 border-primary bg-label-green"
+              class="absolute right-(--space-0) top-(--space-0) h-2.5 w-2.5 rounded-(--radius-full) bg-label-green"
               style={{ pointerEvents: 'none' }}
               testID="hand-waiting"
             />

@@ -331,7 +331,7 @@ export function feedbackState(p: Project, composition: string) {
   const now = new Date().toISOString();
   const waiting = Object.values(waitingOf(p))
     .filter((w) => w.until > now)
-    .map((w) => ({ ...(w.client ? { client: w.client } : {}) }));
+    .map((w) => (w.client ? { client: w.client } : {}));
   const reads = readsOf(p);
   const agents = Object.entries(reads).filter(([k]) => k.startsWith('agent'));
   const read = notesIn(p, composition)
