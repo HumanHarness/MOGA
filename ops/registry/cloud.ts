@@ -13,7 +13,8 @@ import { E2EE_OPERATIONS } from './e2ee.ts';
 import { listProjects, openProject } from '../projects.ts';
 import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
 
-/** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one. */
+/** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one.
+ * So does setting a person's plan (staff), which has nothing to do with a project. */
 export const ACCOUNT_ANYWHERE = [
   'hub_sign_in',
   'hub_sign_in_check',
@@ -24,6 +25,7 @@ export const ACCOUNT_ANYWHERE = [
   'e2ee_status',
   'e2ee_setup',
   'e2ee_unlock',
+  'hub_plan',
   ...RENDER_ANYWHERE,
 ];
 
