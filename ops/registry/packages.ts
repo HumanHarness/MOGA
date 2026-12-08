@@ -141,7 +141,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         preview: {
           type: 'boolean',
           default: true,
-          description: 'Put light and dark covers in it (the frame of preview_component that shows the most of it), shown on its card',
+          description: 'Put light and dark covers in it (the frame of preview_component that shows the most of it, cut to what it draws), shown on its card',
         },
       },
     },
