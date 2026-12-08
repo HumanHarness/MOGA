@@ -323,7 +323,7 @@ _Avoid_: constraint, policy
 ### Judging a video
 
 **Feedback**:
-What a person or a model says about a moment, a stretch, an element or a whole composition.
+What a person or a model says about a moment, a stretch, an element or a whole composition, or about any other library item: a video, a picture, a sound, an asset, a rule, a skill or a code file.
 _Avoid_: note, comment, review note
 
 **Verdict**:

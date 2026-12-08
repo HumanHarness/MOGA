@@ -2,7 +2,7 @@
 // media still come, a chip in the preview's header with how far they have got (what shows them draws once they are in)
 // or which did not come, with a retry; and a file's own tab (a video, a picture, a sound still coming) shows its progress until it is in, then
 // the file. A file's own tab (a picture, a sound) is here too. Split from preview.tsx.
-import { Image, Text, View } from 'nsh';
+import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
@@ -17,6 +17,8 @@ import { scopedComputed } from '../scope';
 import { bring, mediaState, waiting, type MediaState } from './media-state';
 import { size } from './imports';
 import { openMissing } from './missing';
+import { NoteSpanBar, noteRanges } from './time-chips';
+import { PictureRegion } from './picture-region';
 
 const pct = (v: number) => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
 
@@ -170,19 +172,27 @@ export function MediaStage(props: { path: string }) {
                 </Text>
               </View>
             </View>
-            <Slider
-              value={t()}
-              min={0}
-              max={Number.isFinite(d()) ? d() : 1}
-              step={0.1}
-              onChange={(v) => seekSound(props.path, v)}
-              time
-              label={tr('preview.heard')}
-              text={clockOf(t())}
-            />
+            {/* the comment's stretch on the sound's own clock, lit and with its ends, as on a composition's play bar */}
+            <View class="flex-row items-center">
+              <Slider
+                value={t()}
+                min={0}
+                max={Number.isFinite(d()) ? d() : 1}
+                step={0.1}
+                onChange={(v) => seekSound(props.path, v)}
+                time
+                label={tr('preview.heard')}
+                text={clockOf(t())}
+                ranges={noteRanges()}
+              />
+              <If when={Number.isFinite(d())}>
+                <NoteSpanBar from={0} to={d()} />
+              </If>
+            </View>
           </View>
         ) : (
-          <Image src={fileUrl(props.path)} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
+          // a box drawn on it circles the part a comment is about (picture-region.tsx)
+          <PictureRegion src={fileUrl(props.path)} name={name()} />
         )}
       </View>
     </If>

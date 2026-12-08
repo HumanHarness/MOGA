@@ -10,7 +10,7 @@ import { TOUCH } from '../ui/touch';
 import { inContent } from '../ui/zoom';
 import { scrubCursor } from '../ui/cursors';
 import { duration, selection } from '../store';
-import { addEnd, dropEnd, frameLen, hasEnd, moveEnd, moveStart, seek, span, subject } from './feedback';
+import { addEnd, clockEnd, dropEnd, frameLen, hasEnd, moveEnd, moveStart, seek, span, subject } from './feedback';
 
 /** The start's colour and the end's, the same on the chips and on the play bar. */
 const START_LABEL: Label = 'green';
@@ -24,7 +24,8 @@ const PX = 3;
  * to move it a frame every few points (Shift ten, Option a tenth), and a tap shows its frame on the preview. */
 export function TimeChips(props: { id: string }) {
   const size = TOUCH ? 'lg' : 'sm';
-  const d = () => duration() || 0;
+  // the film's length, or a sound's in its own tab
+  const d = () => duration() || clockEnd();
   return (
     <View class="min-w-0 shrink flex-row items-center gap-(--space-2)" testID={props.id}>
       <View class="shrink-0" tooltip={<Hint>{tr('range.start', { at: secs(span().from) })}</Hint>}>
@@ -48,7 +49,8 @@ export function TimeChips(props: { id: string }) {
             icon="plus"
             size={size}
             hint={tr('range.add_end_hint')}
-            onPress={span().from < d() - frameLen() ? addEnd : undefined}
+            // read on the press: a sound's length comes after its chip is drawn
+            onPress={() => span().from < d() - frameLen() && addEnd()}
             testID={`${props.id}-add-end`}
           />
         }

@@ -61,6 +61,7 @@
         "styles/",
         "ops/library.ts",
         "ops/feedback.ts",
+        "ops/note-on.ts",
         "ops/references.ts",
         "ops/browse-media.ts",
         "ops/footage-cache.ts",
@@ -263,7 +264,8 @@
         "ops/sound-tracks.ts",
         "ops/frame-grab.ts",
         "ops/capture-mac.ts",
-        "ops/chromium.ts"
+        "ops/chromium.ts",
+        "ops/still-cut.ts"
       ],
       "dependsOn": ["DP1", "DP2"],
       "children": [

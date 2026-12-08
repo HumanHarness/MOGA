@@ -264,6 +264,10 @@ export type Note = {
   by?: Who;
   status: 'open' | 'resolved';
   resolution?: string;
+  /** What it is on when that is not a composition: a library item as kind:name (ops/note-on.ts), e.g.
+   * reference:media/clip.mp4, media:media/logo.png, asset:card, skill:storyboard. t..to are then the item's own seconds
+   * (a video or a sound; 0 for one with no time) and region is in its own pixels. */
+  on?: string;
   /** The element it is about (a nested composition: all of it); none: the moment, or the stretch t..to. */
   layer?: string;
   /** The elements it is about when it is about several (picked together, or inside a circled region). */

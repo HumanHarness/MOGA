@@ -6,7 +6,8 @@ import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { type Note, type Who } from '../api';
 import { account } from './account';
-import { composition, quote, replyNote, settleNote, reviewNote, send, timeline, versions } from '../store';
+import { composition, quote, send, shownNotes, versions } from '../store';
+import { replyNote, reviewNote, settleNote } from '../notes';
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
@@ -29,8 +30,7 @@ export const waiting = (n: Note) => n.status === 'open';
  * person's verdict on a fix, a follow-up.
  */
 export function NoteDetail() {
-  const tl = timeline;
-  const note = computed(() => tl()?.notes.find((n) => n.id === noteFocused()) ?? null);
+  const note = computed(() => shownNotes().find((n) => n.id === noteFocused()) ?? null);
   const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
   return (
     <If when={note()}>
@@ -176,7 +176,7 @@ async function askOptions(n: Note | null) {
   await w.run(() => {
     following.set(false);
     followUp.set('');
-    quote({ kind: 'note', composition: composition(), id: n.id });
+    quote(n.on ? { kind: 'note', composition: '', on: n.on, id: n.id } : { kind: 'note', composition: composition(), id: n.id });
     openSide('chat');
     return send(said ? tr('timeline.options_prompt_said', { said }) : tr('timeline.options_prompt'));
   });

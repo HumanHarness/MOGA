@@ -79,7 +79,13 @@ export const CLOUD_OPERATIONS: Operation[] = [
         space: { type: 'string', description: 'The first save only: an organization of yours (org_…, hub_orgs) to keep it, instead of your own space' },
       },
     },
-    run: (ctx, i) => cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force, space: i.space }),
+    run: async (ctx, i) => {
+      const r = await cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force, space: i.space });
+      // a project's first save makes it a cloud project, and every cloud project is live-synced: its room joined now,
+      // in the host. The web version has no keepLive tick to find it later, so the rail said offline until a reload
+      live.resumeLiveSync(ctx.project.dir);
+      return r;
+    },
   },
   {
     name: 'cloud_pull',

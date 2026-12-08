@@ -58,7 +58,7 @@ import {
   type Codebase,
 } from './codebases.ts';
 import { notesOf } from './feedback.ts';
-import { notesFor, unreadOn } from './inbox.ts';
+import { notesFor, notesOnFor, unreadOn, withUnread } from './inbox.ts';
 import {
   componentFiles,
   componentsDir,
@@ -378,9 +378,6 @@ function keepClip(ctx: Context, e: Example) {
  * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
  * and is stale when what it is about changed after it was said (changed: how many fields).
  */
-/** Each note with how many of its messages the caller has not read, when any. */
-const withUnread = <N extends { id: string }>(unread: Map<string, number>, notes: N[]) =>
-  notes.map((n) => (unread.has(n.id) ? { ...n, unread: unread.get(n.id)! } : n));
 function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
   const file = `compositions/${composition}.json`;
   const since = new Map<string, string[]>();
@@ -1199,7 +1196,7 @@ export const OPERATIONS: Operation[] = [
           compositions: [],
           tracks: [{ track: r.name, asset: null, composition: null, type: 'video', parts: [{ in: '', element: r.name, start: 0, end: r.duration }] }],
           examples: new Library(ctx.project).examples({ reference: r.path }).map(({ snapshot: _s, ...e }) => e),
-          notes: [],
+          notes: notesOnFor(ctx, `reference:${r.path}`), // comments on the video itself, on its own clock (ops/note-on.ts)
         };
       }
       needTarget(i);
@@ -1240,7 +1237,9 @@ export const OPERATIONS: Operation[] = [
         tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
-        notes: i.composition ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesFor(ctx, i.composition))) : [],
+        notes: i.composition
+          ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesFor(ctx, i.composition)))
+          : notesOnFor(ctx, `asset:${i.asset}`),
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
         ...(whole ? { element: whole } : {}),

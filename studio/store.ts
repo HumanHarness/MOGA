@@ -77,6 +77,28 @@ export const reference = scoped(''),
   mediaFile = scoped(''),
   docItem = scoped('');
 export const timeline = scoped<Timeline | null>(null);
+/** What a comment in the tab in front is on when it is not a composition, as kind:name (ops/note-on.ts): the asset, the
+ * reference video, the picture or sound, the rule, skill or code file; '' on a composition (or a layer's tab, which is
+ * its composition's) and on what takes no comment (the tokens, the market preview). */
+export const noteOn = scopedComputed(() =>
+  composition()
+    ? ''
+    : asset()
+      ? `asset:${asset()}`
+      : reference()
+        ? `reference:${reference()}`
+        : mediaFile()
+          ? `media:${mediaFile()}`
+          : /^(rule|skill|code):/.test(docItem())
+            ? docItem()
+            : '',
+);
+/** What feedback operations in the tab in front name: its composition, or the library item it is on; null for none. */
+export const noteAt = () => (composition() ? { composition: composition() } : noteOn() ? { on: noteOn() } : null);
+/** The comments on a picture, a sound or a text in front, which have no timeline to carry them (list_notes on). */
+export const itemNotes = scoped<Note[]>([]);
+/** The comments on what the tab in front shows: its timeline's, else a still item's own. */
+export const shownNotes = () => timeline()?.notes ?? itemNotes();
 /** How far compare mode's two versions run on the one playhead: the longer of the two (0 outside compare mode). */
 export const compareLength = scoped(0);
 /** How long the playhead may run: the composition, or in compare mode whichever of its two versions is longer. */
@@ -244,7 +266,7 @@ export async function loadProject() {
 /** Lets go of what this window showed of its project (tabs, conversation, library), to work on project `id` ('' none). */
 export function clearProject(id: string) {
   batch(() => {
-    for (const s of [tabs, chats, versions, examples] as const) s.set([]);
+    for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
     for (const s of [composition, asset, reference] as const) s.set('');
     for (const s of [timeline, lint, selection, chat] as const) s.set(null);
     active.set(0);
@@ -273,14 +295,20 @@ export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
-  const [tl, ex, tp, rf, md] = await Promise.all([
+  // a picture, a sound or a text has no timeline: its comments come on their own
+  const still = !target && noteOn() ? noteOn() : '';
+  const [tl, ex, tp, rf, md, own] = await Promise.all([
     target ? op<TimelineAnswer>('timeline', target, s).then(timelineOf) : Promise.resolve(null),
     op<Example[]>('list_examples', {}, s),
     op<Template[]>('list_templates', {}, s),
     op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),
     op<Media[]>('list_media', {}, s).catch(() => [] as Media[]),
+    still ? op<Note[]>('list_notes', { on: still }, s).catch(() => [] as Note[]) : Promise.resolve([] as Note[]),
   ]);
-  s.run(() => afterRefresh(target, tl, ex, tp, rf, md));
+  s.run(() => {
+    itemNotes.set(own);
+    afterRefresh(target, tl, ex, tp, rf, md);
+  });
 }
 function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[], tp: Template[], rf: Reference[], md: Media[]) {
   const s = here();
@@ -412,7 +440,7 @@ export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
 /** What feedback @-mentions (kind:id); quote false: it is not quoted in the composer. */
 export type Rating = { mentions?: string[]; quote?: false; held?: boolean }; // held: for the batch hand_feedback hands over
-const extras = (r: Rating) => ({ ...(r.mentions?.length ? { mentions: r.mentions } : {}), ...(r.held ? { held: true } : {}) });
+export const extras = (r: Rating) => ({ ...(r.mentions?.length ? { mentions: r.mentions } : {}), ...(r.held ? { held: true } : {}) });
 
 export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const w = here();
@@ -453,28 +481,6 @@ export async function markExample(sel: Selection, verdict: 'good' | 'bad', note:
   return e;
 }
 
-/** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
-export async function addNote(
-  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string; region?: Region },
-  text: string,
-  rating: Rating = {},
-) {
-  const [w, on] = [here(), composition()];
-  const n = await op<Note>('add_note', {
-    composition: composition(),
-    t: +at.t.toFixed(3),
-    ...(at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
-    ...(at.layer ? { element: at.layer } : {}),
-    ...(at.layers?.length ? { elements: at.layers } : {}),
-    ...(at.track ? { track: at.track } : {}),
-    ...(at.region ? { region: at.region } : {}),
-    text,
-    ...extras(rating),
-  });
-  await w.run(refresh);
-  if (rating.quote !== false) w.run(() => refer({ kind: 'note', composition: on, id: n.id }));
-  return n;
-}
 /** Sends what was just said into the conversation that is open (a new one if none is): the selection toolbar's
  * 引用并发送. Its record already waits in the composer as a chip. */
 export async function sendSaid(text: string) {
@@ -484,30 +490,6 @@ export async function sendSaid(text: string) {
     return send(text || tr('feedback.fix_this'));
   });
 }
-export async function resolveNote(id: string) {
-  const w = here();
-  await op('resolve_note', { composition: composition(), id });
-  await w.run(refresh);
-}
-/** A person marks feedback (a note or a good / bad mark) handled, or open again. */
-export async function settleNote(id: string, status: 'open' | 'resolved') {
-  const w = here();
-  await op('set_note_status', { composition: composition(), id, status });
-  await w.run(refresh);
-}
-/** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
-export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
-  const w = here();
-  await op('review_note', { composition: composition(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) });
-  await w.run(refresh);
-}
-export async function replyNote(id: string, text: string) {
-  if (!text.trim()) return;
-  const w = here();
-  await op('reply_note', { composition: composition(), id, text: text.trim() });
-  await w.run(refresh);
-}
-
 // ---- conversations
 export const engines = signal<Engine[]>([]);
 export const skills = scoped<Skill[]>([]);
@@ -646,7 +628,7 @@ export function watchSessions() {
 }
 /** What was just said (a comment, a mark) waits in the composer as a chip, so talking about it to the agent is one
  * send away; the conversation is not brought forward for it. */
-function refer(q: Quote) {
+export function refer(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
 }
 /** Quote something into the composer and bring the conversation forward. */
