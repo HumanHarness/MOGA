@@ -127,3 +127,58 @@ test('附近 is reached and used with presses alone', async () => {
   await app.waitFor(`id:picked-box-${id}`, { timeout: 5000 });
   await app.waitFor(`id:toolbar-selected-${id}`, { timeout: 5000 });
 }, 60000);
+
+// what is near a note is about the note's own time, not the playhead's: moved on to another scene, the cards stay the
+// ones its start offered (docs/decisions/studio.md#selection-model)
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the cards stay on the note's start as the playhead moves away (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
+    await app.keyboard.press('mod+k');
+    await app.waitFor('id:palette', { timeout: 3000 });
+    await app.type('id:palette-input', 'teaser');
+    await app.waitFor('id:palette-row-composition:teaser', { timeout: 5000 });
+    await app.press('id:palette-row-composition:teaser');
+    await app.waitFor('id:element-row-intro', { timeout: 20000 });
+    await app.wait(1000);
+    await app.clear('id:clock');
+    await app.type('id:clock', '1.2');
+    await app.submit('id:clock');
+    await app.wait(400);
+    await app.drag('id:inspector', { x: 60, y: 40 });
+    await app.waitFor('id:toolbar-cards', { timeout: 5000 });
+    await app.waitUntil(() => INTRO.some((c) => app.shows(`id:toolbar-nearby-${c}`)), { timeout: 5000 });
+    await app.waitUntil(() => INTRO.some((c) => app.shows(`id:toolbar-card-picture-${c}`)), { timeout: 10000 });
+    await app.wait(800);
+    const offered = INTRO.filter((c) => app.shows(`id:toolbar-nearby-${c}`));
+    const pictured = offered.filter((c) => app.shows(`id:toolbar-card-picture-${c}`));
+    expect(pictured.length).toBeGreaterThan(0);
+    await app.screenshot(out(`nearby-start-${colorScheme}`));
+    // the playhead goes on to the team's scene, where none of the intro is drawn
+    await app.clear('id:clock');
+    await app.type('id:clock', '4');
+    await app.submit('id:clock');
+    await app.wait(1500);
+    await app.screenshot(out(`nearby-moved-${colorScheme}`));
+    expect(INTRO.filter((c) => app.shows(`id:toolbar-nearby-${c}`))).toEqual(offered);
+    for (const c of pictured) expect(app.shows(`id:toolbar-card-picture-${c}`)).toBe(true);
+    for (const c of ['card1', 'label1', 'team-footage']) expect(app.shows(`id:toolbar-nearby-${c}`)).toBe(false);
+    // with an end, the stretch from start to end is what counts: still the intro's, wherever the playhead is
+    await app.press('id:toolbar-range-add-end');
+    await app.waitFor('id:toolbar-range-to', { timeout: 3000 });
+    await app.clear('id:clock');
+    await app.type('id:clock', '4');
+    await app.submit('id:clock');
+    await app.wait(1500);
+    await app.screenshot(out(`nearby-stretch-moved-${colorScheme}`));
+    for (const c of offered) expect(app.shows(`id:toolbar-nearby-${c}`)).toBe(true);
+    for (const c of ['card1', 'label1', 'team-footage']) expect(app.shows(`id:toolbar-nearby-${c}`)).toBe(false);
+  }, 60000);

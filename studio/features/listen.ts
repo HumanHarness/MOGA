@@ -22,8 +22,11 @@ export const held = signal('');
 
 /** A sound by its key: a path under media/, or a preview's whole address (http…). */
 const urlOf = (key: string) => (/^https?:\/\//.test(key) ? key : fileUrl(key));
+/** What runs when the sound played by `playSound` reaches its end (not when it is paused or another starts). */
+let whenEnded: (() => void) | null = null;
 function load(path: string) {
   if (held() === path && player) return player;
+  whenEnded = null;
   player?.dispose();
   held.set(path);
   heard.set({ t: 0, d: NaN });
@@ -33,6 +36,9 @@ function load(path: string) {
   p.on('end', () => {
     sounding.set(null);
     heard.set({ t: 0, d: heard().d });
+    const f = whenEnded;
+    whenEnded = null;
+    f?.();
   });
   p.on('error', () => sounding.set(null));
   player = p;
@@ -41,12 +47,23 @@ function load(path: string) {
 
 /** Plays the sound, or pauses it when it is the one playing. */
 export function toggleSound(path: string) {
+  whenEnded = null;
   if (sounding() === path) {
     player?.pause();
     return sounding.set(null);
   }
   const p = load(path);
   sounding.set(path);
+  p.play().catch(() => sounding.set(null));
+}
+
+/** Plays the sound from `from` seconds (a sound's tab, on its play bar); `onEnd` runs when it reaches its end. */
+export function playSound(path: string, from: number, onEnd: () => void) {
+  const p = load(path);
+  p.seek(Math.max(0, from));
+  heard.set({ t: from, d: heard().d });
+  sounding.set(path);
+  whenEnded = onEnd;
   p.play().catch(() => sounding.set(null));
 }
 
@@ -59,6 +76,7 @@ export function seekSound(path: string, t: number) {
 
 /** Stops whatever plays. */
 export function stopSound() {
+  whenEnded = null;
   player?.pause();
   sounding.set(null);
 }

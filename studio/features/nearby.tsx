@@ -1,25 +1,27 @@
-// What is picked and what sits next to it, on the frame shown: a row of cards in the selection toolbar that scrolls
+// What is picked and what sits next to it, at the note's own time (its start, or its start to its end; never the
+// playhead, which may play on while the note stays where it was made): a row of cards in the selection toolbar that scrolls
 // sideways (more rows when the toolbar is made taller by a corner, toolbar-size.tsx) (docs/decisions/studio.md#selection-model). First every picked element the row did not offer, then the
 // elements drawn nearest the pick (the stage ranks them by the gap between boxes, core/near.ts). Each card shows its
-// element as drawn on this frame (cut from one still of the frame, fitted into the card's height, so the card is as wide
+// element as drawn at the note's start (cut from one still of that frame, fitted into the card's height, so the card is as wide
 // as the element's shape), its name and what it holds: a text's words, a clip's length, a picture's size, a
 // component's tag. A picked card is told apart by its background alone. Pressed, a card's element joins the pick or
 // leaves it and the card stays where it is (the last one picked stays: taking it out would close the toolbar and its
 // words); what is near the grown pick comes after the rest, so the row only grows while a person picks from it. A pick
-// made anywhere else (the frame, the element list) or another frame asks for the row again. Hovered, or held by a
+// made anywhere else (the frame, the element list) or its start or end dragged to another frame asks for the row again;
+// the playhead moving alone does not. With an end, what is near the start or the end is offered (its smallest gap of the two). Hovered, or held by a
 // finger, a card outlines its element on the preview (peek.ts). With the toolbar's stretch this is how several elements
 // and a time range are picked without a timeline.
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { asset, composition, mode, playhead, playing, selection, stamp, timeline } from '../store';
+import { asset, composition, mode, playing, selection, stamp, timeline } from '../store';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
 import { LABEL, PASS } from '../ui/floating';
 import { working } from '../background';
 import { here } from '../scope';
-import { elementsOf, toggleLayer } from './feedback';
+import { elementsOf, span, toggleLayer } from './feedback';
 import { drawn, hovered, near, type Near } from './preview-stage';
 import { peek } from './peek';
 import { elementIcon, elementLabel } from './labels';
@@ -100,7 +102,8 @@ const cardW = (n: Card) => {
   return cutOf(n.box ?? { x: 0, y: 0, w: f.w, h: f.h }, f).w + 8;
 };
 
-type Card = { scene: string; element: string; box?: Region; text?: string; size?: [number, number] };
+/** `t`: the frame its box is from, when that is not the note's start (an element drawn only later in its stretch). */
+type Card = { scene: string; element: string; box?: Region; text?: string; size?: [number, number]; t?: number };
 
 /** The cards in one order: what was offered stays where it was, picked or not, and what is new comes after it. */
 export function merged(was: Near[], now: Near[]): Near[] {
@@ -190,7 +193,9 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     const file = untracked(still.url);
     const f = { w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 };
     const had = untracked(cuts);
-    const want = untracked(cards).filter((c) => c.box && !had[c.element]);
+    // a card whose box is from a later frame of the stretch than its start is not on the still: its icon stays
+    const from = untracked(span).from;
+    const want = untracked(cards).filter((c) => c.box && !had[c.element] && (c.t === undefined || Math.abs(c.t - from) < 1e-3));
     const n = ++cutAsked;
     clearTimeout(cutWait);
     if (!file || !want.length) return;
@@ -211,15 +216,15 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   };
   let asked = 0;
   let wait: ReturnType<typeof setTimeout> | undefined;
-  // the pick a card's own press made, at the frame the row was asked on: that one grows the row instead of replacing it
-  let kept = { key: '', t: -1, theme: '' };
+  // the pick a card's own press made, at the time the row was asked about: that one grows the row instead of replacing it
+  let kept = { key: '', when: '', from: -1, theme: '' };
   let carding = false;
-  const ask = (ls: string[], grow: boolean) => {
+  const ask = (ls: string[], grow: boolean, at: { from: number; to: number }) => {
     const n = ++asked;
     clearTimeout(wait);
     wait = setTimeout(
       () =>
-        void Promise.all([near(ls), drawn()]).then(([r, all]) =>
+        void Promise.all([near(ls, undefined, at), drawn(at)]).then(([r, all]) =>
           w.run(() => {
             if (n !== asked) return;
             found.set(grow ? merged(untracked(found), r) : r);
@@ -230,22 +235,24 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
       120,
     );
   };
-  // asked again when the pick changes or the playhead settles on another frame (not on every frame while it plays); the
-  // still only when the pick or the theme changes: the cards' pictures say which element each is, and a whole frame drawn
-  // again for every frame stepped held an iPad's UI about 1.5 s each time
+  // asked again when the pick changes or the note's start or end moves, never as the playhead moves on its own (nor
+  // while the stage plays); the still, of the note's start, only when the pick, the start or the theme changes: the
+  // cards' pictures say which element each is, and a whole frame drawn again for every frame stepped held an iPad's UI
+  // about 1.5 s each time
   effect(() => {
     const k = key();
-    const t = playing() ? -1 : playhead();
+    const { from, to } = span();
     const theme = mode();
-    if (t < 0) return;
-    if (theme !== kept.theme) cuts.set({});
-    if (k && (k !== kept.key || theme !== kept.theme)) still.ask(t);
-    if (k === kept.key && t === kept.t) return void (kept.theme = theme);
+    if (playing()) return;
+    const when = `${from}|${to}`;
+    if (theme !== kept.theme || from !== kept.from) cuts.set({});
+    if (k && (k !== kept.key || from !== kept.from || theme !== kept.theme)) still.ask(from);
+    if (k === kept.key && when === kept.when) return void (kept.theme = theme);
     const ls = untracked(layers);
-    const grow = carding && t === kept.t;
-    kept = { key: k, t, theme };
+    const grow = carding && when === kept.when;
+    kept = { key: k, when, from, theme };
     if (!ls.length) return void (asked++, found.set([]));
-    ask(ls, grow);
+    ask(ls, grow, { from, to });
   });
   const press = (n: Card) => {
     hovered.set(null);
@@ -281,7 +288,8 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   );
 }
 
-/** One element as a card: its picture on this frame, its name and what it holds; picked, on the primary colour. */
+/** One element as a card: its picture at the note's start (its icon when it is drawn only later in the stretch), its
+ * name and what it holds; picked, on the primary colour. */
 function PickCard(props: { card: Card; on: boolean; alone: boolean; picture: string; onPress: () => void }) {
   const n = props.card;
   const name = nameOf(n.element);
