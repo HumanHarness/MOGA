@@ -231,7 +231,7 @@ export function mentionOptions(query: string): Option[] {
       detail: tr(`chat.media.${m.kind}`),
       search: m.path,
       group: tr('chat.g.assets'),
-      icon: ({ image: 'image', audio: 'mic', subtitle: 'type', lut: 'palette' } as const)[m.kind] ?? 'image',
+      icon: ({ image: 'image', audio: 'music', subtitle: 'type', lut: 'palette' } as const)[m.kind] ?? 'image',
       ref: { kind: 'media', id: m.path, label: m.name },
     });
   for (const a of info()?.assets ?? [])
