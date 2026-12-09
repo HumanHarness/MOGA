@@ -2,6 +2,8 @@
 // What MOGA's Cloudflare account costs, from Cloudflare's own analytics, against a budget (design/infra-budget.json).
 //   node scripts/infra-cost.ts [--days 7]   prints each day's usage per product and the month's estimated overage,
 //                                           exits 1 when a day goes over its budget (a loop, a poll that grew)
+//   node scripts/infra-cost.ts --json       the same days as JSON lines ({ date, usage, scripts }), to keep and to set
+//                                           against active people later (cost per person, pricing)
 // Needs MOGA_CLOUDFLARE_API_TOKEN (Account Analytics read). The numbers are Cloudflare's sampled estimates, and the
 // prices those of the Workers Paid plan (PRICES); the budget is what the product needs, lowered as it is made cheaper.
 import fs from 'node:fs';
@@ -88,12 +90,17 @@ export async function day(date: string): Promise<{ usage: Usage; scripts: Record
 async function main() {
   const at = process.argv.indexOf('--days');
   const days = at > 0 ? Number(process.argv[at + 1]) : 7;
+  const json = process.argv.includes('--json');
   const budget = JSON.parse(fs.readFileSync(path.join(REPO, 'design/infra-budget.json'), 'utf8')) as Budget;
   const total = Object.fromEntries(Object.keys(PRICES).map((k) => [k, 0])) as Usage;
   const over: string[] = [];
   for (let k = days - 1; k >= 0; k--) {
     const date = new Date(Date.now() - k * 86400e3).toISOString().slice(0, 10);
     const { usage, scripts } = await day(date);
+    if (json) {
+      console.log(JSON.stringify({ date, usage, scripts }));
+      continue;
+    }
     for (const key of Object.keys(total) as (keyof Usage)[]) total[key] += usage[key];
     const top = Object.entries(scripts)
       .sort((x, y) => y[1] - x[1])
@@ -106,6 +113,7 @@ async function main() {
     // today is not over yet: it is held to its budget only once whole
     if (k > 0) over.push(...overBudget(date, usage, scripts, budget));
   }
+  if (json) return;
   const month = Object.fromEntries(Object.entries(total).map(([k, v]) => [k, (v / days) * 30])) as Usage;
   console.log(`\nat this rate a month costs $5 + $${overage(month).toFixed(2)} over the plan`);
   for (const o of over) console.log(`✖ ${o}`);
