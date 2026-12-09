@@ -93,6 +93,7 @@
         "ops/where.ts",
         "ops/inbox.ts",
         "ops/projects.ts",
+        "ops/memory.ts",
         "ops/trash.ts",
         "ops/write-atomic.ts",
         "ops/disk-guard.ts",

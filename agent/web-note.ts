@@ -33,6 +33,8 @@ const PERSON_ONLY = new Set([
   'open_project',
   'indexed_folders',
   'index_folder',
+  'memory',
+  'set_memory',
   'export_project',
   'new_project',
   'rename_project',

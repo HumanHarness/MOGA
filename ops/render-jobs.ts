@@ -3,6 +3,8 @@
 // Progress is emitted as 'job' events (the HTTP server streams them).
 import { EventEmitter } from 'node:events';
 import { Effect, Data, Fiber, Exit, Cause } from 'effect';
+// a page past a job's first waits while the device is short of memory (ops/memory.ts)
+export { roomFor } from './memory.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
 export type Progress = (done: number, total: number) => void;
