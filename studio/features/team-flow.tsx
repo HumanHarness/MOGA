@@ -54,6 +54,8 @@ let onChanged: ((id: string) => void) | null = null;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** How often the dialog asks whether the payment has come through, while the checkout page is open. */
 const POLL_MS = 3000;
+/** How long the payment is waited for before the dialog stops asking the Hub every few seconds (cost/reconnect-forever). */
+const POLL_DEADLINE_MS = 30 * 60_000;
 const paid = (o: Org | null) => !!o && (o.state === 'active' || o.state === 'canceling');
 /** What a seat costs for what is bought (hub/billing.ts prepaidUsd: twelve months cost a year). */
 const perSeat = () => (interval() === 'yearly' ? TEAM_YEAR : interval() === 'monthly' ? TEAM_MONTH : months() === 12 ? TEAM_YEAR : TEAM_MONTH * months());
@@ -147,7 +149,7 @@ async function pay() {
     });
     void openUrl(r.checkout_url).catch(() => {});
     waiting.set(true);
-    poll(o.id);
+    poll(o.id, Date.now() + POLL_DEADLINE_MS);
   } catch (e) {
     tellError((e as Error).message, e);
   } finally {
@@ -155,10 +157,10 @@ async function pay() {
   }
 }
 
-function poll(id: string) {
+function poll(id: string, deadline: number) {
   setTimeout(() => {
-    if (!open() || step() !== 'pay' || !waiting() || org()?.id !== id) return;
-    void check(id).then((done) => !done && poll(id));
+    if (!open() || step() !== 'pay' || !waiting() || org()?.id !== id || Date.now() > deadline) return;
+    void check(id).then((done) => !done && poll(id, deadline));
   }, POLL_MS);
 }
 

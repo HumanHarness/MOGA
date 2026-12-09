@@ -19,8 +19,18 @@ export const BAKES = !WEB || typeof VideoEncoder !== 'undefined';
 /** Opened from `moga serve` (the npm package, no desktop app around it). */
 export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
-// the app's frame is not one the page's service worker answers for, so its requests go out through the page
-if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);
+// the app's frame is not one the page's service worker answers for, so its requests go out through the page; one the
+// service worker no longer answers for (it lost the page) would reach the web Worker instead, a billed request that can
+// only fail: MOGA's own surface is refused here, before it leaves, and the page says to reload
+const NOT_RUNNING = 'MOGA is not running in this tab: reload the page';
+export const lostWorker = () => WEB && !(page as { navigator?: { serviceWorker?: { controller?: unknown } } }).navigator?.serviceWorker?.controller;
+const OWN = /^(?:\/p\/[^/]+)?\/api\//;
+if (WEB)
+  (globalThis as { fetch: typeof fetch }).fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (lostWorker() && url.startsWith(page.location!.origin) && OWN.test(new URL(url).pathname)) return Promise.reject(new Error(NOT_RUNNING));
+    return (page as unknown as { fetch: typeof fetch }).fetch(input, init);
+  };
 // the phone app: MOGA runs inside it (in-app.ts), answering IN_APP_ORIGIN; every other request goes out as before
 (globalThis as { fetch: typeof fetch }).fetch = inAppFetch(globalThis.fetch.bind(globalThis));
 export const server = signal(inApp() ? IN_APP_ORIGIN : DEFAULT_SERVER);

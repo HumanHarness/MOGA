@@ -115,6 +115,7 @@ test/listen-volume.test.ts
 test/live-delete-tabs.test.ts
 test/live-first-join.test.ts
 test/live-read.test.ts
+test/live-retry.test.ts
 test/live-sync-fail.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
@@ -169,6 +170,7 @@ test/providers.test.ts
 test/publish-pick.test.ts
 test/quiet-menu.test.ts
 test/recent-groups.test.ts
+test/reconnect-give-up.test.ts
 test/refs.test.ts
 test/region.test.ts
 test/registry.test.ts
