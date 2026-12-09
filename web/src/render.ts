@@ -59,8 +59,10 @@ type VideoItem = {
 /** How long a bake's stages stay open with no second to bake. */
 const BAKE_IDLE_MS = 15_000;
 /** Stages a bake paints with side by side. In Chrome each is a frame of its own process; WebKit (Safari, an iPad) paints
- * every stage on the page's own thread (export.ts sharedThread), so there one. */
-const BAKE_STAGES = 1;
+ * every stage on the page's own thread (export.ts sharedThread), so there one. Measured with 烘焙测试 in Chrome 159 on a
+ * MacBook Air M3 (kiko-promo-film, 20 s, motion full, scale 0.375): 1 stage 12.5 s, 2 stages 8.5 s, 3 stages 19.4 s
+ * (one second stalled 12 s, a slower start: the M3 with 8 GB was out of memory). */
+const BAKE_STAGES = 2;
 const bakeStageCount = () =>
   typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent) ? 1 : BAKE_STAGES;
 export class RenderError extends Error {}
