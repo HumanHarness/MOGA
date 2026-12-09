@@ -5,6 +5,7 @@
 import type { Project, Target } from '../../ops/project.ts';
 import { stagePayload, type Pixels, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
 import { RemoteStage } from './stage-remote.ts';
+import { engineFetch } from './engine-fetch.ts';
 export { inlineCode, stagePayload, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
 
 const stageUrl = () => new URL('stage.html', document.baseURI).href;
@@ -85,7 +86,7 @@ export class StagePage implements Stage {
     const files: Record<string, Blob> = {};
     await Promise.all(
       (payload.media ?? []).map(async (rel) => {
-        const r = await fetch(`${this.base}/${rel.split('/').map(encodeURIComponent).join('/')}`);
+        const r = await engineFetch(`${this.base}/${rel.split('/').map(encodeURIComponent).join('/')}`);
         if (r.ok) files[rel] = await r.blob();
       }),
     );
@@ -223,7 +224,7 @@ export class StagePage implements Stage {
   private async fetchFor(seq: number, url: string) {
     const win = this.frame.contentWindow;
     try {
-      const r = await fetch(new URL(url, `${location.origin}${this.base}/runtime/stage.html`));
+      const r = await engineFetch(new URL(url, `${location.origin}${this.base}/runtime/stage.html`));
       if (!r.ok) throw new Error(`${r.status}`);
       win?.postMessage({ moga: 'fetched', seq, blob: await r.blob() }, '*');
     } catch (err) {
