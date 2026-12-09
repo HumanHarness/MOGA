@@ -4,7 +4,7 @@
 //   export    `moga render` to an MP4 (H.264), with 1 worker and with the default 3: ms a frame, encode included
 //   native    the display list (core, ms a frame), mogapaint on the GPU (scene, render and readback, ms a frame), and
 //             the two piped into ffmpeg as an MP4 with the same encoder settings as moga's final render
-// Prints one JSON line.  Usage: node perf.ts <project> <composition> [--frames N] [--skip preview,export,native]
+// HEADED=1 opens a window for the preview (a real display and vsync). Prints one JSON line.  Usage: node perf.ts <project> <composition> [--frames N] [--skip preview,export,native]
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -118,6 +118,7 @@ if (!skip.has('preview')) {
   const server = await listen(createStageHandler(project));
   const port = (server.address() as { port: number }).port;
   const browser = await chromium.launch({
+    headless: !process.env.HEADED,
     args: process.env.CHROME_ARGS?.split(' ') ?? [],
   });
   const page = await browser.newPage({
