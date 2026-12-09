@@ -174,6 +174,9 @@ async function encode(d: Extract<Ask, { moga: 'encode' }>) {
       if (c.failed) throw c.failed;
       await w.renderFrameIndex(n);
       await w.mogaSettled();
+      // the first picture of a stretch is painted twice and the first thrown away: after the stage sat idle, the browser's
+      // first paint of it at a cut sometimes still showed the frame it painted last (the end of its previous stretch)
+      if (n === d.from) await w.mogaCapture(d.scale, false);
       let pic: HTMLCanvasElement | OffscreenCanvas = await w.mogaCapture(d.scale, false);
       // a picture a pixel off the even size: cut, or padded with see-through (black) pixels, as the export's is
       if (pic.width !== d.width || pic.height !== d.height) {
