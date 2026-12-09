@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
-import type { FromRoom, ToRoom } from '../core/sync-patch.ts';
+import { READ_ONLY_MOVED, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
 
 const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
@@ -61,6 +61,12 @@ test('a reader sends nothing, notes included, and all of it once it edits again'
   await settle();
   const changed = () => sent.flatMap((m) => (m.t === 'change' ? m.changes.map((c) => c.file) : []));
   assert.deepEqual(changed(), [], 'nothing, the note neither');
+
+  // its own sign-in edits from another network now: it says that, never a plan full of devices
+  say({ t: 'read', limit: 5, moved: true });
+  await settle();
+  assert.equal(sync.status().read, READ_ONLY_MOVED);
+  assert.doesNotMatch(sync.status().read ?? '', /open on \d+ device/);
 
   // a device closed the project: this one edits again, and what waited goes
   say({ t: 'read', limit: null });
