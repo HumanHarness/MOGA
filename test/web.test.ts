@@ -180,7 +180,7 @@ test('MOGA calls that miss the tab are answered at the edge, and a missed analyt
     assert.deepEqual(await r.json(), { ok: true, result: null });
     assert.equal(r.headers.get('cache-control'), 'no-store');
   }
-  for (const p of ['/api/ops/compositions', '/p/p0123456789/api/events']) {
+  for (const p of ['/api/ops/compositions', '/p/p0123456789/api/ops/list_chats']) {
     const r = await call(p);
     assert.equal(r.status, 503);
     assert.equal(((await r.json()) as { ok: boolean }).ok, false);
@@ -210,4 +210,18 @@ test('the Worker runs first only on the paths it answers, so the rest of the tab
     assert.ok(!routed(p), `${p} is a free asset`);
     assert.ok(!API.test(p) && !SHARED.test(p) && !UNMEASURED.test(p));
   }
+});
+
+test('an event stream that misses the tab is held open, so an old tab does not ask for it again every second', async () => {
+  const env = { ASSETS: { fetch: async () => new Response('', { status: 404 }) }, BROWSER: {} as never };
+  const r = await worker.fetch(new Request('https://app.trymoga.app/p/p0123456789/api/events'), env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'text/event-stream');
+  const reader = r.body!.getReader();
+  const first = await reader.read();
+  assert.match(new TextDecoder().decode(first.value), /^: MOGA is not running/);
+  // nothing more comes, and the stream does not end
+  const next = await Promise.race([reader.read().then(() => 'read'), new Promise((ok) => setTimeout(() => ok('open'), 50))]);
+  assert.equal(next, 'open');
+  await reader.cancel();
 });

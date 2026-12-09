@@ -196,7 +196,16 @@ export const host: { on: boolean; media: boolean | 'lazy' } = { on: false, media
  * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
 export const heard = new Set<(dir: string, file: string) => void>();
 
-const running = new Map<string, { sync: LiveSync; unwatch: () => void; at: number }>();
+const running = new Map<string, { sync: LiveSync; unwatch: () => void; at: number; paused?: boolean; resumed?: number }>();
+/** How long a project's link may stay offline, asking the room again and again, before it stops asking: the person
+ * reconnects by hand (live_sync_reconnect, 重新连接 in the cloud panel), so a Hub that cannot be reached costs nothing for
+ * as long as the Studio stays open (cost/reconnect-forever). */
+export const LINK_GIVE_UP_MS = 10 * 60_000;
+/** Since when the link has been offline: from its first offline, through the tries between (connecting), until live. */
+export const offlineFrom = (since: number | null, state: string, now: number) => (state === 'offline' ? (since ?? now) : state === 'live' ? null : since);
+/** Whether to stop asking: offline LINK_GIVE_UP_MS since the later of the first offline and the person's last 重新连接. */
+export const pauses = (since: number | null, resumed: number | undefined, now: number) =>
+  since !== null && now - Math.max(since, resumed ?? 0) >= LINK_GIVE_UP_MS;
 
 /** How often a copy says it is still here (hub/room.ts answers without waking): a copy silent for 90 s gives its
  * device's place back, so a tab that crashed does not hold it. */
@@ -252,6 +261,7 @@ function begin(dir: string, room: string): LiveSync {
   end(dir);
   let saving: ReturnType<typeof setTimeout> | null = null;
   let last: Agreed | null = null;
+  let offlineSince: number | null = null;
   const project = new Project(dir);
   // a viewer keeps nothing agreed (its owner's copy on this computer may share the room): it takes the room whole on
   // joining, and sends nothing (live-copy.ts share)
@@ -306,6 +316,9 @@ function begin(dir: string, room: string): LiveSync {
     },
     onState: (s) => {
       present?.state(s.state);
+      offlineSince = offlineFrom(offlineSince, s.state, Date.now());
+      const r = running.get(dir);
+      if (r?.sync === sync && pauses(offlineSince, r.resumed, Date.now())) pause(dir);
       return s.state === 'error' && isProjectDeleted(s.error) ? leftCloud(dir, room) : mediaMoved(dir, s);
     },
     onPresence: (by, list, device, fresh) => present?.heard(by, list, device, fresh),
@@ -520,10 +533,29 @@ export function roomOf(dir: string): string | null {
 
 /** How a project's live sync is doing; off when it is not synced (deleted: when its cloud project was deleted, as its
  * room said, until the person saw it: live_sync_seen). */
+/** The link stopped asking the room after LINK_GIVE_UP_MS offline: it stays offline, paused, until the person reconnects. */
+function pause(dir: string) {
+  const r = running.get(dir);
+  if (!r || r.paused) return;
+  r.paused = true;
+  queueMicrotask(() => r.sync.stop());
+}
+/** 重新连接: a link that stopped asking (paused) starts again, with a fresh LINK_GIVE_UP_MS. */
+export function reconnectLiveSync(dir: string) {
+  const r = running.get(path.resolve(dir)) ?? running.get(dir);
+  if (r?.paused) {
+    r.paused = false;
+    r.resumed = Date.now();
+    r.sync.start();
+  }
+  return liveSyncStatus(dir);
+}
+
 export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; deleted?: string } | (SyncStatus & { here: false; note: string }) {
   const room = roomOf(dir);
-  const live = running.get(dir)?.sync.status();
-  if (live) return live;
+  const r = running.get(dir);
+  const live = r?.sync.status();
+  if (live) return r?.paused ? { ...live, paused: true } : live;
   const k = keptLink(dir);
   if (!room || k?.state === 'left') return { state: 'off', ...(k?.state === 'left' ? { deleted: k.at } : {}) };
   // its first save still on its way (新建工程 in the cloud, a turn-on): the room is joined once it lands (cloud_save,
