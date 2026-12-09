@@ -48,6 +48,8 @@ export type Studio = {
   stage: () => Frame | undefined;
   /** operations asked for since the last `takeOps()`, by name */
   takeOps: () => Record<string, number>;
+  /** each operation asked for since the last `takeAsks()`, with what it was asked (its name and body), and how often */
+  takeAsks: () => Map<string, number>;
   /** errors thrown in the page, and whether the tab crashed */
   errors: string[];
   crashed: () => boolean;
@@ -245,12 +247,16 @@ export async function openStudio(
   });
   page.on('crash', () => (crashed = true));
   const ops: Record<string, number> = {};
-  const count = (url: string) => {
+  const asks = new Map<string, number>();
+  const count = (url: string, body: string | null) => {
     const m = /\/api\/ops\/([a-z_]+)/.exec(url);
-    if (m) ops[m[1]!] = (ops[m[1]!] ?? 0) + 1;
+    if (!m) return;
+    ops[m[1]!] = (ops[m[1]!] ?? 0) + 1;
+    const k = `${m[1]} ${(body ?? '').slice(0, 300)}`;
+    asks.set(k, (asks.get(k) ?? 0) + 1);
   };
   // the tab's own MOGA answers in a service worker: its fetches are seen on the context, the page's on the page
-  context.on('request', (r) => count(r.url()));
+  context.on('request', (r) => count(r.url(), r.postData()));
 
   const started = () => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 120_000 });
   await page.goto(base);
@@ -371,6 +377,11 @@ export async function openStudio(
     stage,
     errors,
     crashed: () => crashed,
+    takeAsks: () => {
+      const out = new Map(asks);
+      asks.clear();
+      return out;
+    },
     takeOps: () => {
       const out = { ...ops };
       for (const k of Object.keys(ops)) delete ops[k];

@@ -101,35 +101,56 @@ export async function fuzz(opts: {
       await page.mouse.move(2, 2);
       await page.waitForTimeout(1500);
       // what is still coming in (the project opening, a still answered late on a slow runner) is not idle work, nor is
-      // what waits for the Studio to be quiet 2 s (studio/background.ts QUIET_MS: the library's covers, one at a time):
-      // the window starts once 3 s passed with nothing asked for but `backgroundOps`, or after 30 s, when a loop shows anyway
-      for (let quiet = 0, n = 0; quiet < 6 && n < 60; n++) {
-        await page.waitForTimeout(500);
-        quiet = Object.keys(s.takeOps()).some((k) => !BACKGROUND.has(k)) ? 0 : quiet + 1;
+      // what waits for the Studio to be quiet (studio/background.ts: the library's covers, one at a time, each started
+      // only after a while with nothing else going on): the 2 s window is taken once 3 s passed with nothing asked for
+      // but `backgroundOps`, and taken again while the window itself asked for something, for up to 60 s. Still busy
+      // then, it is a loop when it asked for the same thing (the same operation, the same body) 3 times or more;
+      // otherwise it was finishing different pieces of work (a slow runner's covers), and the idle checks are skipped.
+      s.takeAsks();
+      const until = Date.now() + 60_000;
+      let busy = true;
+      let idle = { domPerSecond: 0, longMs: 0, ops: {} as Record<string, number>, busiest: '' };
+      while (busy && Date.now() < until) {
+        for (let quiet = 0; quiet < 6 && Date.now() < until;) {
+          await page.waitForTimeout(500);
+          quiet = Object.keys(s.takeOps()).some((k) => !BACKGROUND.has(k)) ? 0 : quiet + 1;
+        }
+        const t0 = Date.now();
+        await page.waitForTimeout(2000);
+        const secs = (await read(t0)).filter((x) => x.at > t0 + 200);
+        const ops = s.takeOps();
+        const dom: Record<string, number> = {};
+        for (const x of secs) for (const [k, n] of Object.entries(x.dom ?? {})) dom[k] = (dom[k] ?? 0) + n;
+        const [busiest, most] = Object.entries(dom).sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+        idle = {
+          domPerSecond: Math.round(Object.values(dom).reduce((a, b) => a + b, 0) / Math.max(1, secs.length)),
+          longMs: secs.reduce((n, x) => n + (x.longMs ?? 0), 0),
+          ops,
+          busiest: busiest ? `${busiest} (${most})` : '',
+        };
+        busy = Object.keys(ops).some((k) => !BACKGROUND.has(k));
       }
-      s.takeOps();
-      const t0 = Date.now();
-      await page.waitForTimeout(2000);
-      const secs = (await read(t0)).filter((x) => x.at > t0 + 200);
-      const ops = s.takeOps();
-      const dom: Record<string, number> = {};
-      for (const x of secs) for (const [k, n] of Object.entries(x.dom ?? {})) dom[k] = (dom[k] ?? 0) + n;
-      const [busiest, most] = Object.entries(dom).sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
-      const idle = {
-        domPerSecond: Math.round(Object.values(dom).reduce((a, b) => a + b, 0) / Math.max(1, secs.length)),
-        longMs: secs.reduce((n, x) => n + (x.longMs ?? 0), 0),
-        ops,
-        busiest: busiest ? `${busiest} (${most})` : '',
-      };
+      const asked = [...s.takeAsks()].filter(([k]) => !BACKGROUND.has(k.split(' ')[0]!));
+      const again = asked.filter(([, n]) => n >= 3).sort((x, y) => y[1] - x[1]);
+      if (busy && again.length)
+        fail(
+          step,
+          'busy-loop',
+          `never left alone for 60 s, and asked again and again for ${again
+            .slice(0, 3)
+            .map(([k, n]) => `${k.slice(0, 120)} ×${n}`)
+            .join('; ')}`,
+        );
       const sample = await s.sample();
       checkpoints.push({ step, sample, idle });
       log(
         `  checkpoint @${step}: heap ${sample.heapMB ?? '-'} MB, rss ${sample.rssMB ?? '-'} MB${sample.serverMB != null ? `, MOGA ${sample.serverMB} MB` : ''}, idle ${idle.domPerSecond} DOM changes/s, ${idle.longMs} ms long work`,
       );
-      if (idle.domPerSecond > L.idleDomPerSecond)
+      if (busy && !again.length) log(`    still finishing ${asked.length} different pieces of work after 60 s: idle not measured`);
+      if (!busy && idle.domPerSecond > L.idleDomPerSecond)
         fail(step, 'idle-redraws', `left alone, the page changed its DOM ${idle.domPerSecond} times a second (most in ${idle.busiest})`);
-      if (idle.longMs > L.idleLongMs) fail(step, 'idle-long-work', `left alone, the page ran ${idle.longMs} ms of long main-thread work in 2 s`);
-      if (expensive(ops) > L.idleExpensiveOps) fail(step, 'idle-work', `left alone, the Studio asked for ${JSON.stringify(ops)}`);
+      if (!busy && idle.longMs > L.idleLongMs) fail(step, 'idle-long-work', `left alone, the page ran ${idle.longMs} ms of long main-thread work in 2 s`);
+      if (!busy && expensive(idle.ops) > L.idleExpensiveOps) fail(step, 'idle-work', `left alone, the Studio asked for ${JSON.stringify(idle.ops)}`);
       // a leak is memory that stays up: the lowest of the last three checkpoints against the highest of the first two
       // (the first steps load what a session holds anyway: the compositions opened, the stage's pages, frames baked),
       // so memory taken while baking and given back is not one
