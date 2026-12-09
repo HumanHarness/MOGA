@@ -31,6 +31,7 @@
         "core/sound-track.ts",
         "core/pointer-path.ts",
         "core/bake-key.ts",
+        "core/bake-scale.ts",
         "core/frame-keyer.ts",
         "core/formats.ts",
         "core/relative.ts",

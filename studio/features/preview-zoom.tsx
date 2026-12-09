@@ -20,6 +20,7 @@ import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { asset, composition, playhead, playing, reference, timeline } from '../store';
 import { heavyAt } from './frame-owed';
+import { shownShare } from './preview-quality';
 import { underlay } from './zoom-underlay';
 import { viewable } from '../api';
 import { bind, here, scoped } from '../scope';
@@ -109,6 +110,12 @@ export function previewZoom(room: () => Size, off: () => boolean) {
       sendView();
     });
   stageFrame.set(() => (held() ?? shown()).image);
+  // the share of the film's pixels the screen shows it at, fitted whole: the size its seconds bake at (preview-quality.ts)
+  shownShare.set(() => {
+    const r = room();
+    if (!r.width || !timeline()?.width) return null;
+    return (frame(r, film(), WHOLE).image.width * (globalThis.devicePixelRatio || 1)) / film().width;
+  });
   const set = (v: ZoomView) => {
     clearTimeout(rest);
     held.set(null);

@@ -46,3 +46,14 @@ test('a second baked with less motion blur or at half size has a name of its own
   const half = bakeSegmentKeyer(c, 'light', 'full', 0.5)(0);
   assert.equal(new Set([full, fast, off, half]).size, 4);
 });
+
+test('a preview shown smaller bakes at the next size up from it, half halving that; never a size the stage would not know', async () => {
+  const { bakeScaleFor, bakeScaleOf } = await import('../core/bake-scale.ts');
+  assert.equal(bakeScaleFor(1.4), 1);
+  assert.equal(bakeScaleFor(1), 1);
+  assert.equal(bakeScaleFor(0.71), 0.75);
+  assert.equal(bakeScaleFor(0.71 * 0.5), 0.375);
+  assert.equal(bakeScaleFor(0.05), 0.25);
+  assert.equal(bakeScaleOf(0.75), 0.75);
+  assert.equal(bakeScaleOf(0.6), 1);
+});

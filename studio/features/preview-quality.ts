@@ -4,15 +4,17 @@
 //   frame (WebKit draws that filter on the CPU: about 5 times a frame's cost in the sample's heaviest stretch); off.
 //   Fast unless picked otherwise on a Mac, where the preview's seconds bake as it is drawn (moga-capture), so they
 //   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full, the only blur the render's pages bake (ops/registry/bake.ts).
-// - Resolution: full, or half, at which the seconds the preview plays baked (studio/features/bake-preview.ts) are made
-//   at half the composition's size and drawn up to the stage's (a quarter of the pixels to paint and encode). Paused,
-//   the stage always paints at the size it is shown.
+// - Resolution: the seconds the preview plays baked (studio/features/bake-preview.ts) are made at the size the frame is
+//   shown at, fitted whole on this screen (its device pixels, rounded up to one of core/bake-scale.ts's sizes): an iPad
+//   shows a 1080p film at about 0.7 of it, so it bakes at 0.75. Half halves that again (a quarter of the pixels to paint
+//   and encode). Each is drawn up to the stage's size. Paused, the stage always paints at the size it is shown.
 // - Whether the seconds ahead of the playhead bake while it plays (bake-preview.ts; on by default on a Mac, `false` in
 //   `moga.bake-while-playing` turns it off, with no control yet), so each time through plays smoother: on an M3 with
 //   fast blur, MOGA 宣传片 from 0:40 played 32 %, 82 % and 98 % of its frames baked in passes 1 to 3, the slowest
 //   second 35, 54 and 60 fps (46 with it off); with full blur it bakes too slowly to catch up (#679).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
 import { platform, signal, Storage } from 'nsh';
+import { bakeScaleFor } from '../../core/bake-scale.ts';
 
 export type MotionLevel = 'full' | 'fast' | 'off';
 export const MOTION_LEVELS: readonly MotionLevel[] = ['full', 'fast', 'off'];
@@ -28,8 +30,11 @@ export const sharedThread =
   !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
 export const previewMotion = signal<MotionLevel>(platform.os === 'macos' || sharedThread ? 'fast' : 'full');
 export const previewResolution = signal<Resolution>('full');
+/** The share of the composition's pixels the preview shows it at, fitted whole (preview-zoom.tsx sets it); null before
+ * it is laid out. */
+export const shownShare = signal<() => number | null>(() => null);
 /** The size the preview's seconds are baked at. */
-export const bakeScale = () => (previewResolution() === 'half' ? 0.5 : 1);
+export const bakeScale = () => bakeScaleFor((shownShare()() ?? 1) * (previewResolution() === 'half' ? 0.5 : 1));
 
 export const bakeWhilePlaying = signal(platform.os === 'macos');
 

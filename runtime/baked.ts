@@ -15,14 +15,15 @@ import type { Compiled } from '../core/types.ts';
 import { Footage, fetchFile, served } from './footage.ts';
 import { canAsk } from './app-fetch.ts';
 import { motionLevel } from './depth.ts';
+import { bakeScaleOf } from '../core/bake-scale.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
-/** The size the preview's seconds are baked at: 1, or 0.5 at the preview's half resolution (drawn up to the stage's
+/** The size the preview's seconds are baked at: one of BAKE_SCALES (core/bake-scale.ts), drawn up to the stage's
  * size). Set by the stage's load (runtime/host.ts). */
 let bakeScale = 1;
 export function setBakeScale(s: unknown) {
-  bakeScale = s === 0.5 ? 0.5 : 1;
+  bakeScale = bakeScaleOf(s);
 }
 // how often the stage looks again for seconds baked since (the Studio bakes while the preview is open)
 const LOOK_MS = 1000;
