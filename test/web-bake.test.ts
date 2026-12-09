@@ -156,3 +156,31 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test('a preview with motion blur fast or off bakes its seconds too, at its own size: none is skipped', { timeout: 180_000 }, async () => {
+  const page = await browser.newPage();
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  const r = await page.evaluate(async () => {
+    const op = async (name: string, input: unknown) =>
+      (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+    await op('put_composition', {
+      name: 'bake-motion',
+      composition: {
+        version: 2,
+        meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#ffffff', theme: 'light' },
+        elements: [{ id: 'box', type: 'shape', start: 0, end: 1, motionBlur: true, props: { x: 40, y: 60, w: 80, h: 60, fill: '#3366ff' } }],
+      },
+    });
+    return {
+      off: await op('bake', { composition: 'bake-motion', theme: 'light', motion: 'off', scale: 0.5 }),
+      fast: await op('bake', { composition: 'bake-motion', theme: 'light', motion: 'fast' }),
+    };
+  });
+  for (const b of [r.off, r.fast]) {
+    assert.ok(b.ok, b.error);
+    assert.equal(b.result.baked, 1, JSON.stringify(b.result));
+    assert.equal(b.result.skipped, 0, JSON.stringify(b.result));
+  }
+  await page.close();
+});

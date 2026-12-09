@@ -133,7 +133,7 @@ async function bakeCaptured(
 /** The web version's renderer bakes a second itself (web/src/render.ts). */
 type BakeSecond = (
   target: { composition: string },
-  o: { theme: string; scale: number; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
+  o: { theme: string; motion: string; scale: number; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
 ) => Promise<boolean>;
 
 /** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
@@ -265,14 +265,11 @@ export const BAKE_OPERATIONS: Operation[] = [
           const tmp = `${file}.${process.pid}.part`;
           const told = progressOf(ctx, i.composition, s, to - from);
           try {
-            // the web version: the tab's stage draws, the engine's worker encodes (web/src/render.ts bakeSecond); motion
-            // blur in full only, as the render's pages draw it
+            // the web version: the tab's stage draws, the engine's worker encodes (web/src/render.ts bakeSecond), motion
+            // blur as the preview draws it (full, fast or off), so a preview with less of it bakes too
             const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
             if (inTab) {
-              if (
-                motion !== 'full' ||
-                !(await inTab({ composition: i.composition }, { theme, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told }))
-              ) {
+              if (!(await inTab({ composition: i.composition }, { theme, motion, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told }))) {
                 skipped++;
                 continue;
               }

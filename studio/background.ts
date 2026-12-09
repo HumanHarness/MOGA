@@ -73,7 +73,17 @@ for (const end of ['pointerup', 'pointercancel'])
   );
 // a press let go outside the page never says so here
 page.addEventListener?.('blur', () => pressed.clear());
-for (const kind of ['wheel', 'keydown']) page.addEventListener?.(kind, worked, true);
+// a wheel (a pinch zooming the preview) or a key stops the piece running too, as a press does: a frame it draws on the
+// UI's thread (WebKit) otherwise held the zoom until the next look
+for (const kind of ['wheel', 'keydown'])
+  page.addEventListener?.(
+    kind,
+    () => {
+      worked();
+      stopRunning?.();
+    },
+    true,
+  );
 /** Whether a press is held down now (a drag going on): work it would wait on can wait until it is let go. */
 export const pressing = () => pressed.size > 0;
 /** Whether a person is working the UI: a press held, or one, a wheel or a key a moment ago. */

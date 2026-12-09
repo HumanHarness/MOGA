@@ -46,6 +46,8 @@ export type ExportOptions = {
   range?: { fromFrame: number; toFrame: number };
   /** No sound track (a baked second of the preview: its sound plays live). */
   silent?: boolean;
+  /** How motion blur is drawn (a baked second of the preview: as the preview draws it); full by default. */
+  motion?: string;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
@@ -60,8 +62,11 @@ function bitrateOf(e: Encode, pixels: number, fps: number, draft: boolean) {
   return Math.round(6_000_000 * (pixels / (1920 * 1080)) * (fps / 30) * Math.pow(2, (18 - e.crf) / 6));
 }
 
+/** WebKit's stage frame runs on the page's own thread (studio/features/preview-quality.ts sharedThread). */
+const sharedThread = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
+
 export async function exportVideo(project: Project, tg: Target, o: ExportOptions = {}): Promise<ExportResult> {
-  const page = await StagePage.open(project, tg, o.theme);
+  const page = await StagePage.open(project, tg, o.theme, { motion: o.motion });
   const t0 = performance.now();
   try {
     const { width, height, fps, duration } = page.meta;
@@ -106,7 +111,9 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
       p.catch(() => {}); // awaited below; one asked for ahead and left when the export fails is no unhandled rejection
       return p;
     };
-    const AHEAD = 2;
+    // where the stage shares the page's thread (WebKit: Safari, an iPad), one at a time: a frame asked ahead is drawn even
+    // once the export is stopped, and there each held the UI (a bake stopped by a touch drew two more, about 1 s)
+    const AHEAD = sharedThread ? 1 : 2;
     const coming: ReturnType<typeof ask>[] = [];
     for (let k = 0; k < Math.min(AHEAD, total); k++) coming.push(ask(first + k));
     for (let k = 0; k < total; k++) {
