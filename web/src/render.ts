@@ -63,10 +63,8 @@ const BAKE_IDLE_MS = 15_000;
  * MacBook Air M3 (kiko-promo-film, 20 s, motion full, scale 0.375): 1 stage 12.5 s, 2 stages 8.5 s, 3 stages 19.4 s
  * (one second stalled 12 s, a slower start: the M3 with 8 GB was out of memory). */
 const BAKE_STAGES = 2;
-/** WebKit (Safari, an iPad): its stage shares the page's thread, and its H.264 encoder stalls on all but the baseline
- * profile (Mediabunny's note), so it bakes with one stage and encodes here. */
-const webKit = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
-const bakeStageCount = () => (webKit ? 1 : BAKE_STAGES);
+const bakeStageCount = () =>
+  typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent) ? 1 : BAKE_STAGES;
 export class RenderError extends Error {}
 /** A bake's stages for one document (Renderer.bakeStages): the first, those open so far, and the bakes using them. */
 type Baking = { key: string; first: Promise<Stage>; ready: Stage[]; pages?: Stage[]; dropped: boolean; users: number; idle?: ReturnType<typeof setTimeout> };
@@ -307,7 +305,10 @@ export class Renderer extends EventEmitter {
     return true;
   }
   private bakings = new Map<string, Baking>();
-  /** This target's stages, opened if none are (the first, then the rest behind it), held until releaseBakeStages. Stages
+  /** The stages a bake paints with, kept from one second to the next while what they show is the same: opening one
+   * cost about 0.6 s of each second's bake in the cloud, 7-10 s on a MacBook Air short of memory. The first one bakes as
+   * soon as it is open; the others are opened one after another behind it (opened together on that Mac, two took 20 s
+   * before the first frame) and join from the next second on. Held until releaseBakeStages. Stages
    * of another document a bake is not using are closed: one set at a time, unless two bakes (another theme, motion or
    * composition: the preview's and a bake asked for) run at once, when each keeps its own; taking the other's (one slot,
    * replaced while a bake waited for its stage) painted the other document (black on an iPad) or a stage it closed. */
