@@ -226,13 +226,23 @@ export class Renderer extends EventEmitter {
    * H.264 in an MP4 (a key frame first, no sound) written to `out`; false where this browser encodes no H.264. */
   async bakeSecond(
     target: Target,
-    o: { theme?: Theme; scale: number; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
+    o: {
+      theme?: Theme;
+      motion?: string;
+      scale: number;
+      fromFrame: number;
+      toFrame: number;
+      out: string;
+      signal?: AbortSignal;
+      onFrame?: (done: number) => void;
+    },
   ): Promise<boolean> {
     const r = await exportVideo(this.project, target, {
       theme: o.theme,
       range: { fromFrame: o.fromFrame, toFrame: o.toFrame },
       scale: o.scale,
       silent: true,
+      motion: o.motion,
       encode: { codec: 'h264', keyframe: 1 },
       signal: o.signal,
       onProgress: (d) => o.onFrame?.(d),

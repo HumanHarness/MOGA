@@ -37,6 +37,7 @@ import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { frontAfter } from './features/tabs-gone';
+import { keepMessages } from './features/chat-keep';
 import { openSide } from './panels';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
@@ -728,7 +729,7 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   // there (its stream went silent and was dropped) is followed until it is done
   if (chat.of(w)()?.id === id) {
     const saved = await op<Chat>('get_chat', { id }, w);
-    w.run(() => chat.set(saved));
+    w.run(() => chat.set(keepMessages(chat(), saved)));
     if (working(saved) || saved.orchestrator) return w.run(() => follow(id));
     void turnEnded(saved, Date.now() - started);
   } else if (Date.now() - started >= LONG_TURN_MS)
@@ -747,7 +748,7 @@ export function follow(id: string) {
   const tick = async () => {
     if (chat.of(w)()?.id !== id) return;
     const c = await op<Chat>('get_chat', { id }, w);
-    w.run(() => chat.set(c));
+    w.run(() => chat.set(keepMessages(chat(), c)));
     if (c.messages.at(-1)?.role === 'agent') askedNow(c, c.messages.at(-1)!.asks);
     const busy = working(c) || (await assignmentsWorking(c, w, chats));
     if (again(c, busy)) setTimeout(tick, 700);

@@ -24,8 +24,8 @@ export class StagePage implements Stage {
   }
 
   /** Opens a stage off screen at the composition's size times scale, loaded with the target. */
-  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number } = {}): Promise<Stage> {
-    return StagePage.show(stagePayload(project, tg, theme), o);
+  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number; motion?: string } = {}): Promise<Stage> {
+    return StagePage.show({ ...stagePayload(project, tg, theme), motion: o.motion }, o);
   }
 
   /**
@@ -97,6 +97,7 @@ export class StagePage implements Stage {
         type: 'load',
         doc: payload.doc,
         tokens: payload.tokens,
+        motion: payload.motion,
         flat: true,
       }),
       '*',
