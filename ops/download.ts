@@ -20,6 +20,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
+import { mogaAgent } from './user-agent.ts';
 
 export type DownloadStatus = 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
 export type Download = {
@@ -396,7 +397,7 @@ async function once(
     clearTimeout(timer);
     timer = setTimeout(() => stall.abort(new Transient(`no data for ${Math.round(tuning.stallMs / 1000)} s`)), tuning.stallMs);
   };
-  const headers: Record<string, string> = { 'user-agent': 'moga', ...o.headers };
+  const headers: Record<string, string> = { ...mogaAgent(), ...o.headers };
   if (o.range) headers.range = `bytes=${o.range.start + offset}-${o.range.start + o.range.length - 1}`;
   else if (offset > 0) {
     headers.range = `bytes=${offset}-`;

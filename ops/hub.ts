@@ -24,6 +24,7 @@ import type { MediaInfo } from './media-meta.ts';
 
 export { actAsMoga, actingAsMoga, adminAuthed, asMoga, asMogaFor, authed, HUB_AS, hubUrl, session, token, type HubAs, type HubUser } from './hub-session.ts';
 import { authed, hubUrl, saveSession, session, surfaceHeader, token, type HubUser } from './hub-session.ts';
+import { mogaAgent } from './user-agent.ts';
 
 export type HubCard = {
   name: string;
@@ -91,17 +92,10 @@ export type HubItem = {
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 'whole' | 'package'>[] };
 
-/** Running in a browser's page or worker, not Node. */
-const IN_BROWSER =
-  typeof (globalThis as { document?: unknown }).document !== 'undefined' ||
-  typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== 'undefined';
-
 export async function call<T>(p: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    // a browser (the web version's tab or worker, the phone app's engine) names itself: a user-agent of ours there only
-    // makes every call a preflighted one
-    res = await fetch(hubUrl() + p, { ...init, headers: { ...(IN_BROWSER ? {} : { 'user-agent': 'moga' }), ...surfaceHeader(), ...init?.headers } });
+    res = await fetch(hubUrl() + p, { ...init, headers: { ...mogaAgent(), ...surfaceHeader(), ...init?.headers } });
   } catch (e) {
     // a browser says only "Load failed" or "Failed to fetch": its name and cause, where it gives one, say a little more
     const err = e as Error & { cause?: unknown };
