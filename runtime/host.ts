@@ -658,6 +658,7 @@ async function handle(m: Msg) {
     if (window.MOGA.compiled) reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
+    window.MOGA?.keep?.(follow.map((f) => f.layer));
     sendBoxes();
   } else if (m.type === 'tune') {
     tuned = m.tune ?? null;

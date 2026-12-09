@@ -31,7 +31,7 @@
     "m3e-shape": {
       "name": "@m3e/shape",
       "version": "0.0.1",
-      "hash": "sha256-5b04049ddfb3a4d4cfb580321733749d6a8190de03bda204cfe8e721c63fe203"
+      "hash": "sha256-3c32772075905445e6523dd69f660863a893fb593f9f8471e4ac43e49b7e0a4d"
     },
     "m3e-text-field": {
       "name": "@m3e/text-field",
