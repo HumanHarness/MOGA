@@ -1,7 +1,12 @@
 // Paints MOGA display lists (bench/native-render/moga/display-list.ts: one JSON frame per line on stdin) with Vello on
 // the GPU. Writes each frame as <out>/f<frame>.ppm (or raw RGBA on stdout with --raw) and prints timing on stderr.
-//   node display-list.ts <project> <composition> 0 359 | mogapaint <out dir> [--raw] [--matte #rrggbb]
+//   node display-list.ts <project> <composition> 0 359 | mogapaint <out dir> [--raw] [--matte #rrggbb] [--fonts <dir>]
+// Text needs the stage's faces unpacked first: python3 moga/fonts.py /tmp/moga-fonts (the default --fonts).
+use std::borrow::Cow;
 use std::io::{BufRead, Write};
+use std::sync::Arc;
+use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, FontWeight, SourceCache, UnicodeRangeSet};
+use parley::{Alignment, AlignmentOptions, FontContext, FontFamily, FontFeatures, FontFamilyName, InlineBox, Layout, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty, TextWrapMode};
 use std::time::Instant;
 use serde_json::Value;
 use vello::kurbo::{Affine, BezPath, Cap, Join, ParamCurve, ParamCurveArclen, PathSeg, Rect, RoundedRect, Stroke};
@@ -16,8 +21,140 @@ fn color(s: &str, alpha: f64) -> Option<Color> {
 fn num(v: &Value, k: &str, d: f64) -> f64 { v.get(k).and_then(Value::as_f64).unwrap_or(d) }
 fn txt<'a>(v: &'a Value, k: &str) -> Option<&'a str> { v.get(k).and_then(Value::as_str) }
 
-/// SVG's default stroke: butt caps, miter joins (limit 4).
-fn svg_stroke(w: f64) -> Stroke { Stroke::new(w).with_caps(Cap::Butt).with_join(Join::Miter).with_miter_limit(4.0) }
+/// A shape's stroke as the stage styles its path: round caps and joins.
+fn svg_stroke(w: f64) -> Stroke { Stroke::new(w).with_caps(Cap::Round).with_join(Join::Round) }
+
+/// The stage's faces (fonts.py's manifest), each under its CSS family with its unicode-range, so a character finds its
+/// face as Chrome's @font-face fallback finds it.
+fn fonts(dir: &str) -> FontContext {
+    let mut collection = Collection::new(CollectionOptions { shared: false, system_fonts: false });
+    let manifest: Value = serde_json::from_slice(&std::fs::read(format!("{dir}/manifest.json")).expect("fonts: run moga/fonts.py <dir> first")).unwrap();
+    for f in manifest.as_array().unwrap() {
+        let data = std::fs::read(format!("{dir}/{}", txt(f, "file").unwrap())).unwrap();
+        let ranges = UnicodeRangeSet::new(f["ranges"].as_array().unwrap().iter().map(|r| r[0].as_u64().unwrap() as u32..=r[1].as_u64().unwrap() as u32));
+        let w = f["weight"].as_array().unwrap();
+        collection.register_fonts(Blob::new(Arc::new(data)), Some(FontInfoOverride {
+            family_name: txt(f, "family"),
+            weight: if w.len() == 1 { Some(FontWeight::new(w[0].as_f64().unwrap() as f32)) } else { None },
+            unicode_range: Some(&ranges),
+            ..Default::default()
+        }));
+    }
+    FontContext { collection, source_cache: SourceCache::default() }
+}
+
+struct Text { fcx: FontContext, lcx: LayoutContext<u32>, layout: Layout<u32> }
+
+/// A text layer as the stage lays it out: a box centred on (x, y), as wide as its text (or w), lines 1.15em apart,
+/// each span of its line drawn with its own opacity, and a split unit moved and scaled about its own centre.
+fn paint_text(scene: &mut Scene, op: &Value, tx: &mut Text) {
+    let fs = num(op, "fontSize", 16.0) as f32;
+    let spans = op["spans"].as_array().unwrap();
+    let mut text = String::new();
+    let mut ranges = Vec::new();
+    // white-space: nowrap and normal collapse a run of spaces into one and drop it at the line's start and end
+    let mut space = true;
+    for s in spans {
+        let a = text.len();
+        if s.get("caret").is_some() { text.push('\u{FFFC}'); space = false; }
+        for c in txt(s, "t").unwrap_or("").chars() {
+            if matches!(c, ' ' | '\t' | '\n' | '\r') { if !space { text.push(' '); } space = true; } else { text.push(c); space = false; }
+        }
+        ranges.push(a..text.len());
+    }
+    if text.ends_with(' ') {
+        text.pop();
+        let end = text.len();
+        for r in ranges.iter_mut() { r.start = r.start.min(end); r.end = r.end.min(end); }
+    }
+    let fam: Vec<FontFamilyName> = op["family"].as_array().unwrap().iter().map(|f| FontFamilyName::Named(Cow::Owned(f.as_str().unwrap().to_string()))).collect();
+    let mut b = tx.lcx.ranged_builder(&mut tx.fcx, &text, 1.0, false);
+    b.push_default(StyleProperty::FontFamily(FontFamily::List(Cow::Owned(fam))));
+    b.push_default(StyleProperty::FontSize(fs));
+    b.push_default(StyleProperty::FontWeight(FontWeight::new(num(op, "fontWeight", 700.0) as f32)));
+    b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(1.15)));
+    b.push_default(StyleProperty::LetterSpacing(num(op, "letterSpacing", -0.01) as f32 * fs));
+    let wrap = op.get("wrap").and_then(Value::as_bool).unwrap_or(false);
+    b.push_default(StyleProperty::TextWrapMode(if wrap { TextWrapMode::Wrap } else { TextWrapMode::NoWrap }));
+    for (i, (s, r)) in spans.iter().zip(&ranges).enumerate() {
+        b.push(StyleProperty::Brush(i as u32), r.clone());
+        // a unit is an inline block, shaped on its own: no kerning or ligature reaches across it
+        if s.get("unit").is_some() && txt(s, "t").map(|t| t.chars().count() == 1).unwrap_or(false) {
+            b.push(StyleProperty::FontFeatures(FontFeatures::Source(Cow::Borrowed("\"kern\" 0, \"liga\" 0, \"clig\" 0, \"calt\" 0"))), r.clone());
+        }
+        if let Some(wt) = s.get("wt").and_then(Value::as_f64) { b.push(StyleProperty::FontWeight(FontWeight::new(wt as f32)), r.clone()); }
+        if s.get("caret").is_some() {
+            // .caret: an inline block 0.07em wide and 1em tall after a 0.04em margin, its bottom 0.12em under the baseline
+            b.push_inline_box(InlineBox { id: i as u64, index: r.start, width: 0.11 * fs, height: fs, baseline: Some(0.88 * fs), vertical_align: Default::default() });
+        }
+    }
+    b.build_into(&mut tx.layout, &text);
+    let w = num(op, "w", 0.0) as f32;
+    tx.layout.set_alignment(match txt(op, "align").unwrap_or("center") { "left" | "start" => Alignment::Left, "right" | "end" => Alignment::Right, _ => Alignment::Center }, AlignmentOptions::default());
+    tx.layout.break_all_lines(if w > 0.0 { Some(w) } else { None });
+    let bw = if w > 0.0 { w as f64 } else { tx.layout.full_width() as f64 };
+    let bh = tx.layout.height() as f64;
+    let (o, sc) = (num(op, "opacity", 1.0), num(op, "scale", 1.0));
+    let tr = Affine::translate((num(op, "x", 0.0), num(op, "y", 0.0))) * Affine::rotate(num(op, "rotate", 0.0).to_radians()) * Affine::scale(sc) * Affine::translate((-bw / 2.0, -bh / 2.0));
+    let color = txt(op, "color").and_then(|c| color(c, 1.0)).unwrap_or(Color::BLACK);
+    // a unit's box: its glyphs' extent along the line, the line's height
+    let mut units: Vec<Option<(f32, f32, f32, f32)>> = vec![None; spans.len()];
+    for line in tx.layout.lines() {
+        let m = line.metrics();
+        for item in line.items() {
+            if let PositionedLayoutItem::GlyphRun(g) = item {
+                let i = g.style().brush as usize;
+                let (x0, x1) = (g.offset(), g.offset() + g.advance());
+                let u = units[i].get_or_insert((x0, x1, m.block_min_coord, m.block_max_coord));
+                u.0 = u.0.min(x0);
+                u.1 = u.1.max(x1);
+            }
+        }
+    }
+    for line in tx.layout.lines() {
+        for item in line.items() {
+            match item {
+                PositionedLayoutItem::GlyphRun(g) => {
+                    let i = g.style().brush as usize;
+                    let s = &spans[i];
+                    if s.get("hide").is_some() { continue; }
+                    let a = o * num(s, "o", 1.0);
+                    if a <= 0.001 { continue; }
+                    let mut t = tr;
+                    if s.get("unit").is_some() {
+                        let (x0, x1, y0, y1) = units[i].unwrap();
+                        let (cx, cy) = (((x0 + x1) / 2.0) as f64, ((y0 + y1) / 2.0) as f64);
+                        t = t * Affine::translate((cx, cy + num(s, "dy", 0.0))) * Affine::scale(num(s, "sc", 1.0)) * Affine::translate((-cx, -cy));
+                    }
+                    let run = g.run();
+                    let syn = run.synthesis();
+                    let coords: Vec<i16> = run.normalized_coords().iter().map(|c| c.to_bits()).collect();
+                    // Chrome snaps an upright line's baseline to a whole pixel (glyphs keep their subpixel x)
+                    if t.as_coeffs()[1] == 0.0 && t.as_coeffs()[2] == 0.0 && t.as_coeffs()[3] == 1.0 {
+                        let y = t.as_coeffs()[5] + g.baseline() as f64;
+                        t = Affine::translate((0.0, y.round() - y)) * t;
+                    }
+                    let mut d = scene.draw_glyphs(run.font()).font_size(run.font_size()).transform(t).normalized_coords(&coords).brush(color.multiply_alpha(a as f32));
+                    if syn.embolden() {
+                        // Skia's fake bold: the outline grows by size × (1/24 at 9px … 1/32 from 36px), half each side
+                        let k = ((run.font_size() as f64 - 9.0) / 27.0).clamp(0.0, 1.0);
+                        let e = run.font_size() as f64 * (1.0 / 24.0 + (1.0 / 32.0 - 1.0 / 24.0) * k) / 2.0;
+                        d = d.font_embolden(vello::FontEmbolden::new(vello::kurbo::Diagonal2::new(e, e)));
+                    }
+                    if let Some(sk) = syn.skew() { d = d.glyph_transform(Some(Affine::skew((sk as f64).to_radians().tan(), 0.0))); }
+                    d.draw(Fill::NonZero, g.positioned_glyphs().map(|p| vello::Glyph { id: p.id, x: p.x, y: p.y }));
+                }
+                PositionedLayoutItem::InlineBox(ib) => {
+                    let a = o * num(&spans[ib.id as usize], "o", 1.0);
+                    if a > 0.001 {
+                        let r = Rect::new((ib.x + 0.04 * fs) as f64, ib.y as f64, (ib.x + 0.11 * fs) as f64, (ib.y + fs) as f64);
+                        scene.fill(Fill::NonZero, tr, color.multiply_alpha(a as f32), None, &r);
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// The part of a path from `a` to `b` of its length (0–1), as pathLength 1 with a dash array draws it.
 fn trim(p: &BezPath, a: f64, b: f64) -> BezPath {
@@ -41,11 +178,20 @@ fn trim(p: &BezPath, a: f64, b: f64) -> BezPath {
     out
 }
 
-fn paint(scene: &mut Scene, frame: &Value, w: f64, h: f64) -> usize {
+fn paint(scene: &mut Scene, frame: &Value, w: f64, h: f64, tx: &mut Text) -> usize {
     let mut n = 0;
     for op in frame["ops"].as_array().unwrap() {
         n += 1;
         match txt(op, "k").unwrap() {
+            "text" => {
+                let clip = op.get("clip").filter(|c| c.is_object());
+                if let Some(c) = clip {
+                    let (cx, cy, cw, ch) = (num(c, "x", 0.0), num(c, "y", 0.0), num(c, "w", 0.0), num(c, "h", 0.0));
+                    scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &RoundedRect::new(cx - cw / 2.0, cy - ch / 2.0, cx + cw / 2.0, cy + ch / 2.0, num(c, "r", 0.0)));
+                }
+                paint_text(scene, op, tx);
+                if clip.is_some() { scene.pop_layer(); }
+            }
             "fill" => { if let Some(c) = color(txt(op, "color").unwrap(), 1.0) { scene.fill(Fill::NonZero, Affine::IDENTITY, c, None, &Rect::new(0.0, 0.0, w, h)); } }
             k @ ("box" | "path") => {
                 let (bw, bh) = (num(op, "w", 0.0), num(op, "h", 0.0));
@@ -105,6 +251,8 @@ fn main() {
     let out = args.get(1).cloned().unwrap_or(".".into());
     let raw = args.iter().any(|a| a == "--raw");
     let matte = args.iter().position(|a| a == "--matte").and_then(|i| args.get(i + 1)).and_then(|c| color(c, 1.0)).unwrap_or(Color::BLACK);
+    let font_dir = args.iter().position(|a| a == "--fonts").and_then(|i| args.get(i + 1)).cloned().unwrap_or("/tmp/moga-fonts".into());
+    let mut tx = Text { fcx: fonts(&font_dir), lcx: LayoutContext::new(), layout: Layout::new() };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })).expect("adapter");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("device");
@@ -132,7 +280,7 @@ fn main() {
         }
         let (_, _, tex, view, buf) = cur.as_ref().unwrap();
         scene.reset();
-        ops += paint(&mut scene, &fr, w as f64, h as f64);
+        ops += paint(&mut scene, &fr, w as f64, h as f64, &mut tx);
         renderer.render_to_texture(&device, &queue, &scene, view, &RenderParams { base_color: matte, width: w, height: h, antialiasing_method: AaConfig::Area }).unwrap();
         let bpr = (w * 4).div_ceil(256) * 256;
         let mut enc = device.create_command_encoder(&Default::default());

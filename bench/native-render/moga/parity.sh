@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Parity of the native painter against MOGA's own Chrome render, on what the tracer covers: the composition is copied
 # with every element the display list skips taken out, rendered as stills by `moga still`, painted by mogapaint, and
-# both are compared on a black matte.  Usage: parity.sh <project> <composition> <frame> [<frame>…]
+# both are compared on a black matte. Motion blur (tracer 5) is taken out of both unless KEEP_MOTION_BLUR is set.  Usage: parity.sh <project> <composition> <frame> [<frame>…]
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../../.." && pwd)
 PROJ=$(cd "$1" && pwd); COMP=$2; shift 2
@@ -11,6 +11,7 @@ SKIP=$(for f in "$@"; do node "$HERE/display-list.ts" "$WORK/p" "$COMP" "$f"; do
 node -e '
 const fs=require("fs"),[file,skip]=process.argv.slice(1),ids=new Set(skip.split(",").filter(Boolean));
 const d=JSON.parse(fs.readFileSync(file));const strip=(ls)=>ls&&ls.filter(l=>!ids.has(l.id)).map(l=>({...l,elements:strip(l.elements)}));
+const still=(o)=>{if(o&&typeof o==="object"){if(!Array.isArray(o)){delete o.motionBlur;delete o.shutter;}Object.values(o).forEach(still);}};if(!process.env.KEEP_MOTION_BLUR)still(d);
 if(d.elements)d.elements=strip(d.elements);if(d.layers)d.layers=strip(d.layers);(d.scenes||[]).forEach(s=>s.layers=strip(s.layers));fs.writeFileSync(file,JSON.stringify(d))' "$WORK/p/compositions/$COMP.json" "$SKIP"
 mkdir -p "$WORK/native"
 for f in "$@"; do
