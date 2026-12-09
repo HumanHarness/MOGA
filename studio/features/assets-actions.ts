@@ -25,6 +25,7 @@ import { coverEntry } from './project-cover';
 import { importFromProject } from './imports';
 import { exportVia, outOf } from './library-export';
 import { kindOf, openTokens } from './tokens';
+import { componentTitles } from './tab-look';
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 /** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
@@ -48,13 +49,13 @@ export function said(text: string, refs: Ref[], skill = false) {
     run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)),
   });
 }
-/** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
+/** What a row's own button does: open it in a tab (a component plays alone in its own, component-tab.tsx), or for what
+ * has no tab (a template, a codebase) cite it. */
 export const opens = (r: Row) =>
   r.kind !== 'template' &&
   r.kind !== 'codebase' &&
   r.kind !== 'site' &&
   r.kind !== 'document' &&
-  r.kind !== 'component' &&
   (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 /** Opens a tab in the preview, and shows the preview if it was hidden or behind another panel's tab, so the press
  * always lands on what it opened. */
@@ -76,6 +77,11 @@ export function open(r: Row) {
   if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
   else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
+  // a component plays alone in its own tab, its source one press away
+  else if (r.kind === 'component') {
+    componentTitles.set({ ...componentTitles(), [r.name]: r.title });
+    openPreview({ kind: 'doc', name: `component:${r.name}` });
+  }
   // a token opens in the project's tokens, to be set
   else if (r.kind === 'token') openTokens(kindOf(r.type ?? ''), { token: `{${r.name}}` });
   else if (r.kind === 'example') {

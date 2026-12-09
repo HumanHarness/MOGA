@@ -58,6 +58,7 @@ import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaChip, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
+import { ComponentStage, componentTab } from './component-tab';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
 import { StageFrame } from './stage-frame';
@@ -468,8 +469,9 @@ function Toolbar() {
       </If>
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
       <HistoryButton />
-      {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
-      <If when={layerFocus()}>
+      {/* a layer's tab plays its element, a component's tab the component alone; its source (a code layer's page, a
+      component's code, any other element's JSON) is one press away */}
+      <If when={layerFocus() || componentTab()}>
         <IconButton
           icon={layerSource() ? 'clapperboard' : 'file-code'}
           label={layerSource() ? tr('preview.layer_preview') : tr('preview.layer_source')}
@@ -665,7 +667,15 @@ export function PreviewPane() {
             when={!still() && !fileWaiting()}
             else={
               <StillPane>
-                {docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
+                {docItem().startsWith('tokens:') ? (
+                  <TokensPane />
+                ) : componentTab() && !layerSource() ? (
+                  <ComponentStage tag={componentTab()} />
+                ) : docItem() ? (
+                  <DocStage item={docItem()} />
+                ) : (
+                  <StillMedia path={mediaFile()} />
+                )}
               </StillPane>
             }
           >
