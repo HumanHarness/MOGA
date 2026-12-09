@@ -31,6 +31,8 @@ export type ProviderRow = {
   keyFrom?: 'saved' | 'env' | null;
   /** It runs on this computer and needs no key. */
   local?: boolean;
+  /** Model ids added by hand (add_model): listed first among its models, to switch between. */
+  added?: string[];
   /** A model it serves free on a key anyone can make (agent/providers.ts): offered first in the setup card. */
   free?: { model: string; limits: string };
 };
@@ -53,8 +55,13 @@ const NEED: Record<Need, string> = {
 function providerForm() {
   const chosen = signal<string | null>(null);
   const key = signal('');
-  const url = signal('');
+  // a custom service's address: what is typed, else the one saved (Settings opens on the saved service without a pick,
+  // and saving there once sent an empty address over the saved one)
+  const urlTyped = signal<string | null>(null);
+  const url = Object.assign(() => urlTyped() ?? providers()?.providers.find((p) => p.id === id())?.url ?? '', { set: (v: string) => urlTyped.set(v) });
   const model = signal<string | null>(null);
+  /** A model id typed by hand (a custom service's): the model, once something is typed. */
+  const modelId = signal('');
   const status = signal<{ ok: boolean; text: string } | null>(null);
   const phase = signal<Setup>({ s: 'editing' });
   const id = () => chosen() ?? providers()?.active ?? 'deepseek';
@@ -80,7 +87,8 @@ function providerForm() {
       chosen.set(v);
       key.set('');
       model.set(null);
-      url.set(providers()?.providers.find((p) => p.id === v)?.url ?? '');
+      modelId.set('');
+      urlTyped.set(null);
     });
   };
   const save = async () => {
@@ -102,11 +110,35 @@ function providerForm() {
     if (setup.answer(ask, r)) {
       model.set(r.model);
       key.set('');
+      modelId.set('');
     }
     try {
       await loadProviders();
       engines.set(await op<Engine[]>('list_engines'));
       // the composer's model menu lists the service's models from now on
+      void loadAgentModels(true);
+    } catch (e) {
+      status.set({ ok: false, text: (e as Error).message });
+    }
+  };
+  /** A model id typed: it is the model while something is typed. */
+  const typeModel = (v: string) =>
+    batch(() => {
+      modelId.set(v);
+      model.set(v.trim() || null);
+    });
+  /** A model picked from the list: what was typed gives way. */
+  const takeModel = (m: string | null) =>
+    batch(() => {
+      modelId.set('');
+      model.set(m);
+    });
+  /** Forgets a model id added by hand (remove_model). */
+  const removeModel = async (m: string) => {
+    try {
+      await op('remove_model', { provider: id(), model: m });
+      if (model() === m) model.set(null);
+      await loadProviders();
       void loadAgentModels(true);
     } catch (e) {
       status.set({ ok: false, text: (e as Error).message });
@@ -165,11 +197,12 @@ function providerForm() {
           ? tr('providers.type_model')
           : tr('providers.suggested');
   const live = () => (models()?.live ? { provider: id(), models: models()!.models } : null);
-  return { chosen, key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live };
+  return { chosen, key, url, model, modelId, typeModel, takeModel, removeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live };
 }
 
 export function ProviderSettings() {
-  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
+  const { key, url, model, modelId, typeModel, takeModel, removeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } =
+    providerForm();
   void loadProviders();
   const current = () => model() ?? row()?.model ?? null;
   return (
@@ -185,11 +218,20 @@ export function ProviderSettings() {
         footer={footer(models()?.models.length ?? row()?.models.length ?? 0)}
         onPick={(p, m) => {
           if (p !== id()) pick(p);
-          model.set(m);
+          takeModel(m);
         }}
       />
       <If when={id() === 'custom'}>
         <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="settings-url" />
+        <TextField
+          value={modelId()}
+          onChange={typeModel}
+          onSubmit={() => !empty() && void save()}
+          label={tr('providers.model_id')}
+          placeholder={tr('providers.model_id_hint')}
+          testID="settings-model-id"
+        />
+        <AddedModels ids={row()?.added ?? []} chosen={model() ?? row()?.model ?? null} onPick={takeModel} onRemove={(m) => void removeModel(m)} />
       </If>
       <If when={!row()?.local} else={<Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{keyHint()}</Text>}>
         <KeyField value={key()} onChange={key.set} onSubmit={() => void save()} label="API key" placeholder={keyHint()} testID="settings-key" />
@@ -214,6 +256,34 @@ export function ProviderSettings() {
         </Text>
       </If>
     </View>
+  );
+}
+
+/** The model ids added by hand for a custom service (Settings), as chips: one pressed is the model, its ✕ forgets it. */
+function AddedModels(props: { ids: string[]; chosen: string | null; onPick: (m: string) => void; onRemove: (m: string) => void }) {
+  return (
+    <If when={props.ids.length}>
+      <View class="gap-(--space-1)" testID="settings-added-models">
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('providers.added_models')}</Text>
+        <View class="flex-row flex-wrap gap-(--space-2)">
+          {props.ids.map((m) => (
+            <View class={`${CHIP} pr-(--space-1) ${chipFill(props.chosen === m)}`}>
+              <Press onPress={() => props.onPick(m)} selected={props.chosen === m} accessibilityLabel={m} testID={`settings-added-${m}`}>
+                <Text class={chipText(props.chosen === m)}>{m}</Text>
+              </Press>
+              <Press
+                onPress={() => props.onRemove(m)}
+                class="size-6 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+                accessibilityLabel={tr('providers.remove_model', { id: m })}
+                testID={`settings-remove-${m}`}
+              >
+                <Icon name="x" size={14} tone="muted-foreground" />
+              </Press>
+            </View>
+          ))}
+        </View>
+      </View>
+    </If>
   );
 }
 
@@ -425,7 +495,19 @@ function ServiceStep(props: { id: string; onPick: (p: ProviderRow) => void }) {
  * 再检查一次. Gone as soon as something can answer.
  */
 export function KeySetup() {
-  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
+  const { key, url, model, modelId, typeModel, takeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
+  /** A custom service with no model id kept yet: step 3 is the id to type, not a list. */
+  const typeOnly = () => id() === 'custom' && !row()?.added?.length;
+  const modelField = (label: string) => (
+    <TextField
+      value={modelId()}
+      onChange={typeModel}
+      onSubmit={() => !empty() && void save()}
+      label={label}
+      placeholder={tr('providers.model_id_hint')}
+      testID="chat-setup-model-id"
+    />
+  );
   const rechecking = signal(false);
   void loadProviders();
   const recheck = async () => {
@@ -483,16 +565,23 @@ export function KeySetup() {
         <Step n={3} label={tr('chat.setup.step_model')} />
         <View class="flex-row items-center gap-(--space-2)">
           <View class="min-w-0 flex-1">
-            <OfferPicker
-              field
-              only={id()}
-              testPrefix="chat-setup"
-              provider={id()}
-              model={model() ?? row()?.model ?? row()?.models[0] ?? null}
-              live={live()}
-              footer={footer(models()?.models.length ?? row()?.models.length ?? 0)}
-              onPick={(_, m) => model.set(m)}
-            />
+            <If
+              when={typeOnly()}
+              else={
+                <OfferPicker
+                  field
+                  only={id()}
+                  testPrefix="chat-setup"
+                  provider={id()}
+                  model={model() ?? row()?.model ?? row()?.models[0] ?? null}
+                  live={live()}
+                  footer={footer(models()?.models.length ?? row()?.models.length ?? 0)}
+                  onPick={(_, m) => takeModel(m)}
+                />
+              }
+            >
+              {modelField(tr('providers.model_id'))}
+            </If>
           </View>
           <Button
             label={busy() ? tr('providers.checking') : tr('chat.setup.connect')}
@@ -502,6 +591,8 @@ export function KeySetup() {
             testID="chat-setup-connect"
           />
         </View>
+        {/* a custom service with ids kept: they are in the list above, and one more can be added here */}
+        <If when={id() === 'custom' && !typeOnly()}>{modelField(tr('providers.add_model_id'))}</If>
       </View>
       <If when={status()}>
         <Text

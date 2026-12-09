@@ -220,7 +220,21 @@ export type ProviderSettings = {
   models: Partial<Record<ProviderId, string>>;
   /** The custom provider's base URL. */
   url?: string;
+  /** Model ids added by hand, per service: ones it takes but does not list (a custom service with no model list, or a
+   * model a service's list leaves out). Listed with its own models everywhere a model is picked. */
+  added?: Partial<Record<ProviderId, string[]>>;
 };
+
+/** The model ids added by hand for a service (ProviderSettings.added). */
+export const addedModels = (p: Provider, s: ProviderSettings): string[] => s.added?.[p.id] ?? [];
+/** Keeps `model` among the ids added by hand for a service, unless the service lists it itself. Answers whether it was
+ * added. */
+export function addModel(s: ProviderSettings, p: Provider, model: string, listed: string[]): boolean {
+  const mine = addedModels(p, s);
+  if (!model || listed.includes(model) || mine.includes(model)) return false;
+  s.added = { ...s.added, [p.id]: [...mine, model] };
+  return true;
+}
 
 const file = () => path.join(home(), 'providers.json');
 export function readProviders(): ProviderSettings {
@@ -287,6 +301,8 @@ export function modelsOf(body: unknown): ModelInfo[] {
     const id = raw.replace(/^models\//, '');
     if (!id || seen.has(id) || NOT_CHAT.test(id)) continue;
     if (typeof r.type === 'string' && !CHAT_TYPES.has(r.type)) continue;
+    // a model the key has not been given (ModelArts MaaS lists every model, `status: "disabled"` on the ones not opened)
+    if (r.status === 'disabled') continue;
     seen.add(id);
     const name = [r.display_name, r.name].find((n): n is string => typeof n === 'string' && n !== raw && n !== id);
     out.push(name ? { id, name } : { id });
@@ -297,9 +313,22 @@ export function modelsOf(body: unknown): ModelInfo[] {
 const cache = new Map<string, { at: number; models: ModelInfo[] }>();
 const FRESH = 10 * 60_000;
 
-/** Every model a key can use, from the provider's own list (fetched again after ten minutes); a key the provider
- * refuses is an error. A provider with no list, or one that cannot be reached, answers its suggested models. */
+/** Every model a key can use, from the provider's own list (fetched again after ten minutes), and the ids added by hand
+ * for it first; a key the provider refuses is an error. A provider with no list, or one that cannot be reached, answers
+ * its suggested models (with the added ones). */
 export async function listModelInfo(
+  p: Provider,
+  key: string | undefined,
+  s: ProviderSettings,
+  signal?: AbortSignal,
+): Promise<{ models: ModelInfo[]; live: boolean }> {
+  const r = await serviceModels(p, key, s, signal);
+  const mine = addedModels(p, s).filter((id) => !r.models.some((m) => m.id === id));
+  return mine.length ? { models: [...mine.map((id) => ({ id })), ...r.models], live: r.live } : r;
+}
+
+/** The service's own list (listModelInfo, without the ids added by hand). */
+export async function serviceModels(
   p: Provider,
   key: string | undefined,
   s: ProviderSettings,
@@ -316,6 +345,32 @@ export async function listModelInfo(
     p.id === 'anthropic'
       ? { 'x-api-key': key ?? '', 'anthropic-version': '2023-06-01' }
       : { ...(key && !p.local ? { authorization: `Bearer ${key}` } : {}), ...p.headers };
+  // a custom service's list may sit beside its chat path rather than under it: ModelArts MaaS chats at
+  // …/openai/v1 and lists at /v1/models on the same host
+  const lists = [base, ...(p.id === 'custom' ? siblings(base) : [])];
+  for (const at of lists) {
+    const all = await readList(p, at, headers, signal);
+    if (all === 'unreachable') return suggested;
+    if (!all?.length) continue;
+    cache.set(k, { at: Date.now(), models: all });
+    return { models: all, live: true };
+  }
+  return suggested;
+}
+
+/** Where else on its host a custom service may list its models: `/v1` at the root, when the chat path is deeper. */
+function siblings(base: string): string[] {
+  try {
+    const u = new URL(base);
+    return u.pathname.replace(/\/$/, '') === '/v1' ? [] : [`${u.origin}/v1`];
+  } catch {
+    return [];
+  }
+}
+
+/** One list, every page of it: null when there is none there, 'unreachable' when the host cannot be reached; a key the
+ * service refuses is an error. */
+async function readList(p: Provider, base: string, headers: Record<string, string>, signal?: AbortSignal): Promise<ModelInfo[] | null | 'unreachable'> {
   const all: ModelInfo[] = [];
   let after = '';
   for (let page = 0; page < 20; page++) {
@@ -325,18 +380,16 @@ export async function listModelInfo(
       res = await fetch(`${base}/models${q}`, { headers, signal });
     } catch (e) {
       if (signal?.aborted) throw e;
-      return suggested; // a local server that is not running, or no network
+      return 'unreachable'; // a local server that is not running, or no network
     }
     if (res.status === 401 || res.status === 403) throw new Error(`${p.label} 不认这个 key（${res.status}）`);
-    if (!res.ok) return suggested; // the key may still work; some providers have no model list
+    if (!res.ok) return null; // the key may still work; some providers have no model list
     const body = (await res.json().catch(() => ({}))) as { has_more?: boolean; last_id?: string };
     all.push(...modelsOf(body));
     if (!body.has_more || !body.last_id) break;
     after = body.last_id;
   }
-  if (!all.length) return suggested;
-  cache.set(k, { at: Date.now(), models: all });
-  return { models: all, live: true };
+  return all;
 }
 
 /** The ids of the models a key can use (listModelInfo). */

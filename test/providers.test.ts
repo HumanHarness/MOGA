@@ -130,3 +130,52 @@ test('a custom service that lists no models keeps its key and says it needs a mo
   const none = await run('set_provider', { provider: 'custom', url: '' });
   assert.deepEqual([none.ready, none.need], [false, 'url']);
 });
+
+test('model ids typed for a service that does not list them are kept, listed everywhere to switch between, and can be removed', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 404 }));
+  const url = 'https://maas.example/openai/v1';
+  await run('set_provider', { provider: 'custom', url, key: 'sk-custom', model: 'deepseek-v4.1' });
+  const r = await run('set_provider', { provider: 'custom', url, model: 'glm-5' });
+  assert.deepEqual([r.ready, r.model, r.models], [true, 'glm-5', ['deepseek-v4.1', 'glm-5']]);
+  const listed = (await run('list_providers', {})).providers.find((p: { id: string }) => p.id === 'custom');
+  assert.deepEqual([listed.added, listed.models, listed.model], [['deepseek-v4.1', 'glm-5'], ['deepseek-v4.1', 'glm-5'], 'glm-5']);
+  assert.deepEqual((await run('list_models', { provider: 'custom' })).models, [{ id: 'deepseek-v4.1' }, { id: 'glm-5' }]);
+  const group = (await run('list_agent_models', { engine: 'api' })).groups.find((g: { provider: string }) => g.provider === 'custom');
+  assert.deepEqual(
+    group.models.map((m: { id: string }) => m.id),
+    ['deepseek-v4.1', 'glm-5'],
+  );
+  // add_model keeps one without switching to it; use: true switches
+  assert.deepEqual((await run('add_model', { provider: 'custom', model: 'qwen-4' })).model, 'glm-5');
+  assert.deepEqual((await run('add_model', { provider: 'custom', model: 'qwen-4', use: true })).added, ['deepseek-v4.1', 'glm-5', 'qwen-4']);
+  // removing the model in use goes back to the first one kept
+  const gone = await run('remove_model', { provider: 'custom', model: 'qwen-4' });
+  assert.deepEqual([gone.added, gone.model], [['deepseek-v4.1', 'glm-5'], 'deepseek-v4.1']);
+});
+
+test('a model the service lists is not kept as added by hand', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [{ id: 'deepseek-chat' }] }));
+  await run('set_provider', { provider: 'deepseek', key: 'good', model: 'deepseek-chat' });
+  assert.equal((await run('list_providers', {})).providers.find((p: { id: string }) => p.id === 'deepseek').added, undefined);
+});
+
+test('a custom service whose list sits beside its chat path is read there, without the models the key was not given', async (t) => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    asked.push(url);
+    if (url === 'https://maas2.example/v1/models')
+      return Response.json({
+        object: 'list',
+        data: [
+          { id: 'deepseek-v4.1-flash-1017', object: 'model', status: 'active', owned_by: 'system' },
+          { id: 'glm-5.3', object: 'model', status: 'disabled', owned_by: 'system' },
+        ],
+      });
+    return new Response('{}', { status: 404 });
+  });
+  const r = await run('list_models', { provider: 'custom', url: 'https://maas2.example/openai/v1', key: 'sk-maas' });
+  assert.deepEqual(asked, ['https://maas2.example/openai/v1/models', 'https://maas2.example/v1/models']);
+  assert.equal(r.live, true);
+  assert.ok(r.models.some((m: { id: string }) => m.id === 'deepseek-v4.1-flash-1017'));
+  assert.ok(!r.models.some((m: { id: string }) => m.id === 'glm-5.3'));
+});
