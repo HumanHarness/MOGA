@@ -22,6 +22,7 @@ export type ProviderId =
   | 'qwen'
   | 'siliconflow'
   | 'volcengine'
+  | 'modelarts'
   | 'together'
   | 'fireworks'
   | 'ollama'
@@ -46,6 +47,12 @@ export type Provider = {
   local?: boolean;
   /** Its model list answers without a key. */
   openList?: boolean;
+  /** The path of `url` past the host, when the web version's relay forwards to the host (web/worker.ts RELAYS): the
+   * relayed address is `/relay/<id><relayPath>`. */
+  relayPath?: string;
+  /** Where else its model list is, when not under `url`: `url` ending in `from`, with `to` in its place (ModelArts MaaS
+   * chats at …/openai/v1 and lists at …/v1). */
+  listAlso?: { from: string; to: string };
   /** A model it serves free on a key anyone can make (no card), to try MOGA with: what it is limited by is said in the
    * Studio's setup (providers.free_<id>). Checked against each service's own pages on 2026-12-03. */
   free?: { model: string; limits: string };
@@ -190,6 +197,19 @@ export const PROVIDERS: Provider[] = [
     env: 'ARK_API_KEY',
   },
   {
+    // ModelArts Studio (MaaS): an OpenAI-compatible endpoint at /openai/v1 whose model list is at /v1/models, every
+    // model with `status` (disabled: not opened for the key). https://support.huaweicloud.com/model-call-maas/model-call-029.html
+    id: 'modelarts',
+    label: '华为云 MaaS',
+    url: 'https://api.modelarts-maas.com/openai/v1',
+    keyUrl: 'https://www.huaweicloud.com/product/modelarts/studio.html',
+    models: [],
+    browser: false,
+    env: 'MODELARTS_MAAS_API_KEY',
+    relayPath: '/openai/v1',
+    listAlso: { from: '/openai/v1', to: '/v1' },
+  },
+  {
     id: 'together',
     label: 'Together AI',
     url: 'https://api.together.xyz/v1',
@@ -251,6 +271,20 @@ export function writeProviders(s: ProviderSettings) {
 
 /** Where requests for a provider go: its own URL, or on the web the relay for the ones a page cannot call. */
 export const route = { via: null as null | ((p: Provider) => string | null) };
+
+/** In the web version, a request to another site that the browser refused outright: most often the service does not
+ * let a web page call it (no CORS), as Huawei Cloud's ModelArts MaaS does not. Said as that, with the way out (the
+ * desktop app calls it from the person's own computer), instead of the browser's bare "Failed to fetch". Null for any
+ * other failure, and outside the web version. */
+export function webBlocked(e: unknown, url: string): Error | null {
+  const origin = (globalThis as { location?: { origin?: string } }).location?.origin;
+  if (!route.via || !(e instanceof TypeError) || !origin || url.startsWith(origin)) return null;
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {}
+  return new Error(`网页版连不上 ${host}：这个服务不允许网页直接访问（CORS）。请用桌面版 MOGA，或换一家服务。`);
+}
 export function endpoint(p: Provider, s: ProviderSettings): string {
   const own = p.id === 'custom' ? (s.url ?? '') : p.url;
   return (route.via?.(p) ?? own).replace(/\/$/, '');
@@ -347,7 +381,8 @@ export async function serviceModels(
       : { ...(key && !p.local ? { authorization: `Bearer ${key}` } : {}), ...p.headers };
   // a custom service's list may sit beside its chat path rather than under it: ModelArts MaaS chats at
   // …/openai/v1 and lists at /v1/models on the same host
-  const lists = [base, ...(p.id === 'custom' ? siblings(base) : [])];
+  const also = p.listAlso && base.endsWith(p.listAlso.from) ? [base.slice(0, -p.listAlso.from.length) + p.listAlso.to] : [];
+  const lists = [base, ...also, ...(p.id === 'custom' ? siblings(base) : [])];
   for (const at of lists) {
     const all = await readList(p, at, headers, signal);
     if (all === 'unreachable') return suggested;
@@ -380,6 +415,9 @@ async function readList(p: Provider, base: string, headers: Record<string, strin
       res = await fetch(`${base}/models${q}`, { headers, signal });
     } catch (e) {
       if (signal?.aborted) throw e;
+      // a custom service the web version cannot reach: said, not taken for one with no list
+      const blocked = p.id === 'custom' ? webBlocked(e, base) : null;
+      if (blocked) throw blocked;
       return 'unreachable'; // a local server that is not running, or no network
     }
     if (res.status === 401 || res.status === 403) throw new Error(`${p.label} 不认这个 key（${res.status}）`);

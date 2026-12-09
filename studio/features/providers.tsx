@@ -496,8 +496,8 @@ function ServiceStep(props: { id: string; onPick: (p: ProviderRow) => void }) {
  */
 export function KeySetup() {
   const { key, url, model, modelId, typeModel, takeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
-  /** A custom service with no model id kept yet: step 3 is the id to type, not a list. */
-  const typeOnly = () => id() === 'custom' && !row()?.added?.length;
+  /** A custom service with no model id kept and no list read from it: step 3 is the id to type, not a list. */
+  const typeOnly = () => id() === 'custom' && !row()?.added?.length && !(models()?.live && models()!.models.length);
   const modelField = (label: string) => (
     <TextField
       value={modelId()}

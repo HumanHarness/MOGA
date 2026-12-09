@@ -105,7 +105,7 @@ export const ENGINE_OPERATIONS: Operation[] = [
     name: 'list_providers',
     fr: 'FR8',
     description:
-      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key, and for the ones with a free model (Gemini, GLM, OpenRouter) that model and its limits; and the active one; models added by hand (add_model) come first, under added too. list_models gives every model a service offers.',
+      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Huawei Cloud ModelArts MaaS, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key, and for the ones with a free model (Gemini, GLM, OpenRouter) that model and its limits; and the active one; models added by hand (add_model) come first, under added too. list_models gives every model a service offers.',
     input: { type: 'object', properties: {} },
     run: () => {
       const s = readProviders();

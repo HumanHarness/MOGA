@@ -179,3 +179,22 @@ test('a custom service whose list sits beside its chat path is read there, witho
   assert.ok(r.models.some((m: { id: string }) => m.id === 'deepseek-v4.1-flash-1017'));
   assert.ok(!r.models.some((m: { id: string }) => m.id === 'glm-5.3'));
 });
+
+test('Huawei Cloud MaaS chats at /openai/v1 and lists the models opened for the key from /v1/models', async (t) => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    asked.push(url);
+    if (url === 'https://api.modelarts-maas.com/v1/models')
+      return Response.json({
+        object: 'list',
+        data: [
+          { id: 'deepseek-v4.1-flash-1017', object: 'model', status: 'active' },
+          { id: 'glm-5.3', object: 'model', status: 'disabled' },
+        ],
+      });
+    return new Response('{}', { status: 404 });
+  });
+  const r = await run('set_provider', { provider: 'modelarts', key: 'maas-key' });
+  assert.deepEqual([r.ready, r.model, r.models], [true, 'deepseek-v4.1-flash-1017', ['deepseek-v4.1-flash-1017']]);
+  assert.deepEqual(asked, ['https://api.modelarts-maas.com/openai/v1/models', 'https://api.modelarts-maas.com/v1/models']);
+});
