@@ -714,6 +714,30 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
       ops.push({ k: 'pop' });
       return;
     }
+    if (l.type === 'image' || l.type === 'video') {
+      const src = String(p.src || '');
+      const file = /^(data|blob|https?):/.test(src) ? null : `${mediaRoot}/${src.replace(/^\/+/, '')}`;
+      if (file) {
+        // a clip's frame: its in point, then the time since it starts on this layer, at its rate (runtime paintFootage)
+        const fps = c.meta.fps;
+        const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
+        ops.push(
+          at(
+            {
+              k: 'image',
+              ...base,
+              ...clip,
+              src: file,
+              fit: p.fit || 'cover',
+              radius: +p.radius || 0,
+              ...(l.type === 'video' ? { frame: Math.floor(t * fps + 1e-6), fps } : {}),
+            },
+            lm,
+          ) as Op,
+        );
+        return;
+      }
+    }
     if (l.type === 'component' && natives.has(String(p.tag))) {
       // a component drawn natively: its props as renderAt gets them (defaults, attrs, attr:* keyframes, tokens resolved)
       const native = natives.get(String(p.tag))!;
@@ -796,11 +820,14 @@ type Native = {
 };
 export const natives = new Map<string, Native>();
 /** Point tables made since the last frame went out: frameAt hands them to the painter with that frame. */
+/** The project's folder, which a picture's or clip's src ("/media/x.webp") is under. */
+let mediaRoot = '.';
 let pendingDefs: Record<string, number[]> | undefined;
 
 /** Loads the native adapters for the components a project has (m3e-shape: its own shapes.ts makes the path). */
 export async function loadNatives(dir: string) {
-  const { existsSync, readFileSync } = await import('node:fs');
+  const { existsSync, readFileSync, realpathSync } = await import('node:fs');
+  mediaRoot = realpathSync(dir);
   // the M3 Expressive shapes' point tables (built in, for now the sample project's own)
   const { shapePoints } = await import(`${HERE}../../../examples/sample/components/m3e-shape/shapes.ts`);
   // each shape's points go to the painter once (a frame's defs), and an element sends only its morph between two

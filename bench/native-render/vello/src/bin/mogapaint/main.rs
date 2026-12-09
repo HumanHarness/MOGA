@@ -25,6 +25,7 @@ use vello::peniko::{
 use vello::wgpu;
 use vello::{AaConfig, RenderParams, Renderer, RendererOptions, Scene};
 mod fx;
+mod media;
 /// The margin, px, a filtered layer is drawn with round the frame.
 const PAD: u32 = 128;
 use fx::{Fx, Step};
@@ -125,6 +126,7 @@ fn fonts(dir: &str) -> FontContext {
 }
 
 struct Text {
+    media: media::Media,
     fcx: FontContext,
     lcx: LayoutContext<u32>,
     layout: Layout<u32>,
@@ -679,6 +681,84 @@ fn paint(
                     );
                 }
             }
+            "image" => {
+                // a picture or a clip's frame, filling its w × h box as object-fit takes it (cover by default), its
+                // corners rounded, inside a world-space clip when it has one
+                let (bw, bh) = (num(op, "w", 0.0), num(op, "h", 0.0));
+                let o = num(op, "opacity", 1.0);
+                let tr = mat(op)
+                    * Affine::translate((num(op, "x", 0.0), num(op, "y", 0.0)))
+                    * Affine::rotate(num(op, "rotate", 0.0).to_radians())
+                    * Affine::scale(num(op, "scale", 1.0));
+                let rect = Rect::new(-bw / 2.0, -bh / 2.0, bw / 2.0, bh / 2.0);
+                grow(&mut bounds, tr.transform_rect_bbox(rect));
+                let src = txt(op, "src").unwrap_or("");
+                let fit = txt(op, "fit").unwrap_or("cover");
+                let px = tr.as_coeffs();
+                let ks = (px[0] * px[3] - px[1] * px[2]).abs().sqrt();
+                // object-fit: the picture's scale in the box, by axis
+                let scale = |(iw, ih): (f64, f64)| match fit {
+                    "fill" => (bw / iw, bh / ih),
+                    "contain" => {
+                        let k = (bw / iw).min(bh / ih);
+                        (k, k)
+                    }
+                    _ => {
+                        let k = (bw / iw).max(bh / ih);
+                        (k, k)
+                    }
+                };
+                // the size it shows at on the output, to resample it to
+                let want = |(iw, ih): (u32, u32)| {
+                    let (kx, ky) = scale((iw as f64, ih as f64));
+                    (iw as f64 * kx * ks, ih as f64 * ky * ks)
+                };
+                let img = match op.get("frame").and_then(Value::as_i64) {
+                    Some(n) => tx.media.frame(src, num(op, "fps", 30.0), n, want),
+                    None => tx.media.picture(src, want),
+                };
+                let Some(img) = img else { continue };
+                let (iw, ih) = (img.width as f64, img.height as f64);
+                let (kx, ky) = scale((iw, ih));
+                let mut pushed = 0;
+                if let Some(c) = op.get("clip").filter(|c| c.is_object()) {
+                    let (cx, cy, cw, ch) = (
+                        num(c, "x", 0.0),
+                        num(c, "y", 0.0),
+                        num(c, "w", 0.0),
+                        num(c, "h", 0.0),
+                    );
+                    scene.push_clip_layer(
+                        Fill::NonZero,
+                        mat(op),
+                        &RoundedRect::new(
+                            cx - cw / 2.0,
+                            cy - ch / 2.0,
+                            cx + cw / 2.0,
+                            cy + ch / 2.0,
+                            num(c, "r", 0.0),
+                        ),
+                    );
+                    pushed += 1;
+                }
+                let r = num(op, "radius", 0.0).min(bw / 2.0).min(bh / 2.0).max(0.0);
+                scene.push_layer(
+                    Fill::NonZero,
+                    Mix::Normal,
+                    o as f32,
+                    tr,
+                    &RoundedRect::from_rect(rect, r),
+                );
+                pushed += 1;
+                scene.draw_image(
+                    &img,
+                    tr * Affine::translate((-iw * kx / 2.0, -ih * ky / 2.0))
+                        * Affine::scale_non_uniform(kx, ky),
+                );
+                for _ in 0..pushed {
+                    scene.pop_layer();
+                }
+            }
             k @ ("box" | "path") => {
                 let (bw, bh) = (num(op, "w", 0.0), num(op, "h", 0.0));
                 let (o, s) = (num(op, "opacity", 1.0), num(op, "scale", 1.0));
@@ -1120,6 +1200,7 @@ fn main() {
         .cloned()
         .unwrap_or("/tmp/moga-fonts".into());
     let mut tx = Text {
+        media: Default::default(),
         fcx: fonts(&font_dir),
         lcx: LayoutContext::new(),
         layout: Layout::new(),
