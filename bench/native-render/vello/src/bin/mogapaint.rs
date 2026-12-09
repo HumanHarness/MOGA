@@ -18,6 +18,26 @@ fn color(s: &str, alpha: f64) -> Option<Color> {
     let c: AlphaColor<Srgb> = parse_color(s).ok()?.to_alpha_color();
     Some(c.multiply_alpha(alpha as f32))
 }
+/// An op's group matrix (CSS matrix(a, b, c, d, e, f) order, as kurbo's), identity when it has none.
+fn mat(v: &Value) -> Affine {
+    v.get("m").and_then(Value::as_array).map(|m| { let a: Vec<f64> = m.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect(); Affine::new([a[0], a[1], a[2], a[3], a[4], a[5]]) }).unwrap_or(Affine::IDENTITY)
+}
+/// A clip shape of a push, in its own matrix or the push's.
+fn clip_shape(scene: &mut Scene, c: &Value, m: Affine) {
+    let m = if c.get("m").is_some() { mat(c) } else { m };
+    if let Some(r) = c.get("rect").and_then(Value::as_array) {
+        let r: Vec<f64> = r.iter().map(|x| x.as_f64().unwrap()).collect();
+        scene.push_clip_layer(Fill::NonZero, m, &RoundedRect::new(r[0], r[1], r[2], r[3], num(c, "r", 0.0)));
+    } else if let Some(r) = c.get("circle").and_then(Value::as_array) {
+        let r: Vec<f64> = r.iter().map(|x| x.as_f64().unwrap()).collect();
+        scene.push_clip_layer(Fill::NonZero, m, &vello::kurbo::Circle::new((r[0], r[1]), r[2]));
+    } else if let Some(p) = c.get("poly").and_then(Value::as_array) {
+        let mut b = BezPath::new();
+        for (i, q) in p.iter().enumerate() { let pt = (q[0].as_f64().unwrap(), q[1].as_f64().unwrap()); if i == 0 { b.move_to(pt) } else { b.line_to(pt) } }
+        b.close_path();
+        scene.push_clip_layer(Fill::NonZero, m, &b);
+    }
+}
 fn num(v: &Value, k: &str, d: f64) -> f64 { v.get(k).and_then(Value::as_f64).unwrap_or(d) }
 fn txt<'a>(v: &'a Value, k: &str) -> Option<&'a str> { v.get(k).and_then(Value::as_str) }
 
@@ -95,7 +115,7 @@ fn paint_text(scene: &mut Scene, op: &Value, tx: &mut Text) {
     let bw = if w > 0.0 { w as f64 } else { tx.layout.full_width() as f64 };
     let bh = tx.layout.height() as f64;
     let (o, sc) = (num(op, "opacity", 1.0), num(op, "scale", 1.0));
-    let tr = Affine::translate((num(op, "x", 0.0), num(op, "y", 0.0))) * Affine::rotate(num(op, "rotate", 0.0).to_radians()) * Affine::scale(sc) * Affine::translate((-bw / 2.0, -bh / 2.0));
+    let tr = mat(op) * Affine::translate((num(op, "x", 0.0), num(op, "y", 0.0))) * Affine::rotate(num(op, "rotate", 0.0).to_radians()) * Affine::scale(sc) * Affine::translate((-bw / 2.0, -bh / 2.0));
     let color = txt(op, "color").and_then(|c| color(c, 1.0)).unwrap_or(Color::BLACK);
     // a unit's box: its glyphs' extent along the line, the line's height
     let mut units: Vec<Option<(f32, f32, f32, f32)>> = vec![None; spans.len()];
@@ -180,14 +200,38 @@ fn trim(p: &BezPath, a: f64, b: f64) -> BezPath {
 
 fn paint(scene: &mut Scene, frame: &Value, w: f64, h: f64, tx: &mut Text) -> usize {
     let mut n = 0;
+    // each open push: how many layers it pushed, and its wipe mask (from x, to x, matrix)
+    let mut stack: Vec<(usize, Option<(f64, f64, Affine)>)> = Vec::new();
     for op in frame["ops"].as_array().unwrap() {
         n += 1;
         match txt(op, "k").unwrap() {
+            "push" => {
+                let m = mat(op);
+                let clips = op["clips"].as_array().cloned().unwrap_or_default();
+                for c in &clips { clip_shape(scene, c, m); }
+                let alpha = num(op, "alpha", 1.0) as f32;
+                let mask = op.get("mask").and_then(Value::as_array).map(|a| (a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), m));
+                // a group layer when it fades or is masked: CSS opacity and mask-image composite the group as one
+                let own = alpha < 1.0 || mask.is_some();
+                if own { scene.push_layer(Fill::NonZero, Mix::Normal, alpha, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h)); }
+                stack.push((clips.len() + own as usize, mask));
+            }
+            "pop" => {
+                let (k, mask) = stack.pop().unwrap_or((0, None));
+                if let Some((x0, x1, m)) = mask {
+                    // mask-image: linear-gradient(90deg, #000 x0, transparent x1): opaque left of x0, clear right of x1
+                    scene.push_luminance_mask_layer(Fill::NonZero, 1.0, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h));
+                    let g = vello::peniko::Gradient::new_linear((x0, 0.0), (x1, 0.0)).with_stops([Color::WHITE, Color::BLACK]);
+                    scene.fill(Fill::NonZero, m, &g, None, &Rect::new(-w * 4.0, -h * 4.0, w * 5.0, h * 5.0));
+                    scene.pop_layer();
+                }
+                for _ in 0..k { scene.pop_layer(); }
+            }
             "text" => {
                 let clip = op.get("clip").filter(|c| c.is_object());
                 if let Some(c) = clip {
                     let (cx, cy, cw, ch) = (num(c, "x", 0.0), num(c, "y", 0.0), num(c, "w", 0.0), num(c, "h", 0.0));
-                    scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &RoundedRect::new(cx - cw / 2.0, cy - ch / 2.0, cx + cw / 2.0, cy + ch / 2.0, num(c, "r", 0.0)));
+                    scene.push_clip_layer(Fill::NonZero, mat(op), &RoundedRect::new(cx - cw / 2.0, cy - ch / 2.0, cx + cw / 2.0, cy + ch / 2.0, num(c, "r", 0.0)));
                 }
                 paint_text(scene, op, tx);
                 if clip.is_some() { scene.pop_layer(); }
@@ -197,7 +241,7 @@ fn paint(scene: &mut Scene, frame: &Value, w: f64, h: f64, tx: &mut Text) -> usi
                 let (bw, bh) = (num(op, "w", 0.0), num(op, "h", 0.0));
                 let (o, s) = (num(op, "opacity", 1.0), num(op, "scale", 1.0));
                 // CSS: translate(x, y) translate(-50%, -50%) rotate scale, about the box's centre
-                let tr = Affine::translate((num(op, "x", 0.0), num(op, "y", 0.0))) * Affine::rotate(num(op, "rotate", 0.0).to_radians()) * Affine::scale(s);
+                let tr = mat(op) * Affine::translate((num(op, "x", 0.0), num(op, "y", 0.0))) * Affine::rotate(num(op, "rotate", 0.0).to_radians()) * Affine::scale(s);
                 let fill = txt(op, "fill");
                 let stroke = txt(op, "stroke");
                 let sw = num(op, "strokeWidth", 2.0);
@@ -208,7 +252,7 @@ fn paint(scene: &mut Scene, frame: &Value, w: f64, h: f64, tx: &mut Text) -> usi
                 let clip = op.get("clip").filter(|c| c.is_object());
                 if let Some(c) = clip {
                     let (cx, cy, cw, ch) = (num(c, "x", 0.0), num(c, "y", 0.0), num(c, "w", 0.0), num(c, "h", 0.0));
-                    scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &RoundedRect::new(cx - cw / 2.0, cy - ch / 2.0, cx + cw / 2.0, cy + ch / 2.0, num(c, "r", 0.0)));
+                    scene.push_clip_layer(Fill::NonZero, mat(op), &RoundedRect::new(cx - cw / 2.0, cy - ch / 2.0, cx + cw / 2.0, cy + ch / 2.0, num(c, "r", 0.0)));
                 }
                 if group { scene.push_layer(Fill::NonZero, Mix::Normal, o as f32, tr, &Rect::new(-bw, -bh, bw, bh).inflate(sw, sw)); }
                 if k == "box" {

@@ -3,16 +3,26 @@
 // painter only draws. What a tracer does not cover yet is listed in `skipped`, so a parity check knows what to mask.
 //   node display-list.ts <project dir> <composition> <from frame> <to frame>   → one JSON line per frame on stdout
 import { Project } from '../../../ops/project.ts';
-import { clamp, groupsAt, layerLive, layerProps, MOTION_DEFAULTS, resolve, typeTimes, TYPE_FADE_FRAMES, unitDelays } from '../../../core/core.ts';
+import { clamp, groupsAt, layerLive, layerProps, MOTION_DEFAULTS, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES, unitDelays } from '../../../core/core.ts';
+import { groundOf } from '../../../core/ground.ts';
+import { fitNested } from '../../../core/fit.ts';
+import { cameraProps, camOf } from '../../../core/depth.ts';
+import { flatCamera } from '../../../runtime/depth.ts';
+import { groupLook } from '../../../runtime/transitions.ts';
 import { typedText } from '../../../runtime/typing.ts';
 import { propsOf } from '../../../runtime/props.ts';
 import { kindPath } from '../../../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../../../core/types.ts';
+type Live = ReturnType<typeof groupsAt>[number];
 
 export type Op =
-  | { k: 'fill'; color: string }
+  | { k: 'fill'; color: string; m?: M }
+  /** a group of its own: everything up to the matching pop is drawn with alpha, inside clips, faded by a wipe mask (x from, x to) */
+  | { k: 'push'; m: M; alpha: number; clips: Shape[]; mask?: [number, number] }
+  | { k: 'pop' }
   | {
       k: 'box';
+      m?: M;
       clip?: Clip;
       id: string;
       x: number;
@@ -30,6 +40,7 @@ export type Op =
     }
   | {
       k: 'path';
+      m?: M;
       clip?: Clip;
       draw?: number;
       drawStart?: number;
@@ -48,6 +59,7 @@ export type Op =
     }
   | {
       k: 'text';
+      m?: M;
       clip?: Clip;
       id: string;
       x: number;
@@ -72,7 +84,11 @@ export type Op =
 export type Span = { t: string; o?: number; dy?: number; sc?: number; wt?: number; unit?: boolean; hide?: boolean; caret?: boolean };
 /** A world-space rounded box the element shows only inside (clipX, clipY: its centre; clipW, clipH, clipR). */
 export type Clip = { x: number; y: number; w: number; h: number; r: number };
-export type Frame = { frame: number; width: number; height: number; ops: Op[]; skipped: { id: string; type: string }[] };
+/** A clip shape in the frame's pixels of its own matrix (m, else the push's): a rounded rect, a circle, a polygon. */
+export type Shape = { rect?: [number, number, number, number]; r?: number; circle?: [number, number, number]; poly?: number[][]; m?: M };
+/** What a tracer does not draw yet: elements (their ids, in a nested composition's own file when `in` names it), and
+ * looks it cannot take out of the Chrome side (todo). */
+export type Frame = { frame: number; width: number; height: number; ops: Op[]; skipped: { id: string; type: string; in?: string }[]; todo: string[] };
 
 // the stage's families (runtime/runtime.ts FONTS; the body's own for sans)
 const FONTS: Record<string, string[]> = {
@@ -134,28 +150,138 @@ function spansOf(l: CompiledLayer, p: Record<string, any>, lt: number, c: Compil
 
 const none = (c: unknown) => !c || c === 'none' || c === 'transparent';
 
+/** A 2D affine as CSS's matrix(a, b, c, d, e, f): x' = a x + c y + e, y' = b x + d y + f. */
+export type M = [number, number, number, number, number, number];
+const I: M = [1, 0, 0, 1, 0, 0];
+const mul = (p: M, q: M): M => [
+  p[0] * q[0] + p[2] * q[1],
+  p[1] * q[0] + p[3] * q[1],
+  p[0] * q[2] + p[2] * q[3],
+  p[1] * q[2] + p[3] * q[3],
+  p[0] * q[4] + p[2] * q[5] + p[4],
+  p[1] * q[4] + p[3] * q[5] + p[5],
+];
+const tr = (x: number, y: number): M => [1, 0, 0, 1, x, y];
+const sc = (x: number, y = x): M => [x, 0, 0, y, 0, 0];
+const rot = (deg: number): M => {
+  const r = (deg * Math.PI) / 180;
+  return [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0];
+};
+const isI = (m: M) => m.every((v, i) => Math.abs(v - I[i]!) < 1e-9);
+
+/** A CSS transform list of 2D functions as a matrix; null for a 3D one (perspective, rotateY…: tracer 4). */
+function cssMatrix(s: string): M | null {
+  let m = I;
+  const z: number[] = [];
+  for (const [, fn, args] of s.matchAll(/(\w+)\(([^)]*)\)/g)) {
+    const a = args!.split(',').map((x) => parseFloat(x));
+    if (fn === 'translate') m = mul(m, tr(a[0]!, a[1] ?? 0));
+    else if (fn === 'translateX') m = mul(m, tr(a[0]!, 0));
+    else if (fn === 'translateY') m = mul(m, tr(0, a[0]!));
+    else if (fn === 'scale') m = mul(m, sc(a[0]!, a[1] ?? a[0]!));
+    else if (fn === 'rotate') m = mul(m, rot(a[0]!));
+    else if (fn === 'rotateY' && Math.abs(Math.sin((a[0]! * Math.PI) / 180)) < 1e-6 && Math.cos((a[0]! * Math.PI) / 180) > 0) continue;
+    else if (fn === 'perspective' || fn === 'translateZ') z.push(a[0]!);
+    else return null;
+  }
+  // a turn at rest (cube, flip settled): its perspective and depth moves cancel out
+  if (z.length && Math.abs(z.slice(1).reduce((x, y) => x + y, 0)) > 1e-6) return null;
+  return m;
+}
+
+/** A group's clip-path (circle, inset, polygon in % of the frame) as a shape in frame pixels. */
+function clipShape(s: string, W: number, H: number): Shape | null {
+  const px = (v: string, of: number) => (v.endsWith('%') ? (parseFloat(v) / 100) * of : parseFloat(v));
+  let m;
+  if ((m = /^circle\(([\d.]+)px at 50% 50%\)$/.exec(s))) return { circle: [W / 2, H / 2, +m[1]!] };
+  if ((m = /^inset\(([^)]*)\)$/.exec(s))) {
+    const [t, r, b, l] = m[1]!.trim().split(/\s+/);
+    return { rect: [px(l!, W), px(t!, H), W - px(r!, W), H - px(b!, H)] };
+  }
+  if ((m = /^polygon\(([^)]*)\)$/.exec(s)))
+    return {
+      poly: m[1]!
+        .split(',')
+        .map((p) => p.trim().split(/\s+/))
+        .map(([x, y]) => [px(x!, W), px(y!, H)]),
+    };
+  return null;
+}
+
 export function frameAt(c: Compiled, frame: number, theme = c.meta.theme || 'light'): Frame {
-  const t = frame / c.meta.fps;
-  const ops: Op[] = [],
-    skipped: Frame['skipped'] = [];
-  const bg = resolve(c.meta.background, c.tokens, theme);
-  if (!none(bg)) ops.push({ k: 'fill', color: String(bg) });
+  const out: Frame = { frame, width: c.meta.width, height: c.meta.height, ops: [], skipped: [], todo: [] };
+  paintComposition(c, frame / c.meta.fps, I, out, theme, '', 0);
+  out.todo = [...new Set(out.todo)];
+  return out;
+}
+
+/** A composition at time t, drawn through m (its frame's pixels to the output's): its groups as layers of their own. */
+function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: string, name: string, depth: number) {
+  const ops = out.ops;
+  const W = c.meta.width,
+    H = c.meta.height;
   const live = groupsAt(c, t);
   const byId = new Map(live.map((l) => [l.group.id, l]));
-  const paintGroup = (g: CompiledGroup) => {
-    if (!none(g.background) && g.parent !== null) ops.push({ k: 'fill', color: String(resolve(g.background, c.tokens, theme)) });
-    for (const ch of g.children) {
+  const at = (o: object, mm: M) => (isI(mm) ? o : { ...o, m: mm });
+  const paintGroup = (lv: Live, outer: M) => {
+    const g = lv.group;
+    if (g.shared) out.todo.push('shared depth space');
+    const look = groupLook({
+      inType: lv.inType,
+      outType: lv.outType,
+      pin: lv.pin,
+      pout: lv.pout,
+      W,
+      H,
+      fps: c.meta.fps,
+      inDur: g.transition?.dur || 0.001,
+      outDur: nextOf(c, g)?.transition?.dur || 0.001,
+    });
+    const own = cssMatrix(look.tr);
+    if (!own) {
+      out.todo.push(`3D transition (${lv.inType ?? lv.outType})`);
+      return;
+    }
+    if (look.filter || look.worldFilter || look.sx >= 0.3 || look.round >= 0.05) out.todo.push(`transition blur (${lv.inType ?? lv.outType})`);
+    // the group's element: the frame, transformed about its centre, showing only inside itself and its clip-path
+    const gm = mul(outer, mul(tr(W / 2, H / 2), mul(own, tr(-W / 2, -H / 2))));
+    const clips: Shape[] = [{ rect: [0, 0, W, H] }];
+    const cs = look.clip ? clipShape(look.clip, W, H) : null;
+    if (cs) clips.push(cs);
+    const mk = /linear-gradient\(90deg, #000 ([-\d.]+)%, transparent ([-\d.]+)%\)/.exec(look.mask);
+    ops.push({ k: 'push', m: gm, alpha: clamp(look.op), clips, ...(mk ? { mask: [(+mk[1]! / 100) * W, (+mk[2]! / 100) * W] as [number, number] } : {}) });
+    const ground = g.background || (g.parent === null ? groundOf(c.meta.background) : '');
+    const gc = ground && resolve(ground, c.tokens, theme);
+    if (!none(gc)) ops.push({ k: 'fill', color: String(gc), ...(isI(gm) ? {} : { m: gm }) });
+    // the world: what the group's camera moves (a flat camera; a lens places in depth: tracer 4)
+    const cam = g.camera ? camOf(cameraProps(g.camera, lv.lt, t, c, theme)) : null;
+    if (cam?.lens) out.todo.push('camera lens');
+    const wm = mul(gm, mul(tr(look.drift || 0, 0), cam && !cam.lens ? (cssMatrix(flatCamera(cam, W, H)) ?? I) : I));
+    // fixed elements stay on the frame: before the world's first element they sit under it, after it over it
+    type Item = { z: number; i: number; paint: () => void };
+    const under: Item[] = [],
+      world: Item[] = [],
+      over: Item[] = [];
+    g.children.forEach((ch, i) => {
       if (ch.group) {
         const sub = byId.get(ch.group);
-        if (sub) paintGroup(sub.group);
-        continue;
+        if (sub) {
+          const zz = sub.outType === 'uncover' ? 1 : 0;
+          world.push({ z: zz, i, paint: () => paintGroup(sub, wm) });
+        }
+        return;
       }
       const l = g.layers.find((x) => x.id === ch.layer) as CompiledLayer | undefined;
-      if (!l || !layerLive(l, g, t)) continue;
-      paintLayer(l, t - l.start);
-    }
+      if (!l) return;
+      const item = { z: 0, i, paint: () => layerLive(l, g, t) && paintLayer(l, t - l.start, l.fixed ? gm : wm) };
+      if (layerLive(l, g, t)) item.z = Math.round((Number(propsOf(l, t - l.start, c, theme).z) || 0) * 100);
+      (l.fixed ? (world.length ? over : under) : world).push(item);
+    });
+    // z-index orders the world's elements, ties in document order
+    for (const list of [under, world.sort((a, b) => a.z - b.z || a.i - b.i), over]) for (const it of list) it.paint();
+    ops.push({ k: 'pop' });
   };
-  const paintLayer = (l: CompiledLayer, lt: number) => {
+  const paintLayer = (l: CompiledLayer, lt: number, lm: M) => {
     const p = propsOf(l, lt, c, theme);
     const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
     const base = {
@@ -168,60 +294,104 @@ export function frameAt(c: Compiled, frame: number, theme = c.meta.theme || 'lig
       scale: p.scale ?? 1,
       opacity: Math.min(1, Math.max(0, p.opacity ?? 1)),
     };
-    if (base.opacity <= 0) return;
+    if (base.opacity <= 0.001 || base.scale <= 0.001) return;
+    if ((Number(p.blur) || 0) > 0.05) out.todo.push('layer blur');
     const clip = p.clipW && p.clipH ? { clip: { x: +p.clipX || 0, y: +p.clipY || 0, w: +p.clipW, h: +p.clipH, r: +p.clipR || 0 } } : {};
     if (l.type === 'shape' || l.type === 'rect') {
       const d = kindPath(p, base.w, base.h) ?? (typeof p.d === 'string' ? p.d : null);
       if (d)
-        ops.push({
-          k: 'path',
-          ...base,
-          ...clip,
-          d,
-          draw: p.draw === undefined ? undefined : +p.draw,
-          drawStart: +p.drawStart || 0,
-          fill: none(p.fill) ? undefined : p.fill,
-          stroke: none(p.stroke) ? undefined : p.stroke,
-          strokeWidth: p.strokeWidth ?? 8,
-        });
+        ops.push(
+          at(
+            {
+              k: 'path',
+              ...base,
+              ...clip,
+              d,
+              draw: p.draw === undefined ? undefined : +p.draw,
+              drawStart: +p.drawStart || 0,
+              fill: none(p.fill) ? undefined : p.fill,
+              stroke: none(p.stroke) ? undefined : p.stroke,
+              strokeWidth: p.strokeWidth ?? 8,
+            },
+            lm,
+          ) as Op,
+        );
       else
-        ops.push({
-          k: 'box',
-          ...base,
-          ...clip,
-          fill: none(p.fill) ? undefined : p.fill,
-          radius: +p.radius || 0,
-          stroke: none(p.stroke) ? undefined : p.stroke,
-          strokeWidth: p.strokeWidth ?? 2,
-          shadow: !!p.shadow,
-        });
+        ops.push(
+          at(
+            {
+              k: 'box',
+              ...base,
+              ...clip,
+              fill: none(p.fill) ? undefined : p.fill,
+              radius: +p.radius || 0,
+              stroke: none(p.stroke) ? undefined : p.stroke,
+              strokeWidth: p.strokeWidth ?? 2,
+              shadow: !!p.shadow,
+            },
+            lm,
+          ) as Op,
+        );
       return;
     }
     if (l.type === 'text') {
       const font = String(p.font || 'sans');
-      const { w, h: _h, ...at } = base;
-      ops.push({
-        k: 'text',
-        ...at,
-        ...clip,
-        family: FONTS[font] ?? [font.replace(/"/g, ''), 'Noto Sans SC'],
-        fontSize: +p.fontSize || 16,
-        fontWeight: +p.fontWeight || 700,
-        color: String(p.color ?? '#000'),
-        align: p.align || 'center',
-        w,
-        wrap: !!w && !!p.wrap,
-        letterSpacing: p.letterSpacing !== undefined ? +p.letterSpacing : -0.01,
-        spans: spansOf(l, p, lt, c, theme),
-      });
+      const { w, h: _h, ...pos } = base;
+      ops.push(
+        at(
+          {
+            k: 'text',
+            ...pos,
+            ...clip,
+            family: FONTS[font] ?? [font.replace(/"/g, ''), 'Noto Sans SC'],
+            fontSize: +p.fontSize || 16,
+            fontWeight: +p.fontWeight || 700,
+            color: String(p.color ?? '#000'),
+            align: p.align || 'center',
+            w,
+            wrap: !!w && !!p.wrap,
+            letterSpacing: p.letterSpacing !== undefined ? +p.letterSpacing : -0.01,
+            spans: spansOf(l, p, lt, c, theme),
+          },
+          lm,
+        ) as Op,
+      );
       return;
     }
-    skipped.push({ id: l.id, type: l.type });
+    if (l.type === 'composition') {
+      // a nested composition: drawn at its own size, fitted into the layer's box, at its own time, inside the box
+      const child = c.nested?.[String(l.props.composition)];
+      const ct = child && depth < 8 ? nestedTime(p, lt, child) : null;
+      if (p.shadow) ops.push(at({ k: 'box', ...base, radius: +p.radius || 0, strokeWidth: 0, shadow: true }, lm) as Op);
+      if (!child || ct === null) return;
+      const box = mul(lm, mul(tr(base.x, base.y), mul(rot(base.rotate), mul(sc(base.scale), tr(-base.w / 2, -base.h / 2)))));
+      const f = fitNested(p, base.w, base.h, child.meta.width, child.meta.height);
+      const inner = mul(box, mul(tr(f.ox, f.oy), sc(f.sx, f.sy)));
+      const clips: Shape[] = [{ rect: [0, 0, base.w, base.h], r: +p.radius || 0, m: box }];
+      if (f.crop) clips.push({ rect: [f.crop.x, f.crop.y, f.crop.x + f.crop.w, f.crop.y + f.crop.h], m: inner });
+      if (clip.clip)
+        clips.push({
+          rect: [clip.clip.x - clip.clip.w / 2, clip.clip.y - clip.clip.h / 2, clip.clip.x + clip.clip.w / 2, clip.clip.y + clip.clip.h / 2],
+          r: clip.clip.r,
+          m: lm,
+        });
+      ops.push({ k: 'push', m: inner, alpha: base.opacity, clips });
+      paintComposition(child, ct, inner, out, theme, String(l.props.composition), depth + 1);
+      ops.push({ k: 'pop' });
+      return;
+    }
+    out.skipped.push({ id: l.id, type: l.type, ...(name ? { in: name } : {}) });
   };
   const root = live.find((l) => l.group.parent === null);
-  if (root) paintGroup(root.group);
-  return { frame, width: c.meta.width, height: c.meta.height, ops, skipped };
+  if (root) paintGroup(root, m);
 }
+
+const nextOf = (c: Compiled, g: CompiledGroup) => {
+  const parent = c.groups.find((x) => x.id === g.parent);
+  const sibs = parent ? parent.children.filter((x) => x.group !== undefined).map((x) => x.group!) : [];
+  const i = sibs.indexOf(g.id);
+  return i >= 0 && i + 1 < sibs.length ? c.groups.find((x) => x.id === sibs[i + 1]) : undefined;
+};
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [dir, composition, from = '0', to = from] = process.argv.slice(2);
