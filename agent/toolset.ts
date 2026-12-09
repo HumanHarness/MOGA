@@ -124,6 +124,7 @@ export const AREAS: [string, string[]][] = [
       'set_format',
       'set_label',
       'nest_composition',
+      'nest_elements',
       'add_code',
       'add_adjustment',
       'add_sound',

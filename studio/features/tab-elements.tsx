@@ -3,8 +3,8 @@
 // press picks one as a click on the preview does (the selection toolbar comes up by it), a nested composition too;
 // resting the mouse on one outlines it on the preview without picking it, as a nearby chip does, and a finger held on
 // one sweeps the outline along the rows it slides over (row-sweep.ts); its main colours are dots after its name. A double
-// click on any row opens its element in a tab (an element alone, a nested composition as itself), as the menu's 打开
-// does, and so does a nested composition's open button at the row's end: switched to when it is open, added when not.
+// click on a nested composition's row opens it in a tab (only a composition opens: feedback.ts opensLayer), as the
+// menu's 打开 does, and so does a nested composition's open button at the row's end: switched to when it is open, added when not.
 // A right click (a finger held, on a touch screen) on a row picks it, unless it is picked already, and offers the
 // preview's menu for what is picked (preview-menu.ts), 删除 last. Folded, only its
 // heading shows. An element hidden or shown alone on the preview has an icon at its row's end that shows it again
@@ -26,7 +26,7 @@ import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
 import { secondPress } from './double-press';
-import { elementsOf, openLayer, pickLayer, pickScene, toggleLayer } from './feedback';
+import { elementsOf, openLayer, opensLayer, pickLayer, pickScene, toggleLayer } from './feedback';
 import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
 import { layerFocus } from './layer-focus';
@@ -146,7 +146,8 @@ export function ElementList() {
     landOn(r);
     // a removed one is not in the composition shown: going to where it played is all a press does
     if (r.removed) return;
-    if (secondPress(`element-row:${r.id}`)) return open(r);
+    // only a composition opens; a second press on any other row leaves its pick as it is
+    if (secondPress(`element-row:${r.id}`)) return void (opensLayer('', r.id) && open(r));
     if (!r.inline) return toggleLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
     const s = selection();
     if (s?.scope === 'scene' && s.scene === r.id) return selection.set(null);

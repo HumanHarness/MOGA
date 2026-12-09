@@ -78,15 +78,19 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
   });
 }
 /**
- * A double click on a component, on the timeline or on the preview, opens what it is in a tab of its own: the asset it
- * shows (played on its own), the composition it nests, or else the element alone in a layer's tab (layer-focus.ts): it
- * plays over its own stretch with a timeline of its own, and its source (a code layer's page, any other layer's JSON)
- * is a press away.
+ * Only a composition opens, as in After Effects: a double click on an element, on the timeline or on the preview, or the
+ * menu's 打开, opens the composition it nests in a tab of its own, or a composition nested inline as itself. A shape, a
+ * text, a picture, a component or any other element does not open: it is seen and changed in the composition that
+ * holds it ([decision](docs/decisions/studio.md#only-compositions-open)).
  */
-export function openLayer(scene: string, layer: string) {
+export function opensLayer(scene: string, layer: string) {
   const tl = timeline();
-  const track = tl?.tracks.find((x) => x.parts.some((p) => p.scene === scene && p.layer === layer));
-  if (track?.asset) return openTab({ kind: 'asset', name: track.asset });
+  if (tl?.scenes.some((s) => s.id === layer)) return true;
+  return !!tl?.tracks.find((x) => x.parts.some((p) => p.scene === scene && p.layer === layer))?.composition;
+}
+export function openLayer(scene: string, layer: string) {
+  if (!opensLayer(scene, layer)) return;
+  const track = timeline()?.tracks.find((x) => x.parts.some((p) => p.scene === scene && p.layer === layer));
   if (track?.composition) return openTab({ kind: 'composition', name: track.composition });
   const c = composition();
   if (c) openTab({ kind: 'doc', name: `layer:${c}#${scene}#${layer}` });
