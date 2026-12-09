@@ -3,7 +3,19 @@
 // painter only draws. What a tracer does not cover yet is listed in `skipped`, so a parity check knows what to mask.
 //   node display-list.ts <project dir> <composition> <from frame> <to frame>   → one JSON line per frame on stdout
 import { Project } from '../../../ops/project.ts';
-import { clamp, groupsAt, layerLive, layerProps, MOTION_DEFAULTS, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES, unitDelays } from '../../../core/core.ts';
+import {
+  clamp,
+  groupsAt,
+  keyedAt,
+  layerLive,
+  layerProps,
+  MOTION_DEFAULTS,
+  nestedTime,
+  resolve,
+  typeTimes,
+  TYPE_FADE_FRAMES,
+  unitDelays,
+} from '../../../core/core.ts';
 import { groundOf } from '../../../core/ground.ts';
 import { fitNested } from '../../../core/fit.ts';
 import { cameraProps, camOf, depthIndex, lensBlur, linePieces, linePoints, nearFade, NO_CAM, project, type Cam } from '../../../core/depth.ts';
@@ -12,7 +24,10 @@ import { groupLook } from '../../../runtime/transitions.ts';
 import { typedText } from '../../../runtime/typing.ts';
 import { propsOf } from '../../../runtime/props.ts';
 import { kindPath } from '../../../core/shapes.ts';
-import type { Compiled, CompiledGroup, CompiledLayer } from '../../../core/types.ts';
+import type { Compiled, CompiledGroup, CompiledLayer, Segment, Value } from '../../../core/types.ts';
+
+/** A keyframe time as a template writes it: seconds, or "12f" in frames. */
+const secs = (at: unknown, fps: number) => (typeof at === 'string' && at.endsWith('f') ? parseFloat(at) / fps : +(at ?? 0) || 0);
 type Live = ReturnType<typeof groupsAt>[number];
 
 export type Op =
@@ -712,7 +727,18 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
         if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, c.tokens, theme) ?? v;
         props[k] = native.types[k] === 'number' ? (typeof v === 'number' ? v : Number(v)) : v;
       }
-      const env: Env = { lt, role: (n) => String(resolve(`{md.sys.color.${n}}`, c.tokens, theme) ?? 'transparent') };
+      const env: Env = {
+        lt,
+        role: (n) => String(resolve(`{md.sys.color.${n}}`, c.tokens, theme) ?? 'transparent'),
+        keyed: (segs, base) =>
+          keyedAt(
+            segs.map((s) => ({ ...s, at: secs(s.at, c.meta.fps) })),
+            base as Value,
+            lt,
+            c.tokens,
+            theme,
+          ),
+      };
       for (const op of native.paint(props, base, env)) ops.push(at({ ...op, ...clip }, lm) as Op);
       return;
     }
@@ -761,10 +787,12 @@ function linePiecesOf(p: Record<string, any>, line: number[][], cam: Cam, W: num
 }
 
 /** Components drawn natively, by tag: their defaults and prop types from schema.json, and ops for one element. */
+/** What a native component sees of where it is drawn: its local time, the theme's colour roles, and its own keyframes. */
+type Env = { lt: number; role: (name: string) => string; keyed: (segs: Segment[], base: unknown) => unknown };
 type Native = {
   defaults: Record<string, unknown>;
   types: Record<string, string>;
-  paint: (p: Record<string, any>, base: Record<string, any>) => Record<string, any>[];
+  paint: (p: Record<string, any>, base: Record<string, any>, env: Env) => Record<string, any>[];
 };
 export const natives = new Map<string, Native>();
 /** Point tables made since the last frame went out: frameAt hands them to the painter with that frame. */
@@ -863,24 +891,31 @@ async function loadComponents(def: (name: string) => void) {
         const bind = (v: any): any =>
           typeof v === 'string' && v.startsWith('$')
             ? vars[v.slice(1)]
-            : typeof v === 'string' && v.startsWith('{')
+            : typeof v === 'string' && v.startsWith('{md.sys.color.')
               ? env.role(v.replace(/^\{md\.sys\.color\.|\}$/g, ''))
               : Array.isArray(v)
                 ? v.map(bind)
                 : v && typeof v === 'object'
                   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bind(x)]))
                   : v;
-        const prim = (e: any, at: Record<string, any>): Record<string, any> | null => {
+        const prim = (e: any, at: Record<string, any>, inStack = false): Record<string, any> | null => {
           const q = bind(e.props ?? {});
+          // the template's own keyframes, as a composition writes them on a layer, in the component's local time
+          if (Array.isArray(e.anim)) {
+            const byProp: Record<string, Segment[]> = {};
+            for (const seg of bind(e.anim)) (byProp[seg.prop] ??= []).push(seg);
+            for (const [k, segs] of Object.entries(byProp)) q[k] = env.keyed(segs, q[k]);
+          }
           const pos = {
             id: `${base.id}/${e.id}`,
             x: at.x + (+q.x || 0),
             y: at.y + (+q.y || 0),
-            rotate: at.rotate,
-            scale: at.scale,
+            rotate: at.rotate + (+q.rotate || 0),
+            scale: at.scale * (q.scale ?? 1),
             opacity: at.opacity * (q.opacity ?? 1),
           };
-          if (pos.opacity <= 0.001) return null;
+          // a stack's child keeps its place in the run while it is unseen
+          if (pos.opacity <= 0.001 && !inStack) return null;
           if (e.type === 'shape') {
             const w = +q.w || 0,
               h = +q.h || 0;
@@ -917,6 +952,7 @@ async function loadComponents(def: (name: string) => void) {
               stroke: q.color,
               strokeWidth: q.strokeWidth ?? (size >= 32 ? 2.25 : 2),
               box: [size, size],
+              slot: q.slot === undefined ? undefined : Math.max(0, +q.slot || 0),
             };
           }
           if (e.type === 'text') {
@@ -937,7 +973,8 @@ async function loadComponents(def: (name: string) => void) {
             };
           }
           if (e.type === 'row' || e.type === 'column') {
-            const kids = (e.elements ?? []).map((k: any) => prim(k, { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 })).filter(Boolean);
+            const kids = (e.elements ?? []).map((k: any) => prim(k, { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 }, true)).filter(Boolean);
+            // padding: n, [across, along] or [across, start, end]
             const pad = Array.isArray(q.padding) ? q.padding : [+q.padding || 0, +q.padding || 0];
             return {
               k: 'stack',
@@ -945,7 +982,7 @@ async function loadComponents(def: (name: string) => void) {
               dir: e.type,
               w: +q.w || 0,
               h: +q.h || 0,
-              pad: [+pad[0] || 0, +pad[1] || 0],
+              pad: [+pad[0] || 0, +pad[1] || 0, +(pad[2] ?? pad[1]) || 0],
               gap: +q.gap || 0,
               radius: +q.radius || 0,
               fill: q.fill,
@@ -974,13 +1011,24 @@ function typescale(css: string) {
 }
 
 /** A Lucide icon's elements (24 × 24) as one SVG path. */
+/**
+ * A path's first moveto is absolute even when written "m" (joined after another node's path it would be relative to that
+ * one's end); the pairs that follow it stay relative linetos.
+ */
+function absStart(d: string) {
+  const m = /^\s*m\s*(-?[\d.]+)[\s,]*(-?[\d.]+)[\s,]*/.exec(d);
+  if (!m) return d;
+  const rest = d.slice(m[0].length);
+  return `M${m[1]} ${m[2]}${/^[-\d.]/.test(rest) ? 'l' : ''}${rest}`;
+}
+
 function iconPath(nodes: [string, Record<string, string>][]) {
   const n = (v: string | undefined, d = 0) => (v === undefined ? d : +v);
   const ellipse = (cx: number, cy: number, rx: number, ry: number) =>
     `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`;
   return nodes
     .map(([tag, a]) => {
-      if (tag === 'path') return a.d;
+      if (tag === 'path') return absStart(a.d!);
       if (tag === 'circle') return ellipse(n(a.cx), n(a.cy), n(a.r), n(a.r));
       if (tag === 'ellipse') return ellipse(n(a.cx), n(a.cy), n(a.rx), n(a.ry));
       if (tag === 'line') return `M${a.x1} ${a.y1}L${a.x2} ${a.y2}`;

@@ -1,0 +1,34 @@
+{
+  "title": "Chip",
+  "description": "Assist, filter, input and suggestion chips. A filter chip's check grows in as selected goes 0 → 1; an input chip carries a close icon; pressed lays the state layer over it.",
+  "props": {
+    "kind": { "type": "string", "default": "filter", "enum": ["assist", "filter", "input", "suggestion"] },
+    "label": { "type": "string", "default": "工程师" },
+    "icon": { "type": "icon", "default": "" },
+    "selected": { "type": "number", "default": 0 },
+    "elevated": { "type": "boolean", "default": false },
+    "pressed": { "type": "number", "default": 0 }
+  },
+  "script": "frame.js",
+  "elements": [
+    {
+      "id": "face",
+      "type": "row",
+      "props": {
+        "h": 32,
+        "padding": "$pad",
+        "gap": "$gap",
+        "radius": 8,
+        "fill": "$bg",
+        "stroke": "$border",
+        "strokeWidth": "$outline",
+        "shadows": "$shadows"
+      },
+      "elements": [
+        { "id": "lead", "type": "icon", "props": { "name": "$lead", "size": 18, "color": "$leadColor", "slot": "$leadWidth" } },
+        { "id": "label", "type": "text", "props": { "text": "$label", "role": "label-large", "color": "$fg" } },
+        { "id": "close", "type": "icon", "props": { "name": "$trail", "size": 18, "color": "$fg" } }
+      ]
+    }
+  ]
+}

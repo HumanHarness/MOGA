@@ -886,14 +886,20 @@ fn expand_stacks(ops: &mut Vec<Value>, tx: &mut Text) {
                 (num(k, "w", 0.0) * s, num(k, "h", 0.0) * s)
             })
             .collect();
-        let pad = op["pad"]
-            .as_array()
-            .map(|p| (p[0].as_f64().unwrap_or(0.0), p[1].as_f64().unwrap_or(0.0)))
-            .unwrap_or((0.0, 0.0));
+        // pad: [across, start, end]; end is start when left out
+        let pv = |i: usize| op["pad"].get(i).and_then(Value::as_f64);
+        let pad = (pv(0).unwrap_or(0.0), pv(1).unwrap_or(0.0));
+        let pad_end = pv(2).unwrap_or(pad.1);
         let gap = num(&op, "gap", 0.0);
+        // a child's slot: how much of the run it takes, when less than its size (it shows only what fits, from its start)
+        let slots: Vec<Option<f64>> = kids
+            .iter()
+            .map(|k| k.get("slot").and_then(Value::as_f64))
+            .collect();
         let along: f64 = sizes
             .iter()
-            .map(|s| if row { s.0 } else { s.1 })
+            .zip(&slots)
+            .map(|(s, slot)| slot.unwrap_or(if row { s.0 } else { s.1 }))
             .sum::<f64>()
             + gap * sizes.len().saturating_sub(1) as f64;
         let across = sizes
@@ -901,9 +907,9 @@ fn expand_stacks(ops: &mut Vec<Value>, tx: &mut Text) {
             .map(|s| if row { s.1 } else { s.0 })
             .fold(0.0, f64::max);
         let (cw, ch) = if row {
-            (along + 2.0 * pad.1, across + 2.0 * pad.0)
+            (along + pad.1 + pad_end, across + 2.0 * pad.0)
         } else {
-            (across + 2.0 * pad.1, along + 2.0 * pad.0)
+            (across + 2.0 * pad.1, along + pad.1 + pad_end)
         };
         let (bw, bh) = (
             if num(&op, "w", 0.0) > 0.0 {
@@ -937,14 +943,28 @@ fn expand_stacks(ops: &mut Vec<Value>, tx: &mut Text) {
             b.as_object_mut().unwrap().remove("stroke");
         }
         out.push(b);
-        let mut at = -along / 2.0;
-        for (mut k, s) in kids.into_iter().zip(sizes) {
-            let len = if row { s.0 } else { s.1 };
+        let mut at = -along / 2.0 + (pad.1 - pad_end) / 2.0;
+        for ((mut k, s), slot) in kids.into_iter().zip(sizes).zip(slots) {
+            let size = if row { s.0 } else { s.1 };
+            let len = slot.unwrap_or(size);
             let (cx, cy) = if row {
-                (at + len / 2.0, 0.0)
+                (at + size / 2.0, 0.0)
             } else {
-                (0.0, at + len / 2.0)
+                (0.0, at + size / 2.0)
             };
+            if slot.is_some() {
+                if len <= 0.0 {
+                    at += gap;
+                    continue;
+                }
+                let (w, h) = if row { (len, bh) } else { (bw, len) };
+                let (x, y) = if row {
+                    (at + len / 2.0, 0.0)
+                } else {
+                    (0.0, at + len / 2.0)
+                };
+                k["clip"] = serde_json::json!({ "x": x, "y": y, "w": w, "h": h, "r": 0.0 });
+            }
             at += len + gap;
             k["x"] = (num(&k, "x", 0.0) + cx).into();
             k["y"] = (num(&k, "y", 0.0) + cy).into();

@@ -1,0 +1,314 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "chips",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 1,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "c00",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 220,
+        "y": 240,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "assist",
+          "label": "Add to calendar",
+          "icon": "calendar",
+          "elevated": false
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "c01",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 640,
+        "y": 240,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "filter",
+          "label": "工程师",
+          "icon": "",
+          "elevated": false
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "c02",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 1060,
+        "y": 240,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "input",
+          "label": "Add to calendar",
+          "icon": "calendar",
+          "elevated": false
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "c03",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 1480,
+        "y": 240,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "suggestion",
+          "label": "工程师",
+          "icon": "",
+          "elevated": false
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "c10",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 220,
+        "y": 520,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "assist",
+          "label": "Add to calendar",
+          "icon": "calendar",
+          "elevated": false
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "c11",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 640,
+        "y": 520,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "filter",
+          "label": "工程师",
+          "icon": "",
+          "elevated": false
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "c12",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 1060,
+        "y": 520,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "input",
+          "label": "Add to calendar",
+          "icon": "calendar",
+          "elevated": false
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "c13",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 1480,
+        "y": 520,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "suggestion",
+          "label": "工程师",
+          "icon": "",
+          "elevated": false
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "c20",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 220,
+        "y": 800,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "assist",
+          "label": "Add to calendar",
+          "icon": "calendar",
+          "elevated": true
+        },
+        "attr:selected": 1,
+        "attr:pressed": 0
+      }
+    },
+    {
+      "id": "c21",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 640,
+        "y": 800,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "filter",
+          "label": "工程师",
+          "icon": "",
+          "elevated": true
+        },
+        "attr:selected": 1,
+        "attr:pressed": 0
+      }
+    },
+    {
+      "id": "c22",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 1060,
+        "y": 800,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "input",
+          "label": "Add to calendar",
+          "icon": "calendar",
+          "elevated": true
+        },
+        "attr:selected": 1,
+        "attr:pressed": 0
+      }
+    },
+    {
+      "id": "c23",
+      "type": "component",
+      "props": {
+        "tag": "m3e-chip",
+        "x": 1480,
+        "y": 800,
+        "w": 360,
+        "h": 120,
+        "attrs": {
+          "kind": "suggestion",
+          "label": "工程师",
+          "icon": "",
+          "elevated": true
+        },
+        "attr:selected": 1,
+        "attr:pressed": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "badges",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 1,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "bd0",
+      "type": "component",
+      "props": {
+        "tag": "m3e-badge",
+        "x": 300,
+        "y": 540,
+        "w": 200,
+        "h": 200,
+        "attrs": {
+          "count": "1",
+          "delay": 0
+        }
+      }
+    },
+    {
+      "id": "bd1",
+      "type": "component",
+      "props": {
+        "tag": "m3e-badge",
+        "x": 700,
+        "y": 540,
+        "w": 200,
+        "h": 200,
+        "attrs": {
+          "count": "3",
+          "delay": 0.1
+        }
+      }
+    },
+    {
+      "id": "bd2",
+      "type": "component",
+      "props": {
+        "tag": "m3e-badge",
+        "x": 1100,
+        "y": 540,
+        "w": 200,
+        "h": 200,
+        "attrs": {
+          "count": "12",
+          "delay": 0.2
+        }
+      }
+    },
+    {
+      "id": "bd3",
+      "type": "component",
+      "props": {
+        "tag": "m3e-badge",
+        "x": 1500,
+        "y": 540,
+        "w": 200,
+        "h": 200,
+        "attrs": {
+          "count": "99",
+          "delay": 0.30000000000000004
+        }
+      }
+    }
+  ]
+}

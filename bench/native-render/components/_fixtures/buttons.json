@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "buttons",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 1,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "b00",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 260,
+        "y": 220,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "",
+          "variant": "filled",
+          "size": "s",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b01",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 260,
+        "y": 480,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "喜欢 Like",
+          "icon": "heart",
+          "variant": "filled",
+          "size": "m",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      }
+    },
+    {
+      "id": "b02",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 260,
+        "y": 740,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "bot",
+          "variant": "filled",
+          "size": "l",
+          "toggle": true,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b10",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 600,
+        "y": 220,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "",
+          "variant": "tonal",
+          "size": "s",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b11",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 600,
+        "y": 480,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "喜欢 Like",
+          "icon": "heart",
+          "variant": "tonal",
+          "size": "m",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      }
+    },
+    {
+      "id": "b12",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 600,
+        "y": 740,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "bot",
+          "variant": "tonal",
+          "size": "l",
+          "toggle": true,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b20",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 940,
+        "y": 220,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "",
+          "variant": "outlined",
+          "size": "s",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b21",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 940,
+        "y": 480,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "喜欢 Like",
+          "icon": "heart",
+          "variant": "outlined",
+          "size": "m",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      }
+    },
+    {
+      "id": "b22",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 940,
+        "y": 740,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "bot",
+          "variant": "outlined",
+          "size": "l",
+          "toggle": true,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b30",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 1280,
+        "y": 220,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "",
+          "variant": "elevated",
+          "size": "s",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b31",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 1280,
+        "y": 480,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "喜欢 Like",
+          "icon": "heart",
+          "variant": "elevated",
+          "size": "m",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      }
+    },
+    {
+      "id": "b32",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 1280,
+        "y": 740,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "bot",
+          "variant": "elevated",
+          "size": "l",
+          "toggle": true,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b40",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 1620,
+        "y": 220,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "",
+          "variant": "text",
+          "size": "s",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:pressed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    },
+    {
+      "id": "b41",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 1620,
+        "y": 480,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "喜欢 Like",
+          "icon": "heart",
+          "variant": "text",
+          "size": "m",
+          "toggle": false,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      }
+    },
+    {
+      "id": "b42",
+      "type": "component",
+      "props": {
+        "tag": "m3e-button",
+        "x": 1620,
+        "y": 740,
+        "w": 320,
+        "h": 160,
+        "attrs": {
+          "label": "Get started",
+          "icon": "bot",
+          "variant": "text",
+          "size": "l",
+          "toggle": true,
+          "shape": "round"
+        },
+        "attr:selected": 0,
+        "attr:pressed": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1
+        }
+      ]
+    }
+  ]
+}

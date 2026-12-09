@@ -1,0 +1,24 @@
+{
+  "title": "Badge",
+  "description": "A count badge that pops in: its own keyframes, no script. The dot grows from nothing on the expressive spatial spring and the count fades in after it.",
+  "props": {
+    "count": { "type": "string", "default": "3" },
+    "delay": { "type": "number", "default": 0 }
+  },
+  "elements": [
+    {
+      "id": "dot",
+      "type": "row",
+      "props": { "h": 16, "padding": [0, 4], "radius": 8, "fill": "{md.sys.color.error}", "scale": 1 },
+      "anim": [{ "prop": "scale", "from": 0, "to": 1, "at": "$delay", "ease": "{md.sys.motion.spring.expressive.spatial.default}" }],
+      "elements": [
+        {
+          "id": "count",
+          "type": "text",
+          "props": { "text": "$count", "role": "label-small", "color": "{md.sys.color.on-error}", "opacity": 1 },
+          "anim": [{ "prop": "opacity", "from": 0, "to": 1, "at": "6f", "dur": 0.15, "ease": "linear" }]
+        }
+      ]
+    }
+  ]
+}
