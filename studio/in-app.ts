@@ -105,7 +105,9 @@ export function inAppFetch(network: typeof fetch): typeof fetch {
           : raw instanceof Uint8Array
             ? b64(raw)
             : b64(new Uint8Array(await new Response(raw).arrayBuffer()));
-    return new Promise<Response>((resolve) => {
+    const aborted = () => new DOMException('The operation was aborted.', 'AbortError');
+    if (init?.signal?.aborted) throw aborted();
+    return new Promise<Response>((resolve, reject) => {
       let ctl!: ReadableStreamDefaultController<Uint8Array>;
       const stream = new ReadableStream<Uint8Array>({
         start: (c) => void (ctl = c),
@@ -114,10 +116,22 @@ export function inAppFetch(network: typeof fetch): typeof fetch {
           post({ id, close: true });
         },
       });
-      init?.signal?.addEventListener('abort', () => {
-        pending.delete(id);
-        post({ id, close: true });
-      });
+      // stopped, the call ends as a fetch's does (an AbortError, before or after the answer began): left waiting, a
+      // background bake the Studio stopped held every later one behind it
+      init?.signal?.addEventListener(
+        'abort',
+        () => {
+          if (!pending.delete(id)) return;
+          post({ id, close: true });
+          reject(aborted());
+          try {
+            ctl.error(aborted());
+          } catch {
+            /* the stream was done */
+          }
+        },
+        { once: true },
+      );
       pending.set(id, {
         head: (status, h) => resolve(new Response(status === 204 || status === 304 ? null : stream, { status, headers: h })),
         chunk: (b) => ctl.enqueue(b),
