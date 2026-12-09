@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#download"><b>Download 0.1.0</b></a> ·
+  <a href="#download"><b>Download 0.3.0</b></a> ·
   <a href="https://app.trymoga.app">Try it in your browser</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#use-it-from-claude-code-or-codex">MCP</a> ·
@@ -35,17 +35,17 @@ MOGA treats a video like code. A video is a JSON document, rendering is a pure f
 
 ## Download
 
-**MOGA 0.1.0** is the first release ([what it brings](https://trymoga.app/en/changelog#v0.1.0)).
+**MOGA 0.3.0** is the desktop app's public launch ([what it brings](https://trymoga.app/en/changelog#v0.3.0)).
 
 | Platform             | Download                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| macOS, Apple silicon | [MOGA-0.1.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-aarch64.tar.gz) (signed and notarized) |
-| macOS, Intel         | [MOGA-0.1.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-x86_64.tar.gz) (signed and notarized)   |
-| Windows x64          | [MOGA-0.1.0-windows-x86_64.zip](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-windows-x86_64.zip)                            |
-| Linux x64            | [MOGA-0.1.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-linux-x86_64.tar.gz)                          |
+| macOS, Apple silicon | [MOGA-0.3.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-macos-aarch64.tar.gz) (signed and notarized) |
+| macOS, Intel         | [MOGA-0.3.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-macos-x86_64.tar.gz) (signed and notarized)   |
+| Windows x64          | [MOGA-0.3.0-windows-x86_64.zip](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-windows-x86_64.zip)                            |
+| Linux x64            | [MOGA-0.3.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-linux-x86_64.tar.gz)                          |
 | Browser              | [app.trymoga.app](https://app.trymoga.app), nothing to install                                                                |
 
-Every version is on [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) and [trymoga.app](https://trymoga.app/en). The desktop app updates itself. During the beta the app opens with an invite code; without one, join the waitlist from its lock screen or at [trymoga.app](https://trymoga.app/en).
+Every version is on [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) and [trymoga.app](https://trymoga.app/en). The desktop app updates itself. Anyone can download it and start: no invite code or waitlist.
 
 ## Features, one by one
 
@@ -407,10 +407,10 @@ moga ci                            # lint, golden frames and contact sheets for 
 Add it once from npm, no clone needed:
 
 ```bash
-claude mcp add moga -s user -- npx -y moga-studio mcp
+claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 ```
 
-For Codex, or any other MCP client, the command is `npx -y moga-studio mcp`. Rendering needs Playwright's Chromium (`npx -y playwright@1.65.0 install chromium`, once) and ffmpeg on your `PATH`; `npx -y moga-studio doctor` checks both and prints the command for what is missing (`--fix` downloads Chromium). The [package page](https://www.npmjs.com/package/moga) has the details.
+For Codex, or any other MCP client, the command is `npx -y moga-studio@latest mcp` (`@latest` has npx fetch the newest MOGA when it starts, not the copy it cached the first time). Rendering needs Playwright's Chromium (`npx -y playwright@1.65.0 install chromium`, once) and ffmpeg on your `PATH`; `npx -y moga-studio doctor` checks both and prints the command for what is missing (`--fix` downloads Chromium). The [package page](https://www.npmjs.com/package/moga-studio) has the details.
 
 The server lists the eight tools an agent uses on almost every step (`get_composition`, `timeline`, `trail`, `edit_elements`, `patch_composition`, `look`, `search`, `describe`), plus `load_tools`, which names the rest by area, and `run`, which calls any of them. An agent's context then holds a few thousand tokens of tools instead of tens of thousands. To list every operation as its own tool, set `MOGA_MCP_TOOLS=all`.
 

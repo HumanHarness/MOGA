@@ -21,7 +21,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { DiagnosticsPage } from './diagnostics';
-import { BetaPage } from './beta';
+import { BetaPage, beta, betaBuild } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER, WEB } from '../api';
@@ -291,7 +291,9 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
 }));
 /** Sections that are about the open project: left out while none is (Settings from the start screen). */
 const PROJECT_ONLY: Section[] = [];
-export const available = () => SECTIONS.filter((x) => !!info() || !PROJECT_ONLY.includes(x.id));
+/** Settings › Beta only where it means something: a build that asks for a code, or a computer that holds a pass. */
+const betaShown = () => betaBuild() || !!beta()?.unlocked;
+export const available = () => SECTIONS.filter((x) => (!!info() || !PROJECT_ONLY.includes(x.id)) && (x.id !== 'beta' || betaShown()));
 export { section };
 // which pages people open: a usage event, sent only when they said yes to analytics
 scopeEffect(() => {

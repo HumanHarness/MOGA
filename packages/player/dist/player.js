@@ -1,4 +1,4 @@
-// @moga/player 0.2.0: plays a MOGA component outside MOGA (https://trymoga.app). MIT License, (c) 2026 HumanHarness.
+// @moga/player 0.3.0: plays a MOGA component outside MOGA (https://trymoga.app). MIT License, (c) 2026 HumanHarness.
 // Built from packages/player/player.ts in github.com/humanharness/moga; the spec it follows is docs/motion-spec.md there.
 
 // core/eases.ts
