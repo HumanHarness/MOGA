@@ -7,8 +7,9 @@
 \*   Reason   the form says the piece the service named as missing; without it, any answer that is not ready says
 \*            还差一个 key (the bug: a custom service with its key kept but no model said the key was missing)
 \*   Stamp    an answer counts only for the last ask, while the service it was asked for is still the one picked
-\*   Typed    a model id can be typed for a custom service; without it a model can only be picked from the service's
-\*            list, and a custom service that lists none (ListEmpty) can never be ready
+\*   Typed    a model id can be typed for a custom service (step 3's model ID field, kept by set_provider); without it
+\*            a model can only be picked from the service's list, and a custom service that lists none (ListEmpty) can
+\*            never be ready
 EXTENDS Naturals
 
 CONSTANTS MaxPicks, MaxAsks, Reason, Stamp, Typed, ListEmpty

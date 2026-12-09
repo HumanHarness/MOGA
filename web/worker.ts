@@ -19,6 +19,8 @@ export const RELAYS: Record<string, string> = {
   qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
   siliconflow: 'https://api.siliconflow.cn/v1',
   volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
+  // the host: it chats at /openai/v1 and lists its models at /v1 (agent/providers.ts relayPath, listAlso)
+  modelarts: 'https://api.modelarts-maas.com',
   together: 'https://api.together.xyz/v1',
   fireworks: 'https://api.fireworks.ai/inference/v1',
 };

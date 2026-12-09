@@ -1,6 +1,6 @@
 // A field for an API key: what was pasted shows only its first and last four characters, the rest dots, so a key on
 // screen (a screen share, a screenshot) cannot be read off it. Pressing it shows the key whole again, selected, to fix
-// or replace; it hides again once the field loses the focus.
+// or replace, as does typing into it; it hides again once the field loses the focus.
 import { signal, Text, type InputRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { TextField } from './field';
@@ -35,6 +35,8 @@ export function KeyField(props: { value: string; onChange: (v: string) => void; 
         value={props.value}
         onChange={props.onChange}
         onSubmit={props.onSubmit}
+        // typed by hand: shown whole while it has the focus, not swapped for the dots after its first character
+        onFocus={() => editing.set(true)}
         onBlur={() => editing.set(false)}
         // a paste is a whole key: hidden at once
         onPaste={() => setTimeout(() => editing.set(false))}
