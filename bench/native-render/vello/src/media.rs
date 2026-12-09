@@ -67,6 +67,12 @@ fn shrink(
 }
 
 impl Media {
+    /// A picture decoded elsewhere (the web build: the browser decodes it), kept under its src.
+    pub fn add_picture(&mut self, src: &str, img: image::RgbaImage) {
+        self.pictures.insert(src.to_string(), Some(img));
+        self.sized.retain(|k, _| k.0 != src);
+    }
+
     /// A picture, at the size `want` gives for its own (px on the output) when that is smaller.
     pub fn picture(
         &mut self,
