@@ -198,6 +198,11 @@ impl Stage {
         Ok(ops)
     }
 
+    /// A .cube LUT's text, for grades that name `path`.
+    pub fn add_lut(&mut self, path: &str, text: &str) -> bool {
+        vbench::add_cube(path, text)
+    }
+
     /// What the last frame's elements cover, in paint order: [[id, x0, y0, x1, y1], …] in frame px (JSON).
     pub fn hits(&self) -> String {
         let v: Vec<Value> = self

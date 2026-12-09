@@ -448,10 +448,19 @@ fn trim(p: &BezPath, a: f64, b: f64) -> BezPath {
 
 /// An adjustment element's grade as the display list writes it: {wb, exposure (2^stops), contrast (1 + c),
 /// saturation, curve (256 samples), lut (a .cube file), lutMix, mix}.
+thread_local! {
+    static CUBES: std::cell::RefCell<std::collections::HashMap<String, Option<Arc<Cube>>>> = Default::default();
+}
+
+/// A LUT given by its text, for where the painter can't read files (web): grades naming `path` use it.
+pub fn add_cube(path: &str, text: &str) -> bool {
+    let cube = parse_cube(text).map(Arc::new);
+    let ok = cube.is_some();
+    CUBES.with(|c| c.borrow_mut().insert(path.to_string(), cube));
+    ok
+}
+
 fn grade(v: &Value) -> Option<Grade> {
-    thread_local! {
-        static CUBES: std::cell::RefCell<std::collections::HashMap<String, Option<Arc<Cube>>>> = Default::default();
-    }
     let f = |k: &str, d: f64| v.get(k).and_then(Value::as_f64).unwrap_or(d) as f32;
     let floats = |k: &str| -> Vec<f32> {
         v.get(k)

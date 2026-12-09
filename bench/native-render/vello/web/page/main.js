@@ -121,6 +121,10 @@ try {
     return [...picked];
   };
 
+  // LUTs the grades name, read as text
+  const luts = new Set();
+  for (const l of lines) for (const m of l.matchAll(/"lut":"([^"]+)"/g)) luts.add(m[1]);
+  await Promise.all([...luts].map(async (p) => stage.add_lut(p, await (await fetch('/abs' + p)).text())));
   const slider = document.getElementById('t');
   slider.max = String(lines.length - 1);
   const fps = JSON.parse(lines[0]).fps || 60;
