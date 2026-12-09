@@ -139,6 +139,16 @@ export class Footage {
     return { frame: this.frames.get(late)!, n: k };
   }
 
+  /** The clip's frame (presentation order) that still n shows. */
+  frameOf(n: number): number {
+    return this.ix.frames[Math.max(0, Math.min(this.ix.frames.length - 1, Math.floor(n)))];
+  }
+
+  /** The frames decoded and held now, by frame (presentation order); still the decoder's: not to be closed. */
+  decoded(): ReadonlyMap<number, VideoFrame> {
+    return this.frames;
+  }
+
   close() {
     this.closed = true;
     this.gen++;

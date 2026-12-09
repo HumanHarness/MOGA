@@ -13,6 +13,9 @@ pub struct Media {
     pictures: HashMap<String, Option<image::RgbaImage>>,
     sized: HashMap<(String, u32, u32), ImageData>,
     clips: HashMap<String, Clip>,
+    /// a clip's frame for the next render, handed in already on the GPU (the web build: a decoded VideoFrame copied
+    /// to a texture); taken in place of decoding it here
+    shown: HashMap<String, ImageData>,
 }
 
 struct Clip {
@@ -101,6 +104,14 @@ impl Media {
         Some(d)
     }
 
+    /// The frame a clip shows in the next render, as an image whose pixels are a GPU texture's (or none: decode it).
+    pub fn show(&mut self, src: &str, img: Option<ImageData>) {
+        match img {
+            Some(i) => self.shown.insert(src.to_string(), i),
+            None => self.shown.remove(src),
+        };
+    }
+
     /// Frame n (at fps) of a clip, counted from its start.
     pub fn frame(
         &mut self,
@@ -109,6 +120,9 @@ impl Media {
         n: i64,
         want: impl Fn((u32, u32)) -> (f64, f64),
     ) -> Option<ImageData> {
+        if let Some(d) = self.shown.get(src) {
+            return Some(d.clone());
+        }
         if !self.clips.contains_key(src) {
             let size = probe(src)?;
             self.clips.insert(

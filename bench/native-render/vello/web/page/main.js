@@ -1,6 +1,7 @@
 // The prototype preview: display lists made ahead (frames.ndjson, one frame per line), drawn by the painter compiled
 // to wasm into the canvas with WebGPU. ?frames=<url> picks the list; ?play=1 starts playing; window.PREVIEW reports.
 import init, { Stage } from './pkg/mogaweb.js';
+import { Footage } from '/runtime/footage.ts';
 
 const q = new URLSearchParams(location.search);
 const stats = document.getElementById('stats');
@@ -27,6 +28,56 @@ try {
   const srcs = new Set();
   for (const l of lines) for (const m of l.matchAll(/"k":"image","[^}]*?"src":"([^"]+)"/g)) if (!/"frame":/.test(m[0])) srcs.add(m[1]);
   for (const l of lines) for (const m of l.matchAll(/"src":"([^"]+\.(?:webp|png|jpe?g))"/g)) srcs.add(m[1]);
+  // Clips: decoded in the page with WebCodecs (runtime/footage.ts, the Studio's own decoder: a little ahead of the
+  // playhead, from the clip's H.264 proxy when it needs one), each decoded frame copied GPU to GPU into the painter's
+  // ring of textures (q ring=N frames a clip, default 60), so a frame seen once draws again without decoding.
+  const { dir } = await (await fetch('/project.json')).json();
+  const clipOps = lines.map((l) => (l.includes('"frame":') ? JSON.parse(l).ops.filter((o) => o.k === 'image' && o.frame !== undefined) : []));
+  const clips = new Map();
+  // a paused frame whose clip frame was not decoded yet draws again when it is (set once draw is)
+  let redraw = () => {};
+  if (q.has('ring')) stage.set_ring(+q.get('ring'));
+  const openClip = async (src, fps) => {
+    const rel = dir && src.startsWith(dir + '/') ? src.slice(dir.length + 1) : src;
+    // the first ask starts making the clip's proxy when it needs one: asked again until it is there
+    for (let i = 0; i < 60; i++) {
+      const fo = await Footage.open(rel, fps);
+      if (fo) {
+        fo.onFrame = () => {
+          for (const [p, f] of fo.decoded()) stage.add_frame(src, p, f);
+          redraw();
+        };
+        return fo;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    console.warn('clip not decodable in the page', src);
+    return null;
+  };
+  for (const ops of clipOps) for (const o of ops) if (!clips.has(o.src)) clips.set(o.src, openClip(o.src, o.fps || 30));
+  await Promise.all(clips.values());
+  for (const [k, v] of clips) clips.set(k, await v);
+  let waiting = false;
+  // each clip in frame i: its frame from the ring, decoded now when it is not there yet (keeping the decoder ahead)
+  const feed = (i) => {
+    waiting = false;
+    for (const o of clipOps[i]) {
+      const fo = clips.get(o.src);
+      if (!fo) continue;
+      const p = fo.frameOf(o.frame);
+      const ahead = [1, 2, 3, 4].every((k) => stage.has_frame(o.src, fo.frameOf(o.frame + k)));
+      if (!stage.has_frame(o.src, p) || !ahead) {
+        const r = fo.frame(o.frame);
+        for (const [k, f] of fo.decoded()) stage.add_frame(o.src, k, f);
+        if (!stage.has_frame(o.src, p)) {
+          waiting = true;
+          if (r) stage.show_frame(o.src, fo.frameOf(r.n));
+          continue;
+        }
+      }
+      stage.show_frame(o.src, p);
+    }
+  };
   await Promise.all(
     [...srcs].map(async (src) => {
       const bmp = await createImageBitmap(await (await fetch('/abs' + src)).blob());
@@ -133,6 +184,7 @@ try {
     last = 0;
   const draw = (i) => {
     const t0 = performance.now();
+    feed(i);
     stage.draw(lines[i], '#000000');
     const ms = performance.now() - t0;
     report.drawMs.push(ms);
@@ -140,6 +192,9 @@ try {
     const recent = report.drawMs.slice(-60);
     paintPicks();
     stats.textContent = `第 ${i} 帧 · 绘制 ${ms.toFixed(1)} ms · 近 60 帧平均 ${(recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1)} ms`;
+  };
+  redraw = () => {
+    if (!playing && waiting) draw(n);
   };
   slider.oninput = () => {
     n = +slider.value;
@@ -163,6 +218,7 @@ try {
   window.bench = async () => {
     const drawMs = [],
       gapMs = [];
+    let late = 0;
     let prev = performance.now();
     for (let i = 0; i < lines.length; i++) {
       await new Promise(requestAnimationFrame);
@@ -170,13 +226,15 @@ try {
       gapMs.push(now - prev);
       prev = now;
       const t0 = performance.now();
+      feed(i);
+      if (waiting) late++;
       stage.draw(lines[i], '#000000');
       drawMs.push(performance.now() - t0);
     }
     // the GPU's share: wait for the last frame's work to finish
     const t0 = performance.now();
     await stage.snapshot();
-    return { frames: lines.length, drawMs, gapMs, lastFrameFlushMs: performance.now() - t0 };
+    return { frames: lines.length, drawMs, gapMs, lastFrameFlushMs: performance.now() - t0, ringFrames: stage.ring_frames(), late };
   };
   // frame i read back as a PNG data URL
   window.still = async (i) => {

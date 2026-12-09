@@ -18,7 +18,7 @@ const stat = (a) => {
   const s = [...a].sort((x, y) => x - y);
   return { mean: +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(2), p95: +s[Math.floor(s.length * 0.95)].toFixed(2), max: +s[s.length - 1].toFixed(2) };
 };
-await p.evaluate(() => window.bench()); // warm-up
+const first = await p.evaluate(() => window.bench()); // warm-up (clips decoded for the first time)
 const r = await p.evaluate(() => window.bench());
 console.log(
   JSON.stringify({
@@ -28,6 +28,9 @@ console.log(
     drawMs: stat(r.drawMs),
     gapMs: stat(r.gapMs.slice(1)),
     lastFrameFlushMs: +r.lastFrameFlushMs.toFixed(2),
+    ringFrames: r.ringFrames,
+    lateClipFrames: r.late,
+    firstPass: { drawMs: stat(first.drawMs), gapMs: stat(first.gapMs.slice(1)), lateClipFrames: first.late },
   }),
 );
 fs.mkdirSync(out, { recursive: true });

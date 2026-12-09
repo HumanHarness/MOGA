@@ -18,6 +18,10 @@ pub struct Stage {
     blit: TextureBlitter,
     target: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
     font_files: HashMap<String, Vec<u8>>,
+    /// the playhead's ring: each clip's decoded frames kept as textures (frame number, Vello's handle on it), the ones
+    /// farthest from the playhead given up first once a clip holds `ring` of them
+    frames: HashMap<String, Vec<(i64, vello::peniko::ImageData, wgpu::Texture)>>,
+    ring: usize,
 }
 
 #[wasm_bindgen]
@@ -73,6 +77,8 @@ impl Stage {
             size: (0, 0),
             target: None,
             font_files: HashMap::new(),
+            frames: HashMap::new(),
+            ring: 60,
         };
         Ok(stage)
     }
@@ -196,6 +202,96 @@ impl Stage {
         self.queue.submit([enc.finish()]);
         self.queue.present(out);
         Ok(ops)
+    }
+
+    /// How many frames of each clip the ring keeps on the GPU.
+    pub fn set_ring(&mut self, n: usize) {
+        self.ring = n.max(1);
+    }
+
+    /// Whether frame n of a clip is in the ring.
+    pub fn has_frame(&self, src: &str, n: i64) -> bool {
+        self.frames
+            .get(src)
+            .is_some_and(|v| v.iter().any(|f| f.0 == n))
+    }
+
+    /// Frame n of a clip, as the browser decoded it (WebCodecs), copied GPU to GPU into a texture of the ring. The
+    /// page may close the VideoFrame once this returns.
+    pub fn add_frame(&mut self, src: &str, n: i64, frame: &web_sys::VideoFrame) {
+        let (w, h) = (frame.display_width(), frame.display_height());
+        let ring = self.ring;
+        let v = self.frames.entry(src.to_string()).or_default();
+        if v.iter().any(|f| f.0 == n) {
+            return;
+        }
+        // full: give up the frame farthest from this one, and reuse its texture
+        let mut reuse = None;
+        if v.len() >= ring {
+            let far = (0..v.len()).max_by_key(|&i| (v[i].0 - n).abs()).unwrap();
+            let (_, img, tex) = v.swap_remove(far);
+            self.painter.renderer.unregister_texture(img);
+            if (tex.width(), tex.height()) == (w, h) {
+                reuse = Some(tex);
+            }
+        }
+        let tex = reuse.unwrap_or_else(|| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("clip frame"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+        });
+        self.queue.copy_external_image_to_texture(
+            &wgpu::CopyExternalImageSourceInfo {
+                source: wgpu::ExternalImageSource::VideoFrame(Clone::clone(frame)),
+                origin: wgpu::Origin2d::ZERO,
+                flip_y: false,
+            },
+            wgpu::CopyExternalImageDestInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+                color_space: wgpu::PredefinedColorSpace::Srgb,
+                premultiplied_alpha: true,
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let img = self.painter.renderer.register_texture(tex.clone());
+        v.push((n, img, tex));
+    }
+
+    /// Which frame of a clip the next draw shows: one in the ring (true), else none (false: the clip is left out).
+    pub fn show_frame(&mut self, src: &str, n: i64) -> bool {
+        let img = self
+            .frames
+            .get(src)
+            .and_then(|v| v.iter().find(|f| f.0 == n))
+            .map(|f| f.1.clone());
+        let ok = img.is_some();
+        self.painter.tx.media.show(src, img);
+        ok
+    }
+
+    /// Frames the ring holds, all clips together.
+    pub fn ring_frames(&self) -> usize {
+        self.frames.values().map(Vec::len).sum()
     }
 
     /// A .cube LUT's text, for grades that name `path`.
