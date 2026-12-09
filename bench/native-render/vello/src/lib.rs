@@ -130,6 +130,8 @@ pub fn fonts_from(manifest: &Value, mut read: impl FnMut(&str) -> Vec<u8>) -> Fo
 }
 
 pub struct Text {
+    /// what each drawn op covers on the frame, in paint order (by its id): what a click or a drag box picks
+    pub hits: Vec<(String, Rect)>,
     pub media: media::Media,
     pub fcx: FontContext,
     lcx: LayoutContext<u32>,
@@ -719,6 +721,9 @@ fn paint(
                 }
                 let r = paint_text(scene, op, tx);
                 grow(&mut bounds, r);
+                if let Some(id) = txt(op, "id") {
+                    tx.hits.push((id.to_string(), r));
+                }
                 if clip.is_some() {
                     scene.pop_layer();
                 }
@@ -747,6 +752,9 @@ fn paint(
                     * Affine::scale(num(op, "scale", 1.0));
                 let rect = Rect::new(-bw / 2.0, -bh / 2.0, bw / 2.0, bh / 2.0);
                 grow(&mut bounds, tr.transform_rect_bbox(rect));
+                if let Some(id) = txt(op, "id") {
+                    tx.hits.push((id.to_string(), tr.transform_rect_bbox(rect)));
+                }
                 let src = txt(op, "src").unwrap_or("");
                 let fit = txt(op, "fit").unwrap_or("cover");
                 let px = tr.as_coeffs();
@@ -864,6 +872,12 @@ fn paint(
                     Rect::new(-bw / 2.0, -bh / 2.0, bw / 2.0, bh / 2.0)
                 };
                 grow(&mut bounds, tr.transform_rect_bbox(local.inflate(pad, pad)));
+                if let Some(id) = txt(op, "id") {
+                    tx.hits.push((
+                        id.to_string(),
+                        tr.transform_rect_bbox(local.inflate(sw / 2.0, sw / 2.0)),
+                    ));
+                }
                 if group {
                     scene.push_layer(
                         Fill::NonZero,
@@ -1278,6 +1292,7 @@ impl Painter {
             .unwrap(),
             fx: Fx::new(device),
             tx: Text {
+                hits: Vec::new(),
                 media: Default::default(),
                 fcx,
                 lcx: LayoutContext::new(),
@@ -1303,6 +1318,7 @@ impl Painter {
         matte: Color,
     ) -> usize {
         let b = now();
+        self.tx.hits.clear();
         let (w, h) = (
             fr["width"].as_u64().unwrap() as u32,
             fr["height"].as_u64().unwrap() as u32,

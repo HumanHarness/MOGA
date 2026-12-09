@@ -198,6 +198,18 @@ impl Stage {
         Ok(ops)
     }
 
+    /// What the last frame's elements cover, in paint order: [[id, x0, y0, x1, y1], …] in frame px (JSON).
+    pub fn hits(&self) -> String {
+        let v: Vec<Value> = self
+            .painter
+            .tx
+            .hits
+            .iter()
+            .map(|(id, r)| serde_json::json!([id, r.x0, r.y0, r.x1, r.y1]))
+            .collect();
+        Value::Array(v).to_string()
+    }
+
     /// Sizes the canvas's surface and the frame texture to w × h.
     pub fn resize(&mut self, w: u32, h: u32) {
         if self.size != (w, h) {
