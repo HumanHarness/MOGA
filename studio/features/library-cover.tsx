@@ -131,6 +131,7 @@ export function frameOf(r: Row): string {
         : r.kind === 'asset'
           ? // what it draws then, to cut it out when it is small on its frame
             Promise.all([
+              // perf: background (ask: the queue, one at a time while the Studio is quiet)
               op<{ file: string }[]>('still', { asset: r.name, theme, t: [t], cover: true }),
               op<{ elements: { box: Region }[] }>('elements_at', { asset: r.name, t }).catch(() => ({ elements: [] })),
               op<{ width: number; height: number }>('timeline', { asset: r.name }).catch(() => null),
@@ -145,7 +146,8 @@ export function frameOf(r: Row): string {
               if (box && frame && x[0]) w.run(() => cuts.set({ ...cuts(), [k]: { box, ...frame } }));
               return x[0];
             })
-          : op<{ file: string }[]>('still', {
+          : // perf: background (ask: the queue, one at a time while the Studio is quiet)
+            op<{ file: string }[]>('still', {
               [r.kind]: r.name,
               theme,
               t: [t],

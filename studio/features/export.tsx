@@ -371,6 +371,7 @@ async function runEntry(e: Entry): Promise<Entry> {
   const p = (x: Partial<Entry>) => w.run(() => patch(e.key, x));
   try {
     p({ status: 'running' });
+    // perf: on click (a video the person queued to export)
     const started = await op<Job>('render', e.input, w);
     p({ job: started.id });
     let j = started;
