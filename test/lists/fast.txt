@@ -22,6 +22,7 @@ test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
 test/component-lint.test.ts
+test/component-upgrades.test.ts
 test/components.test.ts
 test/context-usage.test.ts
 test/cost-lint.test.ts
@@ -188,7 +189,6 @@ test/send-keys.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
-test/shipped-components.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts

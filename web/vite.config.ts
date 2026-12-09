@@ -48,14 +48,7 @@ function prebuiltComponents(): Plugin {
     load(id) {
       if (id !== '\0' + PREBUILT) return null;
       const builds: Record<string, string> = {};
-      // and every earlier version of them a published package still carries (web/shipped-components/README.md): a
-      // project opened from the Marketplace draws with the build of exactly the folder it holds, so a sample's component
-      // that changes must not leave the projects published with its old one blank
-      const shipped = path.join(repo, 'web/shipped-components');
-      const dirs = [
-        ...['sample', 'sample-en', 'tobs'].map((n) => path.join(repo, 'examples', n)),
-        ...fs.readdirSync(shipped).flatMap((n) => (fs.statSync(path.join(shipped, n)).isDirectory() ? [path.join(shipped, n)] : [])),
-      ];
+      const dirs = ['sample', 'sample-en', 'tobs'].map((n) => path.join(repo, 'examples', n));
       for (const dir of dirs) {
         const comps = path.join(dir, 'components');
         if (!fs.existsSync(comps)) continue;
@@ -65,6 +58,16 @@ function prebuiltComponents(): Plugin {
           for (const f of fs.readdirSync(folder)) this.addWatchFile(path.join(folder, f));
           builds[contentKey(folder)] = moduleCode(dir, tag);
         }
+      }
+      // a project published with an earlier version of a sample's component (the Hub's @moga/motion-poster holds
+      // m3e-shape as it was before #846) draws with the current one, which takes the same props: no old build is kept
+      const upgrades = path.join(repo, 'web/component-upgrades.json');
+      this.addWatchFile(upgrades);
+      for (const [tag, keys] of Object.entries(JSON.parse(fs.readFileSync(upgrades, 'utf8')) as Record<string, string[]>)) {
+        if (tag === '//') continue;
+        const now = builds[contentKey(path.join(repo, 'examples/sample/components', tag))];
+        if (!now) throw new Error(`web/component-upgrades.json: no sample component ${tag}`);
+        for (const k of keys) builds[k] = now;
       }
       return `export default ${JSON.stringify(builds)};`;
     },
