@@ -6,7 +6,8 @@
 //   open    the poster opened: time until its preview is ready, memory after
 //   frame   ten frames across the poster drawn on the stage one at a time: the middle and the worst, and how many
 //           elements the stage holds
-//   play    the poster played for 6 s: frames the Studio drew a second, the worst frame, memory after
+//   play    the poster played for 6 s: frames the Studio drew a second, frames the stage painted a second (stageFps),
+//           the worst frame, memory after
 // Needs ffmpeg (the picture and the poster script) and a web build.
 //   pnpm web:build && node scripts/ui-heavy.ts [--browser chromium|ipad] [--keep <dir>]
 // --keep leaves the project there. The web version runs only the components built with it (web/vite.config.ts, by
@@ -89,15 +90,20 @@ try {
   report('frame', { middleMs: Math.round(sorted[sorted.length >> 1]!), worstMs: Math.round(sorted.at(-1)!), nodes: drawn.nodes, drawn: drawn.drawn });
 
   const gaps = await frameGaps(page);
+  // the frames the stage itself painted while playing (runtime/diag.ts tally, window.MOGA.tally)
+  const stageFrames = () => stage.evaluate(() => (window as unknown as { MOGA: { tally: { frames: number } } }).MOGA.tally.frames);
+  const f0 = await stageFrames();
   const m = await gaps.mark();
   const pt = Date.now();
   await page.locator('[data-testid="play"]').first().click();
   await page.waitForTimeout(6000);
   const g = await gaps.since(m);
   const playMs = Date.now() - pt;
+  const stageTimes = (await stageFrames()) - f0;
   await page.locator('[data-testid="play"]').first().click();
   report('play', {
     framesPerSecond: Math.round(g.length / (playMs / 1000)),
+    stageFps: +(stageTimes / (playMs / 1000)).toFixed(1),
     worstFrameMs: Math.round(Math.max(0, ...g)),
     rssMB: (await s.sample()).rssMB ?? 0,
   });

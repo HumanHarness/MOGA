@@ -48,8 +48,8 @@ function prebuiltComponents(): Plugin {
     load(id) {
       if (id !== '\0' + PREBUILT) return null;
       const builds: Record<string, string> = {};
-      for (const name of ['sample', 'sample-en', 'tobs']) {
-        const dir = path.join(repo, 'examples', name);
+      const dirs = ['sample', 'sample-en', 'tobs'].map((n) => path.join(repo, 'examples', n));
+      for (const dir of dirs) {
         const comps = path.join(dir, 'components');
         if (!fs.existsSync(comps)) continue;
         for (const tag of fs.readdirSync(comps)) {
@@ -58,6 +58,16 @@ function prebuiltComponents(): Plugin {
           for (const f of fs.readdirSync(folder)) this.addWatchFile(path.join(folder, f));
           builds[contentKey(folder)] = moduleCode(dir, tag);
         }
+      }
+      // a project published with an earlier version of a sample's component (the Hub's @moga/motion-poster holds
+      // m3e-shape as it was before #846) draws with the current one, which takes the same props: no old build is kept
+      const upgrades = path.join(repo, 'web/component-upgrades.json');
+      this.addWatchFile(upgrades);
+      for (const [tag, keys] of Object.entries(JSON.parse(fs.readFileSync(upgrades, 'utf8')) as Record<string, string[]>)) {
+        if (tag === '//') continue;
+        const now = builds[contentKey(path.join(repo, 'examples/sample/components', tag))];
+        if (!now) throw new Error(`web/component-upgrades.json: no sample component ${tag}`);
+        for (const k of keys) builds[k] = now;
       }
       return `export default ${JSON.stringify(builds)};`;
     },

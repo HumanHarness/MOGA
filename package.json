@@ -37,6 +37,7 @@
     "evidence:publish": "node scripts/pr-evidence.ts",
     "verify:opfs": "node formal/opfs/check.mjs",
     "verify:stage": "node formal/stage/check.mjs",
+    "verify:batch": "node formal/batch/check.mjs",
     "verify:sync": "node formal/sync/check.mjs",
     "verify:keys": "node formal/keys/check.mjs",
     "verify:held": "node formal/held/check.mjs",

@@ -1,5 +1,6 @@
-// Typed text on the stage: a text layer's `typed` share, and cadenced typing (layer.typing).
-import { clamp, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
+// Typed text on the stage: a text layer's `typed` share, cadenced typing (layer.typing), and a split line entering unit
+// by unit.
+import { clamp, typeTimes, TYPE_FADE_FRAMES, MOTION_DEFAULTS } from '../core/core.ts';
 import type { CompiledLayer } from '../core/types.ts';
 
 // the characters of a text typed so far (typed: 0–1), by grapheme so CJK and emoji never split
@@ -48,5 +49,50 @@ export function paintTyping(e: HTMLElement, l: CompiledLayer, p: Record<string, 
     rest.style.visibility = 'hidden';
     rest.textContent = g.slice(shown).join('');
     e.appendChild(rest);
+  }
+}
+
+// A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
+// scale, fontWeight) are evaluated for unit i at lt − its delay (stagger per step, from staggerFrom, bent by staggerEase),
+// so one preset gives each unit the same move, one after another. at: the layer's props at a time; delays: each unit's.
+function units(text: string, by: string): string[] {
+  if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
+  return Array.from(text);
+}
+export function paintUnits(
+  e: HTMLElement & { _units?: string },
+  l: CompiledLayer,
+  text: string,
+  lt: number,
+  at: (lt: number) => Record<string, any>,
+  delays: (n: number) => number[],
+) {
+  const split = String(l.props.split);
+  const key = split + '|' + text;
+  if (e._units !== key) {
+    e.replaceChildren(
+      ...units(text, split).map((u) => {
+        if (/^\s+$/.test(u)) return document.createTextNode(u);
+        const span = document.createElement('span');
+        span.className = 'unit';
+        span.textContent = u;
+        return span;
+      }),
+    );
+    e._units = key;
+  }
+  const spans = e.querySelectorAll<HTMLSpanElement>(':scope > .unit');
+  const d = delays(spans.length);
+  let i = 0;
+  for (const span of spans) {
+    const q = at(lt - d[i]!);
+    const v = (k: string) => (q[k] === undefined ? MOTION_DEFAULTS[k]! : Number(q[k]));
+    span.style.opacity = String(clamp(v('char:opacity')));
+    span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
+    const b = v('char:blur');
+    span.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : '';
+    // a weight wave: each unit's weight on the same curve, one after another (with font: flex it moves smoothly)
+    span.style.fontWeight = q['char:fontWeight'] === undefined ? '' : String(Number(q['char:fontWeight']));
+    i++;
   }
 }
