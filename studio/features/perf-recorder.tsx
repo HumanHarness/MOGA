@@ -10,7 +10,7 @@ import { Icon } from '../ui/icon';
 import { latest, watch, type Second } from '../perf';
 import { playing } from '../store';
 import { settingsOpen } from './settings-open';
-import { benchPhase, benchProgress, startBench, stopBench } from './bake-bench';
+import { benchPhase, benchProgress, benchResult, benchText, startBench, stopBench } from './bake-bench';
 
 export const RECORD = 10;
 
@@ -126,6 +126,9 @@ export function PerfRecorder() {
   );
 }
 
+/** How wide the bench's result grows under its bar, in points. */
+const RESULT_W = 560;
+
 /** 烘焙测试 (bake-bench.ts) from the Performance card: the bar shows and Settings closes, so the composition to measure
  * can be opened first. */
 export function armBench() {
@@ -192,6 +195,17 @@ export function BenchBar() {
             </If>
             <IconButton icon="x" label={tr('diagnostics.perf_bar_close')} size="sm" onPress={stopBench} testID="bench-bar-close" />
           </View>
+          {/* the result where the run ended, so a screenshot of the device holds it (a script reading a Simulator) */}
+          <If when={benchPhase() === 'done' && benchResult()}>
+            <View class="mt-(--space-2) rounded-(--radius-lg) bg-secondary-container p-(--space-4)" style={{ ...PASS, maxWidth: RESULT_W }}>
+              <Text
+                class="text-(length:--type-body-small) leading-(--type-body-small-line) tabular-nums text-on-secondary-container"
+                testID="bench-bar-result-text"
+              >
+                {benchText(benchResult()!)}
+              </Text>
+            </View>
+          </If>
         </View>
       </View>
     </If>
