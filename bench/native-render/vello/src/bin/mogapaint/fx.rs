@@ -47,8 +47,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   var o = vec4(0.0);
   let k = i32(p.kind);
   if (k == 0) {
-    // straight alpha in, premultiplied out
-    let c = textureLoad(src, q, 0);
+    // straight alpha in (at its place on the atlas), premultiplied out
+    let c = textureLoad(src, q + vec2<i32>(i32(p.ax), i32(p.ay)), 0);
     o = vec4(c.rgb * c.a, c.a);
   } else if (k == 1) {
     // one direction of a Gaussian
@@ -162,14 +162,17 @@ impl Fx {
         cp.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
     }
 
-    /// Filters `src` (Vello's straight-alpha layer) by `steps` into `out` (premultiplied RGBA8, the image Vello draws).
+    /// Filters the `size` px of `src` at `at` (Vello's straight-alpha layer, on an atlas) by `steps` into `out` (premultiplied RGBA8, the image Vello draws).
     /// A wide Gaussian runs as Skia's does: the layer halved until the blur is at most MAX_SIGMA there, blurred, and
     /// drawn back up bilinearly, so its cost stays about the same whatever the radius.
-    pub fn apply(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, src: &wgpu::Texture, steps: &[Step], out: &wgpu::Texture) {
-        let (w, h) = (src.width(), src.height());
+    pub fn apply(&mut self, device: &wgpu::Device, enc: &mut wgpu::CommandEncoder, src: &wgpu::Texture, at: (u32, u32), size: (u32, u32), steps: &[Step], out: &wgpu::Texture) {
+        let (w, h) = size;
         let base = |kind: f32| { let mut p = [0f32; 16]; p[0] = kind; p };
-        // each pass: its parameters and the size it writes
-        let mut ps: Vec<([f32; 16], (u32, u32))> = vec![(base(0.0), (w, h))];
+        // each pass: its parameters and the size it writes; the first reads the layer from its place on the atlas
+        let mut first = base(0.0);
+        first[2] = at.0 as f32;
+        first[3] = at.1 as f32;
+        let mut ps: Vec<([f32; 16], (u32, u32))> = vec![(first, (w, h))];
         for s in steps {
             match *s {
                 Step::Gauss(sx, sy) => {
@@ -225,7 +228,6 @@ impl Fx {
                 }
             }
         }
-        let mut enc = device.create_command_encoder(&Default::default());
         // intermediate textures by size, two of each, kept between calls
         let mut cur: Option<((u32, u32), usize)> = None;
         for (p, size) in &ps {
@@ -234,13 +236,12 @@ impl Fx {
             self.mids.entry(*size).or_insert_with(|| [0, 1].map(|_| target(device, size.0, size.1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::empty())));
             let dst = self.mids[size][slot].clone();
             let from = match cur { Some((s, i)) => self.mids[&s][i].clone(), None => src.clone() };
-            self.pass(device, &mut enc, &from, &dst, *p);
+            self.pass(device, enc, &from, &dst, *p);
             cur = Some((*size, slot));
         }
         let (s, i) = cur.unwrap();
         let last = self.mids[&s][i].clone();
-        self.pass(device, &mut enc, &last, out, base(5.0));
-        queue.submit([enc.finish()]);
+        self.pass(device, enc, &last, out, base(5.0));
     }
 
     /// At a frame's end: drops intermediate textures of sizes that frame did not use.

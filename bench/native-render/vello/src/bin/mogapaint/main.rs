@@ -255,7 +255,7 @@ fn reach(st: &[Step]) -> f64 {
     st.iter().map(|s| match *s { Step::Gauss(x, y) => 3.0 * x.max(y) as f64, Step::Streak(x, y, _) => (x.hypot(y) / 2.0) as f64, Step::Warp(_) => 1e9, Step::Color(..) => 0.0 }).sum()
 }
 
-fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, layer: &mut dyn FnMut(&Scene, &[Step], Rect) -> (vello::peniko::ImageData, Rect)) -> usize {
+fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, layer: &mut dyn FnMut(Scene, Vec<Step>, Rect, usize) -> (vello::peniko::ImageData, Rect)) -> usize {
     let mut n = 0;
     // what each open scene has drawn over, so a filtered layer is only as big as its content and the filter's reach
     let mut bounds: Vec<Rect> = vec![Rect::ZERO; scenes.len()];
@@ -319,7 +319,8 @@ fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, 
                         }
                         s => s,
                     }).collect();
-                    let (img, at) = layer(&sub, &st, r);
+                    let depth = scenes.len();
+                    let (img, at) = layer(sub, st, r, depth);
                     grow(&mut bounds, at);
                     let scene = scenes.last_mut().unwrap();
                     if alpha < 1.0 { scene.push_layer(Fill::NonZero, Mix::Normal, alpha, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h)); }
@@ -412,6 +413,13 @@ fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, 
     n
 }
 
+/// A filtered layer waiting to be drawn: its scene in frame px, the corner and size of its texture, its filter, the
+/// texture its image reads, how deep it sits in other filtered layers, and where it lands on the atlas.
+struct Job { scene: Scene, origin: (f64, f64), size: (u32, u32), steps: Vec<Step>, out: wgpu::Texture, depth: usize, at: (u32, u32) }
+
+/// The widest an atlas of filtered layers gets.
+const ATLAS: u32 = 4096;
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let out = args.get(1).cloned().unwrap_or(".".into());
@@ -426,7 +434,8 @@ fn main() {
     let mut fx = Fx::new(&device);
     // filtered layers: each frame's k-th one draws through pool[k], an image whose pixels come from a GPU texture
     let mut pool: std::collections::HashMap<(u32, u32), Vec<(vello::peniko::ImageData, wgpu::Texture)>> = Default::default();
-    let mut scratch: std::collections::HashMap<(u32, u32), wgpu::Texture> = Default::default();
+    let mut atlas: std::collections::HashMap<(u32, u32), wgpu::Texture> = Default::default();
+    let mut atlas_used: std::collections::HashSet<(u32, u32)> = Default::default();
     let mut scenes = vec![Scene::new()];
     let mut cur: Option<(u32, u32, wgpu::Texture, wgpu::TextureView, wgpu::Buffer)> = None;
     let mut stdout = std::io::BufWriter::with_capacity(1 << 24, std::io::stdout().lock());
@@ -454,14 +463,13 @@ fn main() {
         // a filtered layer is drawn on a texture as big as what it covers and the filter's reach (a margin round the
         // frame included, so a blur takes in what lies just off it, as Chrome's layer does)
         let mut used: std::collections::HashMap<(u32, u32), usize> = Default::default();
-        let mut layer = |sub: &Scene, st: &[Step], r: Rect| {
+        // a filtered layer is recorded here and drawn later with the others at its depth, on one atlas: one Vello
+        // render for all of them instead of one each (its image is bound to its texture now and filled before use)
+        let mut jobs: Vec<Job> = Vec::new();
+        let mut layer = |sub: Scene, st: Vec<Step>, r: Rect, depth: usize| {
             // sizes in steps of 64 px, so a moving layer reuses its textures frame after frame
             let (lw, lh) = ((r.width() as u32).div_ceil(64) * 64, (r.height() as u32).div_ceil(64) * 64);
             let r = Rect::new(r.x0, r.y0, r.x0 + lw as f64, r.y0 + lh as f64);
-            let sc = scratch.entry((lw, lh)).or_insert_with(|| fx::target(&device, lw, lh, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::empty()));
-            let mut moved = Scene::new();
-            moved.append(sub, Some(Affine::translate((-r.x0, -r.y0))));
-            renderer.render_to_texture(&device, &queue, &moved, &sc.create_view(&Default::default()), &RenderParams { base_color: Color::TRANSPARENT, width: lw, height: lh, antialiasing_method: AaConfig::Area }).unwrap();
             let k = used.entry((lw, lh)).or_insert(0);
             let slot = pool.entry((lw, lh)).or_default();
             if slot.len() <= *k {
@@ -470,14 +478,54 @@ fn main() {
             }
             let (img, out) = &slot[*k];
             *k += 1;
-            fx.apply(&device, &queue, sc, st, out);
             renderer.override_image(img, Some(wgpu::TexelCopyTextureInfoBase { texture: out.clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }));
+            jobs.push(Job { scene: sub, origin: (r.x0, r.y0), size: (lw, lh), steps: st, out: out.clone(), depth, at: (0, 0) });
             (img.clone(), r)
         };
         ops += paint(&mut scenes, &fr, w as f64, h as f64, &mut tx, &mut layer);
         drop(layer);
+        // the deepest first: a layer's scene draws the images of the layers inside it
+        jobs.sort_by(|a, b| b.depth.cmp(&a.depth));
+        let mut i = 0;
+        while i < jobs.len() {
+            let d = jobs[i].depth;
+            let mut end = i;
+            while end < jobs.len() && jobs[end].depth == d { end += 1; }
+            // shelves across an atlas ATLAS px wide; a batch closes when the next shelf would not fit its height
+            let mut start = i;
+            while start < end {
+                let (mut x, mut y, mut shelf, mut n) = (0u32, 0u32, 0u32, start);
+                while n < end {
+                    let (lw, lh) = jobs[n].size;
+                    if x + lw > ATLAS { x = 0; y += shelf; shelf = 0; }
+                    if y + lh > ATLAS && n > start { break; }
+                    jobs[n].at = (x, y);
+                    x += lw;
+                    shelf = shelf.max(lh);
+                    n += 1;
+                }
+                let (aw, ah) = (jobs[start..n].iter().map(|j| j.at.0 + j.size.0).max().unwrap(), jobs[start..n].iter().map(|j| j.at.1 + j.size.1).max().unwrap());
+                let mut sheet = Scene::new();
+                for j in &jobs[start..n] {
+                    let (x, y) = (j.at.0 as f64, j.at.1 as f64);
+                    sheet.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x, y, x + j.size.0 as f64, y + j.size.1 as f64));
+                    sheet.append(&j.scene, Some(Affine::translate((x - j.origin.0, y - j.origin.1))));
+                    sheet.pop_layer();
+                }
+                let key = (aw.div_ceil(256) * 256, ah.div_ceil(256) * 256);
+                let at = atlas.entry(key).or_insert_with(|| fx::target(&device, key.0, key.1, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::empty()));
+                renderer.render_to_texture(&device, &queue, &sheet, &at.create_view(&Default::default()), &RenderParams { base_color: Color::TRANSPARENT, width: key.0, height: key.1, antialiasing_method: AaConfig::Area }).unwrap();
+                let mut enc = device.create_command_encoder(&Default::default());
+                for j in &jobs[start..n] { fx.apply(&device, &mut enc, at, j.at, j.size, &j.steps, &j.out); }
+                queue.submit([enc.finish()]);
+                atlas_used.insert(key);
+                start = n;
+            }
+            i = end;
+        }
         pool.retain(|k, _| used.contains_key(k));
-        scratch.retain(|k, _| used.contains_key(k));
+        atlas.retain(|k, _| atlas_used.contains(k));
+        atlas_used.clear();
         fx.frame_end();
         renderer.render_to_texture(&device, &queue, &scenes[0], view, &RenderParams { base_color: matte, width: w, height: h, antialiasing_method: AaConfig::Area }).unwrap();
         let bpr = (w * 4).div_ceil(256) * 256;
