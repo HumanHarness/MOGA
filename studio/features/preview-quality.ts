@@ -28,7 +28,9 @@ export const sharedThread =
   typeof navigator !== 'undefined' &&
   /AppleWebKit/.test(navigator.userAgent) &&
   !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
-export const previewMotion = signal<MotionLevel>(platform.os === 'macos' || sharedThread ? 'fast' : 'full');
+// fast where blur is drawn on the CPU: the Mac and every WebKit, the phone app's included (its stage is WebKit too: the
+// iPad app at full took 1 600 s to bake the sample's 95 s film, the first second of a shot up to 200 s; at fast 235 s)
+export const previewMotion = signal<MotionLevel>(platform.os === 'macos' || platform.os === 'ios' || sharedThread ? 'fast' : 'full');
 export const previewResolution = signal<Resolution>('full');
 /** The share of the composition's pixels the preview shows it at, fitted whole (preview-zoom.tsx sets it); null before
  * it is laid out. */
