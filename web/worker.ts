@@ -144,6 +144,8 @@ export async function shared(req: Request, assets: Env['ASSETS'], env?: Pick<Env
  * anything else says MOGA is not running in this tab, as JSON op() reads, never cached.
  */
 export const API = /^(?:\/p\/[^/]+)?\/api\//;
+export const HOLD_MS = 15 * 60_000;
+export const HOLD_PING_MS = 20_000;
 const EVENTS = /^(?:\/p\/[^/]+)?\/api\/events\/?$/;
 const TRACK = /^(?:\/p\/[^/]+)?\/api\/ops\/track\/?$/;
 export function api(req: Request): Response {
@@ -154,7 +156,22 @@ export function api(req: Request): Response {
   // ended (a 503 included), ~3,600 requests an hour per tab; one that stays open is one request for as long as it lasts
   if (EVENTS.test(p)) {
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-    void writable.getWriter().write(new TextEncoder().encode(': MOGA is not running in this tab: reload the page\n\n'));
+    const w = writable.getWriter();
+    const line = (t: string) => w.write(new TextEncoder().encode(`: ${t}\n\n`));
+    // a comment now and every HOLD_PING_MS: a stream nobody writes to is closed as soon as the Worker has nothing left
+    // to do, and the old tab asks again a second later. After HOLD_MS it ends, so a tab left open asks a few times an hour.
+    void (async () => {
+      try {
+        await line('MOGA is not running in this tab: reload the page');
+        for (let t = 0; t < HOLD_MS; t += HOLD_PING_MS) {
+          await new Promise((ok) => setTimeout(ok, HOLD_PING_MS));
+          await line('ping');
+        }
+        await w.close();
+      } catch {
+        /* the tab went away */
+      }
+    })();
     return new Response(readable, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
   }
   return new Response(JSON.stringify({ ok: false, error: 'MOGA is not running in this tab: reload the page' }), { status: 503, headers });
