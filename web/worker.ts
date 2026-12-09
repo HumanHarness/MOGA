@@ -111,6 +111,16 @@ export async function capture(req: Request, browser: BrowserWorker): Promise<Res
 export const UNMEASURED = /^\/(stage|engine)(\.html)?$/;
 export async function page(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 'MOGA_ENV' | 'MOGA_DEPLOY_SHA'>): Promise<Response> {
   const res = await assets.fetch(req);
+  // A file this version does not have. For some seconds after a deploy, the page and its scripts can be answered by
+  // different versions (the new one is still reaching every Cloudflare machine): a page names a /assets/ file the
+  // version answering does not have. _headers marks every /assets/ answer immutable for a year, this one too, and the
+  // browser would then keep the miss and fail every retry. A miss is never kept: the loading tile's retry
+  // (src/boot-tile.ts) asks again.
+  if (res.status === 404) {
+    const miss = new Response(res.body, res);
+    miss.headers.set('cache-control', 'no-store');
+    return miss;
+  }
   const unmeasured = UNMEASURED.test(new URL(req.url).pathname) && (res.headers.get('content-type') ?? '').startsWith('text/html');
   const uat = env?.MOGA_ENV === 'uat';
   if (!unmeasured && !uat) return res;

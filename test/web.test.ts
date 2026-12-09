@@ -226,3 +226,34 @@ test('an event stream that misses the tab is held open, so an old tab does not a
   assert.equal(next, 'open');
   await reader.cancel();
 });
+
+test('a file this version lacks is never kept by the browser: for seconds after a deploy, the page and its scripts can come from different versions', async () => {
+  // _headers marks every /assets/ answer immutable for a year, a miss too; kept, the loading tile's retry would fail
+  const env = {
+    ASSETS: {
+      fetch: async () =>
+        new Response('', {
+          status: 404,
+          headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        }),
+    },
+    BROWSER: {} as never,
+  };
+  const res = await worker.fetch(new Request('https://app.trymoga.app/assets/boot-gone.js'), env);
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  // a file that is there keeps its year
+  const there = {
+    ASSETS: {
+      fetch: async () =>
+        new Response('x', {
+          headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        }),
+    },
+    BROWSER: {} as never,
+  };
+  assert.equal(
+    (await worker.fetch(new Request('https://app.trymoga.app/assets/boot-here.js'), there)).headers.get('cache-control'),
+    'public, max-age=31536000, immutable',
+  );
+});
