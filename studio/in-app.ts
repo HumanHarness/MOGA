@@ -3,6 +3,7 @@
 // it as messages instead of over HTTP. Everything that asks the server with `fetch` (operations, the event stream)
 // works unchanged: a request to IN_APP_ORIGIN is answered by that page, streamed back in pieces.
 import { platform, signal, Storage } from 'nsh';
+import { note } from './log';
 
 /** The address the Studio's server is while MOGA runs in the app: requests to it never reach the network. */
 export const IN_APP_ORIGIN = 'http://moga.app';
@@ -54,13 +55,26 @@ const b64 = (b: Uint8Array) => {
 
 /** A message from the page (the web view's onMessage). */
 export function heard(data: string) {
-  let m: { id?: number; head?: [number, Record<string, string>]; chunk?: string; end?: true; ready?: true; failed?: string };
+  let m: {
+    id?: number;
+    head?: [number, Record<string, string>];
+    chunk?: string;
+    end?: true;
+    ready?: true;
+    failed?: string;
+    ms?: number;
+    serviceWorker?: boolean;
+    worker?: boolean;
+  };
   try {
     m = JSON.parse(data);
   } catch {
     return;
   }
-  if (m.ready) return readyNow();
+  if (m.ready) {
+    note('info', 'studio.in_app.ready', { data: { ms: m.ms ?? null, serviceWorker: m.serviceWorker ?? null, worker: m.worker ?? null } });
+    return readyNow();
+  }
   if (m.failed) return failEngine(m.failed);
   const p = m.id === undefined ? undefined : pending.get(m.id);
   if (!p) return;
@@ -142,9 +156,12 @@ export function viewable(url: string | undefined): string {
 }
 const pictures = new Map<string, ReturnType<typeof signal<string>>>();
 
-/** The stage page of MOGA in the app, for a project's base (`${IN_APP_ORIGIN}/p/<id>`): on the engine page's site, where
- * the service worker hands what the stage asks for (/api/stage, the media) to the engine page. '' when not in the app. */
+/** The stage page of MOGA in the app, for a project's base (`${IN_APP_ORIGIN}/p/<id>`): the engine page's site's own
+ * build of it, asked to ask the app (`ask=app`, runtime/footage.ts) for what it reads, as the web version's preview does.
+ * A web view of the app has no service worker (WKWebView gives one only to domains the app binds, which NSH does not),
+ * so the stage cannot reach the engine page itself: the Studio hands it the document and the media, and answers its
+ * asks for baked seconds. '' when not in the app. */
 export function inAppStage(base: string): string {
   if (!inApp() || !base.startsWith(IN_APP_ORIGIN)) return '';
-  return `${new URL(enginePage()).origin}${base.slice(IN_APP_ORIGIN.length)}/runtime/stage.html`;
+  return `${new URL(enginePage()).origin}/stage?ask=app`;
 }

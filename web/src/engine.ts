@@ -133,7 +133,9 @@ async function run() {
       closed.signal,
     );
   });
-  tell({ ready: true, ms: Math.round(performance.now() - t0) });
+  // what this web view gives MOGA, for the app's log: no service worker (a WKWebView gives one only to the domains an app
+  // binds) leaves the stage asking the app instead (studio/in-app.ts inAppStage)
+  tell({ ready: true, ms: Math.round(performance.now() - t0), serviceWorker: 'serviceWorker' in navigator, worker: engineInWorker() });
 }
 
 run().catch((e: Error) => tell({ failed: e.message }));
