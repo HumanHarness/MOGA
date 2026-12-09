@@ -24,6 +24,8 @@ import { groupLook } from '../../../runtime/transitions.ts';
 import { typedText } from '../../../runtime/typing.ts';
 import { propsOf } from '../../../runtime/props.ts';
 import { kindPath } from '../../../core/shapes.ts';
+import { balance, curveTable, gradeOf } from '../../../core/grade.ts';
+import { existsSync } from 'node:fs';
 import type { Compiled, CompiledGroup, CompiledLayer, Segment, Value } from '../../../core/types.ts';
 
 /** A keyframe time as a template writes it: seconds, or "12f" in frames. */
@@ -434,6 +436,8 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
         : {}),
       ...(fx.length ? { fx } : {}),
     });
+    // where what an adjustment element grades starts: the group's ground on
+    let graded = ops.length;
     const ground = g.background || (g.parent === null ? groundOf(c.meta.background) : '');
     const gc = ground && resolve(ground, c.tokens, theme);
     if (!none(gc)) ops.push({ k: 'fill', color: String(gc), ...(isI(gm) ? {} : { m: gm }) });
@@ -471,6 +475,14 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
         }
         const l = g.layers.find((x) => x.id === ch.layer) as CompiledLayer | undefined;
         if (!l) continue;
+        if (l.type === 'adjustment') {
+          // grades everything painted before it in the group, ground included (core/grade.ts), at its place in order
+          if (layerLive(l, g, t)) {
+            const p = propsOf(l, t - l.start, c, theme);
+            world.push({ z: Math.round((Number(p.z) || 0) * 100), i: i++, paint: () => adjust(p) });
+          } else i++;
+          continue;
+        }
         const list = l.fixed ? (world.length ? over : under) : world;
         if (!layerLive(l, g, t)) {
           i++;
@@ -537,7 +549,33 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
       : [...under, ...world.sort((a, b) => a.z - b.z || a.i - b.i), ...over];
     // a blur swap blurs what is in the shot, not its ground
     const wf = cssFx(look.worldFilter, k);
-    if (wf.length) ops.push({ k: 'push', m: I, alpha: 1, clips: [], fx: wf });
+    if (wf.length) {
+      ops.push({ k: 'push', m: I, alpha: 1, clips: [], fx: wf });
+      // (a grade under a blur swap takes only what is in the shot, not the ground)
+      graded = ops.length;
+      out.todo.push('adjustment under a blur swap');
+    }
+    const adjust = (p: Record<string, any>) => {
+      const mix = clamp(Number(p.opacity ?? 1));
+      if (mix <= 0) return;
+      const gr = gradeOf(p);
+      // a .cube under the project (media/…), or a linked one by its absolute path
+      const src = p.lut ? String(p.lut) : '';
+      const inProject = `${mediaRoot}/${src.replace(/^\/+/, '')}`;
+      const lut = src ? (existsSync(inProject) || !existsSync(src) ? inProject : src) : undefined;
+      const step = {
+        wb: balance(gr.temperature, gr.tint),
+        exposure: 2 ** gr.exposure,
+        contrast: 1 + gr.contrast,
+        saturation: gr.saturation,
+        ...(gr.curve ? { curve: Array.from(curveTable(gr.curve), (v) => +v.toFixed(5)) } : {}),
+        ...(lut ? { lut } : {}),
+        lutMix: gr.lutMix,
+        mix,
+      };
+      ops.splice(graded, 0, { k: 'push', m: I, alpha: 1, clips: [], fx: [['grade', step] as unknown as Fx] });
+      ops.push({ k: 'pop' });
+    };
     for (const it of all) it.paint();
     if (wf.length) ops.push({ k: 'pop' });
     ops.push({ k: 'pop' });

@@ -28,7 +28,7 @@ mod fx;
 mod media;
 /// The margin, px, a filtered layer is drawn with round the frame.
 const PAD: u32 = 128;
-use fx::{Fx, Step};
+use fx::{Cube, Fx, Grade, Step, parse_cube};
 
 fn color(s: &str, alpha: f64) -> Option<Color> {
     let c: AlphaColor<Srgb> = parse_color(s).ok()?.to_alpha_color();
@@ -440,6 +440,56 @@ fn trim(p: &BezPath, a: f64, b: f64) -> BezPath {
     out
 }
 
+/// An adjustment element's grade as the display list writes it: {wb, exposure (2^stops), contrast (1 + c),
+/// saturation, curve (256 samples), lut (a .cube file), lutMix, mix}.
+fn grade(v: &Value) -> Option<Grade> {
+    thread_local! {
+        static CUBES: std::cell::RefCell<std::collections::HashMap<String, Option<Arc<Cube>>>> = Default::default();
+    }
+    let f = |k: &str, d: f64| v.get(k).and_then(Value::as_f64).unwrap_or(d) as f32;
+    let floats = |k: &str| -> Vec<f32> {
+        v.get(k)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect())
+            .unwrap_or_default()
+    };
+    let wb = floats("wb");
+    let mut curve = floats("curve");
+    if curve.len() != 256 {
+        curve = (0..256).map(|i| i as f32 / 255.0).collect();
+    }
+    let lut = txt(v, "lut").and_then(|path| {
+        CUBES.with(|c| {
+            c.borrow_mut()
+                .entry(path.to_string())
+                .or_insert_with(|| {
+                    let cube = std::fs::read_to_string(path)
+                        .ok()
+                        .and_then(|t| parse_cube(&t));
+                    if cube.is_none() {
+                        eprintln!("{{\"warn\":\"LUT {path} could not be read\"}}");
+                    }
+                    cube.map(Arc::new)
+                })
+                .clone()
+        })
+    });
+    Some(Grade {
+        wb: [
+            wb.first().copied().unwrap_or(1.0),
+            wb.get(1).copied().unwrap_or(1.0),
+            wb.get(2).copied().unwrap_or(1.0),
+        ],
+        exposure: f("exposure", 1.0),
+        contrast: f("contrast", 1.0),
+        saturation: f("saturation", 1.0),
+        curve,
+        lut,
+        lut_mix: f("lutMix", 1.0),
+        mix: f("mix", 1.0),
+    })
+}
+
 /// A filter step as the display list writes it: ["gauss", sx, sy], ["streak", dx, dy, taps], ["warp", 9 numbers of the
 /// inverse homography], ["color", contrast, brightness].
 fn steps(v: &Value) -> Vec<Step> {
@@ -454,6 +504,7 @@ fn steps(v: &Value) -> Vec<Step> {
                         "streak" => Step::Streak(n(1), n(2), n(3).max(1.0) as u32),
                         "warp" => Step::Warp(std::array::from_fn(|i| n(i + 1))),
                         "color" => Step::Color(n(1), n(2)),
+                        "grade" => Step::Grade(Box::new(grade(s.get(1)?)?)),
                         _ => return None,
                     })
                 })
@@ -471,7 +522,7 @@ fn reach(st: &[Step]) -> f64 {
             Step::Gauss(x, y) => 3.0 * x.max(y) as f64,
             Step::Streak(x, y, _) => (x.hypot(y) / 2.0) as f64,
             Step::Warp(_) => 1e9,
-            Step::Color(..) => 0.0,
+            Step::Color(..) | Step::Grade(_) => 0.0,
         })
         .sum()
 }

@@ -15,6 +15,64 @@ pub enum Step {
     Warp([f32; 9]),
     /// CSS contrast() then brightness().
     Color(f32, f32),
+    /// An adjustment element's grade (core/grade.ts).
+    Grade(Box<Grade>),
+}
+
+/// A grade as core/grade.ts gradePixel takes it, worked out for the shader: white balance gains, 2^exposure,
+/// 1 + contrast, saturation, the curve's 256 samples, a LUT, how much of the LUT and how much of the whole to take.
+#[derive(Clone)]
+pub struct Grade {
+    pub wb: [f32; 3],
+    pub exposure: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    pub curve: Vec<f32>,
+    pub lut: Option<std::sync::Arc<Cube>>,
+    pub lut_mix: f32,
+    pub mix: f32,
+}
+
+/// A 3D LUT (.cube): size³ RGB triples, red fastest, and its input range.
+pub struct Cube {
+    pub size: u32,
+    pub data: Vec<f32>,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+/// Reads a .cube file (Adobe / Resolve 3D LUT), as core/grade.ts parseCube does.
+pub fn parse_cube(text: &str) -> Option<Cube> {
+    let (mut size, mut min, mut max, mut data) = (0u32, [0f32; 3], [1f32; 3], Vec::new());
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut w = line.split_whitespace();
+        let key = w.next()?;
+        let nums = |w: std::str::SplitWhitespace| -> Vec<f32> {
+            w.filter_map(|x| x.parse().ok()).collect()
+        };
+        match key {
+            "LUT_3D_SIZE" => size = w.next()?.parse().ok()?,
+            "DOMAIN_MIN" => min.copy_from_slice(nums(w).get(..3)?),
+            "DOMAIN_MAX" => max.copy_from_slice(nums(w).get(..3)?),
+            k if k
+                .starts_with(|c: char| c == '-' || c == '+' || c == '.' || c.is_ascii_digit()) =>
+            {
+                data.push(k.parse().ok()?);
+                data.extend(nums(w).into_iter().take(2));
+            }
+            _ => {}
+        }
+    }
+    (2..=128).contains(&size).then_some(())?;
+    (data.len() == (size * size * size * 3) as usize).then_some(Cube {
+        size,
+        data,
+        min,
+        max,
+    })
 }
 
 const SHADER: &str = r#"
@@ -23,6 +81,36 @@ struct P { kind: f32, n: f32, ax: f32, ay: f32, s: f32, h0: f32, h1: f32, h2: f3
 @group(0) @binding(1) var dst: texture_storage_2d<FORMAT, write>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var<uniform> p: P;
+// grades' curves and LUTs, each pass's at its own offset
+@group(0) @binding(4) var<storage, read> gd: array<f32>;
+
+fn to_linear(c: vec3<f32>) -> vec3<f32> { return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045)); }
+fn to_display(c: vec3<f32>) -> vec3<f32> { return select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308)); }
+fn curve(v: f32) -> f32 {
+  let x = v * 255.0;
+  let i = min(floor(x), 254.0);
+  let o = u32(p.n) + u32(i);
+  return gd[o] + (gd[o + 1u] - gd[o]) * (x - i);
+}
+fn lut_at(o: u32, n: u32, q: vec3<u32>) -> vec3<f32> {
+  let j = o + 6u + ((q.z * n + q.y) * n + q.x) * 3u;
+  return vec3(gd[j], gd[j + 1u], gd[j + 2u]);
+}
+fn lut(d: vec3<f32>) -> vec3<f32> {
+  let o = u32(p.h4);
+  let n = u32(p.h3);
+  let lo = vec3(gd[o], gd[o + 1u], gd[o + 2u]);
+  let hi = vec3(gd[o + 3u], gd[o + 4u], gd[o + 5u]);
+  let at = clamp((d - lo) / (hi - lo), vec3(0.0), vec3(1.0)) * f32(n - 1u);
+  let i0 = min(floor(at), vec3(f32(n) - 2.0));
+  let f = at - i0;
+  let q = vec3<u32>(i0);
+  let x00 = mix(lut_at(o, n, q), lut_at(o, n, q + vec3(1u, 0u, 0u)), f.x);
+  let x10 = mix(lut_at(o, n, q + vec3(0u, 1u, 0u)), lut_at(o, n, q + vec3(1u, 1u, 0u)), f.x);
+  let x01 = mix(lut_at(o, n, q + vec3(0u, 0u, 1u)), lut_at(o, n, q + vec3(1u, 0u, 1u)), f.x);
+  let x11 = mix(lut_at(o, n, q + vec3(0u, 1u, 1u)), lut_at(o, n, q + vec3(1u, 1u, 1u)), f.x);
+  return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
 
 fn at(q: vec2<i32>) -> vec4<f32> {
   let d = vec2<i32>(textureDimensions(src));
@@ -88,6 +176,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       let u = clamp(((c.rgb / c.a - 0.5) * p.ax + 0.5) * p.ay, vec3(0.0), vec3(1.0));
       o = vec4(u * c.a, c.a);
     }
+  } else if (k == 7) {
+    // a grade (core/grade.ts GRADE_GLSL): on the colour, the coverage kept
+    let s = at(q);
+    let rgb = select(vec3(0.0), s.rgb / s.a, s.a > 0.0);
+    var c = to_linear(rgb) * vec3(p.ax, p.ay, p.s) * p.h0;
+    c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(p.h1));
+    let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = y + (c - y) * p.h2;
+    var d = clamp(to_display(clamp(c, vec3(0.0), vec3(1.0))), vec3(0.0), vec3(1.0));
+    d = vec3(curve(d.r), curve(d.g), curve(d.b));
+    if (p.h3 > 1.0) { d = mix(d, clamp(lut(d), vec3(0.0), vec3(1.0)), p.h5); }
+    o = vec4(mix(rgb, d, p.h6) * s.a, s.a);
   } else if (k == 6) {
     // resample: the source at this pixel's centre times (s, h0) (0.5 a halving: the mean of two texels; above 1 bilinear up)
     o = smp(x / vec2(p.s, p.h0));
@@ -110,6 +210,9 @@ pub struct Fx {
     /// every pass's parameters in one buffer, at STRIDE apart, and a bind group for each source and destination
     uni: wgpu::Buffer,
     groups: HashMap<(wgpu::Texture, wgpu::Texture), wgpu::BindGroup>,
+    /// the grades' curves and LUTs recorded since the last flush, and the buffer they go to
+    gdata: Vec<f32>,
+    gbuf: wgpu::Buffer,
 }
 
 const STRIDE: u64 = 256;
@@ -134,6 +237,15 @@ pub fn target(
         format,
         usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | extra,
         view_formats: &[],
+    })
+}
+
+fn grades(device: &wgpu::Device, floats: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: floats * 4,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
     })
 }
 
@@ -186,6 +298,16 @@ impl Fx {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ]
         };
         let pipe = |name: &str, fmt: wgpu::TextureFormat| {
@@ -227,6 +349,8 @@ impl Fx {
             pending: Vec::new(),
             uni: uniforms(device, 256),
             groups: Default::default(),
+            gdata: Vec::new(),
+            gbuf: grades(device, 1024),
         }
     }
 
@@ -318,6 +442,25 @@ impl Fx {
                     p[5..14].copy_from_slice(&m);
                     ps.push((p, (w, h)));
                 }
+                Step::Grade(ref g) => {
+                    let mut p = base(7.0);
+                    p[1] = self.gdata.len() as f32;
+                    self.gdata.extend_from_slice(&g.curve);
+                    p[2..5].copy_from_slice(&g.wb);
+                    p[5] = g.exposure;
+                    p[6] = g.contrast;
+                    p[7] = g.saturation;
+                    if let Some(c) = &g.lut {
+                        p[8] = c.size as f32;
+                        p[9] = self.gdata.len() as f32;
+                        self.gdata.extend_from_slice(&c.min);
+                        self.gdata.extend_from_slice(&c.max);
+                        self.gdata.extend_from_slice(&c.data);
+                    }
+                    p[10] = g.lut_mix;
+                    p[11] = g.mix;
+                    ps.push((p, (w, h)));
+                }
                 Step::Color(c, br) => {
                     let mut p = base(4.0);
                     p[2] = c;
@@ -394,6 +537,15 @@ impl Fx {
             }
         }
         queue.write_buffer(&self.uni, 0, &bytes);
+        if !self.gdata.is_empty() {
+            let need = self.gdata.len() as u64;
+            if self.gbuf.size() < need * 4 {
+                self.gbuf = grades(device, need.next_power_of_two());
+                self.groups.clear();
+            }
+            let g: Vec<u8> = self.gdata.drain(..).flat_map(f32::to_le_bytes).collect();
+            queue.write_buffer(&self.gbuf, 0, &g);
+        }
         let mut cp = enc.begin_compute_pass(&Default::default());
         for (i, (src, dst, _)) in std::mem::take(&mut self.pending).into_iter().enumerate() {
             let pipe = if dst.format() == wgpu::TextureFormat::Rgba8Unorm {
@@ -402,7 +554,7 @@ impl Fx {
                 &self.mid
             };
             let (w, h) = (dst.width(), dst.height());
-            let (sampler, uni) = (&self.sampler, &self.uni);
+            let (sampler, uni, gbuf) = (&self.sampler, &self.uni, &self.gbuf);
             let bg = self
                 .groups
                 .entry((src.clone(), dst.clone()))
@@ -434,6 +586,10 @@ impl Fx {
                                     offset: 0,
                                     size: wgpu::BufferSize::new(64),
                                 }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 4,
+                                resource: gbuf.as_entire_binding(),
                             },
                         ],
                     })
