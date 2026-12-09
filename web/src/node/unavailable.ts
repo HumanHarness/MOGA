@@ -21,6 +21,8 @@ export const createServer = no('a server');
 export const homedir = () => '/moga/home';
 export const tmpdir = () => '/tmp';
 export const platform = () => 'browser';
+// what the browser says it has (Chrome: navigator.deviceMemory, in GiB, at most 8); elsewhere a guess (ops/memory.ts)
+export const totalmem = () => ((globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 4) * 2 ** 30;
 export const createInterface = no('reading a process');
 export const stripTypeScriptTypes = (s: string) => s;
-export default { spawn, spawnSync, execFileSync, execFile, createServer, homedir, tmpdir, platform, createInterface, stripTypeScriptTypes };
+export default { spawn, spawnSync, execFileSync, execFile, createServer, homedir, tmpdir, platform, totalmem, createInterface, stripTypeScriptTypes };

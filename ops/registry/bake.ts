@@ -15,6 +15,7 @@ import { capture, stopCapture } from '../capture-mac.ts';
 import { bakeSeconds, bakeSegmentKeyer } from '../../core/bake-key.ts';
 import { BAKE_SCALES, bakeScaleOf } from '../../core/bake-scale.ts';
 import { S } from './inputs.ts';
+import { pagesFor } from '../memory.ts';
 
 let hevc: boolean | null = null;
 /** The encoder's arguments for frames of `pixels`: HEVC from VideoToolbox on a Mac (every Mac that runs the app decodes
@@ -306,7 +307,7 @@ export const BAKE_OPERATIONS: Operation[] = [
                     theme: i.theme,
                     scale: 1,
                     quality: 97,
-                    workers: os.cpus().length >= 8 ? 4 : 2,
+                    workers: pagesFor(os.cpus().length >= 8 ? 4 : 2),
                     alpha: true,
                     // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
                     onFrame: (done) => told(Math.floor(done * 0.9)),
