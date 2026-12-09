@@ -531,7 +531,8 @@ fn main() {
                 renderer.render_to_texture(&device, &queue, &sheet, &at.create_view(&Default::default()), &RenderParams { base_color: Color::TRANSPARENT, width: key.0, height: key.1, antialiasing_method: AaConfig::Area }).unwrap();
                 if prof { device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); stage[4] += lap.elapsed().as_secs_f64(); stage[5] += (key.0 * key.1) as f64; lap = Instant::now(); }
                 let mut enc = device.create_command_encoder(&Default::default());
-                for j in &jobs[start..n] { fx.apply(&device, &mut enc, at, j.at, j.size, j.pre, &j.steps, &j.out); }
+                for j in &jobs[start..n] { fx.apply(&device, at, j.at, j.size, j.pre, &j.steps, &j.out); }
+                fx.flush(&device, &queue, &mut enc);
                 queue.submit([enc.finish()]);
                 atlas_used.insert(key);
                 start = n;
@@ -542,7 +543,7 @@ fn main() {
         atlas.retain(|k, _| atlas_used.contains(k));
         atlas_used.clear();
         if prof { device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); stage[1] += lap.elapsed().as_secs_f64(); lap = Instant::now(); }
-        fx.frame_end();
+        fx.frame_end(|t| pool.values().flatten().any(|(_, o)| o == t) || atlas.values().any(|a| a == t));
         renderer.render_to_texture(&device, &queue, &scenes[0], view, &RenderParams { base_color: matte, width: w, height: h, antialiasing_method: AaConfig::Area }).unwrap();
         if prof { device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); stage[2] += lap.elapsed().as_secs_f64(); lap = Instant::now(); }
         let bpr = (w * 4).div_ceil(256) * 256;
