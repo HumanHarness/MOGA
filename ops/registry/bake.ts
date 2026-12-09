@@ -271,7 +271,12 @@ export const BAKE_OPERATIONS: Operation[] = [
             // blur as the preview draws it (full, fast or off), so a preview with less of it bakes too
             const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
             if (inTab) {
-              if (!(await inTab({ composition: i.composition }, { theme, motion, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told }))) {
+              if (
+                !(await inTab(
+                  { composition: i.composition },
+                  { theme, motion, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told },
+                ))
+              ) {
                 skipped++;
                 continue;
               }
