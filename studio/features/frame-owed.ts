@@ -3,10 +3,12 @@
 // stopped following the hand. There the hand comes first and the frame follows as it can:
 //   - one frame is drawn at a time; a time asked meanwhile waits, and a newer one replaces it (the frames the hand
 //     passed over are skipped), and the UI gets a breath after each frame before the next;
-//   - while a press is held, a frame that costs more than LIVE_MS to draw waits until the hand rests REST_MS on a time:
+//   - while a press is held, a frame that costs more than LIVE_MS to draw waits until the hand rests on a time: REST_MS,
+//     or half what the frame costs, up to REST_MOST_MS (a hand's pause mid-drag is about 250 ms; a frame that holds the
+//     thread 1–3 s drawn at each such pause froze the playhead under a moving hand, ui-budget --browser ipad --drag 30):
 //     a light frame shows live as the hand moves, a heavy one where it pauses. A frame cannot be stopped once it is
 //     drawing (it holds the thread), so its cost is judged before: by what frames of the same second cost, and for a
-//     second not drawn yet, heavy as soon as any frame of this composition was;
+//     second not drawn yet, as the heaviest drawn so far (heavy before any was);
 //   - let go, the latest time is drawn at once.
 // Elsewhere the stage has its own thread and draws each time at once.
 import { untracked } from 'nsh';
@@ -23,6 +25,10 @@ const BREATHE_MS = 60;
 const LIVE_MS = 60;
 /** How long the hand stays on a time before a heavy frame is drawn there, ms. */
 const REST_MS = 180;
+/** What a frame is taken to cost before any of this film was drawn: heavy, so the first one waits for a rest too. */
+const UNKNOWN_MS = LIVE_MS + 1;
+/** The longest the hand need rest before the heaviest frame is drawn under it, ms. */
+const REST_MOST_MS = 900;
 /** A frame drawn that never says so frees the way after this long, ms. */
 const LOST_MS = 2500;
 
@@ -41,7 +47,7 @@ type Pace = {
 };
 const own = perScope((): Pace => ({ drawing: false, next: null, movedAt: 0, costs: new Map(), most: 0, sending: 0, sentAt: 0 }));
 /** What drawing the frame at `t` will cost, as far as is known (ms). */
-const costAt = (o: Pace, t: number) => o.costs.get(Math.floor(t)) ?? o.most;
+const costAt = (o: Pace, t: number) => o.costs.get(Math.floor(t)) ?? (o.costs.size ? o.most : UNKNOWN_MS);
 let send: (t: number) => void = () => {};
 /** Whether drawing the frame at `t` holds the UI's thread longer than a step of the hand may (see above). */
 export const heavyAt = (t: number) => sharedThread && costAt(own(), t) > LIVE_MS;
@@ -67,7 +73,8 @@ function go(o: Pace) {
   o.timer = undefined;
   if (o.next === null) return void frameOwed.set(false);
   const t = o.next;
-  const heavy = costAt(o, t) > LIVE_MS && pressing() && performance.now() - o.movedAt < REST_MS;
+  const cost = costAt(o, t);
+  const heavy = cost > LIVE_MS && pressing() && performance.now() - o.movedAt < Math.min(REST_MOST_MS, Math.max(REST_MS, cost / 2));
   if (heavy) return void (o.timer = setTimeout(() => w.run(() => go(o)), 40));
   o.drawing = true;
   o.next = null;
