@@ -42,10 +42,14 @@ a display above 60 Hz); headless Chrome there runs on SwiftShader.
 | ---------------------------------- | --------------------------- | ------------------- | ------------- | ---------------------------- |
 | transitions slideshow 1920×1080    | 3.7 ms                      | 93 fps              | 7.4 ms        | 16.6 / 27.2 ms               |
 | transitions showcase               | 1.5 ms                      | 144 fps             | 5.6 ms        | 15.5 / 20.6 ms               |
-| depth (focus blur)                 | 39.0 ms                     | 116 fps             | 42.8 ms       | 16.4 / 27.3 ms               |
+| depth (focus blur)                 | 7.9 ms                      | 116 fps             | 12.4 ms       | 16.4 / 27.3 ms               |
 | moga-promo                         | 2.0 ms                      | 125 fps             | 6.4 ms        | 17.6 / 38.7 ms               |
 | el-type-name-hold                  | 3.1 ms                      | 97 fps              | 7.0 ms        | 16.3 / 38.0 ms               |
 | el-panel-taste                     | 1.7 ms                      | 142 fps             | 5.9 ms        | 15.8 / 37.4 ms               |
 | M3e poster 1080×1350, 1,340 shapes | 6.6 ms                      | 30 fps              | 11.5 ms       | 33.4 / 64.6 ms               |
 
-Depth is slow natively because its focus blur runs full-resolution Gaussian passes; a downsampled blur is next.
+Depth was 39 ms natively at first: its 41 focus-blurred layers a frame each ran full-resolution Gaussians, were drawn by
+a Vello render of their own and submitted on their own. Now a wide blur runs on the layer halved per axis to sigma ≤ 4
+(as Skia does), drawn that small in the first place and kept small until the frame scales it back up, and all of a
+depth's filtered layers share one atlas render and one submit: 39 → 19 → 11.7 → 7.8 ms. Of those 7.8 ms the filter
+passes are about 6 (`MOGAPAINT_PROFILE=1`), mostly per-pass setup.
