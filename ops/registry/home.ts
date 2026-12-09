@@ -7,6 +7,7 @@ import type { Entry } from '../../core/log.ts';
 import type { Operation } from '../operation.ts';
 import { CURVE_PRESET_OPERATIONS } from './curve-presets.ts';
 import * as projects from '../projects.ts';
+import { memoryState, setMemoryCap } from '../memory.ts';
 import { PERIODS, recordActivity, usageReport } from '../usage.ts';
 import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
@@ -25,6 +26,28 @@ import {
 } from '../beta.ts';
 
 export const HOME_OPERATIONS: Operation[] = [
+  {
+    name: 'memory',
+    fr: 'FR1',
+    description:
+      "How much memory MOGA may use for drawing frames on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used, and how many pages paint at once for a render (`render_workers`, unless render is given workers), a desktop bake (`bake_pages`) and the web version's bake (`web_bake_stages`). Each page takes about 1 GiB at 1080p.",
+    input: { type: 'object', properties: {} },
+    run: () => memoryState(),
+  },
+  {
+    name: 'set_memory',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      "Cap the memory MOGA may use for drawing frames on this device, in GiB (0: MOGA decides, half of the machine's). Fewer pages then paint at once (about 1 GiB each), so renders and bakes take longer but leave the rest of the computer room. Kept in the MOGA home; returns what memory answers.",
+    input: { type: 'object', required: ['gib'], properties: { gib: { type: 'number', minimum: 0, maximum: 256, description: 'GiB, or 0 for automatic' } } },
+    positional: ['gib'],
+    run: (_ctx, i) => {
+      setMemoryCap(i.gib);
+      return memoryState();
+    },
+  },
   {
     name: 'usage',
     fr: 'FR10',
