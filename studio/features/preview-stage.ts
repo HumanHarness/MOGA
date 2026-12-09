@@ -4,6 +4,8 @@
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
 import { base, inAppStage, WEB } from '../api';
+import { answerAsk, handsDoc } from './stage-asks';
+import { base64 } from './base64';
 import {
   asset,
   composition,
@@ -126,13 +128,8 @@ async function filesFor(media: Record<string, string>): Promise<Record<string, {
     owed.map(async ([rel, stamp]) => {
       const r = await fetch(`${base()}/${rel.split('/').map(encodeURIComponent).join('/')}`);
       if (!r.ok) throw new Error(`${rel}: HTTP ${r.status}`);
-      const blob = await r.blob();
-      const data = await new Promise<string>((ok, fail) => {
-        const fr = new FileReader();
-        fr.onload = () => ok(String(fr.result));
-        fr.onerror = () => fail(fr.error ?? new Error(`${rel}: unreadable`));
-        fr.readAsDataURL(blob);
-      });
+      // in plain script: the phone app's script engine has no FileReader
+      const data = `data:${r.headers.get('content-type') || 'application/octet-stream'};base64,${base64(new Uint8Array(await r.arrayBuffer()))}`;
       return [rel, { stamp, data }] as const;
     }),
   );
@@ -550,6 +547,7 @@ export function onMessage(data: string) {
     tick('playhead.follow');
     playhead.set(t);
   } else if (m.type === 'sound') onStageSound(fromHere(m as SoundMsg));
+  else if (m.type === 'fetch') answerAsk(m as { id?: number; url?: string; range?: string }, post);
   else if (m.type === 'beat') {
     // the stage's heartbeat while it plays (runtime/host.ts): a start or a clock that stopped is noted once
     const b = m as unknown as { phase: string; ms: number; step: number };
@@ -614,7 +612,7 @@ export function load() {
   };
   if (reference()) {
     const ref = reference();
-    if (!WEB) return send({ type: 'load', reference: ref, seq });
+    if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
     const rel = ref.replace(/^\.?\//, '');
     return void fetch(`${base()}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
@@ -633,9 +631,9 @@ export function load() {
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), bakeScale: bakeScale(), ...l, seq };
-  if (!WEB) return send(msg);
-  // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, and its
-  // media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
+  if (!handsDoc()) return send(msg);
+  // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
+  // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
   fetch(`${base()}/api/stage?${q}`)
     .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string } }))
