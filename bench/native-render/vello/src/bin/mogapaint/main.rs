@@ -423,7 +423,7 @@ fn main() {
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })).expect("adapter");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("device");
     let mut renderer = Renderer::new(&device, RendererOptions { antialiasing_support: vello::AaSupport::area_only(), ..Default::default() }).unwrap();
-    let fx = Fx::new(&device);
+    let mut fx = Fx::new(&device);
     // filtered layers: each frame's k-th one draws through pool[k], an image whose pixels come from a GPU texture
     let mut pool: std::collections::HashMap<(u32, u32), Vec<(vello::peniko::ImageData, wgpu::Texture)>> = Default::default();
     let mut scratch: std::collections::HashMap<(u32, u32), wgpu::Texture> = Default::default();
@@ -478,6 +478,7 @@ fn main() {
         drop(layer);
         pool.retain(|k, _| used.contains_key(k));
         scratch.retain(|k, _| used.contains_key(k));
+        fx.frame_end();
         renderer.render_to_texture(&device, &queue, &scenes[0], view, &RenderParams { base_color: matte, width: w, height: h, antialiasing_method: AaConfig::Area }).unwrap();
         let bpr = (w * 4).div_ceil(256) * 256;
         let mut enc = device.create_command_encoder(&Default::default());

@@ -24,7 +24,8 @@ struct P { kind: f32, n: f32, ax: f32, ay: f32, s: f32, h0: f32, h1: f32, h2: f3
 @group(0) @binding(3) var<uniform> p: P;
 
 fn at(q: vec2<i32>) -> vec4<f32> {
-  if (q.x < 0 || q.y < 0 || q.x >= i32(p.w) || q.y >= i32(p.h)) { return vec4(0.0); }
+  let d = vec2<i32>(textureDimensions(src));
+  if (q.x < 0 || q.y < 0 || q.x >= d.x || q.y >= d.y) { return vec4(0.0); }
   return textureLoad(src, q, 0);
 }
 // bilinear, transparent outside the layer
@@ -39,7 +40,8 @@ fn smp(x: vec2<f32>) -> vec4<f32> {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (f32(id.x) >= p.w || f32(id.y) >= p.h) { return; }
+  let dd = textureDimensions(dst);
+  if (id.x >= dd.x || id.y >= dd.y) { return; }
   let q = vec2<i32>(id.xy);
   let x = vec2<f32>(id.xy) + 0.5;
   var o = vec4(0.0);
@@ -75,6 +77,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       let u = clamp(((c.rgb / c.a - 0.5) * p.ax + 0.5) * p.ay, vec3(0.0), vec3(1.0));
       o = vec4(u * c.a, c.a);
     }
+  } else if (k == 6) {
+    // resample: the source at this pixel's centre times (s, h0) (0.5 a halving: the mean of two texels; above 1 bilinear up)
+    o = smp(x / vec2(p.s, p.h0));
   } else {
     o = at(q);
   }
@@ -87,6 +92,8 @@ pub struct Fx {
     out: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    mids: std::collections::HashMap<(u32, u32), [wgpu::Texture; 2]>,
+    used: std::collections::HashSet<(u32, u32)>,
 }
 
 pub fn target(device: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat, extra: wgpu::TextureUsages) -> wgpu::Texture {
@@ -127,11 +134,11 @@ impl Fx {
         let mid = pipe("rgba16float", &layout);
         let out = pipe("rgba8unorm", &out_layout);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
-        Fx { mid, out, layout, sampler }
+        Fx { mid, out, layout, sampler, mids: Default::default(), used: Default::default() }
     }
 
     fn pass(&self, device: &wgpu::Device, enc: &mut wgpu::CommandEncoder, src: &wgpu::Texture, dst: &wgpu::Texture, p: [f32; 16]) {
-        let (w, h) = (src.width(), src.height());
+        let (w, h) = (dst.width(), dst.height());
         let bytes: Vec<u8> = p.iter().flat_map(|v| v.to_le_bytes()).collect();
         let buf = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 64, usage: wgpu::BufferUsages::UNIFORM, mapped_at_creation: true });
         buf.slice(..).get_mapped_range_mut().unwrap().copy_from_slice(&bytes);
@@ -156,25 +163,46 @@ impl Fx {
     }
 
     /// Filters `src` (Vello's straight-alpha layer) by `steps` into `out` (premultiplied RGBA8, the image Vello draws).
-    pub fn apply(&self, device: &wgpu::Device, queue: &wgpu::Queue, src: &wgpu::Texture, steps: &[Step], out: &wgpu::Texture) {
+    /// A wide Gaussian runs as Skia's does: the layer halved until the blur is at most MAX_SIGMA there, blurred, and
+    /// drawn back up bilinearly, so its cost stays about the same whatever the radius.
+    pub fn apply(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, src: &wgpu::Texture, steps: &[Step], out: &wgpu::Texture) {
         let (w, h) = (src.width(), src.height());
-        let a = target(device, w, h, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::empty());
-        let b = target(device, w, h, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::empty());
-        let mut enc = device.create_command_encoder(&Default::default());
-        let base = |kind: f32| { let mut p = [0f32; 16]; p[0] = kind; p[14] = w as f32; p[15] = h as f32; p };
-        self.pass(device, &mut enc, src, &a, base(0.0));
-        let mut ps: Vec<[f32; 16]> = Vec::new();
+        let base = |kind: f32| { let mut p = [0f32; 16]; p[0] = kind; p };
+        // each pass: its parameters and the size it writes
+        let mut ps: Vec<([f32; 16], (u32, u32))> = vec![(base(0.0), (w, h))];
         for s in steps {
             match *s {
                 Step::Gauss(sx, sy) => {
-                    for (sig, dx, dy) in [(sx, 1.0, 0.0), (sy, 0.0, 1.0)] {
+                    if sx.max(sy) < 0.05 { continue; }
+                    // each axis halved on its own: a sideways motion blur keeps its full height
+                    let halvings = |s: f32| { let mut k = 1u32; while s / k as f32 > MAX_SIGMA && k < 64 { k *= 2; } k };
+                    let (kx, ky) = (halvings(sx), halvings(sy));
+                    let (mut size, mut fx, mut fy) = ((w, h), 1, 1);
+                    while fx < kx || fy < ky {
+                        let (hx, hy) = (fx < kx, fy < ky);
+                        size = (if hx { size.0.div_ceil(2) } else { size.0 }, if hy { size.1.div_ceil(2) } else { size.1 });
+                        let mut p = base(6.0);
+                        p[4] = if hx { 0.5 } else { 1.0 };
+                        p[5] = if hy { 0.5 } else { 1.0 };
+                        ps.push((p, size));
+                        if hx { fx *= 2; }
+                        if hy { fy *= 2; }
+                    }
+                    for (sig, dx, dy) in [(sx / kx as f32, 1.0, 0.0), (sy / ky as f32, 0.0, 1.0)] {
                         if sig < 0.05 { continue; }
                         let mut p = base(1.0);
-                        p[1] = (sig * 3.0).ceil().min(384.0);
+                        p[1] = (sig * 3.0).ceil();
                         p[2] = dx;
                         p[3] = dy;
                         p[4] = sig;
-                        ps.push(p);
+                        ps.push((p, size));
+                    }
+                    if kx > 1 || ky > 1 {
+                        // back up to the layer's size, bilinearly
+                        let mut p = base(6.0);
+                        p[4] = kx as f32;
+                        p[5] = ky as f32;
+                        ps.push((p, (w, h)));
                     }
                 }
                 Step::Streak(dx, dy, taps) => {
@@ -182,28 +210,48 @@ impl Fx {
                     p[1] = taps as f32;
                     p[2] = dx;
                     p[3] = dy;
-                    ps.push(p);
+                    ps.push((p, (w, h)));
                 }
                 Step::Warp(m) => {
                     let mut p = base(3.0);
                     p[5..14].copy_from_slice(&m);
-                    ps.push(p);
+                    ps.push((p, (w, h)));
                 }
                 Step::Color(c, br) => {
                     let mut p = base(4.0);
                     p[2] = c;
                     p[3] = br;
-                    ps.push(p);
+                    ps.push((p, (w, h)));
                 }
             }
         }
-        let tex = [&a, &b];
-        for (i, p) in ps.iter().enumerate() { self.pass(device, &mut enc, tex[i % 2], tex[(i + 1) % 2], *p); }
-        let cur = tex[ps.len() % 2];
-        self.pass(device, &mut enc, cur, out, base(5.0));
+        let mut enc = device.create_command_encoder(&Default::default());
+        // intermediate textures by size, two of each, kept between calls
+        let mut cur: Option<((u32, u32), usize)> = None;
+        for (p, size) in &ps {
+            let slot = match cur { Some((s, i)) if s == *size => 1 - i, _ => 0 };
+            self.used.insert(*size);
+            self.mids.entry(*size).or_insert_with(|| [0, 1].map(|_| target(device, size.0, size.1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::empty())));
+            let dst = self.mids[size][slot].clone();
+            let from = match cur { Some((s, i)) => self.mids[&s][i].clone(), None => src.clone() };
+            self.pass(device, &mut enc, &from, &dst, *p);
+            cur = Some((*size, slot));
+        }
+        let (s, i) = cur.unwrap();
+        let last = self.mids[&s][i].clone();
+        self.pass(device, &mut enc, &last, out, base(5.0));
         queue.submit([enc.finish()]);
     }
+
+    /// At a frame's end: drops intermediate textures of sizes that frame did not use.
+    pub fn frame_end(&mut self) {
+        let used = std::mem::take(&mut self.used);
+        self.mids.retain(|k, _| used.contains(k));
+    }
 }
+
+/// The widest Gaussian run at full size; wider ones run on a halved layer (Skia's GPU blur keeps σ ≤ 4 the same way).
+const MAX_SIGMA: f32 = 4.0;
 
 fn layout_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
