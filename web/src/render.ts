@@ -68,7 +68,7 @@ const BAKE_STAGES = 2;
  * profile (Mediabunny's note), so it bakes with one stage and encodes here. */
 const webKit = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
 /** Fewer where the memory MOGA may use is short (ops/memory.ts: about 1 GiB a stage). */
-const bakeStageCount = () => (webKit ? 1 : pagesFor(BAKE_STAGES));
+const bakeStageCount = () => (webKit ? 1 : pagesFor(BAKE_STAGES, 'stage'));
 export class RenderError extends Error {}
 /** A bake's stages for one document (Renderer.bakeStages): the first, those open so far, and the bakes using them. */
 type Baking = { key: string; first: Promise<Stage>; ready: Stage[]; pages?: Stage[]; dropped: boolean; users: number; idle?: ReturnType<typeof setTimeout> };

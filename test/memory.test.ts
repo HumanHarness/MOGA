@@ -6,14 +6,23 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-memory-'));
-const { memoryCap, memoryState, pagesFor, setMemoryCap } = await import('../ops/memory.ts');
+const { availableGiB, memoryCap, memoryState, pagesFor, roomFor, setMemoryCap } = await import('../ops/memory.ts');
 
-test('a page for each GiB past MOGA’s own, at least one, at most what is wanted', () => {
-  assert.equal(pagesFor(2, 1), 1);
-  assert.equal(pagesFor(2, 2), 1);
-  assert.equal(pagesFor(2, 4), 2);
-  assert.equal(pagesFor(3, 4), 3);
-  assert.equal(pagesFor(4, 16), 4);
+test('pages fit the budget past the Studio’s share and the engine’s, at least one, at most what is wanted', () => {
+  assert.equal(pagesFor(3, 'page', 2), 1);
+  assert.equal(pagesFor(3, 'page', 2.7), 2);
+  assert.equal(pagesFor(3, 'page', 4), 3);
+  assert.equal(pagesFor(2, 'stage', 2), 1);
+  assert.equal(pagesFor(2, 'stage', 4), 2);
+  assert.equal(pagesFor(4, 'stage', 8), 4);
+});
+
+test('a job’s first page never waits for memory; the others wait at most as long as they are told', async () => {
+  const t = Date.now();
+  await roomFor(0);
+  await roomFor(1, 600);
+  assert.ok(Date.now() - t < 1500);
+  if (process.platform === 'linux') assert.ok(availableGiB()! > 0);
 });
 
 test('the cap is kept in the MOGA home beside the other settings, and 0 hands it back to MOGA', () => {

@@ -30,7 +30,7 @@ export const HOME_OPERATIONS: Operation[] = [
     name: 'memory',
     fr: 'FR1',
     description:
-      "How much memory MOGA may use for drawing frames on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used, and how many pages paint at once for a render (`render_workers`, unless render is given workers), a desktop bake (`bake_pages`) and the web version's bake (`web_bake_stages`). Each page takes about 1 GiB at 1080p.",
+      "How much memory MOGA may use on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used (1.5 of it kept for the Studio's window), and how many pages paint at once for a render (`render_workers`, unless render is given workers), a desktop bake (`bake_pages`) and the web version's bake (`web_bake_stages`). `available` is the GiB the device has free now; below `reserve`, every page of a job but its first pauses until memory is back.",
     input: { type: 'object', properties: {} },
     run: () => memoryState(),
   },
@@ -40,7 +40,7 @@ export const HOME_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Cap the memory MOGA may use for drawing frames on this device, in GiB (0: MOGA decides, half of the machine's). Fewer pages then paint at once (about 1 GiB each), so renders and bakes take longer but leave the rest of the computer room. Kept in the MOGA home; returns what memory answers.",
+      "Cap the memory MOGA may use on this device, in GiB (0: MOGA decides, half of the machine's); 1.5 GiB of it stays with the Studio's window. Fewer pages then paint at once, so renders and bakes take longer but leave the rest of the computer room. Kept in the MOGA home; returns what memory answers.",
     input: { type: 'object', required: ['gib'], properties: { gib: { type: 'number', minimum: 0, maximum: 256, description: 'GiB, or 0 for automatic' } } },
     positional: ['gib'],
     run: (_ctx, i) => {

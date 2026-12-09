@@ -1,9 +1,14 @@
-// How much memory MOGA's drawing may take on this device: the pages that paint frames (a render's workers, a bake's
-// pages, the web version's bake stages) cost about 1 GiB each at 1080p (measured in Chrome on a Mac mini: 2, 3 and 4
-// stages 5.7, 7.1-8.3 and 8.1-8.8 GB), and more of them past two made a bake no faster there, while on a MacBook Air
-// with 8 GB a third stage made it slower (out of memory). So how many run at once follows a budget: the cap a person set
-// (Settings, kept in the MOGA home's settings.json `memory`, in GiB), else half of this machine's memory (in a browser,
-// what it says it has: navigator.deviceMemory, at most 8).
+// How much memory MOGA may take on this device, and how many drawing pages that leaves room for. The budget is for all
+// of MOGA: the cap a person set (Settings, kept in the MOGA home's settings.json `memory`, in GiB), else half of this
+// machine's memory (in a browser, what it says it has: navigator.deviceMemory, at most 8). The Studio's own window
+// keeps UI_GIB of it, so editing never waits on a bake; the rest goes to drawing pages, at what each kind costs:
+// - a page of a render or a desktop bake (headless Chromium): the engine and browser about 0.7 GB, each page 0.1-0.15
+//   GB more at 1080p (measured in the cloud: 3 pages 1.1 GB, 1 page 0.85 GB, on four example projects);
+// - a stage of the web version's bake (a canvas and a video encoder each): 1-1.5 GB (measured in Chrome on a Mac mini:
+//   2, 3 and 4 stages 5.7, 7-8 and 8-9 GB; on a MacBook Air with 8 GB a third stage made it slower).
+// What a page takes moves with the pictures, videos and size of a film, so while a job runs, every page past its first
+// also waits whenever the device itself runs short (roomFor), and the job goes on with one page until memory is back.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,10 +17,11 @@ import { writeFileAtomic } from './write-atomic.ts';
 
 /** GiB a person may give MOGA (Settings' choices); 0 is automatic. */
 export const MEMORY_CAPS: readonly number[] = [0, 2, 4, 8, 16];
-/** GiB one drawing page takes, about: a 1080p stage with its fonts, pictures and paint. */
-const PAGE_GIB = 1;
-/** GiB kept for the rest of MOGA (the Studio, the engine) before any page is counted. */
-const BASE_GIB = 1;
+/** GiB the Studio's window keeps out of the budget, so the interface stays quick while drawing runs. */
+const UI_GIB = 1.5;
+/** What drawing takes, in GiB: once for the engine and browser, then for each page (a little over what was measured). */
+const COST = { page: { base: 0.75, each: 0.2 }, stage: { base: 0, each: 1.25 } } as const;
+export type PageKind = keyof typeof COST;
 
 const file = () => path.join(home(), 'settings.json');
 const read = (): { memory?: number } => {
@@ -53,8 +59,42 @@ export const machineGiB = (): number => {
 /** The GiB MOGA's drawing may take: the person's cap, else half of the machine's. */
 export const memoryBudget = (): number => memoryCap() || machineGiB() / 2;
 
-/** How many drawing pages may run at once, up to `want`: one for each GiB of the budget past MOGA's own, at least one. */
-export const pagesFor = (want: number, budget = memoryBudget()): number => Math.max(1, Math.min(want, Math.floor((budget - BASE_GIB) / PAGE_GIB)));
+/** How many drawing pages of a kind may run at once, up to `want`: as many as the budget holds past the Studio's share
+ * and the engine's, at least one. */
+export const pagesFor = (want: number, kind: PageKind = 'page', budget = memoryBudget()): number =>
+  Math.max(1, Math.min(want, Math.floor((budget - UI_GIB - COST[kind].base) / COST[kind].each)));
+
+/** GiB this device has free right now (memory the system can hand out without swapping), or undefined where it can't
+ * say. macOS counts what it would free under pressure (kern.memorystatus_level, a percent), not just free pages. */
+let seen = { at: 0, gib: undefined as number | undefined };
+export function availableGiB(): number | undefined {
+  if (Date.now() - seen.at < 1000) return seen.gib;
+  let gib: number | undefined;
+  try {
+    if (process.platform === 'linux') {
+      const kb = /MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))?.[1];
+      gib = kb ? Number(kb) / 2 ** 20 : undefined;
+    } else if (process.platform === 'darwin') {
+      const pct = Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_level'], { encoding: 'utf8', timeout: 500 }).trim());
+      gib = pct > 0 ? (machineGiB() * pct) / 100 : undefined;
+    } else if (process.platform === 'win32') gib = os.freemem() / 2 ** 30;
+  } catch {}
+  seen = { at: Date.now(), gib };
+  return gib;
+}
+
+/** GiB of free memory a device keeps before a job's extra pages pause: the Studio's share, or a tenth of the machine. */
+export const reserveGiB = (): number => Math.max(UI_GIB, machineGiB() / 10);
+
+/** Waits while the device is short of memory, for any page but a job's first (`page` 0 always goes on), at most
+ * `most` ms: a page that has taken a frame hands it on late rather than never. */
+export async function roomFor(page: number, most = 20_000): Promise<void> {
+  for (const until = Date.now() + most; page > 0 && Date.now() < until;) {
+    const gib = availableGiB();
+    if (gib === undefined || gib >= reserveGiB()) return;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
 
 /** What the budget is and what it allows, for Settings and the CLI. */
 export const memoryState = () => {
@@ -63,8 +103,10 @@ export const memoryState = () => {
     cap: memoryCap(),
     machine: Math.round(machineGiB()),
     budget: Math.round(budget * 10) / 10,
-    render_workers: pagesFor(3, budget),
-    bake_pages: pagesFor(4, budget),
-    web_bake_stages: pagesFor(2, budget),
+    render_workers: pagesFor(3, 'page', budget),
+    bake_pages: pagesFor(4, 'page', budget),
+    web_bake_stages: pagesFor(2, 'stage', budget),
+    available: availableGiB() === undefined ? undefined : Math.round(availableGiB()! * 10) / 10,
+    reserve: Math.round(reserveGiB() * 10) / 10,
   };
 };

@@ -25,7 +25,7 @@ import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
-import { drained, JobRunner, RenderError, within, type Progress } from './render-jobs.ts';
+import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
@@ -368,7 +368,7 @@ export class Renderer extends JobRunner {
       const n = Math.max(1, Math.min(o.workers, Math.ceil(todo.length / 10)));
       // workers take the next frame in order, so frames are finished about in order and the encoder can follow them
       let next = 0;
-      const renderWorker = () => {
+      const renderWorker = (page: number) => {
         // the frame this worker was on when its page crashed is the first it does on a fresh page
         let mine = -1;
         return Effect.scoped(
@@ -381,7 +381,7 @@ export class Renderer extends JobRunner {
               // alongside): handed on like any other, or the encoder waits for it for ever
               if (!fs.existsSync(file(key)))
                 yield* attempt(`frame ${f}`, async () => {
-                  const buf = await diag.span('render.capture', () => grab(f, o.quality));
+                  const buf = await roomFor(page).then(() => diag.span('render.capture', () => grab(f, o.quality)));
                   const tmp = `${file(key)}.${process.pid}.tmp`;
                   fs.writeFileSync(tmp, buf);
                   fs.renameSync(tmp, file(key));
@@ -395,7 +395,7 @@ export class Renderer extends JobRunner {
           }),
         ).pipe(Effect.retry(Schedule.recurs(1))); // a crashed page gets one fresh page
       };
-      yield* Effect.all(Array.from({ length: n }, renderWorker), { concurrency: n, discard: true });
+      yield* Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
       o.onFrame?.(frames.length, frames.length);
       return { files: keys.map(file), rendered: todo.length, cached: frames.length - missing.length };
     });

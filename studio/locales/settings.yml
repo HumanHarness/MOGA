@@ -1372,25 +1372,25 @@ settings.resolution:
   fr: "Résolution de l'aperçu"
   pt: 'Resolução da prévia'
 settings.memory:
-  en: 'Memory for rendering'
-  zh: '渲染可用内存'
-  zh-Hant: '算繪可用記憶體'
-  ja: 'レンダリングに使うメモリ'
-  ko: '렌더링에 쓸 메모리'
-  es: 'Memoria para renderizar'
-  de: 'Speicher zum Rendern'
-  fr: 'Mémoire pour le rendu'
-  pt: 'Memória para renderizar'
+  en: 'Memory limit'
+  zh: '内存上限'
+  zh-Hant: '記憶體上限'
+  ja: 'メモリの上限'
+  ko: '메모리 상한'
+  es: 'Límite de memoria'
+  de: 'Speicherlimit'
+  fr: 'Limite de mémoire'
+  pt: 'Limite de memória'
 settings.memory_body:
-  en: "Exports and the baked preview draw frames on several pages at once, about 1 GB each. Automatic uses up to half of this computer's memory; a smaller cap draws on fewer pages, slower but leaving room for other apps."
-  zh: '导出和烘焙预览会同时用几个页面绘制画面，每个约占 1 GB。自动最多用这台电脑一半的内存；设得更小时用更少的页面，慢一些，但给其他 App 留出空间。'
-  zh-Hant: '匯出和烘焙預覽會同時用幾個頁面繪製畫面，每個約佔 1 GB。自動最多用這台電腦一半的記憶體；設得更小時用更少的頁面，慢一些，但給其他 App 留出空間。'
-  ja: '書き出しと焼き込みプレビューは複数のページで同時にフレームを描き、1 ページあたり約 1 GB を使います。自動ではこのコンピュータのメモリの半分までを使います。小さくするとページ数が減り、遅くなりますが他のアプリに余裕が残ります。'
-  ko: '내보내기와 베이크된 미리보기는 여러 페이지에서 동시에 프레임을 그리며, 페이지마다 약 1 GB를 씁니다. 자동은 이 컴퓨터 메모리의 절반까지 씁니다. 더 작게 정하면 페이지 수가 줄어 느려지지만 다른 앱에 여유가 남습니다.'
-  es: 'Las exportaciones y la vista previa horneada dibujan fotogramas en varias páginas a la vez, de 1 GB cada una aproximadamente. En automático se usa hasta la mitad de la memoria de este equipo; un límite menor usa menos páginas, más lento pero deja espacio a otras apps.'
-  de: 'Exporte und die gebackene Vorschau zeichnen Bilder auf mehreren Seiten gleichzeitig, jede etwa 1 GB. Automatisch nutzt bis zur Hälfte des Arbeitsspeichers dieses Computers; ein kleineres Limit nutzt weniger Seiten, langsamer, lässt aber anderen Apps Platz.'
-  fr: "Les exports et l'aperçu précalculé dessinent les images sur plusieurs pages à la fois, environ 1 Go chacune. En automatique, MOGA utilise jusqu'à la moitié de la mémoire de cet ordinateur ; une limite plus basse utilise moins de pages, plus lentement mais en laissant de la place aux autres apps."
-  pt: 'As exportações e a prévia pré-renderizada desenham quadros em várias páginas ao mesmo tempo, cerca de 1 GB cada. No automático, usa até metade da memória deste computador; um limite menor usa menos páginas, mais devagar, mas deixa espaço para outros apps.'
+  en: "All MOGA may use. Automatic is half of this computer's memory. 1.5 GB stays with the editor so it never waits; the rest lets exports and the baked preview draw on several pages at once. When the computer runs short, the extra pages pause until memory is back."
+  zh: 'MOGA 最多能用的内存。自动是这台电脑一半的内存。其中 1.5 GB 留给编辑界面，保证操作不卡；其余让导出和烘焙预览同时用几个页面绘制。电脑内存紧张时，多出的页面会先停下，等内存恢复再继续。'
+  zh-Hant: 'MOGA 最多能用的記憶體。自動是這台電腦一半的記憶體。其中 1.5 GB 留給編輯介面，保證操作不卡；其餘讓匯出和烘焙預覽同時用幾個頁面繪製。電腦記憶體緊張時，多出的頁面會先停下，等記憶體恢復再繼續。'
+  ja: 'MOGA が使えるメモリの上限です。自動ではこのコンピュータのメモリの半分です。そのうち 1.5 GB は編集画面に残し、操作が重くならないようにします。残りで書き出しと焼き込みプレビューが複数のページを同時に描きます。メモリが足りなくなると、追加のページは回復するまで止まります。'
+  ko: 'MOGA가 쓸 수 있는 메모리 상한입니다. 자동은 이 컴퓨터 메모리의 절반입니다. 그중 1.5 GB는 편집 화면에 남겨 조작이 버벅이지 않게 하고, 나머지로 내보내기와 베이크된 미리보기가 여러 페이지를 동시에 그립니다. 메모리가 부족해지면 추가 페이지는 메모리가 돌아올 때까지 멈춥니다.'
+  es: 'Toda la memoria que MOGA puede usar. En automático, la mitad de la de este equipo. 1,5 GB quedan para el editor, para que nunca espere; el resto permite que las exportaciones y la vista previa horneada dibujen en varias páginas a la vez. Si al equipo le falta memoria, las páginas de más se detienen hasta que vuelva.'
+  de: 'Der gesamte Speicher, den MOGA nutzen darf. Automatisch ist es die Hälfte des Arbeitsspeichers dieses Computers. 1,5 GB bleiben dem Editor, damit er nie wartet; der Rest lässt Exporte und die gebackene Vorschau auf mehreren Seiten gleichzeitig zeichnen. Wird der Speicher knapp, pausieren die zusätzlichen Seiten, bis wieder genug frei ist.'
+  fr: "Toute la mémoire que MOGA peut utiliser. En automatique, la moitié de celle de cet ordinateur. 1,5 Go restent à l'éditeur pour qu'il ne rame jamais ; le reste permet aux exports et à l'aperçu précalculé de dessiner sur plusieurs pages à la fois. Si la mémoire vient à manquer, les pages en plus s'arrêtent jusqu'à ce qu'elle revienne."
+  pt: 'Toda a memória que o MOGA pode usar. No automático, metade da memória deste computador. 1,5 GB ficam para o editor, para que ele nunca trave; o resto deixa as exportações e a prévia pré-renderizada desenharem em várias páginas ao mesmo tempo. Se faltar memória, as páginas extras pausam até ela voltar.'
 settings.memory_auto:
   en: 'Auto'
   zh: '自动'
