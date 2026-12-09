@@ -4,7 +4,7 @@ import { cleanup, effect, Scroll, signal, untracked, View, type ScrollRef, type 
 import { space } from '../ui/shape';
 import { chat } from '../store';
 import { bind } from '../scope';
-import { Bubble } from './chat-message';
+import { Bubble, picked } from './chat-message';
 
 /** How near the end (pt) still counts as at the end: a reply that grows while you are there keeps it in sight. */
 const AT_END = 48;
@@ -70,7 +70,11 @@ export function Messages(props: { pane: Pane }) {
       })}
       onLayout={bind((e) => view.set(e.bounds.size.height))}
     >
+      {/* one selectable view, as a web page: a drag selects words across messages (the Studio's other panels are an
+          editor's and select nothing), copied with ⌘C/Ctrl+C or from a message's right-click menu */}
       <View
+        selectable
+        onSelectionChange={bind((e) => picked.set(e.text))}
         class="gap-(--space-5) px-(--space-5) pt-(--space-5)"
         style={{ paddingBottom: FADE + props.pane.overlay() }}
         onLayout={bind((e) => content.set(e.bounds.size.height))}

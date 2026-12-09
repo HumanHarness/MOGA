@@ -70,6 +70,9 @@ import { money } from './usage';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
 export const undo = scoped<Record<string, string>>({});
+/** The words selected in the conversation (its list is one selectable view, features/chat-list.tsx): a right click on a
+ * message offers to copy them first. Empty once nothing is selected. */
+export const picked = scoped('');
 export const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 /** Shows a quoted moment again: its composition at its time, with the region that was circled. */
 export function revisit(q: Quote) {
@@ -494,11 +497,18 @@ async function revert(m: Message) {
   }
 }
 
-/** A message's right-click menu: copy its words, quote it, write it again (the person's own), take back a reply's change
- * or a message still waiting to go in. */
+/** A message's right-click menu: copy the words selected in the conversation or all of its own, quote it, write it again
+ * (the person's own), take back a reply's change or a message still waiting to go in. */
 function messageMenu(m: Message): MenuEntries {
   const mine = m.role === 'user';
+  const words = picked().trim();
   return [
+    words && {
+      label: tr('menu.message.copy_selection'),
+      icon: 'copy',
+      onSelect: () => void copy(words, tr('menu.message.selection')),
+      testID: 'message-copy-selection',
+    },
     m.text && { label: tr('menu.message.copy'), icon: 'copy', onSelect: () => void copy(m.text, tr('menu.message.what')), testID: `message-copy-${m.id}` },
     {
       label: tr('chat.quote_message'),
