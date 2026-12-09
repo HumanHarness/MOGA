@@ -4,7 +4,8 @@
 //   cost/worker-first  a Worker with static assets runs first only on the paths it answers (`run_worker_first` is a list):
 //                      `true` bills every script, picture and font of the page as a Worker request, where assets are free
 //   cost/retry-loop    a loop that calls the network (`fetch`, `op`) waits between turns (sleep, setTimeout, a backoff),
-//                      so a request that keeps failing is not sent again at once, forever
+//                      so a request that keeps failing is not sent again at once, forever; a loop that runs until the
+//                      window goes (a reconnect) waits longer after each failure, never a fixed second
 //   cost/report-loop   what the page says it never caught (`error`, `unhandledrejection`) goes to noteError, which keeps it
 //                      and reports it at most once a minute per kind (studio/log.ts mayReport), never straight to the network
 import fs from 'node:fs';
@@ -36,6 +37,10 @@ export function checkWorkerFirst(configs: File[]): CostFinding[] {
 
 const NETWORK = /\bfetch\(|\bop(?:<[^>()]*>)?\(/;
 const WAITS = /\bsleep\(|setTimeout|\bwait|\bdelay|backoff|helloWait/i;
+/** A loop that only ends when the window goes (a reconnect loop) waits longer after each failure, not a fixed time:
+ * a fixed second is 3,600 billed requests an hour for as long as a tab stays open. */
+const FOREVER = /^(for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(true|!\s*[\w.]*(aborted|stopped|closed|done))\s*\))/;
+const GROWS = /backoff|retryWait|helloWait|\*\*|Math\.min\(|\* ?2\b/;
 
 /** The body of the block opening at `open` (a `{`), or null. */
 function block(s: string, open: number): string | null {
@@ -67,7 +72,19 @@ export function checkRetryLoops(files: File[]): CostFinding[] {
     for (let m; (m = re.exec(f.text));) {
       const open = m[0].startsWith('do') ? m.index + m[0].length - 1 : afterParens(f.text, f.text.indexOf('(', m.index));
       const body = open < 0 ? null : block(f.text, open);
-      if (!body || !NETWORK.test(body) || WAITS.test(body)) continue;
+      if (!body || !NETWORK.test(body)) continue;
+      const head = f.text.slice(m.index, open);
+      if (FOREVER.test(head.trim()) && !GROWS.test(body)) {
+        out.push({
+          rule: 'cost/retry-loop',
+          file: f.rel,
+          line: f.text.slice(0, m.index).split('\n').length,
+          message: 'a loop that runs until the window goes calls the network with a wait that never grows',
+          fix: 'Wait longer after each failure (a backoff up to a few minutes) and go back to the short wait only once a call succeeds.',
+        });
+        continue;
+      }
+      if (WAITS.test(body)) continue;
       out.push({
         rule: 'cost/retry-loop',
         file: f.rel,

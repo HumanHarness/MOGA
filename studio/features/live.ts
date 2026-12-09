@@ -16,6 +16,7 @@ import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, presence, type Participant } from './presence';
 import { heardBake, type BakeProgress } from './bake-status';
+import { retryWait } from './live-retry.ts';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -139,9 +140,15 @@ export function followProject() {
     const url = `${base()}/api/events`;
     const stop = new AbortController();
     const listen = async () => {
+      // a stream that will not open (the server is down, a tab its service worker does not answer for) is asked again
+      // later and later, up to RETRY_MAX: never once a second for as long as the window stays open
+      let failures = 0;
       while (!stop.signal.aborted) {
+        let opened = false;
         try {
           const r = await fetch(url, { signal: stop.signal });
+          if (!r.ok || !r.body) throw new Error(`events: ${r.status}`);
+          opened = true;
           // what was deleted while the stream was not listening (live sync catching up as a cloud project opens on
           // the web, another device's or a cloud agent's change while it reconnected) closes its tabs and pins now
           w.run(() => void (kept().pruned = dropMissing()));
@@ -179,7 +186,8 @@ export function followProject() {
         } catch {
           /* the server went away or the window moved on: try again shortly */
         }
-        if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, 1000));
+        failures = opened ? 0 : failures + 1;
+        if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, retryWait(failures)));
       }
     };
     void listen();

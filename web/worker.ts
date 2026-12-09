@@ -144,10 +144,19 @@ export async function shared(req: Request, assets: Env['ASSETS'], env?: Pick<Env
  * anything else says MOGA is not running in this tab, as JSON op() reads, never cached.
  */
 export const API = /^(?:\/p\/[^/]+)?\/api\//;
+const EVENTS = /^(?:\/p\/[^/]+)?\/api\/events\/?$/;
 const TRACK = /^(?:\/p\/[^/]+)?\/api\/ops\/track\/?$/;
 export function api(req: Request): Response {
   const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
-  if (TRACK.test(new URL(req.url).pathname)) return new Response('{"ok":true,"result":null}', { headers });
+  const p = new URL(req.url).pathname;
+  if (TRACK.test(p)) return new Response('{"ok":true,"result":null}', { headers });
+  // the event stream is held open with nothing in it: builds before #838 asked again a second after any answer that
+  // ended (a 503 included), ~3,600 requests an hour per tab; one that stays open is one request for as long as it lasts
+  if (EVENTS.test(p)) {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    void writable.getWriter().write(new TextEncoder().encode(': MOGA is not running in this tab: reload the page\n\n'));
+    return new Response(readable, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+  }
   return new Response(JSON.stringify({ ok: false, error: 'MOGA is not running in this tab: reload the page' }), { status: 503, headers });
 }
 
@@ -157,10 +166,24 @@ export function routeOf(pathname: string): string {
   const relayed = /^\/relay\/([a-z0-9-]+)/.exec(pathname);
   if (relayed) return `relay:${RELAYS[relayed[1]!] ? relayed[1] : 'unknown'}`;
   if (pathname === '/capture') return 'capture';
-  if (API.test(pathname)) return TRACK.test(pathname) ? 'api:track' : 'api';
+  // an operation by its name (MOGA's own words, never the project's): what a tab without its service worker keeps asking
+  const api = /^(?:\/p\/[^/]+)?\/api\/(ops\/)?([a-z_]{1,40})/.exec(pathname);
+  if (api) return api[1] ? `api:${api[2]}` : `api:/${api[2]}`;
+  if (API.test(pathname)) return 'api';
   if (SHARED.test(pathname)) return 'shared';
   if (UNMEASURED.test(pathname)) return 'stage';
   return 'page';
+}
+
+/** The kind of device, from its user agent: enough to tell the phone app, an iPad and a desktop browser apart. */
+export function deviceOf(req: Request): string {
+  const ua = req.headers.get('user-agent') ?? '';
+  if (/iPad/.test(ua)) return 'ipad';
+  if (/iPhone/.test(ua)) return 'iphone';
+  if (/Android/.test(ua)) return 'android';
+  if (/Macintosh/.test(ua)) return /Version\/[\d.]+ Safari/.test(ua) ? 'mac-safari' : 'mac';
+  if (/Windows/.test(ua)) return 'windows';
+  return ua ? 'other' : 'none';
 }
 
 type Env = {
@@ -176,7 +199,11 @@ export default {
     const res = await answer(req, env);
     try {
       const route = routeOf(new URL(req.url).pathname);
-      env.USAGE?.writeDataPoint({ blobs: ['web-app', route, `${Math.floor(res.status / 100)}xx`, req.method], doubles: [0], indexes: ['web-app'] });
+      env.USAGE?.writeDataPoint({
+        blobs: ['web-app', route, `${Math.floor(res.status / 100)}xx`, req.method, deviceOf(req)],
+        doubles: [0],
+        indexes: ['web-app'],
+      });
     } catch {
       /* counting never fails a request */
     }

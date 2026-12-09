@@ -42,7 +42,8 @@ test("the web app's Worker counts what each request was for: a relay by provider
   assert.equal(webRoute('/relay/anthropic/messages'), 'relay:anthropic');
   assert.equal(webRoute('/relay/nope/x'), 'relay:unknown');
   assert.equal(webRoute('/p/p0123456789/api/ops/track'), 'api:track');
-  assert.equal(webRoute('/api/ops/list'), 'api');
+  assert.equal(webRoute('/api/ops/list_projects'), 'api:list_projects');
+  assert.equal(webRoute('/p/p0123456789/api/events'), 'api:/events');
   assert.equal(webRoute('/stage'), 'stage');
   assert.equal(webRoute('/'), 'page');
 });
