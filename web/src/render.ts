@@ -68,6 +68,8 @@ function oneAtATime<A>(run: () => Promise<A>): Promise<A> {
   return next;
 }
 const WARM_MS = 5000;
+/** How long a baked second may go without a frame drawn before it fails (bakeSecond). */
+const STALL_MS = 30_000;
 let warm: Stage | null = null;
 /** What the warm page shows: the same document again (the feedback toolbar's still, frame after frame as the playhead
  * steps) is only painted at another frame, not loaded again with all its media, which took about 1.7 s a still on WebKit. */
@@ -237,16 +239,42 @@ export class Renderer extends EventEmitter {
       onFrame?: (done: number) => void;
     },
   ): Promise<boolean> {
-    const r = await exportVideo(this.project, target, {
-      theme: o.theme,
-      range: { fromFrame: o.fromFrame, toFrame: o.toFrame },
-      scale: o.scale,
-      silent: true,
-      motion: o.motion,
-      encode: { codec: 'h264', keyframe: 1 },
-      signal: o.signal,
-      onProgress: (d) => o.onFrame?.(d),
-    });
+    // a stage page that never paints (a web view WebKit holds still: the phone app's engine, out of sight) would hold
+    // the bake for ever, and every bake queued after it: a second with no frame drawn for STALL_MS fails instead
+    const stop = new AbortController();
+    o.signal?.addEventListener('abort', () => stop.abort(o.signal!.reason), { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stall: (e: Error) => void = () => {};
+    const stalled = new Promise<never>((_, no) => (stall = no));
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        stop.abort();
+        stall(new Error(`no frame drawn in ${STALL_MS / 1000} s: the stage's page is not painting`));
+      }, STALL_MS);
+    };
+    arm();
+    let r: Awaited<ReturnType<typeof exportVideo>>;
+    try {
+      r = await Promise.race([
+        exportVideo(this.project, target, {
+          theme: o.theme,
+          range: { fromFrame: o.fromFrame, toFrame: o.toFrame },
+          scale: o.scale,
+          silent: true,
+          motion: o.motion,
+          encode: { codec: 'h264', keyframe: 1 },
+          signal: stop.signal,
+          onProgress: (d) => {
+            arm();
+            o.onFrame?.(d);
+          },
+        }),
+        stalled,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
     if (r.ext !== 'mp4') return false;
     fs.mkdirSync(path.dirname(o.out), { recursive: true });
     fs.writeFileSync(o.out, Buffer.from(await r.blob.arrayBuffer()));
