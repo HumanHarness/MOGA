@@ -1,3 +1,5 @@
 target/
 page/pkg/
 page/frames.ndjson
+page/natives.gen.ts
+page/live.js

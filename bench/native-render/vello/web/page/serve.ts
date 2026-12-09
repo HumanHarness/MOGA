@@ -1,5 +1,5 @@
 // Serves the prototype page, its wasm, the fonts (--fonts, default /tmp/moga-fonts) and, under /abs/, the pictures the
-// display lists name by absolute path, only inside the project folder given (--project). /footage is the stage
+// display lists name by absolute path, only inside the project folder given (--project). /footage and /api/stage are the stage
 // server's (clips decoded in the page: their index and bytes), /runtime/*.ts MOGA's runtime modules with their types
 // stripped (runtime/footage.ts), /project.json the project's folder. Binds to localhost only.
 //   node serve.ts [port] --project <dir> [--fonts dir]
@@ -22,7 +22,7 @@ const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javas
 http
   .createServer((req, res) => {
     const u = decodeURIComponent(new URL(req.url!, 'http://x').pathname);
-    if (u === '/footage' && stage) return stage(req, res);
+    if ((u === '/footage' || u === '/api/stage') && stage) return stage(req, res);
     if (u === '/project.json') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ dir: project }));
     if (u.startsWith('/runtime/') && u.endsWith('.ts')) {
       const f = path.join(runtime, path.basename(u));

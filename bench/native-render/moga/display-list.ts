@@ -2,7 +2,7 @@
 // into a flat list of draw ops in world pixels. The core decides every value (keyframes, eases, tokens, groups); the
 // painter only draws. What a tracer does not cover yet is listed in `skipped`, so a parity check knows what to mask.
 //   node display-list.ts <project dir> <composition> <from frame> <to frame>   → one JSON line per frame on stdout
-import { Project } from '../../../ops/project.ts';
+// It runs in a page too (vello/web/page/live.ts): there the natives come from registerNatives with sources bundled.
 import {
   clamp,
   groupsAt,
@@ -25,7 +25,6 @@ import { typedText } from '../../../runtime/typing.ts';
 import { propsOf } from '../../../runtime/props.ts';
 import { kindPath } from '../../../core/shapes.ts';
 import { balance, curveTable, gradeOf } from '../../../core/grade.ts';
-import { existsSync } from 'node:fs';
 import type { Compiled, CompiledGroup, CompiledLayer, Segment, Value } from '../../../core/types.ts';
 
 /** A keyframe time as a template writes it: seconds, or "12f" in frames. */
@@ -562,7 +561,7 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
       // a .cube under the project (media/…), or a linked one by its absolute path
       const src = p.lut ? String(p.lut) : '';
       const inProject = `${mediaRoot}/${src.replace(/^\/+/, '')}`;
-      const lut = src ? (existsSync(inProject) || !existsSync(src) ? inProject : src) : undefined;
+      const lut = src ? (io.exists(inProject) || !io.exists(src) ? inProject : src) : undefined;
       const step = {
         wb: balance(gr.temperature, gr.tint),
         exposure: 2 ** gr.exposure,
@@ -862,23 +861,62 @@ export const natives = new Map<string, Native>();
 let mediaRoot = '.';
 let pendingDefs: Record<string, number[]> | undefined;
 
-/** Loads the native adapters for the components a project has (m3e-shape: its own shapes.ts makes the path). */
+/** What a frame needs of the files around it: whether a file is there (a LUT under the project or linked). */
+export const io = { exists: (_f: string) => true };
+/** Where the project's files are (a picture's or clip's src "/media/x.webp" is under it). */
+export function setMediaRoot(dir: string) {
+  mediaRoot = dir;
+}
+
+/** The sources the natives are made of: MOGA's own components (component.json and frame.js each), their kit, the
+ * Lucide icons, the type scale (runtime/m3e.css), and m3e-shape's point tables and schema when the project has it. */
+export type NativeSource = {
+  components: { tag: string; spec: any; frame?: (t: number, p: any, kit: any) => Record<string, unknown> }[];
+  kit: any;
+  icons: Record<string, any>;
+  css: string;
+  shapePoints: (name: string) => [number, number][];
+  shapeSchema?: any;
+};
+
+/** Loads the native adapters for the components a project has, from the files on disk (m3e-shape: its own shapes.ts
+ * makes the path). */
 export async function loadNatives(dir: string) {
-  const { existsSync, readFileSync, realpathSync } = await import('node:fs');
+  const { existsSync, readdirSync, readFileSync, realpathSync } = await import('node:fs');
+  io.exists = existsSync;
   mediaRoot = realpathSync(dir);
-  // the M3 Expressive shapes' point tables (built in, for now the sample project's own)
-  const { shapePoints } = await import(`${HERE}../../../examples/sample/components/m3e-shape/shapes.ts`);
+  const root = `${HERE}../components`;
+  const components: NativeSource['components'] = [];
+  for (const tag of existsSync(root) ? readdirSync(root) : []) {
+    const file = `${root}/${tag}/component.json`;
+    if (!existsSync(file)) continue;
+    const spec = JSON.parse(readFileSync(file, 'utf8'));
+    components.push({ tag, spec, frame: spec.script ? (await import(`${root}/${tag}/${spec.script}`)).frame : undefined });
+  }
+  const shape = `${dir}/components/m3e-shape`;
+  registerNatives({
+    components,
+    kit: await import(`${root}/kit.js`),
+    icons: (await import(`${HERE}../../../examples/sample/components/m3e-shape/icons.ts`)).ICONS,
+    css: readFileSync(`${HERE}../../../runtime/m3e.css`, 'utf8'),
+    // the M3 Expressive shapes' point tables (built in, for now the sample project's own)
+    shapePoints: (await import(`${HERE}../../../examples/sample/components/m3e-shape/shapes.ts`)).shapePoints,
+    shapeSchema: existsSync(`${shape}/shapes.ts`) ? JSON.parse(readFileSync(`${shape}/schema.json`, 'utf8')) : undefined,
+  });
+}
+
+/** Registers the natives made of `src`. */
+export function registerNatives(src: NativeSource) {
   // each shape's points go to the painter once (a frame's defs), and an element sends only its morph between two
   const sent = new Set<string>();
   const def = (name: string) => {
     if (sent.has(name)) return;
     sent.add(name);
-    (pendingDefs ??= {})[`m3e:${name}`] = (shapePoints(name) as [number, number][]).flat();
+    (pendingDefs ??= {})[`m3e:${name}`] = src.shapePoints(name).flat();
   };
-  await loadComponents(def);
-  const shape = `${dir}/components/m3e-shape`;
-  if (!existsSync(`${shape}/shapes.ts`)) return;
-  const schema = JSON.parse(readFileSync(`${shape}/schema.json`, 'utf8'));
+  loadComponents(def, src);
+  const schema = src.shapeSchema;
+  if (!schema) return;
   const defaults: Record<string, unknown> = {},
     types: Record<string, string> = {};
   for (const [k, v] of Object.entries<any>(schema.properties ?? {})) {
@@ -930,18 +968,10 @@ const HERE = new URL('.', import.meta.url).pathname;
  * primitives with "$name" bindings, and frame.js, a pure function of time and props run with kit.js), registered as
  * natives that expand into the painter's ops.
  */
-async function loadComponents(def: (name: string) => void) {
-  const { existsSync, readdirSync, readFileSync } = await import('node:fs');
-  const root = `${HERE}../components`;
-  if (!existsSync(root)) return;
-  const kit = await import(`${root}/kit.js`);
-  const { ICONS } = await import(`${HERE}../../../examples/sample/components/m3e-shape/icons.ts`);
-  const roles = typescale(readFileSync(`${HERE}../../../runtime/m3e.css`, 'utf8'));
-  for (const tag of readdirSync(root)) {
-    const file = `${root}/${tag}/component.json`;
-    if (!existsSync(file)) continue;
-    const spec = JSON.parse(readFileSync(file, 'utf8'));
-    const frame = spec.script ? (await import(`${root}/${tag}/${spec.script}`)).frame : null;
+function loadComponents(def: (name: string) => void, src: NativeSource) {
+  const { kit, icons: ICONS } = src;
+  const roles = typescale(src.css);
+  for (const { tag, spec, frame } of src.components) {
     const defaults: Record<string, unknown> = {},
       types: Record<string, string> = {};
     for (const [k, v] of Object.entries<any>(spec.props ?? {})) {
@@ -1148,9 +1178,10 @@ const nextOf = (c: Compiled, g: CompiledGroup) => {
   return i >= 0 && i + 1 < sibs.length ? c.groups.find((x) => x.id === sibs[i + 1]) : undefined;
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (typeof process !== 'undefined' && import.meta.url === `file://${process.argv[1]}`) {
   const [dir, composition, from = '0', to = from] = process.argv.slice(2);
   await loadNatives(dir!);
+  const { Project } = await import('../../../ops/project.ts');
   const c = new Project(dir!).compiled({ composition: composition! });
   for (let f = +from; f <= +to; f++) process.stdout.write(JSON.stringify(frameAt(c, f)) + '\n');
 }

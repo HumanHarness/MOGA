@@ -26,6 +26,7 @@ console.log(
     version: b.version(),
     frames: r.frames,
     drawMs: stat(r.drawMs),
+    ...(r.listMs.length ? { listMs: stat(r.listMs) } : {}),
     gapMs: stat(r.gapMs.slice(1)),
     lastFrameFlushMs: +r.lastFrameFlushMs.toFixed(2),
     ringFrames: r.ringFrames,
