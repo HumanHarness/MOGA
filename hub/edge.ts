@@ -17,6 +17,7 @@ import { reconcile } from './space.ts';
 import { carryAll } from './carry-over.ts';
 import { sweep } from './projects.ts';
 import { dataKeys, ledgerKeys, sealedR2 } from './at-rest.ts';
+import { record } from './usage.ts';
 
 let ready: Promise<void> | undefined;
 const BUILD = {
@@ -32,7 +33,13 @@ const BUILD = {
 const sealed = (env: Env): Env => ({ ...env, BLOBS: sealedR2(env.BLOBS, dataKeys(env), ledgerKeys(env)) });
 
 export default {
-  fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...sealed(env), BUILD }, ctx),
+  // each request counted by surface (usage.ts): what the web app, the desktop, the command line and agents cost
+  async fetch(req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) {
+    const t0 = Date.now();
+    const res = await worker.fetch(req, { ...sealed(env), BUILD }, ctx);
+    record(env.USAGE, req, res.status, Date.now() - t0);
+    return res;
+  },
   // once a day (wrangler.jsonc triggers): every publisher's packages put in line (space.ts reconcile), and what D1 kept
   // before rooms and spaces did carried into any still owed it (carry-over.ts), then chunks nobody holds deleted (the
   // chunk ledger's sweep, projects.ts sweep). A deletion that stopped half way is

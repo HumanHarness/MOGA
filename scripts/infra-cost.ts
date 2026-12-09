@@ -2,6 +2,8 @@
 // What MOGA's Cloudflare account costs, from Cloudflare's own analytics, against a budget (design/infra-budget.json).
 //   node scripts/infra-cost.ts [--days 7]   prints each day's usage per product and the month's estimated overage,
 //                                           exits 1 when a day goes over its budget (a loop, a poll that grew)
+//   node scripts/infra-cost.ts --surfaces   the Hub's and the web app's requests over the last --days, by surface and
+//                                           route (hub/usage.ts, web/worker.ts routeOf): web app, desktop, CLI, agents
 //   node scripts/infra-cost.ts --json       the same days as JSON lines ({ date, usage, scripts }), to keep and to set
 //                                           against active people later (cost per person, pricing)
 // Needs MOGA_CLOUDFLARE_API_TOKEN (Account Analytics read). The numbers are Cloudflare's sampled estimates, and the
@@ -87,10 +89,34 @@ export async function day(date: string): Promise<{ usage: Usage; scripts: Record
   };
 }
 
+/** Requests by surface and route from the Workers Analytics Engine datasets the Hub and the web app write. */
+export async function surfaces(days: number): Promise<{ dataset: string; surface: string; route: string; requests: number }[]> {
+  const token = process.env.MOGA_CLOUDFLARE_API_TOKEN;
+  if (!token) throw new Error('MOGA_CLOUDFLARE_API_TOKEN is not set');
+  const out: { dataset: string; surface: string; route: string; requests: number }[] = [];
+  for (const dataset of ['moga_hub_usage', 'moga_web_usage']) {
+    const sql = `SELECT blob1 AS surface, blob2 AS route, SUM(_sample_interval) AS requests FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${Math.round(days)}' DAY GROUP BY surface, route ORDER BY requests DESC LIMIT 100 FORMAT JSON`;
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/analytics_engine/sql`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: sql,
+    });
+    if (!r.ok) throw new Error(`${dataset}: ${r.status} ${await r.text()}`);
+    for (const row of ((await r.json()) as { data: { surface: string; route: string; requests: string | number }[] }).data)
+      out.push({ dataset, surface: row.surface, route: row.route, requests: Number(row.requests) });
+  }
+  return out;
+}
+
 async function main() {
   const at = process.argv.indexOf('--days');
   const days = at > 0 ? Number(process.argv[at + 1]) : 7;
   const json = process.argv.includes('--json');
+  if (process.argv.includes('--surfaces')) {
+    for (const r of await surfaces(days))
+      console.log(json ? JSON.stringify(r) : `${r.dataset.padEnd(15)} ${r.surface.padEnd(14)} ${r.route.padEnd(24)} ${fmt(r.requests)}`);
+    return;
+  }
   const budget = JSON.parse(fs.readFileSync(path.join(REPO, 'design/infra-budget.json'), 'utf8')) as Budget;
   const total = Object.fromEntries(Object.keys(PRICES).map((k) => [k, 0])) as Usage;
   const over: string[] = [];

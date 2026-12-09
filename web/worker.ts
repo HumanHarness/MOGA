@@ -151,20 +151,45 @@ export function api(req: Request): Response {
   return new Response(JSON.stringify({ ok: false, error: 'MOGA is not running in this tab: reload the page' }), { status: 503, headers });
 }
 
+/** What a request to this Worker was for, counted to see what the web app costs (scripts/infra-cost.ts --surfaces): a
+ * relay names its provider (an agent's model calls from the tab), never a key or a path past it. */
+export function routeOf(pathname: string): string {
+  const relayed = /^\/relay\/([a-z0-9-]+)/.exec(pathname);
+  if (relayed) return `relay:${RELAYS[relayed[1]!] ? relayed[1] : 'unknown'}`;
+  if (pathname === '/capture') return 'capture';
+  if (API.test(pathname)) return TRACK.test(pathname) ? 'api:track' : 'api';
+  if (SHARED.test(pathname)) return 'shared';
+  if (UNMEASURED.test(pathname)) return 'stage';
+  return 'page';
+}
+
 type Env = {
   ASSETS: { fetch(req: Request): Promise<Response> };
+  /** Workers Analytics Engine: one data point per request (routeOf) */
+  USAGE?: { writeDataPoint(p: { blobs: string[]; doubles: number[]; indexes: string[] }): void };
   BROWSER: BrowserWorker;
   MOGA_ENV?: string;
   MOGA_DEPLOY_SHA?: string;
 };
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    const u = new URL(req.url);
-    if (u.hostname.startsWith('www.')) return Response.redirect(`${u.protocol}//${u.hostname.slice(4)}${u.pathname}${u.search}`, 301);
-    if (u.pathname.startsWith('/relay/')) return relay(req);
-    if (u.pathname === '/capture') return capture(req, env.BROWSER);
-    if (API.test(u.pathname)) return api(req);
-    if (SHARED.test(u.pathname)) return shared(req, env.ASSETS, env);
-    return page(req, env.ASSETS, env);
+    const res = await answer(req, env);
+    try {
+      const route = routeOf(new URL(req.url).pathname);
+      env.USAGE?.writeDataPoint({ blobs: ['web-app', route, `${Math.floor(res.status / 100)}xx`, req.method], doubles: [0], indexes: ['web-app'] });
+    } catch {
+      /* counting never fails a request */
+    }
+    return res;
   },
 };
+
+async function answer(req: Request, env: Env): Promise<Response> {
+  const u = new URL(req.url);
+  if (u.hostname.startsWith('www.')) return Response.redirect(`${u.protocol}//${u.hostname.slice(4)}${u.pathname}${u.search}`, 301);
+  if (u.pathname.startsWith('/relay/')) return relay(req);
+  if (u.pathname === '/capture') return capture(req, env.BROWSER);
+  if (API.test(u.pathname)) return api(req);
+  if (SHARED.test(u.pathname)) return shared(req, env.ASSETS, env);
+  return page(req, env.ASSETS, env);
+}

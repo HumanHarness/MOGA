@@ -92,6 +92,7 @@ test/hub-sign-out.test.ts
 test/hub-space.test.ts
 test/hub-tags.test.ts
 test/hub-thumbs.test.ts
+test/hub-usage.test.ts
 test/hub-web-import.test.ts
 test/hub.test.ts
 test/import-job.test.ts
