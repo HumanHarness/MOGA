@@ -147,6 +147,7 @@ function frameStill(onIn: () => void) {
     const fire = () => {
       if (n !== asked) return;
       if (working()) return void (wait = setTimeout(fire, 200));
+      // perf: at rest (not while working(); kept per frame in madeNow)
       void op<{ file: string }[]>('still', { ...target, theme, t: [t] }, w)
         .then((r) => w.run(() => n === asked && (r[0]?.file && madeNow().stills.set(k, r[0].file), url.set(r[0]?.file ?? ''), onIn())))
         .catch(() => w.run(() => n === asked && url.set('')));
@@ -222,6 +223,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
       if (n !== cutAsked) return;
       // reading and cutting the still is work the UI's thread may share: not while the UI is worked
       if (working()) return void (cutWait = setTimeout(fire, 200));
+      // perf: at rest (not while working())
       void op<{ file: string }[]>('cut_still', { file, of: f.w, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
         (r) =>
           w.run(() => {

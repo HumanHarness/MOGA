@@ -146,6 +146,7 @@ test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
+test/perf-lint.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts

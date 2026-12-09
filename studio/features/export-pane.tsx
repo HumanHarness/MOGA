@@ -116,6 +116,7 @@ function stillOf(name: string, duration: number) {
   const w = here();
   stills.update((x) => ({ ...x, [k]: '' }));
   const keep = (url: string) => w.run(() => stills.update((x) => ({ ...x, [k]: url })));
+  // perf: once per composition and theme (stills)
   void op<{ file: string }[]>('still', { composition: name, theme: mode(), t: [+(duration * 0.4).toFixed(2)] })
     .then((x) => keep(x[0]?.file ? outUrl(x[0].file) : ''))
     .catch(() => {});
