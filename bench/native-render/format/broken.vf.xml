@@ -1,0 +1,9 @@
+<film width="1920" height="1080" fps="60" duration="4" background="#101418">
+  <rect id="card" x="960px" y="540" w="900" h="420" radius="48" fil="#E8DEF8"
+        scale="0s 0.6; 0.6s 1 sprng; 3.4s 1; 4s 0.9 ease-in"
+        opacity="0.4s 1 ease-out; 0s 0">
+    <txt id="title" y="-50" size="96" fill="#21005D" align="centre">Code to video</txt>
+    <text id="title" y="80" size="44" opacity="{sn(t * 3) * 0.5 + 0.5}">no WebView</text>
+  </rect>
+  <ellipse id="dot" rx="22" fill="#FFB4AB" y="840" x="0s 360; 6s 1560" rotate="0s 45" />
+</film>
