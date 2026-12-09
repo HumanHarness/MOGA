@@ -12,6 +12,7 @@ type W = Window & {
   renderFrameIndex(n: number): void | Promise<void>;
   mogaSettled(): Promise<void>;
   mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>;
+  mogaPrepare?(): void;
   /** A URL the stage would ask this origin for, as one it can load (runtime/runtime.ts stills). */
   mogaFetchUrl?: (url: string) => Promise<string>;
 };
@@ -85,6 +86,7 @@ async function answer(d: Ask) {
 
 async function capture(d: Extract<Ask, { moga: 'capture' }>) {
   try {
+    w.mogaPrepare?.();
     await w.renderFrameIndex(d.n);
     await w.mogaSettled();
     // its pixels, not a bitmap: a bitmap moved to the page (another process) cost 24 ms a 1080p frame, read back where

@@ -22,6 +22,7 @@ import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
 import type { Bytes } from '../core/sync-patch.ts';
+import { mogaAgent } from './user-agent.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as const;
@@ -249,7 +250,7 @@ export function manifestOf(dir: string, name: string, o: { cache?: Record<string
 async function raw(p: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
   let res: Response;
   try {
-    res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...authed(), ...init.headers } });
+    res = await fetch(hubUrl() + p, { ...init, headers: { ...mogaAgent(), ...authed(), ...init.headers } });
   } catch (e) {
     throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
   }
@@ -551,7 +552,7 @@ export async function reserveFile(project: string, f: ManifestFile): Promise<voi
   try {
     res = await fetch(`${hubUrl()}/v1/projects/${encodeURIComponent(project)}/reserve`, {
       method: 'POST',
-      headers: { 'user-agent': 'moga', ...authed(), 'content-type': 'application/json' },
+      headers: { ...mogaAgent(), ...authed(), 'content-type': 'application/json' },
       body: JSON.stringify({ sha256: f.sha256, size: f.size, chunks: f.chunks }),
     });
   } catch (e) {

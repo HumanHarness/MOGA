@@ -3,7 +3,19 @@
 // stays the same.
 import os from 'node:os';
 import { ENGINES } from '../../agent/engines.ts';
-import { PROVIDERS, active, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../../agent/providers.ts';
+import {
+  PROVIDERS,
+  active,
+  addModel,
+  addedModels,
+  hasKey,
+  keyOf,
+  listModelInfo,
+  providerOf,
+  readProviders,
+  serviceModels,
+  writeProviders,
+} from '../../agent/providers.ts';
 import type { Operation } from '../operation.ts';
 import { limitOf } from '../../agent/limits.ts';
 
@@ -93,7 +105,7 @@ export const ENGINE_OPERATIONS: Operation[] = [
     name: 'list_providers',
     fr: 'FR8',
     description:
-      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key, and for the ones with a free model (Gemini, GLM, OpenRouter) that model and its limits; and the active one. list_models gives every model a service offers.',
+      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Huawei Cloud ModelArts MaaS, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key, and for the ones with a free model (Gemini, GLM, OpenRouter) that model and its limits; and the active one; models added by hand (add_model) come first, under added too. list_models gives every model a service offers.',
     input: { type: 'object', properties: {} },
     run: () => {
       const s = readProviders();
@@ -108,7 +120,8 @@ export const ENGINE_OPERATIONS: Operation[] = [
           ...(p.local ? { local: true } : {}),
           ...(p.env ? { env: p.env } : {}),
           model: s.models[p.id] ?? p.models[0] ?? null,
-          models: p.models,
+          models: [...addedModels(p, s), ...p.models.filter((m) => !addedModels(p, s).includes(m))],
+          ...(addedModels(p, s).length ? { added: addedModels(p, s) } : {}),
           ...(p.free ? { free: p.free } : {}),
           ...(p.id === 'custom' ? { url: s.url ?? '' } : {}),
         })),
@@ -121,7 +134,7 @@ export const ENGINE_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR8',
     description:
-      'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use, whether the api engine is ready, and when it is not what it still needs (need: key, url or model; a custom service that lists no models needs its model id given).',
+      'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use, whether the api engine is ready, and when it is not what it still needs (need: key, url or model; a custom service that lists no models needs its model id given). A model the service does not list is kept as added by hand (add_model), so it stays to switch back to.',
     input: {
       type: 'object',
       required: ['provider'],
@@ -137,9 +150,12 @@ export const ENGINE_OPERATIONS: Operation[] = [
       const p = providerOf(i.provider)!;
       if (i.url !== undefined && p.id === 'custom') s.url = i.url;
       const key = i.key?.trim() || keyOf(p, s);
-      const models = key || p.local ? (await listModelInfo(p, key, s)).models.map((m) => m.id) : p.models;
+      const listed = key || p.local ? (await serviceModels(p, key, s)).models.map((m) => m.id) : p.models;
       if (i.key?.trim()) s.keys[p.id] = i.key.trim();
-      if (i.model) s.models[p.id] = i.model;
+      // a model the service does not list is one typed by hand: kept, to switch back to
+      if (i.model?.trim()) addModel(s, p, i.model.trim(), listed);
+      const models = [...addedModels(p, s).filter((m) => !listed.includes(m)), ...listed];
+      if (i.model?.trim()) s.models[p.id] = i.model.trim();
       else if (!s.models[p.id] || !models.includes(s.models[p.id]!)) s.models[p.id] = p.models.find((m) => models.includes(m)) ?? models[0];
       s.active = p.id;
       writeProviders(s);
@@ -170,6 +186,61 @@ export const ENGINE_OPERATIONS: Operation[] = [
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       const models = words.length ? r.models.filter((m) => words.every((w: string) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : r.models;
       return { provider: p.id, live: r.live, model: s.models[p.id] ?? p.models[0] ?? null, models };
+    },
+  },
+  {
+    name: 'add_model',
+    writes: true,
+    idempotent: true,
+    fr: 'FR8',
+    description:
+      "Keep a model id for a model service by hand: one it takes but does not list (a custom OpenAI-compatible service with no model list, or a model its list leaves out). It is listed first with the service's own models wherever a model is picked (list_models, list_agent_models, the composer's model menu), to switch to. use: true also makes it the service's model. Kept in the MOGA home.",
+    input: {
+      type: 'object',
+      required: ['provider', 'model'],
+      properties: {
+        provider: { enum: PROVIDERS.map((p) => p.id) },
+        model: { type: 'string', description: 'The model id, as the service names it in a request' },
+        use: { type: 'boolean', description: "Also make it the service's model" },
+      },
+    },
+    positional: ['provider', 'model'],
+    run: (_ctx, i) => {
+      const s = readProviders();
+      const p = providerOf(i.provider)!;
+      const model = String(i.model).trim();
+      if (!model) throw new Error('model 不能是空的');
+      addModel(s, p, model, []);
+      if (i.use) s.models[p.id] = model;
+      writeProviders(s);
+      return { provider: p.id, added: addedModels(p, s), model: s.models[p.id] ?? p.models[0] ?? null };
+    },
+  },
+  {
+    name: 'remove_model',
+    writes: true,
+    idempotent: true,
+    fr: 'FR8',
+    description: "Forget a model id added by hand for a model service (add_model). When it was the service's model, the service goes back to its first model.",
+    input: {
+      type: 'object',
+      required: ['provider', 'model'],
+      properties: { provider: { enum: PROVIDERS.map((p) => p.id) }, model: { type: 'string' } },
+    },
+    positional: ['provider', 'model'],
+    run: (_ctx, i) => {
+      const s = readProviders();
+      const p = providerOf(i.provider)!;
+      const left = addedModels(p, s).filter((m) => m !== i.model);
+      s.added = { ...s.added, [p.id]: left };
+      if (!left.length) delete s.added[p.id];
+      if (s.models[p.id] === i.model) {
+        const next = left[0] ?? p.models[0];
+        if (next) s.models[p.id] = next;
+        else delete s.models[p.id];
+      }
+      writeProviders(s);
+      return { provider: p.id, added: left, model: s.models[p.id] ?? null };
     },
   },
 ];

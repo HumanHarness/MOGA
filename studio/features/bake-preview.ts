@@ -18,6 +18,7 @@ import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, sharedThread } f
 import { here, scopeEffect } from '../scope';
 import { baked, baking, startView } from './bake-status';
 import { playingBaked, resume, waiting } from './bake-buffer';
+import { benchBaked, benchFresh, benchRun } from './bake-bench';
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 const generation = new Map<string, number>();
@@ -88,6 +89,8 @@ export function bakeAsShown() {
     const motion = previewMotion();
     const scale = bakeScale();
     revision();
+    // 烘焙测试 (bake-bench.ts) starts every second again
+    benchRun();
     if (!name || !tl?.duration) return;
     const w = here();
     const gen = (generation.get(w.key) ?? 0) + 1;
@@ -124,13 +127,15 @@ export function bakeAsShown() {
           running = true;
           w.run(() => baking(view, s));
           const began = performance.now();
+          const fresh = benchFresh(s);
           try {
             const r = await op<{ skipped?: number }>(
               'bake',
-              { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}) },
+              { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}), ...(fresh ? { fresh } : {}) },
               w,
               signal,
             );
+            benchBaked(s, performance.now() - began, r.skipped ? 'skipped' : 'baked');
             w.run(() => {
               baked(view, s, !!r.skipped);
               resume();
@@ -139,6 +144,7 @@ export function bakeAsShown() {
             // second took, the thread is the UI's (not while bake, then play waits on it: the person asked for that)
             if (sharedThread && !r.skipped && !w.run(() => waiting())) await rest(performance.now() - began, signal);
           } catch (e) {
+            benchBaked(s, performance.now() - began, signal.aborted ? 'stopped' : 'skipped');
             // a second that fails to bake plays live, so playing never waits on it
             if (!signal.aborted)
               w.run(() => {

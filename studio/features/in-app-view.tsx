@@ -4,8 +4,11 @@ import { View, WebView, type WebViewRef } from 'nsh';
 import { connect, enginePage, failEngine, heard, inApp } from '../in-app';
 import { note } from '../log';
 
-/** One point square and see-through: a web view laid out at no size never loads its page on some systems. */
-const HIDDEN = { position: 'absolute', left: 0, top: 0, width: 1, height: 1, opacity: 0 } as const;
+/** Small and all but see-through, never quite hidden: a web view laid out at no size never loads its page on some
+ * systems, and one at one point and fully see-through never painted the stage frames it bakes from (WebKit holds still a
+ * page it takes for unseen, as it holds an iframe off screen: web/src/stage.ts), so a bake in the app never ended. The
+ * size is the bake's stage frame as web/src/stage.ts shrinks it (a 1080p composition at 0.05). */
+const HIDDEN = { position: 'absolute', left: 0, top: 0, width: 96, height: 54, opacity: 0.01 } as const;
 
 export function InAppMoga() {
   return (

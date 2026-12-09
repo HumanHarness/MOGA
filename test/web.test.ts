@@ -69,7 +69,8 @@ test('capture opens only http(s) sites, only for pages on its own origin', async
 test('every provider a page cannot call has a relay to its own URL', async () => {
   const { RELAYS } = await import('../web/worker.ts');
   const { PROVIDERS } = await import('../agent/providers.ts');
-  for (const p of PROVIDERS.filter((p) => !p.browser)) assert.equal(RELAYS[p.id], p.url, p.id);
+  // a relay to a host (relayPath) reaches the provider's URL with that path after it
+  for (const p of PROVIDERS.filter((p) => !p.browser)) assert.equal(RELAYS[p.id] + (p.relayPath ?? ''), p.url, p.id);
 });
 
 test("the tab's build gives Node's import.meta.dirname a value: without it ops/taste.ts throws as the page starts", async () => {
