@@ -37,7 +37,21 @@ const TYPE_ICON: Record<LayerType, IconName> = {
 /** A timeline track's icon: a group's own, the icon of the composition a nested element shows, or its element kind's. */
 export const iconOfTrack = (t: TrackLook): IconName =>
   t.group ? iconOfComposition(t.group.icon) : t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type as LayerType] ?? 'box');
-const trackOf = (layer: string) => timeline()?.tracks.find((t) => t.parts.some((p) => p.layer === layer));
+type Timeline = NonNullable<ReturnType<typeof timeline>>;
+/** Each timeline's tracks by the elements on them, built once per timeline: a poster with a thousand elements asks for
+ * every one of them, and searching every track each time made that a million steps. */
+const tracksByLayer = new WeakMap<Timeline, Map<string, Timeline['tracks'][number]>>();
+function trackOf(layer: string) {
+  const tl = timeline();
+  if (!tl) return undefined;
+  let m = tracksByLayer.get(tl);
+  if (!m) {
+    m = new Map();
+    for (const t of tl.tracks) for (const p of t.parts) if (!m.has(p.layer)) m.set(p.layer, t);
+    tracksByLayer.set(tl, m);
+  }
+  return m.get(layer);
+}
 export type ElementLook = { icon: IconName; label: Label };
 /** What an element is drawn as when it is not (yet) known: a box in the default colour. */
 const UNKNOWN: ElementLook = { icon: 'box', label: labelOf(undefined) };

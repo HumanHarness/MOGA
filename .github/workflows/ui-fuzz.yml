@@ -48,6 +48,9 @@ jobs:
       - name: Budget
         if: always()
         run: pnpm ui:budget --browser ${{ matrix.browser }} --drag 30
+      - name: Heavy poster
+        if: always()
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg && pnpm ui:heavy --browser ${{ matrix.browser }}
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -55,6 +58,7 @@ jobs:
           path: |
             out/ui-fuzz/
             out/ui-budget/
+            out/ui-heavy/
           retention-days: 30
   desktop:
     runs-on: ubuntu-latest

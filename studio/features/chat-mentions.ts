@@ -114,6 +114,49 @@ export function fileOf(e: Example): { name: string; icon: IconName; time?: strin
 /** Where a piece of feedback sits, as a path: project › scene › element (the file and its time are in the chip). */
 export const whereOf = (scene?: string, element?: string) => [info()?.name, scene, element].filter(Boolean).join(' › ');
 export const tabTitle = (kind: string, name: string) => (kind === 'composition' ? (info()?.compositions.find((c) => c.name === name)?.title ?? name) : name);
+/** Feedback already given: the open notes on the composition in front, then good and bad examples, newest first. It
+ * reads no playhead, so the palette's list built from it is not rebuilt on every frame while the preview plays. */
+export function feedbackOptions(): Option[] {
+  const tl = timeline();
+  const out: Option[] = [];
+  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
+    out.push({
+      key: 'note:' + n.id,
+      label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
+      detail: n.text,
+      file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
+      search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
+      group: tr('chat.g.feedback'),
+      icon: 'message-square',
+      ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
+    });
+  // feedback reads as where it sits (like a file path) then what was said, so a big library stays findable
+  for (const e of examples().slice().reverse())
+    out.push({
+      key: 'example:' + e.id,
+      label: whereOf(e.scene, e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : undefined)),
+      detail: e.note,
+      file: fileOf(e),
+      verdict: e.verdict,
+      thumb: e.still ? fileUrl(e.still) : undefined,
+      group: tr('chat.g.feedback'),
+      icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
+      search: [
+        e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
+        ...(e.mentions ?? []).map((m) => '@' + m),
+        e.address,
+        e.reference,
+        e.layer,
+        e.track,
+        e.asset,
+        ...(e.layers ?? []),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      ref: { kind: 'example', id: e.id, label: `${e.address ?? ''} ${e.note.slice(0, 12)}`.trim() },
+    });
+  return out;
+}
 export function mentionOptions(query: string): Option[] {
   const tl = timeline();
   const out: Option[] = [];
@@ -178,42 +221,7 @@ export function mentionOptions(query: string): Option[] {
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
     });
   }
-  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
-    out.push({
-      key: 'note:' + n.id,
-      label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
-      detail: n.text,
-      file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
-      search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
-      group: tr('chat.g.feedback'),
-      icon: 'message-square',
-      ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
-    });
-  // feedback reads as where it sits (like a file path) then what was said, so a big library stays findable
-  for (const e of examples().slice().reverse())
-    out.push({
-      key: 'example:' + e.id,
-      label: whereOf(e.scene, e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : undefined)),
-      detail: e.note,
-      file: fileOf(e),
-      verdict: e.verdict,
-      thumb: e.still ? fileUrl(e.still) : undefined,
-      group: tr('chat.g.feedback'),
-      icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
-      search: [
-        e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
-        ...(e.mentions ?? []).map((m) => '@' + m),
-        e.address,
-        e.reference,
-        e.layer,
-        e.track,
-        e.asset,
-        ...(e.layers ?? []),
-      ]
-        .filter(Boolean)
-        .join(' '),
-      ref: { kind: 'example', id: e.id, label: `${e.address ?? ''} ${e.note.slice(0, 12)}`.trim() },
-    });
+  out.push(...feedbackOptions());
   for (const r of references())
     out.push({
       key: 'reference:' + r.path,
