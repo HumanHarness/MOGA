@@ -55,3 +55,14 @@ depth's filtered layers share one atlas render and one submit: 39 → 19 → 11.
 about 6 ms, mostly per-pass setup: now their parameters share one uniform buffer, bind groups are kept, a batch runs in
 one compute pass, and a blurred layer takes two passes (the first reads the atlas and premultiplies, the last writes
 the output): 3.1 ms a frame (`MOGAPAINT_PROFILE=1`: atlas 1.2, filters 1.1, frame 1.3, readback 0.3).
+
+## Images and video (Mac mini M2 Pro, 1920×1080)
+
+|                                                                  | native paint | native export (with H.264) | Chrome export, 1 / 3 workers |
+| ---------------------------------------------------------------- | ------------ | -------------------------- | ---------------------------- |
+| promo, all 450 frames (4 pictures, app.webm)                     | 3.3 ms       | 7.4 ms                     | —                            |
+| promo, frames 0–120 (postcard picture)                           | 2.2 ms       | 6.7 ms                     | 42.9 / 21.4 ms               |
+| el-frame-long, 120 frames (studio-take.webm every frame, 60 fps) | 5.4 ms       | 10.3 ms                    | 40.6 / 25.9 ms               |
+
+In el-frame-long about half the native frame (sceneMs 2.6 ms) is waiting for ffmpeg's next decoded frame.
+`MOGAPAINT_PROFILE=1 node perf.ts …` adds the painter's stages to its output.

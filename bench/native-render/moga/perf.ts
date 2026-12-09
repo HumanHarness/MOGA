@@ -90,7 +90,10 @@ if (!skip.has('native')) {
   fs.writeFileSync(listFile, lists.join('\n') + '\n');
   const paint = path.join(HERE, '../vello/target/release/mogapaint');
   const raw = spawnSync('sh', ['-c', `"${paint}" "${work}/n" --raw < "${listFile}" > /dev/null`], { encoding: 'utf8' });
-  const timing = JSON.parse(raw.stderr.trim().split('\n').pop()!);
+  const lines = raw.stderr.trim().split('\n');
+  const timing = JSON.parse(lines.pop()!);
+  // with MOGAPAINT_PROFILE set, the line before is its stages, averaged per frame
+  const profile = process.env.MOGAPAINT_PROFILE && lines.length ? JSON.parse(lines.pop()!) : undefined;
   // export: list → paint → encode, as one pipe, wall clock
   const mp4 = path.join(work, 'native.mp4');
   const t0 = performance.now();
@@ -110,6 +113,7 @@ if (!skip.has('native')) {
     // mogapaint's own figures are per frame: scene build, GPU render and readback until the pixels are on the CPU
     frameMs: timing.paintMs,
     wallMs: timing.wallMs,
+    ...(profile ? { profile } : {}),
     exportMsPerFrame: enc.status === 0 ? +((encMs + dl.reduce((a, b) => a + b, 0)) / N).toFixed(2) : `failed: ${enc.stderr}`,
   };
 }
