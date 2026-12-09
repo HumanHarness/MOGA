@@ -5,7 +5,7 @@
 //   native    the display list (core, ms a frame), mogapaint on the GPU (scene, render and readback, ms a frame), and
 //             the two piped into ffmpeg as an MP4 with the same encoder settings as moga's final render
 // Prints one JSON line.  Usage: node perf.ts <project> <composition> [--frames N] [--skip preview,export,native]
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

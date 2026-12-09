@@ -336,7 +336,10 @@ export function frameAt(c: Compiled, frame: number, theme = c.meta.theme || 'lig
   };
   paintComposition(c, frame / c.meta.fps, I, out, theme, '', 0);
   out.todo = [...new Set(out.todo)];
-  if (pendingDefs) ((out.defs = pendingDefs), (pendingDefs = undefined));
+  if (pendingDefs) {
+    out.defs = pendingDefs;
+    pendingDefs = undefined;
+  }
   return out;
 }
 
@@ -701,7 +704,7 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
       const native = natives.get(String(p.tag))!;
       const props: Record<string, any> = {
         ...native.defaults,
-        ...(p.attrs ?? l.props.attrs ?? {}),
+        ...(p.attrs ?? l.props.attrs),
       };
       for (const k in p) if (k.startsWith('attr:')) props[k.slice(5)] = p[k];
       for (const k in props) {
