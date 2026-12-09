@@ -8,8 +8,9 @@
 //           elements the stage holds
 //   play    the poster played for 6 s: frames the Studio drew a second, the worst frame, memory after
 // Needs ffmpeg (the picture and the poster script) and a web build.
-//   pnpm web:build && node scripts/ui-heavy.ts [--browser chromium|ipad] [--component <file>] [--keep <dir>]
-// --component draws the poster with another m3e-shape (an older one, to compare); --keep leaves the project there.
+//   pnpm web:build && node scripts/ui-heavy.ts [--browser chromium|ipad] [--keep <dir>]
+// --keep leaves the project there. The web version runs only the components built with it (web/vite.config.ts, by
+// their content), so a shape that drew nothing fails the run: a poster of empty elements is fast and proves nothing.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,14 +34,12 @@ for (const f of fs.readdirSync(path.join(dir, 'compositions'))) fs.rmSync(path.j
 fs.rmSync(path.join(dir, 'media'), { recursive: true, force: true });
 fs.mkdirSync(path.join(dir, 'media'));
 fs.mkdirSync(path.join(dir, 'ref'), { recursive: true });
-const alt = arg('--component', '');
-if (alt) fs.copyFileSync(path.resolve(alt), path.join(dir, 'components/m3e-shape/component.ts'));
 // a test card: flat fields and fine edges, so the mosaic cuts it into a poster's mix of big and small shapes
 execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1350:d=1', '-frames:v', '1', '-y', path.join(dir, 'ref/card.png')]);
 fs.writeFileSync(path.join(dir, 'poster.json'), JSON.stringify({ image: 'ref/card.png', composition: 'poster', duration: 10, colors: 12, density: 2 }));
 const made = execFileSync(process.execPath, [path.join(REPO, 'scripts/m3e-poster.ts'), dir], { encoding: 'utf8' });
 const shapes = Number(/(\d+) shapes/.exec(made)?.[1] ?? 0);
-console.log(`ui-heavy: ${engine}, a poster of ${shapes} shapes${alt ? ` drawn by ${alt}` : ''}`);
+console.log(`ui-heavy: ${engine}, a poster of ${shapes} shapes`);
 
 const results: Record<string, Record<string, number>> = {};
 const failed: string[] = [];
@@ -79,10 +78,15 @@ try {
       await new Promise(requestAnimationFrame);
       ms.push(performance.now() - t);
     }
-    return { ms, nodes: document.getElementsByTagName('*').length };
+    return {
+      ms,
+      nodes: document.getElementsByTagName('*').length,
+      drawn: [...document.querySelectorAll('m3e-shape')].filter((e) => e.querySelector('path')).length,
+    };
   });
   const sorted = drawn.ms.slice().sort((a, b) => a - b);
-  report('frame', { middleMs: Math.round(sorted[sorted.length >> 1]!), worstMs: Math.round(sorted.at(-1)!), nodes: drawn.nodes });
+  if (drawn.drawn < shapes) failed.push(`only ${drawn.drawn} of ${shapes} shapes drew (a component that did not load?)`);
+  report('frame', { middleMs: Math.round(sorted[sorted.length >> 1]!), worstMs: Math.round(sorted.at(-1)!), nodes: drawn.nodes, drawn: drawn.drawn });
 
   const gaps = await frameGaps(page);
   const m = await gaps.mark();
