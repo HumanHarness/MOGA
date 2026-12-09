@@ -4,9 +4,9 @@
 // keyframe every 0.05 s). A sampler keeps the stops in time order, each ease parsed (easeSpec over the segments
 // edit_elements writes, core/params.ts segmentsOf), so a read finds its stretch in O(log N) and moves along it with the
 // engine's own easeAt and mixValue: what it gives is what keyedAt gives, value for value.
-import { easeAt, easeSpec, mixValue, resolve } from './core.ts';
+import { easeAt, easeSpec, keyedAt, mixValue, resolve } from './core.ts';
 import { segmentsOf, type Stop } from './params.ts';
-import type { EaseSpec, Tokens, Value } from './types.ts';
+import type { CompiledSegment, EaseSpec, Tokens, Value } from './types.ts';
 
 export type Sampler = {
   /** The stops, in time order. */
@@ -135,4 +135,25 @@ export function sampler(stops: readonly Stop[], tokens: Tokens, theme = 'light')
     return a <= b ? [a, b] : null;
   };
   return { stops: s, ts, before, after, nearest, spec: (i) => specs[i] ?? null, progress, at, numberAt, sample, extent };
+}
+
+/** Repeated reads of one compiled track (for fitting). Sort and parse once. Explicit segments can jump straight
+ * to the last one begun; if a segment inherits its from-value, preserve keyedAt's evaluation of the earlier ones. */
+export function keyedReader(segs: CompiledSegment[], base: Value, tokens: Tokens, theme: string): (lt: number) => Value {
+  const sorted = [...segs].sort((a, b) => a.at - b.at);
+  if (!sorted.length) return () => resolve(base, tokens, theme);
+  if (sorted.some((s) => s.from === undefined)) return (lt) => keyedAt(sorted, base, lt, tokens, theme);
+  const specs = sorted.map((s) => easeSpec(s, tokens));
+  return (lt) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sorted[mid]!.at <= lt) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0) return resolve(sorted[0]!.from, tokens, theme);
+    const seg = sorted[lo - 1]!;
+    return mixValue(seg.from, seg.to, easeAt(specs[lo - 1]!, lt - seg.at), tokens, theme);
+  };
 }

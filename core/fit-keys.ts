@@ -238,7 +238,13 @@ export function fitStops(stops: readonly Stop[], i0: number, i1: number, at: (t:
     }
   // the speed at each keyframe kept inside: where the free fits either side agree
   const free = kept.slice(1).map((b, k) => seg(kept[k]!, b));
-  const slopes = kept.map((_, k) => (k === 0 || k === kept.length - 1 || !smooth ? null : (free[k - 1]!.slope1 + free[k]!.slope0) / 2));
+  const slopes = kept.map((i, k) => {
+    if (k === 0 || k === kept.length - 1 || !smooth) return null;
+    const v = vOf(i);
+    // A flat span can only leave or arrive at rest. Match that rest on the neighbouring span too.
+    if (Math.abs(v - vOf(kept[k - 1]!)) < 1e-9 || Math.abs(vOf(kept[k + 1]!) - v) < 1e-9) return 0;
+    return (free[k - 1]!.slope1 + free[k]!.slope0) / 2;
+  });
   const fitted = kept.slice(1).map((b, k) => {
     const a = kept[k]!;
     const flat = Math.abs(vOf(b) - vOf(a)) < 1e-9;

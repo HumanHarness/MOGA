@@ -29,6 +29,7 @@ import type {
 } from './types.ts';
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
+import { layerOf } from './compiled-layers.ts';
 import { nestedSize } from './fit.ts';
 import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
 import { migrate } from './migrate.ts';
@@ -477,6 +478,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   const groups: CompiledGroup[] = [];
   // the sound track: every audio element, on the composition's clock (it is heard, not drawn, so it is no layer)
   const sounds: Sound[] = [];
+  const audioLayers: CompiledLayer[] = [];
   // a group and everything in it, its window [startFrame, endFrame) on the composition's clock
   function place(
     id: string,
@@ -515,10 +517,12 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
           ...(l.space === 'shared' ? { shared: true } : {}),
         });
       } else if ((l.type || (l.use && assets[l.use]?.type)) === 'audio') {
+        const cl = layer(l, id, s, e);
+        audioLayers.push(cl);
         const sound = audioSound(
           l.id,
           { ...(l.use ? assets[l.use]?.props : {}), ...l.props },
-          layer(l, id, s, e).anim,
+          cl.anim,
           s / fps,
           Math.max(0, e - s) / fps,
           tokens,
@@ -546,7 +550,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   place('', null, elements, 0, endFrame, doc.camera ? { camera: camera(doc.camera, '', 0, endFrame) } : {});
   const frames = Math.max(0, ...groups.map((g) => g.endFrame));
   if (sounds.length) meta.sounds = sounds;
-  return { doc, tokens, groups, meta, frames, offFrame, unknownMotion, ...(nested ? { nested } : {}) };
+  return { doc, tokens, groups, meta, frames, offFrame, unknownMotion, ...(audioLayers.length ? { audioLayers } : {}), ...(nested ? { nested } : {}) };
 }
 
 /** The type an element draws as: rect is the old name of a shape with no path. */
@@ -624,14 +628,7 @@ export function elementIds(doc: Doc): string[] {
 /** A group of a compiled composition by id ("" is the composition itself). */
 export const groupOf = (c: Compiled, id: string): CompiledGroup | undefined => c.groups.find((g) => g.id === id);
 
-/** A compiled element (not a group) by id. */
-export const layerOf = (c: Compiled, id: string): CompiledLayer | undefined => {
-  for (const g of c.groups) {
-    const l = g.layers.find((x) => x.id === id);
-    if (l) return l;
-  }
-  return undefined;
-};
+export { layerOf };
 
 /** The groups that share a group's parent, in order (the composition itself has none). */
 export const siblingGroups = (c: Compiled, g: CompiledGroup): CompiledGroup[] => {

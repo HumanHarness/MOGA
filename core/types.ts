@@ -547,6 +547,8 @@ export type Compiled = {
   tokens: Tokens;
   /** The composition (groups[0], id "") and its groups. */
   groups: CompiledGroup[];
+  /** Audio elements for editing their volume tracks, not painted layers. */
+  audioLayers?: CompiledLayer[];
   meta: Meta;
   frames: number;
   offFrame: OffFrame[];

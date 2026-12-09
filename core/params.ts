@@ -110,6 +110,7 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
   }
   if (type === 'adjustment') return adjustmentParams(props, luts);
   if (type === 'video') return videoParams(props);
+  if (type === 'audio') return videoParams(props).filter((p) => p.prop === 'volume');
   if (type === 'shape' || type === 'rect') return shapeParams(props);
   if (type === 'component' && schema)
     return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
@@ -317,13 +318,54 @@ export const paramSegments = (prop: string, stops: Stop[]): Segment[] =>
 /** A param's stops without the one at a moment. */
 export const withoutStop = (stops: Stop[], t: number, fps: number): Stop[] => stops.filter((s) => Math.round(s.t * fps) !== Math.round(t * fps));
 
-/** The params of a compiled element and its keyframes: each param with its stops, and the moments they make. */
-export function elementParams(layer: CompiledLayer, schema: Pick<ComponentSchema, 'properties'> | undefined, fps: number, tokens: Tokens, luts?: string[]) {
-  const params = paramsOf(layer.type, layer.props as Record<string, unknown>, schema, luts);
+/** Integer switches, counts and seeds are not continuous curves. Their existing editing paths are unchanged. */
+export const canFitProp = (prop: string) => !['front', 'sides', 'typed', 'staggerSeed'].includes(prop);
+
+const PX = new Set(['x', 'y', 'z', 'w', 'h', 'blur', 'clipX', 'clipY', 'clipW', 'clipH', 'clipR', 'fontSize', 'lens', 'focus']);
+const DEGREES = new Set(['rotate', 'tiltX', 'tiltY', 'roll']);
+
+/** Tunable params plus already-keyed, continuous numeric tracks written directly on this element, including
+ * position, depth, scale and opacity. No extra controls for unanimated props or motion supplied by an asset/preset. */
+export function elementParams(
+  layer: CompiledLayer,
+  schema: Pick<ComponentSchema, 'properties'> | undefined,
+  fps: number,
+  tokens: Tokens,
+  luts?: string[],
+  authored: readonly Segment[] = [],
+) {
+  const params = layer.id === '@camera' ? [] : paramsOf(layer.type, layer.props as Record<string, unknown>, schema, luts);
+  const keyed = new Map<string, CompiledSegment[]>();
+  for (const segment of layer.anim) {
+    const track = keyed.get(segment.prop) ?? [];
+    track.push(segment);
+    keyed.set(segment.prop, track);
+  }
+  const count = new Map<string, number>();
+  for (const seg of authored) count.set(seg.prop, (count.get(seg.prop) ?? 0) + 1);
+  for (const [prop, n] of count) {
+    if (!canFitProp(prop) || params.some((p) => p.prop === prop || p.name === prop)) continue;
+    if (layer.path?.length && (prop === 'x' || prop === 'y')) continue;
+    const track = keyed.get(prop);
+    if (track?.length !== n) continue;
+    const value = layer.props[prop] ?? track[0]?.from;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const stops = stopsOf(track, value, fps, tokens);
+    if (!stops.every((s) => typeof s.v === 'number' && Number.isFinite(s.v))) continue;
+    params.push({
+      name: prop,
+      prop,
+      label: /^[xyzwh]$/.test(prop) ? prop.toUpperCase() : prop,
+      type: 'number',
+      value,
+      keyable: true,
+      ...(PX.has(prop) ? { unit: 'px' } : DEGREES.has(prop) ? { unit: '°' } : {}),
+    });
+  }
   const stops: Record<string, Stop[]> = {};
   for (const p of params) {
-    const segs = layer.anim.filter((g) => g.prop === p.prop);
-    if (segs.length) stops[p.name] = stopsOf(segs, p.value, fps, tokens);
+    const segs = keyed.get(p.prop);
+    if (segs?.length) stops[p.name] = stopsOf(segs, p.value, fps, tokens);
   }
   return { params: params.map((p) => (stops[p.name] ? { ...p, stops: stops[p.name] } : p)), keys: keysOf(stops, fps) };
 }
