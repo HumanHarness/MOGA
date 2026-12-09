@@ -158,6 +158,16 @@ export const CLOUD_OPERATIONS: Operation[] = [
     run: (ctx) => live.seenLeft(ctx.project.dir),
   },
   {
+    name: 'live_sync_reconnect',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Start live sync asking the room again after it stopped: a project offline for 10 minutes stops reconnecting on its own (live_sync_status says paused), so a Hub that cannot be reached costs nothing. Answers the status.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.reconnectLiveSync(ctx.project.dir),
+  },
+  {
     name: 'live_sync_status',
     fr: 'FR1',
     description:

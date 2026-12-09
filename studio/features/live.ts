@@ -5,7 +5,8 @@
 import { effect } from 'nsh';
 import { base, op, working, type Chat } from '../api';
 import { here, perScope } from '../scope';
-import { asset, chat, composition, follow, openTab, refresh, revision, tabs, timeline } from '../store';
+import { asset, chat, composition, follow, openTab, refresh, revision, tabs, tell, timeline } from '../store';
+import { t as tr } from 'nsh/i18n';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
@@ -16,7 +17,7 @@ import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, presence, type Participant } from './presence';
 import { heardBake, type BakeProgress } from './bake-status';
-import { retryWait } from './live-retry.ts';
+import { givesUp, retryWait } from './live-retry.ts';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -139,10 +140,13 @@ export function followProject() {
     const w = here();
     const url = `${base()}/api/events`;
     const stop = new AbortController();
+    // stopped after GIVE_UP_MS of failures; 重新连接 on the notice starts it again
+    const restart = () => w.run(() => void listen());
     const listen = async () => {
       // a stream that will not open (the server is down, a tab its service worker does not answer for) is asked again
       // later and later, up to RETRY_MAX: never once a second for as long as the window stays open
       let failures = 0;
+      let failingSince: number | null = null;
       while (!stop.signal.aborted) {
         let opened = false;
         try {
@@ -187,6 +191,11 @@ export function followProject() {
           /* the server went away or the window moved on: try again shortly */
         }
         failures = opened ? 0 : failures + 1;
+        failingSince = opened ? null : (failingSince ?? Date.now());
+        if (givesUp(failingSince, Date.now())) {
+          if (!stop.signal.aborted) w.run(() => tell(tr('sync.events_stopped'), { label: tr('sync.reconnect'), run: restart }, true));
+          return;
+        }
         if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, retryWait(failures)));
       }
     };

@@ -468,7 +468,7 @@ function LivePanel() {
   const head = (): { icon: IconName; title: string; body: string; tone?: 'bad' | 'good' } => {
     const x = l();
     if (x.state === 'error') return { icon: 'cloud-alert', title: tr('cloud.status_error'), body: x.error ?? '', tone: 'bad' };
-    if (x.state === 'offline') return { icon: 'cloud-off', title: tr('cloud.status_offline'), body: tr('cloud.offline_body') };
+    if (x.state === 'offline') return { icon: 'cloud-off', title: tr('cloud.status_offline'), body: tr(x.paused ? 'sync.paused_body' : 'cloud.offline_body') };
     if (x.state === 'connecting' || x.joining) return { icon: 'cloud', title: tr('cloud.status_syncing'), body: tr('cloud.joining_body') };
     if (x.full) return { icon: 'cloud-alert', title: tr('cloud.status_full'), body: tr('cloud.full_body'), tone: 'bad' };
     if (x.read) return { icon: 'eye', title: tr('cloud.read_title'), body: readReason() };
@@ -490,6 +490,17 @@ function LivePanel() {
   return (
     <View class="gap-(--space-4)">
       <Head icon={head().icon} title={head().title} body={head().body} tone={head().tone} />
+      <If when={l().state === 'offline' && l().paused}>
+        <View class="flex-row">
+          <Button
+            label={tr('sync.reconnect')}
+            variant="filled"
+            size="sm"
+            onPress={() => void op('live_sync_reconnect').catch(() => {})}
+            testID="cloud-reconnect"
+          />
+        </View>
+      </If>
       <If when={on(l()) && l().read && !movedNow()}>
         <View class="flex-row">
           <Button label={tr('cloud.upgrade')} variant="filled" size="sm" onPress={() => (open.set(false), toPlan())} testID="cloud-read-upgrade" />
