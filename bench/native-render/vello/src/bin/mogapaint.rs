@@ -1,0 +1,162 @@
+// Paints MOGA display lists (bench/native-render/moga/display-list.ts: one JSON frame per line on stdin) with Vello on
+// the GPU. Writes each frame as <out>/f<frame>.ppm (or raw RGBA on stdout with --raw) and prints timing on stderr.
+//   node display-list.ts <project> <composition> 0 359 | mogapaint <out dir> [--raw] [--matte #rrggbb]
+use std::io::{BufRead, Write};
+use std::time::Instant;
+use serde_json::Value;
+use vello::kurbo::{Affine, BezPath, Cap, Join, ParamCurve, ParamCurveArclen, PathSeg, Rect, RoundedRect, Stroke};
+use vello::peniko::{color::{parse_color, AlphaColor, Srgb}, Color, Fill, Mix};
+use vello::wgpu;
+use vello::{AaConfig, RenderParams, Renderer, RendererOptions, Scene};
+
+fn color(s: &str, alpha: f64) -> Option<Color> {
+    let c: AlphaColor<Srgb> = parse_color(s).ok()?.to_alpha_color();
+    Some(c.multiply_alpha(alpha as f32))
+}
+fn num(v: &Value, k: &str, d: f64) -> f64 { v.get(k).and_then(Value::as_f64).unwrap_or(d) }
+fn txt<'a>(v: &'a Value, k: &str) -> Option<&'a str> { v.get(k).and_then(Value::as_str) }
+
+/// SVG's default stroke: butt caps, miter joins (limit 4).
+fn svg_stroke(w: f64) -> Stroke { Stroke::new(w).with_caps(Cap::Butt).with_join(Join::Miter).with_miter_limit(4.0) }
+
+/// The part of a path from `a` to `b` of its length (0–1), as pathLength 1 with a dash array draws it.
+fn trim(p: &BezPath, a: f64, b: f64) -> BezPath {
+    let segs: Vec<PathSeg> = p.segments().collect();
+    let lens: Vec<f64> = segs.iter().map(|s| s.arclen(1e-3)).collect();
+    let total: f64 = lens.iter().sum();
+    let (a, b) = (a * total, b * total);
+    let mut out = BezPath::new();
+    let mut at = 0.0;
+    let mut open = false;
+    for (s, l) in segs.iter().zip(&lens) {
+        let (s0, s1) = (at, at + l);
+        at = s1;
+        if s1 <= a || s0 >= b || *l <= 0.0 { open = false; continue; }
+        let t0 = if a > s0 { s.inv_arclen(a - s0, 1e-3) } else { 0.0 };
+        let t1 = if b < s1 { s.inv_arclen(b - s0, 1e-3) } else { 1.0 };
+        let sub = s.subsegment(t0..t1);
+        if !open { out.move_to(sub.start()); open = true; }
+        match sub { PathSeg::Line(l) => out.line_to(l.p1), PathSeg::Quad(q) => out.quad_to(q.p1, q.p2), PathSeg::Cubic(c) => out.curve_to(c.p1, c.p2, c.p3) }
+    }
+    out
+}
+
+fn paint(scene: &mut Scene, frame: &Value, w: f64, h: f64) -> usize {
+    let mut n = 0;
+    for op in frame["ops"].as_array().unwrap() {
+        n += 1;
+        match txt(op, "k").unwrap() {
+            "fill" => { if let Some(c) = color(txt(op, "color").unwrap(), 1.0) { scene.fill(Fill::NonZero, Affine::IDENTITY, c, None, &Rect::new(0.0, 0.0, w, h)); } }
+            k @ ("box" | "path") => {
+                let (bw, bh) = (num(op, "w", 0.0), num(op, "h", 0.0));
+                let (o, s) = (num(op, "opacity", 1.0), num(op, "scale", 1.0));
+                // CSS: translate(x, y) translate(-50%, -50%) rotate scale, about the box's centre
+                let tr = Affine::translate((num(op, "x", 0.0), num(op, "y", 0.0))) * Affine::rotate(num(op, "rotate", 0.0).to_radians()) * Affine::scale(s);
+                let fill = txt(op, "fill");
+                let stroke = txt(op, "stroke");
+                let sw = num(op, "strokeWidth", 2.0);
+                // one alpha for the whole element when two parts overlap, as CSS opacity does
+                let group = o < 1.0 && fill.is_some() && stroke.is_some();
+                let a = if group { 1.0 } else { o };
+                // clip: a world-space rounded box the element shows only inside
+                let clip = op.get("clip").filter(|c| c.is_object());
+                if let Some(c) = clip {
+                    let (cx, cy, cw, ch) = (num(c, "x", 0.0), num(c, "y", 0.0), num(c, "w", 0.0), num(c, "h", 0.0));
+                    scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &RoundedRect::new(cx - cw / 2.0, cy - ch / 2.0, cx + cw / 2.0, cy + ch / 2.0, num(c, "r", 0.0)));
+                }
+                if group { scene.push_layer(Fill::NonZero, Mix::Normal, o as f32, tr, &Rect::new(-bw, -bh, bw, bh).inflate(sw, sw)); }
+                if k == "box" {
+                    let r = num(op, "radius", 0.0).min(bw / 2.0).min(bh / 2.0).max(0.0);
+                    let rect = Rect::new(-bw / 2.0, -bh / 2.0, bw / 2.0, bh / 2.0);
+                    if op.get("shadow").and_then(Value::as_bool).unwrap_or(false) {
+                        for (dy, blur, spread, alpha) in [(30.0, 80.0, -30.0, 0.35), (8.0, 24.0, -12.0, 0.18)] {
+                            let sr = rect.inflate(spread, spread) + vello::kurbo::Vec2::new(0.0, dy);
+                            scene.draw_blurred_rounded_rect(tr, sr, Color::new([15.0 / 255.0, 17.0 / 255.0, 21.0 / 255.0, (alpha * a) as f32]), (r + spread).max(0.0), blur / 2.0);
+                        }
+                    }
+                    if let Some(c) = fill.and_then(|f| color(f, a)) { scene.fill(Fill::NonZero, tr, c, None, &RoundedRect::from_rect(rect, r)); }
+                    // CSS border, box-sizing border-box: drawn inside the box
+                    if let Some(c) = stroke.and_then(|f| color(f, a)) {
+                        let inner = rect.inflate(-sw / 2.0, -sw / 2.0);
+                        scene.stroke(&Stroke::new(sw), tr, c, None, &RoundedRect::from_rect(inner, (r - sw / 2.0).max(0.0)));
+                    }
+                } else {
+                    let p = BezPath::from_svg(txt(op, "d").unwrap()).unwrap_or_default();
+                    let tr = tr * Affine::translate((-bw / 2.0, -bh / 2.0));
+                    if let Some(c) = fill.and_then(|f| color(f, a)) { scene.fill(Fill::NonZero, tr, c, None, &p); }
+                    let start = num(op, "drawStart", 0.0).clamp(0.0, 1.0);
+                    let len = op.get("draw").and_then(Value::as_f64).map(|d| d.clamp(0.0, 1.0 - start)).unwrap_or(1.0);
+                    if let Some(c) = stroke.and_then(|f| color(f, a)) {
+                        if len >= 1.0 { scene.stroke(&svg_stroke(sw), tr, c, None, &p); }
+                        else if len > 0.0005 { scene.stroke(&svg_stroke(sw), tr, c, None, &trim(&p, start, start + len)); }
+                    }
+                }
+                if group { scene.pop_layer(); }
+                if clip.is_some() { scene.pop_layer(); }
+            }
+            _ => {}
+        }
+    }
+    n
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let out = args.get(1).cloned().unwrap_or(".".into());
+    let raw = args.iter().any(|a| a == "--raw");
+    let matte = args.iter().position(|a| a == "--matte").and_then(|i| args.get(i + 1)).and_then(|c| color(c, 1.0)).unwrap_or(Color::BLACK);
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })).expect("adapter");
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("device");
+    let mut renderer = Renderer::new(&device, RendererOptions { antialiasing_support: vello::AaSupport::area_only(), ..Default::default() }).unwrap();
+    let mut scene = Scene::new();
+    let mut cur: Option<(u32, u32, wgpu::Texture, wgpu::TextureView, wgpu::Buffer)> = None;
+    let mut stdout = std::io::BufWriter::with_capacity(1 << 24, std::io::stdout().lock());
+    let (mut frames, mut ops, mut t_paint, mut t_parse) = (0u32, 0usize, 0.0, 0.0);
+    let t0 = Instant::now();
+    for line in std::io::stdin().lock().lines() {
+        let a = Instant::now();
+        let line = line.unwrap();
+        if line.trim().is_empty() { continue; }
+        let fr: Value = serde_json::from_str(&line).unwrap();
+        t_parse += a.elapsed().as_secs_f64();
+        let b = Instant::now();
+        let (w, h) = (fr["width"].as_u64().unwrap() as u32, fr["height"].as_u64().unwrap() as u32);
+        if cur.as_ref().map(|c| (c.0, c.1)) != Some((w, h)) {
+            let tex = device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1,
+                dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });
+            let view = tex.create_view(&Default::default());
+            let bpr = (w * 4).div_ceil(256) * 256;
+            let buf = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (bpr * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+            cur = Some((w, h, tex, view, buf));
+        }
+        let (_, _, tex, view, buf) = cur.as_ref().unwrap();
+        scene.reset();
+        ops += paint(&mut scene, &fr, w as f64, h as f64);
+        renderer.render_to_texture(&device, &queue, &scene, view, &RenderParams { base_color: matte, width: w, height: h, antialiasing_method: AaConfig::Area }).unwrap();
+        let bpr = (w * 4).div_ceil(256) * 256;
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(tex.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+        queue.submit([enc.finish()]);
+        let sl = buf.slice(..);
+        sl.map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = sl.get_mapped_range().unwrap();
+        t_paint += b.elapsed().as_secs_f64();
+        let f = fr["frame"].as_u64().unwrap();
+        if raw {
+            for row in 0..h as usize { stdout.write_all(&data[row * bpr as usize..row * bpr as usize + w as usize * 4]).unwrap(); }
+        } else {
+            let mut file = std::io::BufWriter::new(std::fs::File::create(format!("{out}/f{f:05}.ppm")).unwrap());
+            write!(file, "P6 {w} {h} 255\n").unwrap();
+            for row in 0..h as usize { for p in data[row * bpr as usize..row * bpr as usize + w as usize * 4].chunks(4) { file.write_all(&p[..3]).unwrap(); } }
+        }
+        drop(data);
+        buf.unmap();
+        frames += 1;
+    }
+    stdout.flush().unwrap();
+    eprintln!("{{\"painter\":\"vello\",\"adapter\":{:?},\"frames\":{frames},\"ops\":{ops},\"paintMs\":{:.2},\"parseMs\":{:.2},\"wallMs\":{:.2}}}",
+        adapter.get_info().name, t_paint * 1000.0 / frames.max(1) as f64, t_parse * 1000.0 / frames.max(1) as f64, t0.elapsed().as_secs_f64() * 1000.0 / frames.max(1) as f64);
+}

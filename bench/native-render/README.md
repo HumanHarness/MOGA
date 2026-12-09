@@ -9,3 +9,14 @@ every property and keyframe a person can edit?
 - `format/`: the prototype format (`sample.vf.xml`), its parser, property listing and write-back (`engine.mjs`), a
   parallel renderer (`render.mjs`) and the UI-to-pipeline seam as JSON lines (`bridge.mjs`).
 - `./run.sh [outdir]` runs every engine and prints one JSON line each.
+
+## MOGA documents on the native painter (tracers)
+
+`moga/display-list.ts` reads a composition with MOGA's own core (compile, groups, keyframes, eases, tokens) and writes
+one JSON frame of draw ops per line; `vello/src/bin/mogapaint.rs` paints them on the GPU. `moga/parity.sh <project>
+<composition> <frames…>` renders the same frames with `moga still` (Chrome), with what the tracer does not cover yet
+taken out, and prints PSNR and the share of pixels that differ.
+
+| Tracer | Covers | Parity (sample-en, 3 frames each) |
+| --- | --- | --- |
+| 1 Shapes | box (fill, radius, inside stroke, shadow), path (d, kinds, stroke, draw/drawStart), clip box, x/y/rotate/scale/opacity, grounds | 16 compositions ≥ 45 dB, ≤ 0.01 % pixels off by > 32 (1 px tolerance) |
