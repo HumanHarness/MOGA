@@ -9,7 +9,7 @@ _Accepted 2026-12-04 (#382)._
 
 The Studio has no timeline panel. Its jobs moved onto the preview:
 
-- **Picking elements.** A click picks what is drawn on top at that point; elements that cover nearly the whole frame (a ground, grain, a vignette) come after what else is drawn there, so a click on a title picks the title. A box or a lasso picks what it covers. The selection toolbar lists the elements drawn **nearest** the pick (附近): on the frame shown, by the edge-to-edge gap between each element's drawn box and the box around the picked ones (overlapping is 0, ties go to the smaller area), eight at most (`core/near.ts`). Grounds, grain and vignettes are listed too (_changed 2026-12-04, replacing "leave out what covers 90 % or more of the frame"_): they come after every other element (by gap alone, being 0 away from everything, they would crowd out the real neighbours). Each is a card in the toolbar's row ([selection model](#selection-model)). Hovering one outlines it; pressing it adds it to the pick, and again takes it out ([selection model](#selection-model)). `elements_at { near, max }` answers the same ranking, so an agent sees what a person is offered.
+- **Picking elements.** A click picks what is drawn on top at that point; elements that cover nearly the whole frame (a ground, grain, a vignette) come after what else is drawn there, so a click on a title picks the title. A box or a lasso picks what it covers. The selection toolbar lists the elements drawn **nearest** the pick (附近): at the note's own time, by the edge-to-edge gap between each element's drawn box and the box around the picked ones (overlapping is 0, ties go to the smaller area), eight at most (`core/near.ts`). Grounds, grain and vignettes are listed too (_changed 2026-12-04, replacing "leave out what covers 90 % or more of the frame"_): they come after every other element (by gap alone, being 0 away from everything, they would crowd out the real neighbours). Each is a card in the toolbar's row ([selection model](#selection-model)). The note's own time is its start, or with an end its start's and its end's frames, where an element counts by the smaller gap it has on the two (_only the two ends: a stretch is chosen to judge the picked elements over all of it, so what is near them in between seldom needs adding, and drawing every frame of the stretch to measure it was too heavy_); never the playhead, which may play on or be moved while the note stays where it was made, so the row follows the start and end as they are dragged and nothing else (_changed 2026-12-08, replacing "on the frame shown": playing on to another scene emptied the row or offered elements the note was not about_; `nearestOver` in `core/near.ts`, the stage's `near` and `drawn` with `t` and `to`). Hovering one outlines it; pressing it adds it to the pick, and again takes it out ([selection model](#selection-model)). `elements_at { near, max }` answers the same ranking, so an agent sees what a person is offered.
 - **The selection toolbar is always whole.** Its path and its row of element cards show with the stretch, the words and the thumbs from the pick on, on every platform; there is no folded state and nothing opens on a hover (_changed 2026-12-04, replacing "folded to two rows, a pause over it opens the rest"_: on an iPad there is no hover, so 附近 and the path could not be reached). On a touch screen its controls are 44 pt each way (`studio/ui/touch.ts`). It is moved by its own empty surface and kept inside the window ([floating surfaces](#floating-surfaces)).
 - **Picking time.** The selection toolbar's time chips set when a comment or a judgement is about: a moment (its start) by default, since most feedback is about what is on screen now, and a stretch only once a person adds an end. The end stays a frame after the start and goes only by its ✕, so a drag never turns a stretch into a moment by accident. The stretch also shows on the play bar, where its ends are dragged against the film.
 - **Seeing what was said.** The play bar under the preview carries a tick over the moment of each comment and good/bad mark of the composition shown, coloured by kind (settled ones quiet); a press takes the playhead there and opens it in a card on the preview with its whole thread (_changed 2026-12-04, replacing "opens its row in 反馈与历史", whose comment list #379 removes_).
@@ -81,7 +81,7 @@ There is one pick (what is selected), and every place that shows elements shows 
 - **A press toggles.** A press on an element adds it to the pick; a press on one already picked takes it out. The same on the frame (a click on what is drawn there), on its row in the tab column's element list, and on its card in the selection toolbar. A box or a lasso adds what it circles too. _Changed 2026-12-05, replacing "a click picks anew, Shift or ⌘ adds" and the 点击只选一个 / 点击追加选中 switch by the play bar (`moga.pickMode`), which is gone: with one rule there is nothing to switch, and on an iPad there is no Shift._ _Changed again 2026-12-06: the switch is back by the play bar (`studio/features/pick-mode.tsx`, `moga.pickMode`), 点击追加选中 still the default. Some people work as in Finder and Explorer, where a click on B lets A go: in 点击只选一个 a click on the frame (or a box or lasso) picks anew, and Shift or ⌘/Ctrl held adds or takes out one element (on a frame a range means nothing, so Shift does as ⌘ does). The element list and the toolbar's cards, lists of named elements, add and take out in either mode. In the library a Shift click picks every item from the last one clicked to it, in the order shown, and ⌘/Ctrl adds or takes out one._
 - **A press on nothing clears.** A press on empty space in the frame lets everything go, as Esc and the toolbar's ✕ do. A tap on the empty space around the frame is play/pause and leaves the pick alone ([moving time](#no-timeline), #462). Option (Alt) on the frame still picks the one element alone, and again the one beneath it; a double click still opens the element, or, when the element lies in a composition nested in the one shown, that composition, one level in as a group is entered in Figma. A double click is two presses within 500 ms of each other, counted from press to press as the systems count one, and near each other (8 pt with a mouse, 32 pt with a finger, whose tap may also drift 12 pt before it is a marquee); a touch screen reports every tap as one click, so the library and the element list count their presses the same way, and a double tap on a library item opens it in its tab as the open button does (`studio/features/double-press.ts`).
 - **In sync both ways.** The element list lights every picked element, however it was picked (a click, a box, a card), and the frame outlines every element picked from the list or a card.
-- **One row of element cards, picked first.** Under the path the toolbar shows one row of cards that scrolls sideways: every picked element first, then the elements drawn nearest the pick and not in it. Each card is the same height and as wide as its element's shape (a small element is fitted, a very wide or tall one is cut to fit), with a still of the element at the playhead, its name and what it holds (its words, a video's length, an image's size). A picked card has the selected tone behind it and a card that could join has the surface tone; nothing else marks the difference. A press adds or takes out the element and the card stays where it is, so the next press lands where the finger already is; a pick changed anywhere else, or another frame, asks for the row again, keeping the picked cards first. The last picked element's card does not take it out, since that would close the toolbar with its words. The path no longer names the picked elements: the cards do, so it shows only where they are (the group, the composition) or a frame or a stretch. Cards carry no tooltip, so Esc still closes the toolbar after a hover. _Changed 2026-12-07, replacing "已选 over 附近: a chip moves between them" (two rows of text chips): a name alone did not say which element on the frame it was, and a chip jumping between rows moved under the finger._
+- **One row of element cards, picked first.** Under the path the toolbar shows one row of cards that scrolls sideways: every picked element first, then the elements drawn nearest the pick and not in it. Each card is the same height and as wide as its element's shape (a small element is fitted, a very wide or tall one is cut to fit), with a still of the element at the note's start (its icon when it is drawn only later in the stretch), its name and what it holds (its words, a video's length, an image's size). A picked card has the selected tone behind it and a card that could join has the surface tone; nothing else marks the difference. A press adds or takes out the element and the card stays where it is, so the next press lands where the finger already is; a pick changed anywhere else, or the note's start or end moved, asks for the row again, keeping the picked cards first. The last picked element's card does not take it out, since that would close the toolbar with its words. The path no longer names the picked elements: the cards do, so it shows only where they are (the group, the composition) or a frame or a stretch. Cards carry no tooltip, so Esc still closes the toolbar after a hover. _Changed 2026-12-07, replacing "已选 over 附近: a chip moves between them" (two rows of text chips): a name alone did not say which element on the frame it was, and a chip jumping between rows moved under the finger._
 - **No path of levels.** The toolbar once had a breadcrumb over its cards (a frame or a stretch › the element › its asset › the nested composition › the film). It said again what the cards and the time chips already say, and its words (组件, 素材, 合成, 整段) are the document's, not a person's: someone giving feedback points at things and talks, and the agent widens the scope itself from what the note records. So there is none: when no element is picked (批注's subject, a frame, a nested composition, a track, the film) one chip in the icon the Studio draws it with says what it is about, and a pick that grows never resizes the toolbar.
 
 Why: picking several elements is the common case (a comment about a title and the card under it), and a pick that replaced itself on every click lost them. A card shows the element itself, so the row says at a glance what is in the pick and what could join it without matching names to the frame. One rule everywhere is also the one a touch screen can use.
@@ -117,12 +117,13 @@ _Accepted 2026-12-05._
 
 - **The composition's tab:** the whole film (整段 teaser), at that moment.
 - **A layer's tab** (a nested composition, inline or named, or one element opened alone): that nested composition (合成 intro) or element (组件 demo-card).
+- **Any other library item's tab** (_added 2026-12-08_): the item itself, recorded as `add_note { on: "<kind>:<name>" }` (`ops/note-on.ts`) and listed, read in the inbox, answered and handled as a composition's notes are. A reference video or an asset plays on the stage, so its note is at the playhead (or a stretch, or a circled region in the video's own pixels) and sits on its play bar's row; a sound has a clock too, so its tab is the preview a video's is (Vain, 2026-12-09: no sound-only UI): a card with its icon and name where the frame would be (`studio/features/sound-frame.tsx`), the same play bar with the comment row above it, play, volume and loop, the sound played in the app on the playhead's clock, and its timeline (`timeline { media }`, `ops/registry/clip-timeline.ts`) carrying its notes, so they are taken at the playhead or over a stretch and sit on the bar's row as a video's do; a picture has no clock, so a note on it is on it whole or on a part a box dragged over it circles (its own pixels, `studio/features/picture-region.tsx`), and a rule, a skill or a code file is commented on whole. What each kind can point at follows what a composition offers for the same thing: time where it has time, a region where it has pixels (Vain, 2026-12-09). A tab with no play bar (a picture, a text) has a row of its own under it with only what a video's row starts with, 批注 and 交给 Agent (Vain, 2026-12-09: the same feel on every tab); its comments are listed and opened from 交给 Agent, where a press on a row opens the comment over the item (`studio/features/item-notes.tsx`). Good and bad marks stay on what keeps a frame of what they judge (a composition, an asset, a video): the toolbar shows no thumbs on a picture, a sound or a text. Before, only a composition's tab had 批注, which left videos, pictures and skills with nothing to point an agent at.
 
 It is its own thing beside the pick (`subject` in `studio/features/feedback.ts`): the selection toolbar opens on it, its path the moment (画面 1.20 s, or a stretch once its end is pulled) and the object; nothing is picked, what was picked stays picked and outlined, and Esc or ✕ close the toolbar back to that pick. A pick made while it is open takes the toolbar back. The note records the object alone (`add_note` with `element` for a layer's tab, none at the root) at that moment on the composition's clock, as every note does; the agent's message adds where it falls on the element's own clock (`time-in-element`), and at the root lists what is on screen as what is here (`elements-here`), not as what the note is about. _Changed 2026-12-05, replacing "the playhead's frame with every element on it, none left out, which the note records": a comment on the whole film had picked eleven elements and named them all, which read as eleven things to fix._
 
 Costs: a comment meant for two elements on the frame is made by picking them first (a click each); 批注 no longer gathers them.
 
-Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, and no element at the root).
+Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, and no element at the root); `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
 
 ## 8. Baked frames: the whole film, made ahead on the device, heaviest and nearest first
 
@@ -337,3 +338,128 @@ A person reviewing a film leaves many notes and wants them read together, as a c
 
 - 发消息 (the chat's icon), to the built-in agent, only with the chat on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
 - 留批注, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does) or a line of words: each says on hover where it goes. Their icons tell them apart: 发消息 is the chat's icon with a paper plane, 留批注 a bot with a note (`Button` `iconBadge`).
+
+## 18. Setting up a model service says what it still needs, as the service named it
+
+<a id="provider-setup"></a>One module and one table (`studio/features/provider-setup.ts`, `SETUP`): the setup under Settings' model service and the composer's 先接上一个模型 card is `editing`, `checking` (接上 pressed, `set_provider` on its way), `ready`, `missing` (one named piece) or `refused` (the service did not take the key or answer at the address). `set_provider` answers `need` (`key`, `url` or `model`, the first the api engine still lacks, from `active` in `agent/providers.ts`), and the card says that piece: it once said 还差一个 key for anything not ready, so a custom OpenAI-compatible service whose key was kept but which listed no models (its `/models` 404, as some ModelArts MaaS keys answer) said the key was missing. An answer counts only for the last ask while the service it was asked for is still picked; one about a service picked away from never lands on the one picked since. A model id a service takes but does not list is kept by hand (`ProviderSettings.added`, `add_model`, `remove_model`; `set_provider` keeps any model it was given that the service does not list) and listed first with the service's own models everywhere a model is picked (`list_models`, `list_agent_models`, the composer's model menu), so several typed for one service are switched between like any others. A custom service with none kept asks for the model ID in a field of its own in step 3 (no list to pick from); with some kept, the list shows them and the field adds another; Settings shows them as chips to pick or remove. A custom service's list is read at its chat path's `/models`, then at the host's `/v1/models` (ModelArts MaaS chats at `…/openai/v1` and lists at `/v1/models`), without models whose `status` is `disabled` (not opened for the key). Huawei Cloud ModelArts MaaS is also a service of its own (`modelarts`): chat at `https://api.modelarts-maas.com/openai/v1`, list at `/v1/models`, and in the web version through the relay like every service a page cannot call (its relay forwards to the host, `relayPath` says the chat path). A custom address the web version cannot reach (no CORS) is said as that, with the desktop app as the way out (`webBlocked`), instead of the browser's bare "Failed to fetch". `formal/provider-setup/Setup.tla` (`pnpm verify:provider-setup`) checks that what the card says is true of what is saved (`Truthful`), that every move is in the table (`Moves`), and that a person who fills every step is connected (`Connects`), with a config per guard taken out that must fail (`NoReason`, `NoStamp`, `NoTyped`) and `Before`, the code before.
+
+## 19. Many shapes draw into one canvas while the preview plays, redrawn only when one of them changed
+
+<a id="batched-shapes"></a>
+_Decided 2026-12-09. Measured in the cloud (headless Chromium, no GPU) on the 1,349-shape poster `pnpm ui:heavy`
+makes: 300 frames one after another (`renderFrameIndex(n)` then two animation frames), 10 s of play on the stage page
+alone, and 6 s of play in the Studio (`play.stageFps`)._
+
+**Need.** A poster of over a thousand animated shapes plays smoothly in the preview, and a frame of it costs about
+the same whether 50 or 1,200 of its shapes move.
+
+**What the time goes to.** Not to working out values: every element's props for a frame take 2 ms. Skipping the
+elements whose props did not change since the frame before saves nothing (9.6 → 9.7 fps): an unchanged shape already
+writes nothing (m3e-shape sets an attribute only when it changes), and in the busy seconds 1,100–1,200 of the 1,349
+shapes do change every frame. What costs is each shape that changes: its path rebuilt as a string in JS (about a
+quarter), then the browser restyling, repainting and compositing 1,350 SVG nodes, each its own compositing layer
+(about 60 %).
+
+| poster, 1,349 shapes                   | frame median / worst | busy second | frame by frame | play, stage alone | play, Studio  |
+| -------------------------------------- | -------------------- | ----------- | -------------- | ----------------- | ------------- |
+| an SVG node per shape, a layer each    | 80 / 337 ms          | ~190 ms     | 9.6 fps        | 15.1 fps          | 8.8–9 fps     |
+| skip unchanged elements                | 77 / 310 ms          | ~190 ms     | 9.7 fps        |                   |               |
+| no `will-change` (one painted stage)   | 50 / 237 ms          | ~130 ms     | 13.6 fps       | 17.8 fps          |               |
+| one canvas per run, redrawn when dirty | 55 / 92 ms           | ~60 ms      | 18.4 fps       | 21–24 fps         | 12.6–13.9 fps |
+
+The canvas picture matches the SVG one but for antialiased edges: 0.009 % of the frame's pixels differ by more than
+60 of 255. On a GPU, canvas 2D is accelerated; to be measured on the Mac. What is left is the canvas's raster (about
+half) and, in JS, the geometry and the key.
+
+**How After Effects does it.** A layer is rasterized into a buffer and the comp is composited from buffers, never one
+live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (our baked
+frames, [8](#baked-frames)).
+
+**The decision.**
+
+1. A component may also draw into a canvas the stage hands it: `paint(g, t, props, ctx)`, `g` a
+   `CanvasRenderingContext2D` already placed at the element's box (its top left at 0,0, turned and scaled as the
+   element is), its opacity set. It answers `false` when it cannot draw these props there (m3e-shape with an icon or a
+   partly drawn outline). `renderAt` stays the contract every host keeps; `paint` is optional
+   ([motion spec](../motion-spec.md)).
+2. In each group's world, a run of at least 16 consecutive component elements (`RUN_MIN`; a nested group or any other
+   element ends it) gets one canvas, placed where the run starts, so stacking order holds. Element order is the
+   document's; an element in a depth space is ordered by its depth, so a run under a lens is always nodes.
+3. Only while the preview plays (a live load, not an export with `flat`). Paused, scrubbed, rendered or checked, every
+   element is its node, so a pick, the drawn boxes, inspect, the render rules and the frame cache see what they always
+   did, and renders keep their pixels.
+4. A run is drawn into its canvas only when every element of it on screen can be: its component has `paint`, it has
+   a box (`w`, `h`) and none of what only the page draws (a clip, a blur, depth: `z`, tilt or the camera's aperture,
+   motion blur, a card, an idle bob), it is not followed by the Studio (its outline reads its node), and `paint` does
+   not answer `false`. Otherwise the whole run is nodes for that frame.
+5. The canvas has as many pixels as it takes on screen: the device's pixel ratio, the host's fit of the stage and the
+   camera's zoom (at most 8,192 a side). A canvas scaled down by the compositor loses its smooth edges.
+6. An element shown alone or hidden in the Studio is left out of the canvas, as the same set leaves out its grade.
+
+**A run's state, each frame.** The stage keeps, per run, the key its canvas was last drawn with: the theme, the
+canvas's scale, and each element on screen with its props (numbers to 1/1000). m3e-shape keeps its outline (a
+`Path2D`) and builds it again only when its shape, size or turn changed.
+
+| state | when                                                                                          | this frame                                             |
+| ----- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| nodes | not playing, or an element on screen cannot be drawn there                                    | every element its node; the canvas hidden, key cleared |
+| clean | playing, all paintable, the key is the one the canvas holds                                   | nothing drawn; the nodes stay out of the page          |
+| dirty | playing, all paintable, the key changed (a value, an element on or off, the theme, the scale) | cleared and drawn whole; nodes out of the page         |
+
+`formal/batch/Batch.tla` (`pnpm verify:batch`) checks the promise: whatever changes between two frames (a value, an
+element on or off, paintable or not, the theme, play and pause, what is followed), after the frame each element on
+screen is shown once and as it is now, by its node or by the canvas, and one off by neither (`Shown`). A config per
+guard taken out must fail: a key without the theme (`NoTheme`), a key of every element's value whether on or not
+(`NoMembers`), a canvas left up when play stops (`NoHide`).
+
+**Next.** A run redraws only the boxes of its dirty elements (dirty rectangles) when few of them changed; the stage
+measured on the Mac's GPU; other components that draw many of themselves (texts, simple boxes) learn `paint`.
+
+## 20. Only a composition opens
+
+<a id="only-compositions-open"></a>
+_Accepted 2026-12-09._
+
+As in After Effects, where a shape, text or solid layer cannot be opened and a precomp opens as a composition, only a
+composition opens in a preview tab of its own: a composition of the project, a composition element nested in the one in
+front (it opens the composition it shows), or an inline one. A shape, a text, a picture, a video or a component element
+does not: a double press on its row in the tab column's element list does nothing, and the preview's right-click menu
+has no 打开 for it (`opensLayer` in `studio/features/feedback.ts`). It is looked at where it plays, in its composition,
+and its values and keyframes are tuned there with 调整 ([21](#adjust-in-composition)). Animation made once to be used in
+several places lives in a composition, nested where it is used; elements already placed move into one with 预合成
+(`nest_elements`, [document model §8](document-model.md#nest-elements)). A library component does not open a tab of its
+own either: it is seen in a composition.
+
+- **Why.** An element's own tab showed one element on its own clock, so the same thing had two places to be tuned, and
+  a component's tab had a timeline it does not own. With only compositions opening, every tab is a composition, every
+  element has its time range in one, and what is reused is a composition.
+- **Tabs already open.** An element's tab kept from before still shows (its values list stays at the column's foot);
+  nothing opens a new one.
+
+## 21. An element's values and keyframes are tuned in its composition (调整)
+
+<a id="adjust-in-composition"></a>
+_Accepted 2026-12-09._
+
+An element picked alone in a composition's tab, the selection toolbar's 调整 (`toolbar-adjust`, `studio/features/adjust.tsx`)
+shows its values and keyframes there, one level of detail at a time: the composition, then the element, then a value
+(its chip), then a keyframe (its diamond, then its popover).
+
+- **Under its row, not under the list.** Its values open right after its row in the tab column's element list
+  (`ElementValues` in `studio/features/param-rows.tsx`), so with 25 elements the third one's values are under the third
+  one, not a scroll away in a section after all of them. The column has no section of its own for them.
+- **Over the play bar.** The values with keyframes are chips in one line that scrolls sideways, and their keyframes a row
+  of diamonds, over the play bar's track on the composition's clock (`KeyChipLine`, `KeyRow`), as an element's tab
+  showed them; a diamond opens its popover and the curve area.
+- **Every value, the keyed ones first.** All of an element's values are listed: its own (a shape's, a component's
+  props, a code element's params) and, on every element drawn in the frame, its place and look as an After Effects
+  layer's transform: x, y, scale, rotation, opacity (`element_params`, group `transform`), and a nested composition's
+  timing in the one it is placed in: in and speed (group `timing`, set where they rest). A composition element's own
+  keyframes there are its own, apart from those inside the composition it shows. By default only the values with
+  keyframes are listed while it has any; a chip shows all of them, and back. A value without keyframes changed sets
+  where it rests; its ◇ starts its keyframes at the playhead.
+- **On for the composition, about the pick.** 调整 is turned on for the composition in front; the element picked alone
+  there is the one adjusted, so another one picked is adjusted in its place, and nothing picked (or several) shows none
+  until one is picked again; pressed again it turns off (`adjusting`, `adjusted` in `studio/features/adjusted.ts`, derived
+  from the pick, no effect; the value editors read `valueFocus`, an element's tab or the element adjusted).
+- Enforced by `studio/test/element-adjust.test.tsx`, `test/params.test.ts` and `test/shapes.test.ts`.

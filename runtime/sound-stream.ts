@@ -27,12 +27,13 @@ export class SoundStream {
     this.perWin = Math.round(WINDOW * meta.rate);
   }
 
-  /** The sound at `url` (the stage server's /sound?src=…), or null where the server has no such answer (the web
-   * version: its sounds are decoded whole, as before). */
-  static async open(ctx: BaseAudioContext, url: string): Promise<SoundStream | null> {
+  /** The sound at `url` (the stage server's /sound?src=…), 'silent' when its file has none (a video with no sound of
+   * its own), or null where the server has no such answer (the web version: its sounds are decoded whole, as before). */
+  static async open(ctx: BaseAudioContext, url: string): Promise<SoundStream | 'silent' | null> {
     const meta = (await fetch(url + '&meta')
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)) as StreamMeta | null;
+    if (meta && meta.frames === 0 && meta.rate > 0) return 'silent';
     return meta && meta.frames > 0 && meta.rate > 0 ? new SoundStream(ctx, url, meta) : null;
   }
 

@@ -5,7 +5,7 @@
 import { elementIcon, elementLabel } from './labels';
 import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { Button, Hint, IconButton } from '../ui/button';
+import { Button, IconButton } from '../ui/button';
 import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
@@ -14,7 +14,8 @@ import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { op, WEB } from '../api';
-import { asset, composition, info, reference, mediaFile, docItem, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import { CommentButton, StillPane } from './item-notes';
 import { ReadOnlyChip, viewOnlyNow } from './read-only';
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
@@ -24,7 +25,8 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, picksOf } from './feedback';
+import { toggleLayer, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
+import { SoundFrame } from './sound-frame';
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
@@ -387,7 +389,7 @@ function Outlines(props: { width: number }) {
 
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
-const still = () => !!(mediaFile() || marketOn() || (docItem() && (!layerFocus() || layerSource())));
+const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (docItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -661,7 +663,11 @@ export function PreviewPane() {
           {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
           <If
             when={!still() && !fileWaiting()}
-            else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
+            else={
+              <StillPane>
+                {docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
+              </StillPane>
+            }
           >
             {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts); a pinch zooms, Space the hand */}
             <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1" {...zoom.body(bind((e: WheelEvent) => bodyWheel(e)))}>
@@ -679,17 +685,20 @@ export function PreviewPane() {
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <ZoomedFrame zoom={zoom} stage={<StageFrame />}>
-                      <PickedRegion width={shown().image.width} />
-                      <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
-                      <Outlines width={shown().image.width} />
-                      <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
-                      {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
+                    {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
+                    <If when={!soundTab()} else={<SoundFrame room={room()} />}>
+                      <ZoomedFrame zoom={zoom} stage={<StageFrame size={zoom.shown().mask} gliding={zoom.gliding} />}>
+                        <PickedRegion width={shown().image.width} />
+                        <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
+                        <Outlines width={shown().image.width} />
+                        <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
+                        {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
-                      <If when={!ready()}>
-                        <StageSkeleton />
-                      </If>
-                    </ZoomedFrame>
+                        <If when={!ready()}>
+                          <StageSkeleton />
+                        </If>
+                      </ZoomedFrame>
+                    </If>
                   </If>
                 </If>
                 {/* what was said, opened from its icon on the play bar (or its row in 历史): its thread, over the frame's foot */}
@@ -717,33 +726,12 @@ export function PreviewPane() {
                         testID="play"
                       />
                       {/* bake the seconds from here on, then play them at the film's rate (bake-play.tsx) */}
-                      <BakePlayButton />
-                      {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is; its hint names
-                    its key (C, or what the person set in Settings); as tall as play, and in a narrow row its icon alone */}
-                      {/* nothing to write on a project this device only views (a link's view, a reader) */}
-                      <If when={composition() && !viewOnlyNow()}>
-                        <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
-                          <If
-                            when={rowWidth() >= ROW_WORDS}
-                            else={
-                              <IconButton
-                                icon="message-square-plus"
-                                label={tr('common.comment')}
-                                variant="tonal"
-                                onPress={commentOnPreviewed}
-                                testID="comment-frame"
-                              />
-                            }
-                          >
-                            <Button
-                              label={tr('common.comment')}
-                              icon="message-square-plus"
-                              variant="tonal"
-                              onPress={commentOnPreviewed}
-                              testID="comment-frame"
-                            />
-                          </If>
-                        </View>
+                      <If when={!soundTab()}>
+                        <BakePlayButton />
+                      </If>
+                      {/* 批注 (item-notes.tsx); nothing to write on a project this device only views (a link's view, a reader) */}
+                      <If when={(composition() || noteOn()) && !viewOnlyNow()}>
+                        <CommentButton words={rowWidth() >= ROW_WORDS} />
                       </If>
                       {/* the batch of notes for the person's own agent, handed over at once (hand-feedback.tsx) */}
                       <If when={!viewOnlyNow()}>

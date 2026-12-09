@@ -3,3 +3,8 @@ declare module 'vite-plugin-node-polyfills/shims/process' {
   const process: NodeJS.Process;
   export default process;
 }
+
+declare module 'virtual:moga-deck-stage' {
+  const stage: { css: string; script: string };
+  export default stage;
+}

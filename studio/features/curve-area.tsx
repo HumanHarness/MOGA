@@ -23,7 +23,7 @@ import { PARAM_LOOK } from '../ui/param-look';
 import { POINTER, PRECISE, dragCursor, type Cursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { seek } from './feedback';
-import { layerFocus } from './layer-focus';
+import { valueFocus } from './adjusted';
 import { tokenList } from './choices';
 import { setTimeView, timeFull, trackBox, viewRange } from './preview-time';
 import { isWhole } from './time-view';
@@ -117,7 +117,7 @@ export function CurveArea() {
   );
 }
 
-const shown = () => rowPlanned().moments.length > 0 && !!layerFocus();
+const shown = () => rowPlanned().moments.length > 0 && !!valueFocus();
 const open = () => curvesOpen() && !!curveParam();
 
 /** A drag on the plot: a handle of one keyframe's curve, or a box drawn from empty space. */
@@ -165,7 +165,7 @@ function CurvePanel() {
     if (here) all = all.map((s) => (s === here ? { ...s, v: tuned } : s));
     return d ? all.map((s) => (d.ts.some((t) => Math.abs(t - s.t) < 1e-6) ? { ...s, ease: d.ease } : s)) : all;
   });
-  const tokens = computed(() => tokenMap(tokenList(layerFocus()?.composition ?? '')));
+  const tokens = computed(() => tokenMap(tokenList(valueFocus()?.composition ?? '')));
   /** The keyframes compiled: once per change of them (or of the tokens), whatever the playhead does. */
   const sm = computed(() => samplerOf(stops(), tokens()));
   const views = () => viewsOf(stops());

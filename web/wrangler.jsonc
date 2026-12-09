@@ -10,11 +10,15 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "none",
-    "run_worker_first": true,
+    // only the paths worker.ts answers run it first: every other asset is served free, not as a billed Worker request
+    // (cost/worker-first). A path with no asset still reaches the Worker after the assets miss.
+    "run_worker_first": ["/relay/*", "/capture", "/api/*", "/p/*", "/s/*", "/stage", "/stage.html", "/engine", "/engine.html"],
   },
   "preview_urls": true,
   // websites taken as references are opened on Cloudflare's browsers (Browser Rendering, worker.ts capture)
   "browser": { "binding": "BROWSER" },
+  // each request the Worker runs for, counted by what it was for (worker.ts routeOf; scripts/infra-cost.ts --surfaces)
+  "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "moga_web_usage" }],
   // readSiteStyle is sent to the page as source: no name helpers in it
   "keep_names": false,
   "routes": [

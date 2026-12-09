@@ -22,6 +22,7 @@ import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
 import type { Bytes } from '../core/sync-patch.ts';
+import { mogaAgent } from './user-agent.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as const;
@@ -249,7 +250,7 @@ export function manifestOf(dir: string, name: string, o: { cache?: Record<string
 async function raw(p: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
   let res: Response;
   try {
-    res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...authed(), ...init.headers } });
+    res = await fetch(hubUrl() + p, { ...init, headers: { ...mogaAgent(), ...authed(), ...init.headers } });
   } catch (e) {
     throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
   }
@@ -316,9 +317,24 @@ export type SaveResult = {
   outside: string[];
 };
 
+/** The folders whose first cloud save is on its way (resolved paths): bound to their cloud project from its making,
+ * with no snapshot yet, so not in their room yet either (live-sync.ts liveSyncStatus says connecting, not offline). */
+const firstSaving = new Set<string>();
+export const firstSaveRunning = (dir: string) => firstSaving.has(path.resolve(dir));
+
 /** Saves the project to the cloud: a new snapshot, only its owner sees it. force: save even when another computer
  * saved since this folder last matched the cloud (that save stays in the history). */
 export async function cloudSave(dir: string, name: string, o: Progress & { force?: boolean; space?: string } = {}): Promise<SaveResult> {
+  const d = path.resolve(dir);
+  const first = !loadState(d)?.base && !firstSaving.has(d);
+  if (first) firstSaving.add(d);
+  try {
+    return await saveOnce(dir, name, o);
+  } finally {
+    if (first) firstSaving.delete(d);
+  }
+}
+async function saveOnce(dir: string, name: string, o: Progress & { force?: boolean; space?: string }): Promise<SaveResult> {
   needAccount('saving to the cloud');
   const d = path.resolve(dir);
   // a view of someone's public link becomes one's own only through copy_shared, which asks its owner's leave
@@ -536,7 +552,7 @@ export async function reserveFile(project: string, f: ManifestFile): Promise<voi
   try {
     res = await fetch(`${hubUrl()}/v1/projects/${encodeURIComponent(project)}/reserve`, {
       method: 'POST',
-      headers: { 'user-agent': 'moga', ...authed(), 'content-type': 'application/json' },
+      headers: { ...mogaAgent(), ...authed(), 'content-type': 'application/json' },
       body: JSON.stringify({ sha256: f.sha256, size: f.size, chunks: f.chunks }),
     });
   } catch (e) {

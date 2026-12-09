@@ -215,15 +215,6 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-zh-light.webp" alt="播放条上的批注" width="100%">
 </picture>
 
-### 素材单独开标签
-
-把素材在合成旁边单独打开，单独播放。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-zh-light.webp" alt="素材单独开标签" width="100%">
-</picture>
-
 ### 画幅和帧率
 
 横屏、竖屏、方形或 4K，任意帧率，撤回就能改回来。

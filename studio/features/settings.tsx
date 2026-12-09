@@ -321,6 +321,24 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
   },
 }));
 const CACHES = BAKE_CACHES.map((g) => ({ value: String(g), label: `${g} GB` }));
+const MEMORY_CAPS = [0, 2, 4, 8, 16];
+/** The memory cap (ops/memory.ts set_memory), as the engine keeps it in the MOGA home. */
+function MemoryPick() {
+  const cap = signal<number | null>(null);
+  void op<{ cap: number }>('memory').then((m) => cap.set(m.cap));
+  const items = MEMORY_CAPS.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
+  return (
+    <Segmented
+      value={String(cap() ?? 0)}
+      onChange={(v) => {
+        cap.set(Number(v));
+        void op('set_memory', { gib: Number(v) });
+      }}
+      items={items}
+      testID="settings-memory"
+    />
+  );
+}
 const VARIANTS: { value: string; label: string }[] = (['tonal-spot', 'vibrant', 'fidelity'] as const).map((value) => ({
   value,
   get label() {
@@ -390,6 +408,12 @@ export function Page(props: { id: Section }) {
           {WEB ? null : (
             <Row title={tr('settings.bake_cache')} body={tr('settings.bake_cache_body')}>
               <Segmented value={String(bakeCache())} onChange={(v) => setBakeCache(Number(v))} items={CACHES} testID="settings-bake-cache" />
+            </Row>
+          )}
+          {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
+          {WEB ? null : (
+            <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
+              <MemoryPick />
             </Row>
           )}
           {/* the preview's language is one of the open project's; none open (the start screen), there is none to pick */}

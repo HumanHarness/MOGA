@@ -69,6 +69,7 @@ export function onStageSound(m: SoundMsg) {
   // decoded whole
   const opened = m.voices.map(async (v) => {
     const s = v.stream ? await SoundStream.open(ctx, v.stream) : null;
+    if (s === 'silent') return null;
     if (!s) return load(ctx, v.url);
     await s.window(s.winOf(Math.round(v.skip * s.meta.rate)));
     return s;

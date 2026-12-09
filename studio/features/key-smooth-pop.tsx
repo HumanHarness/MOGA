@@ -8,6 +8,7 @@ import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Slider } from '../ui/scrub';
+import { canFitProp } from '../../core/params.ts';
 import { fitStops, type FitResult } from '../../core/fit-keys.ts';
 import { sampler, type Sampler } from '../../core/sampler.ts';
 import { fitKeys } from './params';
@@ -62,7 +63,7 @@ export function drawGhost(cx: CanvasRenderingContext2D, g: FitGhost | null, pl: 
 /** `cur` the value picked (its name and unit) and its element's frame rate, `stops` its keyframes, `picked` the ones picked on the plot,
  * `sampler` them compiled; `ghost` takes the fit shown over the plot (null when none). */
 export function KeySmooth(props: {
-  cur: () => { x: { name: string; unit?: string }; p: { fps: number } } | null;
+  cur: () => { x: { name: string; prop: string; unit?: string }; p: { fps: number } } | null;
   stops: () => CurveStop[];
   picked: () => number[];
   sampler: () => Sampler;
@@ -72,7 +73,10 @@ export function KeySmooth(props: {
   const open = signal(false);
   const count = signal(3);
   const fit = signal<{ r: [number, number]; res: FitResult } | null>(null);
-  const run = () => runOf(props.stops(), props.picked());
+  const run = () => {
+    const prop = props.cur()?.x.prop;
+    return prop && canFitProp(prop) ? runOf(props.stops(), props.picked()) : null;
+  };
   const size = () => {
     const r = run();
     return r ? r[1] - r[0] + 1 : 0;

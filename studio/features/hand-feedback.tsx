@@ -12,13 +12,13 @@ import { Segmented } from '../ui/tabs';
 import { ListRow } from '../ui/list';
 import { here } from '../scope';
 import { op, type Note } from '../api';
-import { composition, quote, refresh, timeline } from '../store';
+import { composition, noteAt, quote, refresh, shownNotes, timeline } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
-import { seek } from './feedback';
+import { noteFocused, seek } from './feedback';
 
 /** The person's notes on the composition in front: kept for the batch, or handed and still open. */
-const mine = () => (timeline()?.notes ?? []).filter((n) => !n.mark && (n.by?.kind ?? n.author) === 'person');
+const mine = () => shownNotes().filter((n) => !n.mark && (n.by?.kind ?? n.author) === 'person');
 const kept = () => mine().filter((n) => n.held);
 const handed = () => mine().filter((n) => !n.held && n.status === 'open');
 /** How many notes wait in the batch on the composition in front. */
@@ -27,10 +27,10 @@ export const held = () => kept().length;
 /** Who listens now (feedback_state): agents waiting in wait_feedback, and the handed notes one has read. */
 const state = signal<{ waiting: { client?: string }[]; read: string[] }>({ waiting: [], read: [] });
 async function look() {
-  const c = composition();
-  if (!c) return;
+  const at = noteAt();
+  if (!at) return;
   const w = here();
-  const s = await op<{ waiting: { client?: string }[]; read: string[] }>('feedback_state', { composition: c }).catch(() => null);
+  const s = await op<{ waiting: { client?: string }[]; read: string[] }>('feedback_state', at).catch(() => null);
   if (s) w.run(() => state.set(s));
 }
 
@@ -44,10 +44,11 @@ const waiter = () => state().waiting.find((w) => w.client)?.client ?? 'Agent';
  * or to the built-in agent, as quotes in its composer. */
 export async function handFeedback(to: To, ids?: string[]) {
   const w = here();
-  const c = composition();
-  const r = await op<{ handed: number; ids: string[] }>('hand_feedback', { composition: c, to, ...(ids ? { ids } : {}) });
+  const at = noteAt() ?? { composition: composition() };
+  const r = await op<{ handed: number; ids: string[] }>('hand_feedback', { ...at, to, ...(ids ? { ids } : {}) });
   await w.run(async () => {
-    if (to === 'chat') for (const id of r.ids) quote({ kind: 'note', composition: c, id });
+    if (to === 'chat')
+      for (const id of r.ids) quote('on' in at ? { kind: 'note', composition: '', on: at.on, id } : { kind: 'note', composition: at.composition, id });
     await refresh();
   });
   void look();
@@ -71,8 +72,9 @@ function Row(props: { n: Note; index: number; count: number }) {
       count={props.count}
       icon="message-square-plus"
       headline={n.text}
-      supporting={`${n.layer ?? n.track ?? composition()} · ${span(n.t, n.to)}${said()}`}
-      onPress={() => seek(n.t)}
+      // a picture or a text has no clock: no time, and a press opens the comment over it (its circled part drawn again)
+      supporting={`${n.layer ?? n.track ?? (composition() || n.on?.slice(n.on.indexOf(':') + 1))}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
+      onPress={() => (timeline() ? seek(n.t) : noteFocused.set(n.id))}
       trailing={
         <>
           <If when={n.held}>

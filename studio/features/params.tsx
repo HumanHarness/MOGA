@@ -10,7 +10,7 @@ import { here, perScope, scoped, scopedComputed } from '../scope';
 import { playhead, playing, revision, tell } from '../store';
 import { LABELS, type Label } from '../ui/labels';
 import type { Tokens } from '../../core/types.ts';
-import { layerFocus } from './layer-focus';
+import { valueFocus } from './adjusted';
 import { nowOf } from './param-now';
 import { paramLooks, rowFollows, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
@@ -57,7 +57,7 @@ const mine = signal(0);
 /** The element in front, at the document's version: what the sync is aimed at (params-sync.ts). */
 const wanted = scopedComputed<Want | null>(
   () => {
-    const f = layerFocus();
+    const f = valueFocus();
     return f ? { composition: f.composition, element: f.layer, version: `${revision()}#${mine()}` } : null;
   },
   { equals: (a, b) => a === b || (!!a && !!b && a.composition === b.composition && a.element === b.element && a.version === b.version) },
@@ -176,7 +176,7 @@ export const filtered = scopedComputed(() => {
  * value's, or every value's. */
 export const marks = scopedComputed(() => {
   const p = params();
-  if (!p || !layerFocus()) return [];
+  if (!p || !valueFocus()) return [];
   const only = filtered();
   return keyed(p)
     .filter((x) => !only || x.name === only)
@@ -188,7 +188,7 @@ export const marks = scopedComputed(() => {
 const NO_PLAN = rowPlan([], null, 30);
 export const rowPlanned = scopedComputed(() => {
   const p = params();
-  if (!p || !layerFocus()) return NO_PLAN;
+  if (!p || !valueFocus()) return NO_PLAN;
   return rowPlan(
     keyed(p).map((x) => ({ name: x.name, ts: x.stops!.map((s) => p.start + s.t) })),
     filtered(),
@@ -281,7 +281,7 @@ export type Target = { composition: string; layer: string };
 /** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (a
  * new version of the values here, so nothing shows the old value in between). `name` is the value drawn as being set
  * meanwhile. Resolves true once written and read again, false when it failed (said). */
-function change(input: Record<string, unknown>, name: string, v?: unknown, f: Target | null = layerFocus()): Promise<boolean> {
+function change(input: Record<string, unknown>, name: string, v?: unknown, f: Target | null = valueFocus()): Promise<boolean> {
   if (!f) return Promise.resolve(false);
   const w = here();
   if (v !== undefined) draft.set({ ...draft(), [name]: v });

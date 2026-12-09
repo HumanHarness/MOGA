@@ -8,6 +8,8 @@ import {
   AudioSample,
   AudioSampleSource,
   BufferTarget,
+  EncodedPacket,
+  EncodedVideoPacketSource,
   Mp4OutputFormat,
   Output,
   QUALITY_HIGH,
@@ -23,8 +25,8 @@ import path from 'node:path';
 import type { Sound } from '../../core/types.ts';
 import { ENCODE_DEFAULTS, scaleCrop, type Crop, type Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
-import { StagePage, type Theme } from './stage.ts';
-import type { Pixels } from './stage-doc.ts';
+import { StagePage, type Stage, type Theme } from './stage.ts';
+import type { Encoded, Pixels } from './stage-doc.ts';
 import { say } from './words.ts';
 import { hasPage, page } from './page-link.ts';
 import { mixParts, type Mix, type Part } from './audio-mix.ts';
@@ -46,6 +48,11 @@ export type ExportOptions = {
   range?: { fromFrame: number; toFrame: number };
   /** No sound track (a baked second of the preview: its sound plays live). */
   silent?: boolean;
+  /** How motion blur is drawn (a baked second of the preview: as the preview draws it); full by default. */
+  motion?: string;
+  /** Stages already open with this target (a bake's, kept from one second to the next, several painting frames side by
+   * side): used as they are and left open. */
+  pages?: Stage[];
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
@@ -60,8 +67,13 @@ function bitrateOf(e: Encode, pixels: number, fps: number, draft: boolean) {
   return Math.round(6_000_000 * (pixels / (1920 * 1080)) * (fps / 30) * Math.pow(2, (18 - e.crf) / 6));
 }
 
+/** WebKit's stage frame runs on the page's own thread (studio/features/preview-quality.ts sharedThread). */
+const sharedThread = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
+
 export async function exportVideo(project: Project, tg: Target, o: ExportOptions = {}): Promise<ExportResult> {
-  const page = await StagePage.open(project, tg, o.theme);
+  const pages = o.pages?.length ? o.pages : [await StagePage.open(project, tg, o.theme, { motion: o.motion })];
+  const page = pages[0];
+  const K = pages.length;
   const t0 = performance.now();
   try {
     const { width, height, fps, duration } = page.meta;
@@ -102,11 +114,14 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     // crosses the page to this worker, so with one asked for at a time the stage sat idle for each crossing (30 ms of
     // 80 a 1080p frame). Two are asked ahead; the stage paints them one after the other (stage-bridge.ts).
     const ask = (n: number) => {
-      const p = page.pixels(n, scale, o.alpha);
+      // frame by frame across the stages, each painting in its own process
+      const p = pages[(n - first) % K].pixels(n, scale, o.alpha);
       p.catch(() => {}); // awaited below; one asked for ahead and left when the export fails is no unhandled rejection
       return p;
     };
-    const AHEAD = 2;
+    // where the stage shares the page's thread (WebKit: Safari, an iPad), one at a time: a frame asked ahead is drawn even
+    // once the export is stopped, and there each held the UI (a bake stopped by a touch drew two more, about 1 s)
+    const AHEAD = sharedThread ? 1 : 2 * K;
     const coming: ReturnType<typeof ask>[] = [];
     for (let k = 0; k < Math.min(AHEAD, total); k++) coming.push(ask(first + k));
     for (let k = 0; k < total; k++) {
@@ -139,9 +154,73 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const ext = mp4 ? 'mp4' : 'webm';
     return { blob: new Blob([buf], { type: `video/${ext}` }), ext, width: W, height: H, frames: total, seconds: (performance.now() - t0) / 1000 };
   } finally {
-    await page.close();
+    if (!o.pages?.length) await page.close();
   }
 }
+
+/**
+ * Frames [fromFrame, toFrame) as H.264 in an MP4 with no sound, each stage painting and encoding a stretch of them in
+ * its own process (stage-bridge.ts encode): no picture is read back and moved here, which with painting was most of a
+ * frame's time (a 1080p frame's 8 MB read back, 22-30 ms of 100 on a MacBook Air). Each stretch starts on a key frame.
+ * Fails (and the caller exports as before) where a stage cannot encode, or the stretches' encoders differ.
+ */
+export async function encodeInStages(
+  pages: Stage[],
+  o: { range: { fromFrame: number; toFrame: number }; scale: number; signal?: AbortSignal; onProgress?: (done: number, total: number) => void },
+): Promise<ExportResult> {
+  const t0 = performance.now();
+  const { width, height, fps } = pages[0].meta;
+  const W = Math.round((width * o.scale) / 2) * 2;
+  const H = Math.round((height * o.scale) / 2) * 2;
+  const first = o.range.fromFrame;
+  const total = Math.max(1, o.range.toFrame - first);
+  // the rate control Mediabunny's high quality gives exportVideo: a quantizer where the encoder takes one, else a bitrate
+  const rc = (
+    QUALITY_HIGH as unknown as { _toVideoRateControl(c: string, w: number, h: number): { quantizer: number | null; bitrate: number } }
+  )._toVideoRateControl('avc', W, H);
+  // contiguous stretches, one a stage, so each is one run of frames for its encoder
+  const K = Math.min(pages.length, total);
+  let done = 0;
+  const parts = await Promise.all(
+    Array.from({ length: K }, async (_, k): Promise<Encoded> => {
+      const from = first + Math.floor((total * k) / K);
+      const to = first + Math.floor((total * (k + 1)) / K);
+      const e = await pages[k].encode!({ from, to, first, fps, scale: o.scale, width: W, height: H, bitrate: rc.bitrate, quantizer: rc.quantizer }, o.signal);
+      done += to - from;
+      o.onProgress?.(done, total);
+      return e;
+    }),
+  );
+  if (o.signal?.aborted) throw new Error(say('web.export_cancelled'));
+  const description = parts[0].description;
+  if (!description || parts.some((p) => !p.description || !same(p.description, description))) throw new Error('the stages encoded differently');
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+  const video = new EncodedVideoPacketSource('avc');
+  output.addVideoTrack(video, { frameRate: fps });
+  await output.start();
+  let meta: EncodedVideoChunkMetadata | undefined = { decoderConfig: { codec: avcCodec(description), codedWidth: W, codedHeight: H, description } };
+  for (const p of parts.flatMap((e) => e.packets)) {
+    await video.add(new EncodedPacket(new Uint8Array(p.data), p.key ? 'key' : 'delta', p.t / 1e6, p.d / 1e6), meta);
+    meta = undefined;
+  }
+  video.close();
+  await output.finalize();
+  const buf = (output.target as BufferTarget).buffer!;
+  return { blob: new Blob([buf], { type: 'video/mp4' }), ext: 'mp4', width: W, height: H, frames: total, seconds: (performance.now() - t0) / 1000 };
+}
+
+const same = (a: ArrayBuffer, b: ArrayBuffer) => {
+  if (a.byteLength !== b.byteLength) return false;
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  return x.every((v, i) => v === y[i]);
+};
+
+/** The codec string an avcC names: avc1.<profile><constraints><level>. */
+const avcCodec = (avcC: ArrayBuffer) => {
+  const b = new Uint8Array(avcC);
+  return `avc1.${[b[1], b[2], b[3]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+};
 
 /** The part `cut` of a picture as a frame. A picture a pixel short of the cut (a scale that rounds down) is padded
  * with see-through pixels, as drawing it on a canvas of the cut's size left them. */

@@ -5,13 +5,18 @@
 //   page → { moga: 'files', seq, files: { <media/…>: Blob } }     ← { moga: 'filed', seq }: the media, as the preview's are handed
 //   page → { moga: 'capture', seq, n, scale, alpha }             ← { moga: 'captured', seq, width, height, pixels } (moved)
 //   page → { moga: 'eval', seq, source, arg }                    ← { moga: 'evaluated', seq, value } (a function's source)
+//   page → { moga: 'encode', seq, from, to, … }                  ← { moga: 'encoded', seq, packets, description } (moved)
+//     frames [from, to) painted and encoded to H.264 here, never read back; page → { moga: 'stop', seq } stops one
 //   ← { moga: 'fetch', seq, url }  → { moga: 'fetched', seq, blob }   what the stage would ask the tab's service worker
 //   ← { moga: 'error', message }                                  an error thrown in the stage
 // Its other messages (load, its answers) are the stage's own protocol (runtime/host.ts).
+import type { EncodeJob, EncodedPacket } from './stage-doc.ts';
+
 type W = Window & {
   renderFrameIndex(n: number): void | Promise<void>;
   mogaSettled(): Promise<void>;
   mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>;
+  mogaPrepare?(gpu?: boolean): void;
   /** A URL the stage would ask this origin for, as one it can load (runtime/runtime.ts stills). */
   mogaFetchUrl?: (url: string) => Promise<string>;
 };
@@ -20,6 +25,8 @@ type Ask =
   | { moga: 'files'; seq: number; files: Record<string, Blob> }
   | { moga: 'capture'; seq: number; n: number; scale: number; alpha?: boolean }
   | { moga: 'eval'; seq: number; source: string; arg: unknown }
+  | ({ moga: 'encode'; seq: number } & EncodeJob)
+  | { moga: 'stop'; seq: number }
   | { moga: 'fetched'; seq: number; blob?: Blob; error?: string };
 
 /** Only a stage the tab made sandboxed talks this way: its origin is opaque. */
@@ -73,6 +80,12 @@ async function answer(d: Ask) {
     const mine = painting.then(() => capture(d));
     painting = mine;
     await mine;
+  } else if (d.moga === 'encode') {
+    const mine = painting.then(() => encode(d));
+    painting = mine;
+    await mine;
+  } else if (d.moga === 'stop') {
+    stopped.add(d.seq);
   } else if (d.moga === 'eval') {
     try {
       const fn = (w as unknown as { eval(s: string): (a: unknown) => unknown }).eval(`(${d.source})`);
@@ -85,6 +98,7 @@ async function answer(d: Ask) {
 
 async function capture(d: Extract<Ask, { moga: 'capture' }>) {
   try {
+    w.mogaPrepare?.();
     await w.renderFrameIndex(d.n);
     await w.mogaSettled();
     // its pixels, not a bitmap: a bitmap moved to the page (another process) cost 24 ms a 1080p frame, read back where
@@ -94,5 +108,107 @@ async function capture(d: Extract<Ask, { moga: 'capture' }>) {
     tell({ moga: 'captured', seq: d.seq, width, height, pixels: data.buffer }, [data.buffer]);
   } catch (err) {
     tell({ moga: 'captured', seq: d.seq, error: String(err) });
+  }
+}
+
+/** Encodes asked to stop (by their seq). */
+const stopped = new Set<number>();
+/** High, main, then baseline profile, level 5.1: whichever this browser's encoder takes. */
+const AVC = ['avc1.640033', 'avc1.4d0033', 'avc1.42e033'];
+/** The encoder, kept from one encode to the next while its settings are the same (configuring one costs a few tens of
+ * ms); its decoder description comes once, with its first frame. */
+type Coder = { key: string; enc: VideoEncoder; quantizer: number | null; description?: ArrayBuffer; out: EncodedPacket[]; failed?: Error };
+let coder: Coder | null = null;
+
+async function encoderFor(job: EncodeJob) {
+  const key = JSON.stringify([job.width, job.height, job.fps, job.bitrate, job.quantizer]);
+  if (coder?.key === key && coder.enc.state === 'configured' && !coder.failed) return coder;
+  if (coder?.enc.state !== 'closed') coder?.enc.close();
+  coder = null;
+  if (typeof VideoEncoder === 'undefined') throw new Error('no VideoEncoder in the stage');
+  const base = { width: job.width, height: job.height, framerate: job.fps, latencyMode: 'quality', avc: { format: 'avc' } } as const;
+  const tries: { config: VideoEncoderConfig; quantizer: number | null }[] = [];
+  for (const codec of AVC) {
+    if (job.quantizer !== null) tries.push({ config: { ...base, codec, bitrateMode: 'quantizer' as VideoEncoderBitrateMode }, quantizer: job.quantizer });
+    tries.push({ config: { ...base, codec, bitrate: job.bitrate, bitrateMode: 'variable' }, quantizer: null });
+  }
+  for (const t of tries) {
+    if (!(await VideoEncoder.isConfigSupported(t.config).catch(() => ({ supported: false }))).supported) continue;
+    const c: Coder = {
+      key,
+      quantizer: t.quantizer,
+      out: [],
+      enc: new VideoEncoder({
+        output: (chunk, meta) => {
+          const desc = meta?.decoderConfig?.description;
+          if (desc && !c.description) c.description = copyOf(desc);
+          const data = new ArrayBuffer(chunk.byteLength);
+          chunk.copyTo(data);
+          c.out.push({ key: chunk.type === 'key', t: chunk.timestamp, d: chunk.duration ?? 0, data });
+        },
+        error: (e) => (c.failed = e instanceof Error ? e : new Error(String(e))),
+      }),
+    };
+    c.enc.configure(t.config);
+    coder = c;
+    return c;
+  }
+  throw new Error('the stage encodes no H.264');
+}
+
+const copyOf = (b: AllowSharedBufferSource): ArrayBuffer =>
+  ArrayBuffer.isView(b) ? (new Uint8Array(b.buffer, b.byteOffset, b.byteLength).slice().buffer as ArrayBuffer) : (b as ArrayBuffer).slice(0);
+
+/** Paints frames [from, to) and encodes each as it is drawn, in the stage: the picture goes to the encoder from its
+ * canvas, never read back to pixels and moved to the engine (8 MB a 1080p frame). */
+async function encode(d: Extract<Ask, { moga: 'encode' }>) {
+  try {
+    const c = await encoderFor(d);
+    c.out = [];
+    // a canvas on the GPU: one the CPU reads (the pixels capture's) is drawn by the CPU
+    w.mogaPrepare?.(true);
+    let pad: OffscreenCanvas | null = null;
+    const per = 1e6 / d.fps;
+    for (let n = d.from; n < d.to; n++) {
+      if (stopped.delete(d.seq)) throw new Error('stopped');
+      if (c.failed) throw c.failed;
+      await w.renderFrameIndex(n);
+      await w.mogaSettled();
+      // the first picture of a stretch is painted twice and the first thrown away: after the stage sat idle, the browser's
+      // first paint of it at a cut sometimes still showed the frame it painted last (the end of its previous stretch)
+      if (n === d.from) await w.mogaCapture(d.scale, false);
+      let pic: HTMLCanvasElement | OffscreenCanvas = await w.mogaCapture(d.scale, false);
+      // a picture a pixel off the even size: cut, or padded with see-through (black) pixels, as the export's is
+      if (pic.width !== d.width || pic.height !== d.height) {
+        pad ??= new OffscreenCanvas(d.width, d.height);
+        const g = pad.getContext('2d')!;
+        g.clearRect(0, 0, d.width, d.height);
+        g.drawImage(pic, 0, 0);
+        pic = pad;
+      }
+      const frame = new VideoFrame(pic, { timestamp: Math.round((n - d.first) * per), duration: Math.round(per) });
+      const opts: VideoEncoderEncodeOptions & { avc?: { quantizer?: number } } = { keyFrame: n === d.from };
+      if (c.quantizer !== null) opts.avc = { quantizer: c.quantizer };
+      try {
+        c.enc.encode(frame, opts);
+      } finally {
+        frame.close();
+      }
+      // painting runs ahead of the encoder by a frame or two, no more (memory)
+      while (c.enc.encodeQueueSize > 2) await new Promise((r) => c.enc.addEventListener('dequeue', r, { once: true }));
+    }
+    await c.enc.flush();
+    if (c.failed) throw c.failed;
+    const packets = c.out;
+    c.out = [];
+    const description = c.description?.slice(0);
+    tell({ moga: 'encoded', seq: d.seq, packets, description }, [...packets.map((p) => p.data), ...(description ? [description] : [])]);
+  } catch (err) {
+    // an encoder that failed or was stopped mid-way starts anew next time
+    if (coder && coder.enc.state !== 'closed') coder.enc.close();
+    coder = null;
+    tell({ moga: 'encoded', seq: d.seq, error: String(err) });
+  } finally {
+    stopped.delete(d.seq);
   }
 }

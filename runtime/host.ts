@@ -35,10 +35,11 @@
 //                                                            document's own again
 //   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
 //                                                            again); hidden layers stay hidden either way
-//   → { type: "near", layers, max? }                        ← { type: "near", near: [{ element, scene, box, gap }] }: what is
-//                                                            drawn nearest to those layers on the frame shown (core/near.ts)
-//   → { type: "drawn" }                                     ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
-//                                                            and nested composition drawn on the frame shown, with its box
+//   → { type: "near", layers, max?, t?, to? }               ← { type: "near", near: [{ element, scene, box, gap, t? }] }: what
+//                                                            is drawn nearest to those layers on the frame shown, at t, or
+//                                                            at t and to (smallest gap; t: its box's frame) (core/near.ts)
+//   → { type: "drawn", t? }                                 ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
+//                                                            and nested composition drawn on the frame shown (or at t)
 //                                                          ← { type: "sound", voices, at } while playing where this frame may
 //                                                            not start sound (an iPad: the tap was in the app): the app
 //                                                            plays the voices on the clock started at `at` (Date.now(),
@@ -49,10 +50,10 @@
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
-import { handSoundTo, setVolume } from './sound.ts';
+import { handSoundTo, hear, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, type Outline } from './region.ts';
-import { groundsLast, nearest } from '../core/near.ts';
+import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { setMotionLevel } from './depth.ts';
@@ -81,7 +82,7 @@ type Msg = {
   theme?: 'light' | 'dark';
   /** How the preview draws motion blur: full, fast or off (runtime/depth.ts). */
   motion?: string;
-  /** The size its baked seconds are made at: 1 or 0.5 (runtime/baked.ts). */
+  /** The size its baked seconds are made at: one of BAKE_SCALES (core/bake-scale.ts, runtime/baked.ts). */
   bakeScale?: number;
   /**
    * An export, which pictures frames one at a time instead of playing them: each layer is painted into the stage
@@ -90,7 +91,7 @@ type Msg = {
    */
   flat?: boolean;
   t?: number;
-  /** A hit's last frame: the layers in the region on any frame from `t` to it. */
+  /** A hit's or near's last frame: the layers in the region (or near the pick) on any frame from `t` to it. */
   to?: number;
   region?: { x: number; y: number; w: number; h: number };
   /** A hit's outline as drawn from where the drag began (composition pixels; `region` is its box): runtime/region.ts. */
@@ -353,6 +354,19 @@ function drawnNow() {
   }
   return drawn;
 }
+/** What `read` finds on the frames a message is about: the frame shown, the one at `t`, or with `to` those two ends
+ * alone (a note's stretch is about its picked elements over all of it: only its ends are worth measuring nearness on),
+ * then back to the frame on screen. */
+function atFrames<T>(m: Msg, read: () => T): { times: number[]; frames: T[] } {
+  if (typeof m.t !== 'number') return { times: [t], frames: [read()] };
+  const from = m.t;
+  const to = typeof m.to === 'number' && m.to > from ? m.to : from;
+  const times = to > from ? [from, to] : [from];
+  if (times.length === 1 && Math.abs(from - t) < 1e-6) return { times, frames: [read()] };
+  const frames = times.map((at) => (window.renderFrame(at), read()));
+  window.renderFrame(t);
+  return { times, frames };
+}
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
   for (const l of everyEl<HTMLElement>('[data-layer]')) soloOne(l);
@@ -399,11 +413,15 @@ function withFiles<T>(v: T): T {
 
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
+/** Stops the reference's sound following the listening volume. */
+let unhear = () => {};
 function showVideo(on: boolean) {
   const stage = document.getElementById('stage');
   if (stage) stage.style.visibility = on ? 'hidden' : '';
   if (!on && video) {
     if (ownUrl(video.src)) URL.revokeObjectURL(video.src);
+    unhear();
+    video.pause();
     video.remove();
     video = null;
   }
@@ -414,7 +432,11 @@ async function loadReference(ref: string, src?: string, seq?: number) {
   const handed = files.get(ref.replace(/^\.?\//, ''));
   const url = handed ?? (src ? URL.createObjectURL(await (await fetch(src)).blob()) : '../reference?path=' + encodeURIComponent(ref));
   showVideo(true);
-  video ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto' });
+  // its own sound is heard, at the listening volume, as a composition's sounds are
+  if (!video) {
+    video = Object.assign(document.createElement('video'), { playsInline: true, preload: 'auto' });
+    unhear = hear(video);
+  }
   fit();
   document.body.appendChild(video);
   await new Promise<void>((ok, fail) => {
@@ -436,6 +458,8 @@ function draw() {
   window.MOGA.scrub(t);
   applySolo();
   if (follow.length) sendBoxes();
+  // drawn: the Studio may ask the next (where this page shares its thread, it asks one at a time: frame-owed.ts)
+  reply({ type: 'shown', t });
 }
 function sendBoxes() {
   const boxes = followed();
@@ -516,7 +540,14 @@ function playVideo(from: number) {
     requestAnimationFrame(tick);
   };
   v.onended = () => video === v && reply({ type: 'ended' });
-  v.play().then(tick, (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` }));
+  unhear = hear(v);
+  const failed = (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` });
+  v.play().then(tick, (e: Error) => {
+    // a page that may not start sound (no tap in it) still plays the picture: muted, until the next play
+    if (e.name !== 'NotAllowedError' || v.muted) return failed(e);
+    v.muted = true;
+    v.play().then(tick, failed);
+  });
 }
 
 async function handle(m: Msg) {
@@ -541,6 +572,11 @@ async function handle(m: Msg) {
   if (video && m.type === 'drawn') return reply({ type: 'drawn', drawn: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
     return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
+  // where the frame is in this page: it moves and zooms the stage, or a reference video in its place (fit)
+  if (m.type === 'view') {
+    view = { x: Number(m.x) || 0, y: Number(m.y) || 0, width: Number(m.width) || 0, height: Number(m.height) || 0 };
+    return fit();
+  }
   if (video && m.type !== 'load') return;
   if (m.type === 'load') {
     showVideo(false);
@@ -622,14 +658,12 @@ async function handle(m: Msg) {
     if (window.MOGA.compiled) reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
+    window.MOGA?.keep?.(follow.map((f) => f.layer));
     sendBoxes();
   } else if (m.type === 'tune') {
     tuned = m.tune ?? null;
     window.MOGA.tune(tuned);
     if (!loading && !running) drawSoon();
-  } else if (m.type === 'view') {
-    view = { x: Number(m.x) || 0, y: Number(m.y) || 0, width: Number(m.width) || 0, height: Number(m.height) || 0 };
-    fit();
   } else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
@@ -654,20 +688,23 @@ async function handle(m: Msg) {
     const scene = ordered[0]?.scene ?? '';
     reply({ type: 'pick', hover: !!m.hover, scene, layers: ordered.map(({ layer, box }) => ({ layer, box })) });
   } else if (m.type === 'near') {
-    // what is drawn on the frame shown nearest to the picked elements (core/near.ts): the selection toolbar offers it
+    // what is drawn nearest to the picked elements (core/near.ts): the selection toolbar offers it, on the note's own
+    // time (`t`, or `t` to `to`), not the playhead's: a note is about its moment or its stretch wherever play goes
     const meta = window.MOGA.compiled.meta;
-    const drawn = drawnNow();
-    const near = nearest(drawn, m.layers ?? [], { w: meta.width, h: meta.height }, m.max);
+    const { times, frames } = atFrames(m, drawnNow);
+    const near = nearestOver(frames, m.layers ?? [], { w: meta.width, h: meta.height }, m.max);
     reply({
       type: 'near',
-      near: near.map((n) => {
-        const { scene, text, size } = drawn.find((d) => d.element === n.element)!;
-        return { ...n, scene, ...(text ? { text } : {}), ...(size ? { size } : {}) };
+      near: near.map(({ frame, ...n }) => {
+        const { scene, text, size } = frames[frame]!.find((d) => d.element === n.element)!;
+        return { ...n, scene, ...(text ? { text } : {}), ...(size ? { size } : {}), ...(times.length > 1 ? { t: times[frame] } : {}) };
       }),
     });
   } else if (m.type === 'drawn') {
-    // every element and nested composition drawn on the frame shown, with its box: the Studio's element list outlines
-    // the one under the pointer
+    // every element and nested composition drawn on the frame shown (or at `t`, a note's start), with its box: the
+    // Studio's element list outlines the one under the pointer
+    const at = typeof m.t === 'number' && Math.abs(m.t - t) > 1e-6 ? m.t : null;
+    if (at !== null) window.renderFrame(at);
     const k = scale();
     const groups: { element: string; scene: string; box: Box }[] = [];
     for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
@@ -676,7 +713,9 @@ async function handle(m: Msg) {
       const box = drawnBox(g, k);
       if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
     }
-    reply({ type: 'drawn', drawn: [...drawnNow(), ...groups] });
+    const drawn = [...drawnNow(), ...groups];
+    if (at !== null) window.renderFrame(t);
+    reply({ type: 'drawn', drawn });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;

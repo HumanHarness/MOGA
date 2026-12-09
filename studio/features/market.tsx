@@ -29,8 +29,9 @@ import { startPublishWhole } from './publish';
 
 /** `page`: the Home's 素材市场, a page of its own and as wide as the window: the order as segmented buttons beside the
  * search, the kind chips in their colour labels (the picked one solid), the cards on a raised fill, as trymoga.app/market
- * draws them. In the rail's panel, narrow: the order in a menu, the chips plain with their icons in their colours. */
-export function MarketPane(props: { page?: boolean; head?: JSX.Element } = {}) {
+ * draws them, and `enter` goes into a project its 打开工程 brought in as the Home's rows do. In the rail's panel, narrow: the
+ * order in a menu, the chips plain with their icons in their colours. */
+export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: (id: string) => unknown } = {}) {
   // what is typed, and what was searched for: Enter searches, and a field cleared goes back to every package
   const typed = signal('');
   const query = signal('');
@@ -46,7 +47,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element } = {}) {
   const itemFrom = signal<ReturnType<typeof useItems> | null>(null);
   const favs = () => sort() === 'mine';
   const order = (): HubSort => (favs() ? 'hot' : (sort() as HubSort));
-  const o = useOnline({ q: query, sort: order, favs, kind: filter, tag, open });
+  const o = useOnline({ q: query, sort: order, favs, kind: filter, tag, open, enter: props.enter });
   const itemChip = () => isMediaFilter(filter()) || isItemFilter(filter());
   // one kind of item under its chip; under 全部, what a search finds of every kind after the packages
   const listed = (): ItemsFilter | null => (favs() ? null : itemChip() ? (filter() as ItemsFilter) : filter() === 'all' && query() ? 'any' : null);

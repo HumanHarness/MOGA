@@ -1,5 +1,6 @@
 // Rendering a composition to a video file (FR4): the whole of it or a part, in every language, as MP4, WebM or
 // ProRes, one element alone and with or without its ground. Part of the operation registry (DP6).
+import { CUT_STILL_OPERATIONS } from './cut-still.ts';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { Operation } from '../operation.ts';
@@ -12,6 +13,8 @@ import type { Job, Progress, VideoResult } from '../render.ts';
 import { S, background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { BAKE_OPERATIONS } from './bake.ts';
+import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
+import { pagesFor } from '../memory.ts';
 
 /** Where an element rests in its composition's frame, as a render of it alone is cut: its box, or none (the whole
  * frame) when the document does not say how big it is. */
@@ -23,6 +26,7 @@ function boxOf(ctx: Context, tg: Target, element: string): Crop | undefined {
 }
 
 export const RENDER_OPERATIONS: Operation[] = [
+  ...CUT_STILL_OPERATIONS,
   {
     name: 'render',
     writes: true,
@@ -67,7 +71,12 @@ export const RENDER_OPERATIONS: Operation[] = [
             'No ground: the video keeps its alpha channel (codec vp9, the default then, or prores). A composition whose background is "transparent" keeps it in vp9 or prores without this; in an MP4 it is black',
         },
         scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
-        workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
+        workers: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 8,
+          description: 'Pages painting at once; by default 3, fewer where the memory MOGA may use is short (memory)',
+        },
         out: { type: 'string' },
         background: S.background,
       },
@@ -110,7 +119,7 @@ export const RENDER_OPERATIONS: Operation[] = [
           target: target(one),
           options: {
             out,
-            workers: i.workers || 3,
+            workers: i.workers || pagesFor(3),
             theme: i.theme,
             range: rg,
             scale: i.scale ?? 1,
@@ -177,6 +186,7 @@ export const RENDER_OPERATIONS: Operation[] = [
   },
   // baking the preview: seconds rendered ahead and kept as videos (ops/registry/bake.ts)
   ...BAKE_OPERATIONS,
+  ...PRESENTATION_DECK_OPERATIONS,
 ];
 
 /** What the written file holds, as ffprobe reads it back, so no one probes it again; and how to see its frames. */

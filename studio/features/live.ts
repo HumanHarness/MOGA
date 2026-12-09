@@ -5,7 +5,8 @@
 import { effect } from 'nsh';
 import { base, op, working, type Chat } from '../api';
 import { here, perScope } from '../scope';
-import { asset, chat, composition, follow, openTab, refresh, revision, tabs, timeline } from '../store';
+import { asset, chat, composition, follow, openTab, refresh, revision, tabs, tell, timeline } from '../store';
+import { t as tr } from 'nsh/i18n';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
@@ -16,27 +17,75 @@ import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, presence, type Participant } from './presence';
 import { heardBake, type BakeProgress } from './bake-status';
+import { givesUp, retryWait } from './live-retry.ts';
+import { keepMessages } from './chat-keep';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
-const kept = perScope(() => ({ wait: undefined as ReturnType<typeof setTimeout> | undefined, seen: '', pruned: Promise.resolve() }));
-/** What is on the stage changed: draw it again. */
+const kept = perScope(() => ({
+  wait: undefined as ReturnType<typeof setTimeout> | undefined,
+  seen: '',
+  pruned: Promise.resolve(),
+  pruning: null as Promise<void> | null,
+  again: false,
+  redraws: new Set<string>(),
+  bump: undefined as ReturnType<typeof setTimeout> | undefined,
+}));
+/** Asks once whether open tabs are gone, for every composition or asset file heard of meanwhile: a project read or
+ * an agent's batch of edits says so for many files at once, and each used to ask for the project's info, and through
+ * it the missing media, the uses and the media states again (about 100 calls opening the sample). One check runs at
+ * a time; files heard of while it runs get one more after it. */
+function prune(): Promise<void> {
+  const k = kept();
+  if (k.pruning) {
+    k.again = true;
+    return k.pruning;
+  }
+  const w = here();
+  k.pruning = (async () => {
+    do {
+      k.again = false;
+      await w.run(dropMissing);
+    } while (k.again);
+  })().finally(() => (k.pruning = null));
+  return k.pruning;
+}
+/** Whether the stage draws from this file. */
+const shows = (f: string) =>
+  (!!composition() && f === `compositions/${composition()}.json`) ||
+  (!!asset() && f.startsWith('assets/')) ||
+  f.startsWith('tokens') ||
+  f.startsWith('components/');
+/** What is on the stage changed: draw it again, once for the files heard of together (a component is several files,
+ * a project read is all of them; each bump of the revision asks for the uses, the media states and the missing media
+ * again and reloads the stage). */
 function redraw(f: string) {
-  if (
-    (composition() && f === `compositions/${composition()}.json`) ||
-    (asset() && f.startsWith('assets/')) ||
-    f.startsWith('tokens') ||
-    f.startsWith('components/')
-  )
-    revision.update((n) => n + 1);
+  if (!shows(f)) return;
+  const k = kept();
+  if (k.bump) return;
+  const w = here();
+  k.bump = setTimeout(() => {
+    k.bump = undefined;
+    w.run(() => revision.update((n) => n + 1));
+  }, 50);
 }
 function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
   // a composition or an asset an agent deleted closes its tabs and pins first (drop-gone.ts), so the stage is never
   // asked to draw what is gone
-  if (f.startsWith('compositions/') || f.startsWith('assets/')) kept().pruned = dropMissing().then(() => w.run(() => redraw(f)));
-  else redraw(f);
+  if (f.startsWith('compositions/') || f.startsWith('assets/')) {
+    // drawn again once, after the check, however many of its files were heard of
+    const k = kept();
+    k.redraws.add(f);
+    k.pruned = prune().then(() =>
+      w.run(() => {
+        const files = [...k.redraws];
+        k.redraws.clear();
+        files.forEach(redraw);
+      }),
+    );
+  } else redraw(f);
   // a token made, set or deleted: the tokens panel, the presets and the tuned values read them again
   if (f.startsWith('tokens') || f === 'moga.json') reloadTokens();
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
@@ -64,7 +113,7 @@ async function chatChanged(id: string) {
   const c = await op<Chat>('get_chat', { id }, w);
   if (chat.of(w)()?.id !== id) return;
   w.run(() => {
-    chat.set(c);
+    chat.set(keepMessages(chat(), c));
     if (working(c)) follow(id);
   });
 }
@@ -92,10 +141,19 @@ export function followProject() {
     const w = here();
     const url = `${base()}/api/events`;
     const stop = new AbortController();
+    // stopped after GIVE_UP_MS of failures; 重新连接 on the notice starts it again
+    const restart = () => w.run(() => void listen());
     const listen = async () => {
+      // a stream that will not open (the server is down, a tab its service worker does not answer for) is asked again
+      // later and later, up to RETRY_MAX: never once a second for as long as the window stays open
+      let failures = 0;
+      let failingSince: number | null = null;
       while (!stop.signal.aborted) {
+        let opened = false;
         try {
           const r = await fetch(url, { signal: stop.signal });
+          if (!r.ok || !r.body) throw new Error(`events: ${r.status}`);
+          opened = true;
           // what was deleted while the stream was not listening (live sync catching up as a cloud project opens on
           // the web, another device's or a cloud agent's change while it reconnected) closes its tabs and pins now
           w.run(() => void (kept().pruned = dropMissing()));
@@ -133,7 +191,13 @@ export function followProject() {
         } catch {
           /* the server went away or the window moved on: try again shortly */
         }
-        if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, 1000));
+        failures = opened ? 0 : failures + 1;
+        failingSince = opened ? null : (failingSince ?? Date.now());
+        if (givesUp(failingSince, Date.now())) {
+          if (!stop.signal.aborted) w.run(() => tell(tr('sync.events_stopped'), { label: tr('sync.reconnect'), run: restart }, true));
+          return;
+        }
+        if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, retryWait(failures)));
       }
     };
     void listen();

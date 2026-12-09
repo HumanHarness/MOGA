@@ -13,7 +13,8 @@ import { E2EE_OPERATIONS } from './e2ee.ts';
 import { listProjects, openProject } from '../projects.ts';
 import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
 
-/** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one. */
+/** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one.
+ * So does setting a person's plan (staff), which has nothing to do with a project. */
 export const ACCOUNT_ANYWHERE = [
   'hub_sign_in',
   'hub_sign_in_check',
@@ -24,6 +25,7 @@ export const ACCOUNT_ANYWHERE = [
   'e2ee_status',
   'e2ee_setup',
   'e2ee_unlock',
+  'hub_plan',
   ...RENDER_ANYWHERE,
 ];
 
@@ -77,7 +79,13 @@ export const CLOUD_OPERATIONS: Operation[] = [
         space: { type: 'string', description: 'The first save only: an organization of yours (org_…, hub_orgs) to keep it, instead of your own space' },
       },
     },
-    run: (ctx, i) => cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force, space: i.space }),
+    run: async (ctx, i) => {
+      const r = await cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force, space: i.space });
+      // a project's first save makes it a cloud project, and every cloud project is live-synced: its room joined now,
+      // in the host. The web version has no keepLive tick to find it later, so the rail said offline until a reload
+      live.resumeLiveSync(ctx.project.dir);
+      return r;
+    },
   },
   {
     name: 'cloud_pull',
@@ -148,6 +156,16 @@ export const CLOUD_OPERATIONS: Operation[] = [
       "The person saw that this project's cloud project was deleted (live_sync_status says off with deleted): it becomes a project of this computer like any other, and the status no longer says deleted. Answers the folder's link (local, joining, live, viewing, leaving, left; ops/project-link.ts).",
     input: { type: 'object', properties: {} },
     run: (ctx) => live.seenLeft(ctx.project.dir),
+  },
+  {
+    name: 'live_sync_reconnect',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Start live sync asking the room again after it stopped: a project offline for 10 minutes stops reconnecting on its own (live_sync_status says paused), so a Hub that cannot be reached costs nothing. Answers the status.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.reconnectLiveSync(ctx.project.dir),
   },
   {
     name: 'live_sync_status',

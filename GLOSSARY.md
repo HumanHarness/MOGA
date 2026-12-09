@@ -18,6 +18,14 @@ _Avoid_: description (that is what someone wrote after looking at an item), summ
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
+**Nesting elements** (预合成):
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+_Avoid_: precomp (the result is a composition), grouping (a group is a composition written inline)
+
+**Adjusting an element** (调整):
+Showing one picked element's values and keyframes in the composition it is in: its values under its row in the element list, its keyframes over the play bar. Only a composition opens in a tab of its own, so this is where a shape, a text or a component is tuned.
+_Avoid_: element tab (no new one opens), inspector (the frame's hover tool)
+
 **Crop**:
 The region of a nested composition a composition element shows (`crop: { x, y, w, h }`, in that composition's own pixels), fitted into the element's box. The composition itself is unchanged; another element can show another region of it.
 _Avoid_: mask, region of interest, viewport
@@ -35,8 +43,12 @@ One thing a composition shows or plays, with its own start and end in that compo
 _Avoid_: layer, track, item, node
 
 **Video element**:
-An element that plays footage from the project's media.
+An element that plays footage from the project's media, with its own sound.
 _Avoid_: footage layer, clip
+
+**Own sound**:
+The sound a video element's file carries, played with it in the Studio and in renders (原声): from where its footage plays, for as long as it shows, at its `volume` (keyframed as a volume curve), silent with `muted`. Never added again as an audio element.
+_Avoid_: original audio, linked audio, embedded track; 视频音频
 
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
@@ -285,11 +297,11 @@ An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: t
 _Avoid_: bezier handles, easing graph
 
 **Curve area**:
-The plot under the play bar's track in an element's tab: the picked value's keyframes over its time, lined up with the track, in 数值曲线 (the value) or 速度曲线 (each move as progress 0 to 1). The speed curve into the picked keyframes shows its handles; 曲线预设 sets any ease, and keeps one as an ease token of the project (存到工程) or as one of the person's own presets for every project (我的预设, synced with their account).
+The plot under the play bar's track while an element is adjusted (or in an element's tab): the picked value's keyframes over its time, lined up with the track, in 数值曲线 (the value) or 速度曲线 (each move as progress 0 to 1). The speed curve into the picked keyframes shows its handles; 曲线预设 sets any ease, and keeps one as an ease token of the project (存到工程) or as one of the person's own presets for every project (我的预设, synced with their account).
 _Avoid_: graph editor, curve editor
 
 **Volume curve**:
-An audio element's volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
+An audio element's (or a video element's own sound's) volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
 _Avoid_: envelope, automation
 
 **Param**:
@@ -319,7 +331,7 @@ _Avoid_: constraint, policy
 ### Judging a video
 
 **Feedback**:
-What a person or a model says about a moment, a stretch, an element or a whole composition.
+What a person or a model says about a moment, a stretch, an element or a whole composition, or about any other library item: a video, a picture, a sound, an asset, a rule, a skill or a code file.
 _Avoid_: note, comment, review note
 
 **Verdict**:

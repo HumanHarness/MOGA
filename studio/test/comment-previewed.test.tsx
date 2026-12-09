@@ -1,6 +1,6 @@
 // 批注 (the button right of the play bar) is about what the tab in front shows, as one whole, at the playhead
-// (docs/decisions/studio.md#comment-previewed): the composition at its root, the nested composition in its own tab, the
-// element in an element's tab. It never picks anything: what was picked stays picked (its box stays on the frame), and
+// (docs/decisions/studio.md#comment-previewed): the composition at its root, the nested composition in its own tab (an
+// inline one too). It never picks anything: what was picked stays picked (its box stays on the frame), and
 // the note names only that object at that time. Esc closes it back to the pick.
 // nsh test --target web test/comment-previewed.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
@@ -91,29 +91,34 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(nested.startsWith('1.00 s · f30')).toBe(true);
     expect(nested.includes('intro')).toBe(true);
 
-    // an element in its own tab (the preview's right-click menu opens it, as a double click does): that element alone.
-    // The demo composition (elements-entry.tsx, F6) has a plain shape under the frame's middle at 3.5 s: demo-card
+    // a nested composition in its own tab (its row's right-click menu opens it, as a double click does): that composition
+    // alone. Only a composition opens; a shape's menu has no 打开 (docs/decisions/studio.md#only-compositions-open). The
+    // demo composition (elements-entry.tsx, F6) has an inline one, demo-inner, from 1 s to 3 s
     await app.keyboard.press('f6');
     try {
       await app.waitFor('id:element-row-demo-card', { timeout: 15000 });
       await app.wait(2000);
-      await at(app, 3.5);
-      await app.hover('id:inspector');
-      await app.waitFor('id:hovered-box', { timeout: 5000 });
-      await app.rightClick('id:inspector');
+      await app.rightClick('id:element-row-demo-card');
+      await app.waitFor('id:menu-delete', { timeout: 3000 });
+      expect(app.shows('id:menu-open')).toBe(false);
+      await app.keyboard.press('escape');
+      await app.wait(300);
+      await app.keyboard.press('escape');
+      await app.rightClick('id:element-row-demo-inner');
       await app.waitFor('id:menu-open', { timeout: 3000 });
       await app.press('id:menu-open');
-      await app.waitFor('id:tab-doc-layer:list-demo##demo-card', { timeout: 5000 });
+      await app.waitFor('id:tab-doc-layer:list-demo##demo-inner', { timeout: 5000 });
+      await app.keyboard.press('escape');
       await app.wait(1500);
-      await at(app, 3.5);
+      await at(app, 2);
       const elementText = `卡片圆角太大 ${colorScheme} ${RUN}`;
       const ofElement = await comment(app, elementText, `comment-previewed-element-${colorScheme}`);
-      expect(ofElement.includes('demo-card')).toBe(true);
+      expect(ofElement.includes('demo-inner')).toBe(true);
       await app.keyboard.press('escape');
       await app.wait(300);
       const element = await said(app, elementText);
-      expect(element.startsWith('3.50 s · f105')).toBe(true);
-      expect(element.includes('demo-card')).toBe(true);
+      expect(element.startsWith('2.00 s · f60')).toBe(true);
+      expect(element.includes('demo-inner')).toBe(true);
     } finally {
       await app.keyboard.press('escape');
       await app.keyboard.press('f7');

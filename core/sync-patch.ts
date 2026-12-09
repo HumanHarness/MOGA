@@ -138,10 +138,13 @@ export type FromRoom =
   | { t: 'stop'; chat: string }
   /** who is on the project on another copy's device (an empty list: that copy left) */
   | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
-  // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own
-  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' }
-  /** this copy only views now (limit: the plan's devices, all editing), or edits again (null) */
-  | { t: 'read'; limit: number | null };
+  // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.
+  // retry: the room failed while applying this copy's change and applied none of it; the copy says hello again (its
+  // answer says so) and sends what is still changed here
+  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' }
+  /** this copy only views now (limit: the plan's devices, all editing; moved: the same sign-in took it over from
+   * another network, hub/room-seat.ts takenOver), or edits again (null) */
+  | { t: 'read'; limit: number | null; moved?: true };
 
 /** What a room says to a device one past its plan's limit (hub/room.ts), and how a copy knows it was that (ops/live-sync.ts
  * keeps the project read-only then, and asks again). */
@@ -150,10 +153,16 @@ export const devicesFull = (limit: number) =>
 export const isDevicesFull = (error: string | undefined) => !!error && /^this project is open on \d+ devices? at once/.test(error);
 /** What a device past its plan's limit may still do (hub/room.ts lets it join as a reader): view the project as it
  * changes, and write nothing to it, notes included. */
-export const readOnly = (limit: number) =>
-  limit === 0
-    ? READ_ONLY_ORG
-    : `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows, so this one only views it and changes nothing, notes included: it edits by itself once another device closes the project, or upgrade (Plus edits on 3)`;
+export const readOnly = (limit: number, moved?: boolean) =>
+  moved
+    ? READ_ONLY_MOVED
+    : limit === 0
+      ? READ_ONLY_ORG
+      : `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows, so this one only views it and changes nothing, notes included: it edits by itself once another device closes the project, or upgrade (Plus edits on 3)`;
+/** What a copy hears when the same sign-in, on the same machine, joined from another network (the device moved off
+ * its Wi-Fi, or a VPN turned on: hub/room-seat.ts takenOver): the newest edits, this one only views, whatever the plan. */
+export const READ_ONLY_MOVED =
+  'this project is being edited from another network signed in as you (this device changed networks, or its sign-in is open elsewhere), so this one only views it and changes nothing, notes included: it edits by itself once that one closes the project';
 /** What every device of an organization that may not be written to (unpaid or suspended: hub/org-life.ts, its devices
  * limit 0) hears: it only views the project until the plan is paid again. */
 export const READ_ONLY_ORG =

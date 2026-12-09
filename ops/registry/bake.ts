@@ -13,7 +13,9 @@ import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
 import { capture, stopCapture } from '../capture-mac.ts';
 import { bakeSeconds, bakeSegmentKeyer } from '../../core/bake-key.ts';
+import { BAKE_SCALES, bakeScaleOf } from '../../core/bake-scale.ts';
 import { S } from './inputs.ts';
+import { pagesFor } from '../memory.ts';
 
 let hevc: boolean | null = null;
 /** The encoder's arguments for frames of `pixels`: HEVC from VideoToolbox on a Mac (every Mac that runs the app decodes
@@ -133,7 +135,7 @@ async function bakeCaptured(
 /** The web version's renderer bakes a second itself (web/src/render.ts). */
 type BakeSecond = (
   target: { composition: string },
-  o: { theme: string; scale: number; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
+  o: { theme: string; motion: string; scale: number; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
 ) => Promise<boolean>;
 
 /** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
@@ -214,14 +216,19 @@ export const BAKE_OPERATIONS: Operation[] = [
         },
         scale: {
           type: 'number',
-          enum: [1, 0.5],
-          description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
+          enum: [...BAKE_SCALES],
+          description:
+            "The size to bake at, a share of the composition's: 1, or smaller for a preview shown smaller or at half resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
         views: {
           type: 'integer',
           minimum: 1,
           description:
             "Paint with at most this many of the Mac's WebKit capture views (one per performance core by default): fewer while the preview plays, so playing keeps the cores it needs.",
+        },
+        fresh: {
+          type: 'boolean',
+          description: 'Bake again even the seconds already baked as the composition is now (for measuring how long baking takes).',
         },
         keep: {
           type: 'number',
@@ -238,7 +245,7 @@ export const BAKE_OPERATIONS: Operation[] = [
       const theme = i.theme ?? c.meta.theme ?? 'light';
       const fps = Math.round(c.meta.fps);
       const motion: string = i.motion ?? 'full';
-      const scale: number = i.scale === 0.5 ? 0.5 : 1;
+      const scale = bakeScaleOf(i.scale);
       const segment = bakeSegmentKeyer(c, theme, motion, scale);
       const all = bakeSeconds(c);
       const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);
@@ -252,7 +259,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         for (const s of seconds) {
           ctx.signal?.throwIfAborted();
           const file = path.join(dir, `${segment(s)}.mp4`);
-          if (fs.existsSync(file)) {
+          if (!i.fresh && fs.existsSync(file)) {
             // asked for again: the newest, so the last to go when out/baked/ is full
             const now = new Date();
             fs.utimesSync(file, now, now);
@@ -265,13 +272,15 @@ export const BAKE_OPERATIONS: Operation[] = [
           const tmp = `${file}.${process.pid}.part`;
           const told = progressOf(ctx, i.composition, s, to - from);
           try {
-            // the web version: the tab's stage draws, the engine's worker encodes (web/src/render.ts bakeSecond); motion
-            // blur in full only, as the render's pages draw it
+            // the web version: the tab's stage draws, the engine's worker encodes (web/src/render.ts bakeSecond), motion
+            // blur as the preview draws it (full, fast or off), so a preview with less of it bakes too
             const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
             if (inTab) {
               if (
-                motion !== 'full' ||
-                !(await inTab({ composition: i.composition }, { theme, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told }))
+                !(await inTab(
+                  { composition: i.composition },
+                  { theme, motion, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told },
+                ))
               ) {
                 skipped++;
                 continue;
@@ -298,7 +307,7 @@ export const BAKE_OPERATIONS: Operation[] = [
                     theme: i.theme,
                     scale: 1,
                     quality: 97,
-                    workers: os.cpus().length >= 8 ? 4 : 2,
+                    workers: pagesFor(os.cpus().length >= 8 ? 4 : 2),
                     alpha: true,
                     // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
                     onFrame: (done) => told(Math.floor(done * 0.9)),

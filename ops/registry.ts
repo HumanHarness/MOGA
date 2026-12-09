@@ -30,6 +30,7 @@ import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { GRID, look, referenceStill } from './registry/look.ts';
+import { clipTimeline } from './registry/clip-timeline.ts';
 import { COVER, coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
@@ -58,7 +59,7 @@ import {
   type Codebase,
 } from './codebases.ts';
 import { notesOf } from './feedback.ts';
-import { notesFor, unreadOn } from './inbox.ts';
+import { notesFor, notesOnFor, unreadOn, withUnread } from './inbox.ts';
 import {
   componentFiles,
   componentsDir,
@@ -378,9 +379,6 @@ function keepClip(ctx: Context, e: Example) {
  * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
  * and is stale when what it is about changed after it was said (changed: how many fields).
  */
-/** Each note with how many of its messages the caller has not read, when any. */
-const withUnread = <N extends { id: string }>(unread: Map<string, number>, notes: N[]) =>
-  notes.map((n) => (unread.has(n.id) ? { ...n, unread: unread.get(n.id)! } : n));
 function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
   const file = `compositions/${composition}.json`;
   const since = new Map<string, string[]>();
@@ -1144,6 +1142,7 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         asset: S.asset,
         reference: S.reference,
+        media: { type: 'string', description: 'A sound under media/ (media/beat.mp3): its length and the comments on it' },
         t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }], description: 'A time, or a list of times: what is on screen then' },
         to: { ...S.time, description: 'End of a stretch from t' },
         element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
@@ -1185,23 +1184,7 @@ export const OPERATIONS: Operation[] = [
             ? out
             : { size: { width: c.meta.width, height: c.meta.height }, ...out };
       }
-      if (i.reference) {
-        // a reference is pixels: one track, the whole video, with the marks made on it
-        const r = probeReference(ctx.project.dir, i.reference);
-        return {
-          composition: null,
-          asset: null,
-          reference: r.path,
-          duration: r.duration,
-          fps: r.fps,
-          width: r.width,
-          height: r.height,
-          compositions: [],
-          tracks: [{ track: r.name, asset: null, composition: null, type: 'video', parts: [{ in: '', element: r.name, start: 0, end: r.duration }] }],
-          examples: new Library(ctx.project).examples({ reference: r.path }).map(({ snapshot: _s, ...e }) => e),
-          notes: [],
-        };
-      }
+      if (i.reference || i.media) return clipTimeline(ctx, i);
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
@@ -1240,7 +1223,9 @@ export const OPERATIONS: Operation[] = [
         tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
-        notes: i.composition ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesFor(ctx, i.composition))) : [],
+        notes: i.composition
+          ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesFor(ctx, i.composition)))
+          : notesOnFor(ctx, `asset:${i.asset}`),
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
         ...(whole ? { element: whole } : {}),

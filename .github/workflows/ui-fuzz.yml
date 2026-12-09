@@ -1,0 +1,103 @@
+name: ui-fuzz
+# Every night, a long UI fuzz (scripts/ui-fuzz.ts) on main with a new seed, in Chromium and in WebKit at an iPad's size:
+# a person's random use of the Studio for hundreds of steps, held to bench/ui-perf.json. PRs run a short one with a fixed
+# seed (ci.yml ui-perf); this one goes looking for what that seed never meets. A red run uploads its repro: download
+# the artifact and run node scripts/ui-fuzz.ts --replay out/ui-fuzz/<browser>-<seed>/repro.json (repro.min.json when the
+# last steps alone fail the same way). The desktop job does the same the desktop app's way: MOGA in a process of its
+# own (`moga serve`, rendering in its own Chromium) and the Studio its window shows, with MOGA's memory held too.
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: Steps per browser
+        default: '400'
+      seed:
+        description: Seed (empty for a new one)
+        default: ''
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, ipad]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Install verified NSH release
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
+          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-linux-x86_64.tar.gz -o "$archive"
+          printf '%s  %s\n' d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser == 'ipad' && 'webkit' || 'chromium' }}
+      - run: pnpm web:build
+      - name: Fuzz
+        env:
+          STEPS: ${{ inputs.steps || '400' }}
+          SEED: ${{ inputs.seed || github.run_id }}
+        run: pnpm ui:fuzz --browser ${{ matrix.browser }} --seed "$SEED" --steps "$STEPS" --every 25
+      - name: Budget
+        if: always()
+        run: pnpm ui:budget --browser ${{ matrix.browser }} --drag 30
+      - name: Heavy poster
+        if: always()
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg && pnpm ui:heavy --browser ${{ matrix.browser }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-fuzz-${{ matrix.browser }}
+          path: |
+            out/ui-fuzz/
+            out/ui-budget/
+            out/ui-heavy/
+          retention-days: 30
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, ipad]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Install verified NSH release
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
+          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-linux-x86_64.tar.gz -o "$archive"
+          printf '%s  %s\n' d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      # MOGA renders in Chromium whichever browser shows the Studio, and bakes with ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pnpm exec playwright install --with-deps chromium ${{ matrix.browser == 'ipad' && 'webkit' || '' }}
+      - run: pnpm studio:web
+      - name: Fuzz
+        env:
+          STEPS: ${{ inputs.steps || '400' }}
+          SEED: ${{ inputs.seed || github.run_id }}
+        run: pnpm ui:fuzz --desktop --browser ${{ matrix.browser }} --seed "$SEED" --steps "$STEPS" --every 25
+      - name: Budget
+        if: always()
+        run: pnpm ui:budget --desktop --browser ${{ matrix.browser }} --drag 30
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-fuzz-desktop-${{ matrix.browser }}
+          path: |
+            out/ui-fuzz/
+            out/ui-budget/
+          retention-days: 30

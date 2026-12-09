@@ -215,15 +215,6 @@ Each comment and good or bad mark is a tick on the play bar, coloured by kind; a
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-light.webp" alt="Comments on the play bar" width="100%">
 </picture>
 
-### Assets on their own tab
-
-Open an asset next to the composition and play it on its own.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-en-light.webp" alt="Assets on their own tab" width="100%">
-</picture>
-
 ### Frame size and rate
 
 Landscape, portrait, square or 4K, at any frame rate; undo puts it back.

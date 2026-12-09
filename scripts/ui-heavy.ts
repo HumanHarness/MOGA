@@ -1,0 +1,123 @@
+// The Studio under a heavy project: an M3 Expressive motion poster of about 1,350 animated m3e-shape elements (the
+// size of the Hub's @moga/motion-poster), generated from a test picture by scripts/m3e-poster.ts, then opened, drawn
+// and played in a real browser and held to the ceilings in bench/ui-perf.json (`heavy.<browser>`). It is the case where
+// a cost per element per frame (a component rebuilding its DOM, a list searched once per element) turns into a preview
+// that cannot play, which the sample project's few dozen elements never show.
+//   open    the poster opened: time until its preview is ready, memory after
+//   frame   ten frames across the poster drawn on the stage one at a time: the middle and the worst, and how many
+//           elements the stage holds
+//   play    the poster played for 6 s: frames the Studio drew a second, frames the stage painted a second (stageFps),
+//           the worst frame, memory after
+// Needs ffmpeg (the picture and the poster script) and a web build.
+//   pnpm web:build && node scripts/ui-heavy.ts [--browser chromium|ipad] [--keep <dir>]
+// --keep leaves the project there. The web version runs only the components built with it (web/vite.config.ts, by
+// their content), so a shape that drew nothing fails the run: a poster of empty elements is fast and proves nothing.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { REPO, UI_PERF, frameGaps, launch, openStudio, serve, type Engine } from './ui-perf/studio.ts';
+
+const arg = (k: string, d: string) => {
+  const i = process.argv.indexOf(k);
+  return i > 0 ? process.argv[i + 1]! : d;
+};
+const engine = arg('--browser', 'chromium') as Engine;
+type Limit = { max?: number; min?: number };
+const limits = ((UI_PERF as { heavy?: Record<string, Record<string, Record<string, Limit>>> }).heavy ?? {})[engine] ?? {};
+
+// ---- the project: the sample's components and tokens, no compositions of its own, and the poster
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-heavy-'));
+const dir = path.resolve(arg('--keep', path.join(tmp, 'poster')));
+fs.rmSync(dir, { recursive: true, force: true });
+fs.cpSync(path.join(REPO, 'examples/sample'), dir, { recursive: true });
+for (const f of fs.readdirSync(path.join(dir, 'compositions'))) fs.rmSync(path.join(dir, 'compositions', f), { recursive: true });
+fs.rmSync(path.join(dir, 'media'), { recursive: true, force: true });
+fs.mkdirSync(path.join(dir, 'media'));
+fs.mkdirSync(path.join(dir, 'ref'), { recursive: true });
+// a test card: flat fields and fine edges, so the mosaic cuts it into a poster's mix of big and small shapes
+execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1350:d=1', '-frames:v', '1', '-y', path.join(dir, 'ref/card.png')]);
+fs.writeFileSync(path.join(dir, 'poster.json'), JSON.stringify({ image: 'ref/card.png', composition: 'poster', duration: 10, colors: 12, density: 2 }));
+const made = execFileSync(process.execPath, [path.join(REPO, 'scripts/m3e-poster.ts'), dir], { encoding: 'utf8' });
+const shapes = Number(/(\d+) shapes/.exec(made)?.[1] ?? 0);
+console.log(`ui-heavy: ${engine}, a poster of ${shapes} shapes`);
+
+const results: Record<string, Record<string, number>> = {};
+const failed: string[] = [];
+const report = (scenario: string, m: Record<string, number>) => {
+  results[scenario] = m;
+  for (const [k, v] of Object.entries(m)) {
+    const l = limits[scenario]?.[k];
+    let mark = '';
+    if (l) {
+      const bad = (l.max != null && v > l.max) || (l.min != null && v < l.min);
+      mark = `${bad ? 'FAIL' : 'ok'} (${l.max != null ? `≤ ${l.max}` : `≥ ${l.min}`})`;
+      if (bad) failed.push(`${scenario}.${k} = ${v} ${mark.slice(5)}`);
+    }
+    console.log(`  ${scenario.padEnd(6)} ${k.padEnd(16)} ${String(v).padStart(8)}  ${mark}`);
+  }
+};
+
+const { base, server } = await serve(path.resolve(REPO, arg('--dist', 'web/dist')));
+const browser = await launch(engine);
+try {
+  const t0 = Date.now();
+  const s = await openStudio(browser, base, { engine, project: dir, composition: 'poster' });
+  const page = s.page;
+  const openMs = Date.now() - t0;
+  await page.waitForTimeout(3000);
+  report('open', { shapes, ms: openMs, rssMB: (await s.sample()).rssMB ?? 0 });
+
+  const stage = s.stage();
+  if (!stage) throw new Error('no stage');
+  const drawn = await stage.evaluate(async () => {
+    const w = window as unknown as { renderFrameIndex: (n: number) => Promise<unknown> };
+    const ms: number[] = [];
+    for (const n of [0, 30, 60, 90, 120, 150, 180, 210, 240, 270]) {
+      const t = performance.now();
+      await w.renderFrameIndex(n);
+      await new Promise(requestAnimationFrame);
+      ms.push(performance.now() - t);
+    }
+    return {
+      ms,
+      nodes: document.getElementsByTagName('*').length,
+      drawn: [...document.querySelectorAll('m3e-shape')].filter((e) => e.querySelector('path')).length,
+    };
+  });
+  const sorted = drawn.ms.slice().sort((a, b) => a - b);
+  if (drawn.drawn < shapes) failed.push(`only ${drawn.drawn} of ${shapes} shapes drew (a component that did not load?)`);
+  report('frame', { middleMs: Math.round(sorted[sorted.length >> 1]!), worstMs: Math.round(sorted.at(-1)!), nodes: drawn.nodes, drawn: drawn.drawn });
+
+  const gaps = await frameGaps(page);
+  // the frames the stage itself painted while playing (runtime/diag.ts tally, window.MOGA.tally)
+  const stageFrames = () => stage.evaluate(() => (window as unknown as { MOGA: { tally: { frames: number } } }).MOGA.tally.frames);
+  const f0 = await stageFrames();
+  const m = await gaps.mark();
+  const pt = Date.now();
+  await page.locator('[data-testid="play"]').first().click();
+  await page.waitForTimeout(6000);
+  const g = await gaps.since(m);
+  const playMs = Date.now() - pt;
+  const stageTimes = (await stageFrames()) - f0;
+  await page.locator('[data-testid="play"]').first().click();
+  report('play', {
+    framesPerSecond: Math.round(g.length / (playMs / 1000)),
+    stageFps: +(stageTimes / (playMs / 1000)).toFixed(1),
+    worstFrameMs: Math.round(Math.max(0, ...g)),
+    rssMB: (await s.sample()).rssMB ?? 0,
+  });
+  if (s.errors.length) failed.push(`page errors: ${s.errors.join(' | ')}`);
+  if (s.crashed()) failed.push('the tab crashed');
+  await s.close();
+} finally {
+  await browser.close();
+  server.close();
+  if (!process.argv.includes('--keep')) fs.rmSync(tmp, { recursive: true, force: true });
+}
+const out = path.join(REPO, 'out/ui-heavy', `${engine}.json`);
+fs.mkdirSync(path.dirname(out), { recursive: true });
+fs.writeFileSync(out, JSON.stringify({ engine, shapes, results, failed }, null, 2));
+console.log(failed.length ? `\nFAIL:\n  ${failed.join('\n  ')}` : '\nok: within bench/ui-perf.json heavy');
+console.log(`numbers: ${path.relative(REPO, out)}`);
+process.exit(failed.length ? 1 : 0);

@@ -288,15 +288,6 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await shot(app, 'circle', lang, scheme, 600);
         await app.press('id:toolbar-close');
 
-        // one asset on its own tab, next to the composition
-        await app.keyboard.press('mod+k');
-        await app.type('id:palette-input', 'ctaButton');
-        await app.press('id:palette-row-asset:ctaButton');
-        await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
-        await app.drag('id:inspector', { x: 0 });
-        await shot(app, 'asset-tab', lang, scheme, 4000);
-        await app.press(`label:${L.composition}`);
-
         // the tab column lists the composition's own elements, top to bottom: a row picks its element as a click on
         // the frame does
         await app.waitFor('id:element-row-action', { timeout: 10000 });

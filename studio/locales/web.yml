@@ -231,6 +231,16 @@ web.boot.not_loaded:
   de: '%{file} konnte nicht geladen werden'
   fr: 'impossible de télécharger %{file}'
   pt: 'não foi possível baixar %{file}'
+web.boot.retrying:
+  en: 'Could not download %{file}, trying again…'
+  zh: '下载 %{file} 失败，正在重试…'
+  zh-Hant: '下載 %{file} 失敗，正在重試…'
+  ja: '%{file} をダウンロードできませんでした。再試行しています…'
+  ko: '%{file}을(를) 내려받지 못해 다시 시도하는 중…'
+  es: 'No se pudo descargar %{file}, reintentando…'
+  de: '%{file} konnte nicht geladen werden, neuer Versuch …'
+  fr: 'Impossible de télécharger %{file}, nouvel essai…'
+  pt: 'Não foi possível baixar %{file}, tentando de novo…'
 web.desktop_only:
   en: 'Needs the desktop app'
   zh: '需要桌面版'

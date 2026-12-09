@@ -10,7 +10,7 @@ import { untracked } from 'nsh';
 import { scoped, scopedComputed } from '../scope';
 import { playhead, playing } from '../store';
 import { seek } from './feedback';
-import { layerFocus } from './layer-focus';
+import { valueFocus } from './adjusted';
 import { closeOpen, holdOpen, removeOpen, resetOpen } from './held-keys';
 import { filtered, frameOf, momentOf, params, shown, splitAt, stopHere, type Param, type Params } from './params';
 
@@ -50,7 +50,7 @@ export const ghost = scopedComputed(() => {
 
 const opened = (p: Params, x: Param, t: number, from: unknown, fresh: boolean): ValueOpen => ({
   fresh,
-  composition: layerFocus()?.composition ?? '',
+  composition: valueFocus()?.composition ?? '',
   element: p.element,
   name: x.name,
   prop: x.prop,

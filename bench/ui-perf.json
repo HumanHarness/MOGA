@@ -1,0 +1,96 @@
+{
+  "$comment": "Ceilings for the UI performance checks (scripts/ui-fuzz.ts, scripts/ui-budget.ts), per browser: chromium is a desktop window in Chromium, ipad is WebKit at an iPad Pro 11's size (Linux WebKit draws in software and is never killed for its memory as iOS kills a tab: compare its numbers, do not read them as an iPad's). They are ceilings a healthy Studio stays under on a CI runner, not one machine's numbers: the kinds of regression they are for (work repeated on every move of a drag, pictures laid out far larger than drawn, a part of the UI redrawing while nothing changes, memory that keeps growing) pass them by a wide margin. Counts of operations are exact on any machine. Change one only with the reason in the commit.",
+  "expensiveOps": ["still", "cut_still", "sheet", "preview", "render", "look"],
+  "backgroundOps": ["presence_set", "working_projects", "cloud_sync_status", "feedback_state", "record_activity", "track", "analytics", "bake"],
+  "ignoreErrors": {
+    "chromium": [],
+    "ipad": ["due to access control checks", "^(TypeError: )?Load failed$", "Blocked a frame at \"null\" from accessing a frame at \"null\""]
+  },
+  "fuzz": {
+    "chromium": {
+      "stepGapMs": 1500,
+      "dragExpensiveOps": 2,
+      "idleDomPerSecond": 60,
+      "idleLongMs": 150,
+      "idleExpensiveOps": 0,
+      "heapGrowthMB": 60,
+      "rssGrowthMB": 1000,
+      "rssMB": 2000,
+      "drawnMP": 8,
+      "biggestDrawnMP": 2.5,
+      "canvasMP": 40
+    },
+    "ipad": {
+      "stepGapMs": 6000,
+      "dragExpensiveOps": 2,
+      "idleDomPerSecond": 60,
+      "idleLongMs": 400,
+      "idleExpensiveOps": 0,
+      "heapGrowthMB": null,
+      "rssGrowthMB": 1200,
+      "rssMB": 3000,
+      "drawnMP": 16,
+      "biggestDrawnMP": 10,
+      "canvasMP": 60
+    },
+    "chromium-desktop": { "serverMB": 3000, "serverGrowthMB": 1000 },
+    "ipad-desktop": { "serverMB": 3000, "serverGrowthMB": 1000 }
+  },
+  "heavy": {
+    "$comment": "scripts/ui-heavy.ts: a generated motion poster of about 1,350 animated m3e-shape elements. On a CI runner a frame drawn on the stage takes about 120 ms in Chromium (about 210 ms when m3e-shape rebuilt its SVG every frame) and about 630 ms in Linux WebKit; play is still about 2 fps, so these hold the line while the poster is made faster, and are lowered as it is. play.stageFps counts the frames the stage itself painted: about 9 in the cloud before its shapes drew into one canvas while playing (docs/decisions/studio.md#batched-shapes), about 13 after.",
+    "chromium": {
+      "open": { "ms": { "max": 45000 }, "rssMB": { "max": 1500 } },
+      "frame": { "middleMs": { "max": 180 }, "worstMs": { "max": 450 } },
+      "play": { "worstFrameMs": { "max": 2500 }, "rssMB": { "max": 2000 } }
+    },
+    "ipad": {
+      "open": { "ms": { "max": 60000 }, "rssMB": { "max": 3000 } },
+      "frame": { "middleMs": { "max": 1000 }, "worstMs": { "max": 3000 } },
+      "play": { "worstFrameMs": { "max": 4000 }, "rssMB": { "max": 3000 } }
+    }
+  },
+  "scenarios": {
+    "chromium": {
+      "open": { "ms": { "max": 45000 }, "heapMB": { "max": 60 }, "rssMB": { "max": 1500 }, "calls": { "max": 120 }, "infoCalls": { "max": 8 } },
+      "pick": { "toolbarMs": { "max": 2000 }, "stills": { "max": 1 }, "drawnMP": { "max": 4 }, "biggestDrawnMP": { "max": 2.5 } },
+      "picked-idle": { "domPerSecond": { "max": 30 }, "longMs": { "max": 100 }, "expensiveOps": { "max": 0 } },
+      "drag-start": {
+        "expensiveOps": { "max": 2 },
+        "worstFrameMs": { "max": 300 },
+        "framesPerSecond": { "min": 30 },
+        "lag": { "max": 2.5 },
+        "heapGrowthMB": { "max": 30 },
+        "rssPeakGrowthMB": { "max": 1000 },
+        "biggestDrawnMP": { "max": 2.5 }
+      },
+      "scrub": {
+        "expensiveOps": { "max": 0 },
+        "worstFrameMs": { "max": 1000 },
+        "framesPerSecond": { "min": 25 },
+        "lag": { "max": 2.5 },
+        "rssPeakGrowthMB": { "max": 1200 }
+      },
+      "play": { "framesPerSecond": { "min": 30 }, "worstFrameMs": { "max": 500 } }
+    },
+    "chromium-desktop": {
+      "open": { "serverMB": { "max": 1000 } },
+      "drag-start": { "expensiveOps": { "max": 2 }, "framesPerSecond": { "min": 30 }, "serverPeakMB": { "max": 3000 } },
+      "scrub": { "expensiveOps": { "max": 0 }, "framesPerSecond": { "min": 25 }, "serverPeakMB": { "max": 3000 } },
+      "play": { "serverMB": { "max": 2500 } }
+    },
+    "ipad-desktop": {
+      "open": { "serverMB": { "max": 1000 } },
+      "drag-start": { "expensiveOps": { "max": 2 }, "serverPeakMB": { "max": 3000 } },
+      "scrub": { "expensiveOps": { "max": 0 }, "serverPeakMB": { "max": 3000 } },
+      "play": { "serverMB": { "max": 2500 } }
+    },
+    "ipad": {
+      "open": { "ms": { "max": 60000 }, "rssMB": { "max": 2000 }, "calls": { "max": 100 }, "infoCalls": { "max": 8 } },
+      "pick": { "toolbarMs": { "max": 4000 }, "stills": { "max": 1 }, "drawnMP": { "max": 16 }, "biggestDrawnMP": { "max": 10 } },
+      "picked-idle": { "domPerSecond": { "max": 30 }, "longMs": { "max": 400 }, "expensiveOps": { "max": 0 } },
+      "drag-start": { "expensiveOps": { "max": 2 }, "lag": { "max": 3 }, "rssPeakGrowthMB": { "max": 600 }, "biggestDrawnMP": { "max": 10 } },
+      "scrub": { "expensiveOps": { "max": 0 }, "rssPeakGrowthMB": { "max": 1200 } },
+      "play": { "rssMB": { "max": 3000 } }
+    }
+  }
+}

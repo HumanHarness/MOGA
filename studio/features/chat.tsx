@@ -32,6 +32,7 @@ import {
   send,
   skills,
   stop,
+  shownNotes,
   timeline,
   sendKey,
   keepTyped,
@@ -176,7 +177,7 @@ function Composer() {
   const busy = computed(() => !!chat() && working(chat()!) && !chat()?.orchestrator);
   // everything that goes along, each a chip in the text
   const drafts = computed<Draft[]>(() => [...draftQuotes().map((q) => ({ quote: q })), ...draftRefs().map((r) => ({ ref: r }))]);
-  const look = (d: Draft) => lookOf(d, untracked(examples), untracked(timeline)?.notes ?? []);
+  const look = (d: Draft) => lookOf(d, untracked(examples), shownNotes());
   effect(() => {
     const ds = drafts();
     untracked(() => syncChips(ed, ds, look));
@@ -649,6 +650,7 @@ function stillOf(composition: string, t: number): string | undefined {
   if (!asked().has(k)) {
     asked().add(k);
     const update = stills.update;
+    // perf: once per still (asked, by composition, time and theme)
     void op<{ file: string }[]>('still', { composition, theme, t: [t] })
       .then(([f]) => f && update((all) => ({ ...all, [k]: f.file })))
       .catch(() => undefined);
@@ -667,6 +669,7 @@ function previewOf(d: Draft): string {
   if ('quote' in d) {
     const q = d.quote;
     if (q.kind === 'example') return still(q.id);
+    if (q.kind === 'note' && q.on) return q.on.startsWith('media:') && IMAGE.test(q.on) ? fileUrl(q.on.slice(6)) : '';
     if (q.kind === 'moment' || q.kind === 'note') {
       const t = q.kind === 'moment' ? q.t : timeline()?.notes.find((n) => n.id === q.id)?.t;
       const f = t !== undefined ? stillOf(q.composition, t) : undefined;
@@ -700,7 +703,7 @@ function Previews(props: { drafts: Draft[] }) {
           <View
             class="w-24 overflow-hidden rounded-(--radius) bg-surface-container-high"
             style={{ aspectRatio: 16 / 9 }}
-            tooltip={lookOf(d, examples(), timeline()?.notes ?? []).label}
+            tooltip={lookOf(d, examples(), shownNotes()).label}
             testID="draft-preview"
           >
             <Image src={viewable(p)} class="absolute inset-0 h-full w-full object-cover" />

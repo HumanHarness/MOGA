@@ -95,7 +95,7 @@ export const TRANSITIONS: Record<TransitionType, string> = {
   wipe: 'the next is wiped on from the left behind a soft edge a tenth of the frame wide',
   'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
 };
-/** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
+/** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). Its own sound plays with it, in the Studio and in renders, at volume (1 = as recorded; keyframe volume for a curve; fadeIn, fadeOut in seconds); muted: true silences it, as does a rate other than 1 or a keyframed in. To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
 /** shape: a box (fill, radius, stroke) with no path; or an SVG path (props d, in a w × h box), or the path of a kind (ellipse, polygon with sides, star with sides points and inner radius 0–1, corners rounded by radius px; core/shapes.ts), stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
@@ -264,6 +264,10 @@ export type Note = {
   by?: Who;
   status: 'open' | 'resolved';
   resolution?: string;
+  /** What it is on when that is not a composition: a library item as kind:name (ops/note-on.ts), e.g.
+   * reference:media/clip.mp4, media:media/logo.png, asset:card, skill:storyboard. t..to are then the item's own seconds
+   * (a video or a sound; 0 for one with no time) and region is in its own pixels. */
+  on?: string;
   /** The element it is about (a nested composition: all of it); none: the moment, or the stretch t..to. */
   layer?: string;
   /** The elements it is about when it is about several (picked together, or inside a circled region). */
@@ -416,12 +420,14 @@ export type Meta = {
 /**
  * A sound clip on the video's timeline, as compiled from an audio element: src under media/ (or a linked absolute path), at = video seconds it starts,
  * in = seconds into the file, dur = how long it plays (default: to its end), volume (1 = as recorded), fadeIn and
- * fadeOut in seconds. A video layer's own sound is not used; add its file here to hear it.
+ * fadeOut in seconds. A video element's own sound is here too (`video`), for as long as the element shows.
  */
 export type Sound = {
   src: string;
-  /** The audio element it was compiled from. */
+  /** The audio element it was compiled from, or the video element whose own sound it is. */
   id?: string;
+  /** The own sound of a video element (id), not an audio element: the timeline draws it with the video, not as a track. */
+  video?: true;
   at?: number;
   in?: number;
   dur?: number;
@@ -541,6 +547,8 @@ export type Compiled = {
   tokens: Tokens;
   /** The composition (groups[0], id "") and its groups. */
   groups: CompiledGroup[];
+  /** Audio elements for editing their volume tracks, not painted layers. */
+  audioLayers?: CompiledLayer[];
   meta: Meta;
   frames: number;
   offFrame: OffFrame[];

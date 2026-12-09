@@ -99,7 +99,9 @@ export function SaidCard() {
                 style={LABEL}
                 class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
               >
-                {[`${fmt(it()!.t, fps())}${it()!.to !== undefined ? ` – ${fmt(it()!.to!, fps())}` : ''}`, it()!.where].filter(Boolean).join(' · ')}
+                {[it()!.untimed ? '' : `${fmt(it()!.t, fps())}${it()!.to !== undefined ? ` – ${fmt(it()!.to!, fps())}` : ''}`, it()!.where]
+                  .filter(Boolean)
+                  .join(' · ')}
               </Text>
             </View>
             <IconButton icon="x" label={tr('comments.close')} size="sm" onPress={() => noteFocused.set(null)} testID="said-close" />

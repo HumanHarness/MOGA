@@ -80,6 +80,7 @@ export function contextOf(dir: string): Context {
       chats: new Chats(project, REPO),
       outDir: path.join(dir, 'out'),
       surface: 'http',
+      htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };
     contexts.set(dir, c);

@@ -10,19 +10,61 @@ import * as history from '../history.ts';
 import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
 import { type Operation } from '../operation.ts';
+import { checkOn, oneSubject } from '../note-on.ts';
 import { MG } from '../project.ts';
 import { keepOf, trail } from '../trail.ts';
 import { S } from './inputs.ts';
 
-/** One piece of feedback on a composition, changed by fn and saved; writing on it reads it, so what one wrote never
- * comes back to them as news. */
-function onNote(ctx: Context, composition: string, id: string, fn: (n: Example) => void): Note {
-  ctx.project.get('compositions', composition); // a composition that is not there says so
-  const n = onFeedback(ctx.project, composition, id, fn);
+/** One piece of feedback on a composition (or, with on, on another library item), changed by fn and saved; writing on
+ * it reads it, so what one wrote never comes back to them as news. */
+function onNote(ctx: Context, at: { composition?: string; on?: string }, id: string, fn: (n: Example) => void): Note {
+  oneSubject(at);
+  if (at.composition) ctx.project.get('compositions', at.composition); // a composition that is not there says so
+  const n = onFeedback(ctx.project, at.on ? { on: at.on } : { composition: at.composition }, id, fn);
   markRead(ctx.project, whoOf(ctx), [id]);
   return n;
 }
+/** The library item a note is on (ops/note-on.ts): every feedback operation takes it in place of composition. */
+const ON = {
+  type: 'string',
+  description:
+    'In place of composition: the library item the note is on, as kind:name: reference:<video path>, media:<picture or sound path>, asset:<name>, component:<tag>, skill:<name>, rule:<id>, code:<id>',
+};
+/** Only the subject a note operation was given. */
+const subjectOf = (i: { composition?: string; on?: string }) => (i.on ? { on: i.on as string } : { composition: i.composition as string });
 const opNamed = (name: string) => [...NOTE_OPERATIONS, ...NOTE_THREAD_OPERATIONS].find((o) => o.name === name)!;
+
+/** add_note on a library item that is not a composition (ops/note-on.ts): on its own clock and in its own pixels, with
+ * no elements, tracks or anchor (an item has no versions of its own to place it by). */
+function noteOnItem(ctx: Context, i: Record<string, any>): Note {
+  const on = checkOn(ctx.project, i.on);
+  if (i.element || i.elements?.length || i.track)
+    throw new Error('a note on a library item takes no element or track: it is about the item, its moment or its region');
+  const t = i.t !== undefined ? +i.t.toFixed(3) : undefined;
+  const to = t !== undefined && i.to !== undefined && i.to > t ? +i.to.toFixed(3) : undefined;
+  const me = whoOf(ctx);
+  const e: Example = {
+    id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
+    scope: to !== undefined ? 'range' : 'frame',
+    on,
+    ...(i.region ? { region: i.region } : {}),
+    ...(t !== undefined ? { t } : {}),
+    ...(to !== undefined ? { from: t, to } : {}),
+    note: i.text,
+    author: i.author || (me.kind === 'agent' ? 'agent' : 'human'),
+    by: me,
+    status: 'open',
+    ...(i.held && me.kind === 'person' ? { held: true } : {}),
+    ...(i.verdict ? { verdict: i.verdict } : {}),
+    ...(i.mentions?.length ? { mentions: [...new Set(i.mentions as string[])] } : {}),
+    ...(i.refines ? { refines: i.refines } : {}),
+    ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
+    createdAt: new Date().toISOString(),
+  };
+  new Library(ctx.project).save(e);
+  markRead(ctx.project, me, [e.id]);
+  return asNote(e);
+}
 
 /** Reading feedback and leaving it. */
 export const NOTE_OPERATIONS: Operation[] = [
@@ -34,7 +76,8 @@ export const NOTE_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       properties: {
-        composition: { ...S.composition, description: 'Only the notes on this composition (default: every composition)' },
+        composition: { ...S.composition, description: 'Only the notes on this composition (default: every composition and library item)' },
+        on: { ...ON, description: 'Only the notes on this library item (kind:name)' },
         status: { enum: ['open', 'resolved'], description: 'Only open or only resolved notes (default: both)' },
         q: { type: 'string', description: 'Words the note or its replies hold' },
         unread: { type: 'boolean', description: 'Only notes with messages you have not read' },
@@ -43,6 +86,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     },
     positional: ['composition'],
     run: (ctx, i) => {
+      oneSubject(i, false);
       if (i.composition) ctx.project.get('compositions', i.composition);
       return listNotes(ctx, i);
     },
@@ -57,6 +101,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       type: 'object',
       properties: {
         composition: { ...S.composition, description: 'Only notes on this composition' },
+        on: { ...ON, description: 'Only notes on this library item (kind:name)' },
         q: { type: 'string', description: 'Words the note or its replies hold (full-text)' },
         all: { type: 'boolean', description: 'The past inbox: every note, read or not, open or closed, with its thread' },
         peek: { type: 'boolean', description: 'Do not mark what is shown as read' },
@@ -78,13 +123,15 @@ export const NOTE_OPERATIONS: Operation[] = [
       type: 'object',
       properties: {
         composition: { ...S.composition, description: 'Only feedback on this composition' },
+        on: { ...ON, description: 'Only feedback on this library item (kind:name)' },
         seconds: { type: 'integer', minimum: 1, maximum: 600, description: 'Most seconds to wait (default 50)' },
         limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Most notes (default 20)' },
       },
     },
     run: (ctx, i) => {
       if (i.composition) ctx.project.get('compositions', i.composition);
-      const scope = { ...(i.composition ? { composition: i.composition } : {}), ...(i.limit ? { limit: i.limit } : {}) };
+      oneSubject(i, false);
+      const scope = { ...(i.composition ? { composition: i.composition } : {}), ...(i.on ? { on: i.on } : {}), ...(i.limit ? { limit: i.limit } : {}) };
       return waitFeedback(ctx, i, () => history.exclusive(ctx.project, () => inbox(ctx, scope)));
     },
   },
@@ -98,6 +145,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       type: 'object',
       properties: {
         composition: { ...S.composition, description: 'Only the notes on this composition' },
+        on: { ...ON, description: 'Only the notes on this library item (kind:name)' },
         ids: { type: 'array', items: { type: 'string' }, description: 'Only these notes (one sent on its own)' },
         to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
       },
@@ -107,7 +155,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       return history.exclusive(ctx.project, async () => {
         const lib = new Library(ctx.project);
         const held = lib
-          .examples({ ...(i.composition ? { composition: i.composition } : {}), all: true })
+          .examples({ ...(i.composition ? { composition: i.composition } : {}), ...(i.on ? { on: i.on } : {}), all: true })
           .filter((e) => e.held && (!i.ids?.length || i.ids.includes(e.id)));
         // no agent could see it, so none has read it: it comes to each as new
         for (const e of held) {
@@ -125,10 +173,11 @@ export const NOTE_OPERATIONS: Operation[] = [
     idempotent: true,
     description:
       "What the Studio's 交给 Agent shows: the agents waiting in wait_feedback now (their program), and which of the person's handed notes on a composition an agent has read.",
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
+    input: { type: 'object', properties: { composition: S.composition, on: ON } },
     run: (ctx, i) => {
-      ctx.project.get('compositions', i.composition);
-      return feedbackState(ctx.project, i.composition);
+      oneSubject(i);
+      if (i.composition) ctx.project.get('compositions', i.composition);
+      return feedbackState(ctx.project, subjectOf(i));
     },
   },
   {
@@ -143,6 +192,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       properties: {
         ids: { type: 'array', items: { type: 'string' }, description: 'The notes' },
         composition: { ...S.composition, description: 'Every note on this composition' },
+        on: { ...ON, description: 'Every note on this library item (kind:name)' },
         all: { type: 'boolean', description: 'Every note in the project' },
         unread: { type: 'boolean', description: 'Mark them unread instead' },
       },
@@ -151,10 +201,10 @@ export const NOTE_OPERATIONS: Operation[] = [
       history.exclusive(ctx.project, async () => {
         const ids: string[] = i.ids?.length
           ? i.ids
-          : i.composition || i.all
-            ? (await listNotes(ctx, i.composition ? { composition: i.composition } : {})).map((n) => n.id)
+          : i.composition || i.on || i.all
+            ? (await listNotes(ctx, i.composition ? { composition: i.composition } : i.on ? { on: i.on } : {})).map((n) => n.id)
             : [];
-        if (!ids.length) throw new Error('give ids, a composition, or all: true');
+        if (!ids.length) throw new Error('give ids, a composition, on, or all: true');
         return { marked: markRead(ctx.project, whoOf(ctx), ids, { unread: !!i.unread }), unread: !!i.unread };
       }),
   },
@@ -162,14 +212,15 @@ export const NOTE_OPERATIONS: Operation[] = [
     name: 'add_note',
     fr: 'FR7',
     description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element, several elements, or a track). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element, several elements, or a track). In place of composition, on puts it on any other library item (kind:name: a reference video, a picture or sound under media/, an asset, a component, a skill, a rule, a code file): t..to are then that item\'s own seconds (a video or a sound; leave t out for the whole item) and region its own pixels. People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 't', 'text'],
+      required: ['text'],
       properties: {
         composition: S.composition,
-        t: S.t,
+        on: ON,
+        t: { ...S.t, description: 'Time in seconds (required with composition; with on, leave out for the whole item)' },
         to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
         text: { type: 'string', minLength: 1, description: 'What the note says' },
         element: { type: 'string', description: 'The element (or nested composition) the note is about' },
@@ -179,7 +230,7 @@ export const NOTE_OPERATIONS: Operation[] = [
           type: 'object',
           required: ['x', 'y', 'w', 'h'],
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
-          description: 'A region drawn on the frame it is about (composition pixels)',
+          description: "A region drawn on the frame it is about (composition pixels; with on, the picture's or video's own pixels)",
         },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
         held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
@@ -195,6 +246,9 @@ export const NOTE_OPERATIONS: Operation[] = [
       },
     },
     run: (ctx, i) => {
+      oneSubject(i);
+      if (i.on) return noteOnItem(ctx, i);
+      if (i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const c = ctx.project.compiled({ composition: i.composition });
       // its clock: the element's it is about, else the nested composition on screen at t
       const on = i.element ? (MG.layerOf(c, i.element) ?? MG.groupOf(c, i.element)) : MG.groupAtTime(c, i.t);
@@ -249,11 +303,11 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'id'],
-      properties: { composition: S.composition, id: { type: 'string' }, resolution: { type: 'string' }, commit: { type: 'string' } },
+      required: ['id'],
+      properties: { composition: S.composition, on: ON, id: { type: 'string' }, resolution: { type: 'string' }, commit: { type: 'string' } },
     },
     run: (ctx, i) =>
-      onNote(ctx, i.composition, i.id, (note) => {
+      onNote(ctx, i, i.id, (note) => {
         const commit = i.commit ?? history.head(ctx.project)?.id;
         const me = whoOf(ctx);
         note.thread = [...withIds(note.thread), reply(me, i.resolution || '改好了', { ...(commit ? { commit } : {}), status: 'resolved' })];
@@ -270,18 +324,18 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'id', 'status'],
-      properties: { composition: S.composition, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
+      required: ['id', 'status'],
+      properties: { composition: S.composition, on: ON, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
     },
     run: (ctx, i) =>
-      onNote(ctx, i.composition, i.id, (note) => {
+      onNote(ctx, i, i.id, (note) => {
         if (statusOf(note) !== i.status) note.thread = [...withIds(note.thread), reply(whoOf(ctx), '', { status: i.status })];
         // handled while its fix waits for a look: the fix is accepted, so its verdict is asked no more
         const accepts = i.status === 'resolved' && note.review === 'waiting';
         Object.assign(note, {
           status: i.status,
           ...(i.status === 'resolved' ? fixOf(note) : {}),
-          ...(accepts ? { review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []) } : {}),
+          ...(accepts ? { review: 'accepted', ...(i.composition ? { keep: keepOf(ctx.project, i.composition, note.thread || []) } : {}) } : {}),
         });
       }),
   },
@@ -293,9 +347,9 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition'],
       properties: {
         composition: S.composition,
+        on: ON,
         id: { type: 'string', description: 'A note to answer or resolve; leave out to leave a new one' },
         text: { type: 'string', minLength: 1, description: 'What the note or the reply says; with resolve, what was changed' },
         resolve: { type: 'boolean', description: 'With id: mark the note fixed' },
@@ -305,18 +359,25 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
         element: { type: 'string', description: 'The element (or nested composition) a new note is about' },
         elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
         track: { type: 'string', description: 'The track it is about: an asset name or an inline element id' },
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
+          description: "A region of the frame a new note is about (composition pixels; with on, the picture's or video's own)",
+        },
         verdict: { enum: ['good', 'bad'] },
         tags: { type: 'array', items: { type: 'string' } },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise' },
       },
     },
     run: (ctx, i) => {
-      if (i.id && i.resolve) return opNamed('resolve_note').run(ctx, { composition: i.composition, id: i.id, resolution: i.text, commit: i.commit });
+      oneSubject(i);
+      if (i.id && i.resolve) return opNamed('resolve_note').run(ctx, { ...subjectOf(i), id: i.id, resolution: i.text, commit: i.commit });
       if (i.id) {
         if (!i.text) throw new Error('give text: the reply');
-        return opNamed('reply_note').run(ctx, { composition: i.composition, id: i.id, text: i.text });
+        return opNamed('reply_note').run(ctx, { ...subjectOf(i), id: i.id, text: i.text });
       }
-      if (i.t === undefined || !i.text) throw new Error('a new note takes t and text (or give id to answer one)');
+      if ((i.t === undefined && !i.on) || !i.text) throw new Error('a new note takes t and text (or give id to answer one)');
       const { id: _id, resolve: _r, commit: _c, ...add } = i;
       return opNamed('add_note').run(ctx, add);
     },
@@ -328,15 +389,16 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'id', 'text'],
+      required: ['id', 'text'],
       properties: {
         composition: S.composition,
+        on: ON,
         id: { type: 'string', description: 'Note id' },
         text: { type: 'string', minLength: 1, description: 'The reply' },
       },
     },
     run: (ctx, i) =>
-      onNote(ctx, i.composition, i.id, (note) => {
+      onNote(ctx, i, i.id, (note) => {
         note.thread = [...withIds(note.thread), reply(whoOf(ctx), i.text)];
       }),
   },
@@ -348,14 +410,19 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'id', 'verdict'],
-      properties: { composition: S.composition, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
+      required: ['id', 'verdict'],
+      properties: { composition: S.composition, on: ON, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
     },
     run: (ctx, i) =>
-      onNote(ctx, i.composition, i.id, (note) => {
+      onNote(ctx, i, i.id, (note) => {
         note.thread = [...withIds(note.thread), reply(whoOf(ctx), i.text ?? '', { status: i.verdict === 'accepted' ? 'accepted' : 'open' })];
         if (i.verdict === 'accepted')
-          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []), ...fixOf(note) });
+          Object.assign(note, {
+            status: 'resolved',
+            review: 'accepted',
+            ...(i.composition ? { keep: keepOf(ctx.project, i.composition, note.thread || []) } : {}),
+            ...fixOf(note),
+          });
         else Object.assign(note, { status: 'open', review: 'rejected' });
       }),
   },

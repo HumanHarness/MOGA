@@ -23,7 +23,9 @@ export async function mixParts(parts: Part[], from: number, len: number): Promis
     const at = (s.at ?? 0) - from;
     const skip = (s.in ?? 0) + Math.max(0, -at);
     const dur = Math.max(0, (s.dur ?? Infinity) - Math.max(0, -at));
-    const buf = await ctx.decodeAudioData(bytes.slice().buffer);
+    // a video with no sound of its own (nothing to decode) adds nothing; any other sound that cannot be read fails the mix
+    const buf = await ctx.decodeAudioData(bytes.slice().buffer).catch((e: Error) => (s.video ? null : Promise.reject(e)));
+    if (!buf) continue;
     const play = Math.min(Number.isFinite(dur) ? dur : Infinity, buf.duration - skip, len - Math.max(0, at));
     if (!(play > 0)) continue;
     const src = ctx.createBufferSource();

@@ -14,10 +14,11 @@
 import { BAKES, op } from '../api';
 import { composition, mode, playhead, playing, revision, timeline } from '../store';
 import { later, rushWhile } from '../background';
-import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion } from './preview-quality';
+import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
 import { baked, baking, startView } from './bake-status';
 import { playingBaked, resume, waiting } from './bake-buffer';
+import { benchBaked, benchFresh, benchRun } from './bake-bench';
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 const generation = new Map<string, number>();
@@ -60,6 +61,23 @@ function priority(name: string, s: number, at: number, key: string) {
   return s >= from ? 5000 - (s - from) : 3000 - s;
 }
 
+/** Waits `ms`, or until `signal` aborts. */
+const rest = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    const t = setTimeout(done, Math.min(ms, 10_000));
+    signal.addEventListener('abort', () => (clearTimeout(t), done()), { once: true });
+  });
+
+/** Aborted when either is. */
+function either(a: AbortSignal, b: AbortSignal): AbortSignal {
+  const c = new AbortController();
+  const stop = () => c.abort();
+  if (a.aborted || b.aborted) stop();
+  a.addEventListener('abort', stop, { once: true });
+  b.addEventListener('abort', stop, { once: true });
+  return c.signal;
+}
+
 /** Bakes every second of the composition shown, in the order above, again after each edit. */
 export function bakeAsShown() {
   if (!BAKES) return;
@@ -71,6 +89,8 @@ export function bakeAsShown() {
     const motion = previewMotion();
     const scale = bakeScale();
     revision();
+    // 烘焙测试 (bake-bench.ts) starts every second again
+    benchRun();
     if (!name || !tl?.duration) return;
     const w = here();
     const gen = (generation.get(w.key) ?? 0) + 1;
@@ -78,6 +98,9 @@ export function bakeAsShown() {
     const now = () => generation.get(w.key) === gen;
     const view = `${name}|${theme}|${motion}|${scale}|${gen}`;
     startView(view);
+    // a second baking for the settings or the edit before stops as these change: baked at full blur and resolution after
+    // the preview was set lower, it kept an iPad as busy as before, and the change seemed not to take
+    const gone = new AbortController();
     const seconds = Math.ceil(tl.duration);
     for (let s = 0; s < seconds; s++) {
       /** How many capture views this second's bake paints with: 1 when it started while playing. */
@@ -97,23 +120,31 @@ export function bakeAsShown() {
           (running ? views === ALONGSIDE_VIEWS : w.run(() => s > Math.floor(playhead()))) &&
           w.run(() => playing() && !playingBaked()),
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
-        run: async (signal) => {
+        run: async (stopped) => {
           if (!now() || w.closed) return;
+          const signal = either(stopped, gone.signal);
           views = w.run(() => playing()) ? ALONGSIDE_VIEWS : undefined;
           running = true;
           w.run(() => baking(view, s));
+          const began = performance.now();
+          const fresh = benchFresh(s);
           try {
             const r = await op<{ skipped?: number }>(
               'bake',
-              { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}) },
+              { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}), ...(fresh ? { fresh } : {}) },
               w,
               signal,
             );
+            benchBaked(s, performance.now() - began, r.skipped ? 'skipped' : 'baked');
             w.run(() => {
               baked(view, s, !!r.skipped);
               resume();
             });
+            // where the stage shares the UI's thread, baking takes at most about half of it: as long again as the
+            // second took, the thread is the UI's (not while bake, then play waits on it: the person asked for that)
+            if (sharedThread && !r.skipped && !w.run(() => waiting())) await rest(performance.now() - began, signal);
           } catch (e) {
+            benchBaked(s, performance.now() - began, signal.aborted ? 'stopped' : 'skipped');
             // a second that fails to bake plays live, so playing never waits on it
             if (!signal.aborted)
               w.run(() => {
@@ -128,5 +159,6 @@ export function bakeAsShown() {
         },
       });
     }
+    return () => gone.abort();
   });
 }

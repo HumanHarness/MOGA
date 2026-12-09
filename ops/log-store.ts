@@ -6,7 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { home } from './projects.ts';
-import { addSink, recent, select, type Entry, type Level } from '../core/log.ts';
+import { addSink, recent, scope, select, type Entry, type Level } from '../core/log.ts';
+import { calledFrom } from './hub-session.ts';
+
+// the Hub counts its requests by the surface that made them (hub/usage.ts): the one this call came through
+calledFrom.surface = () => scope().surface;
 
 const KEEP_DAYS = 7;
 const KEEP_BYTES = 50 * 1024 * 1024;

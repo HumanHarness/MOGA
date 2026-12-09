@@ -1,7 +1,10 @@
 // A stage the engine worker drives in its page (docs: "Web engine in a worker"): the iframe is the page's
 // (stage-host.ts); every call goes there, and a picture comes back as a bitmap or its pixels, moved, not copied.
-import type { Pixels, Stage, StageMeta } from './stage-doc.ts';
+import type { Encoded, EncodeJob, Pixels, Stage, StageMeta } from './stage-doc.ts';
 import { page } from './page-link.ts';
+
+/** Numbers this worker's encodes, so one can be stopped. */
+let calls = 0;
 
 type Shown = { id: number; meta: StageMeta; errors: string[] };
 
@@ -57,6 +60,22 @@ export class RemoteStage implements Stage {
     const { errors, ...p } = await page().call<Pixels & { errors: string[] }>('stage.pixels', [this.id, n, scale, alpha]);
     this.errors = errors;
     return p;
+  }
+
+  async encode(job: EncodeJob, signal?: AbortSignal): Promise<Encoded> {
+    const call = ++calls;
+    const stop = () =>
+      void page()
+        .call('stage.stop', [this.id, call])
+        .catch(() => {});
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      const { errors, ...e } = await page().call<Encoded & { errors: string[] }>('stage.encode', [this.id, job, call]);
+      this.errors = errors;
+      return e;
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
   }
 
   async close(): Promise<void> {

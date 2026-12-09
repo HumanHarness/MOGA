@@ -11,6 +11,7 @@
 // the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
 // Shift+F6 writes it under an adjustment element and opens it (params.test.tsx: the note under its colour), Shift+F3
 // then opens the adjustment element's own tab (its grade as values); F7 deletes it.
+// Shift+F10 writes a video element and opens its tab: its own sound's volume and mute as values; F7 deletes it.
 // Shift+F9 writes a star shape and opens its tab: its kind, points, inner radius, rounding and paint as values (params.test.tsx);
 // F7 deletes it.
 // F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
@@ -207,8 +208,35 @@ const SHAPES = {
   ],
 };
 
+// a video element: its own sound as values, volume and mute (video-sound-shots.test.tsx; media/talk.mp4 in the project)
+const VIDEO = {
+  version: 2,
+  meta: { title: '原声', width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' },
+  elements: [{ id: 'talk', type: 'video', start: 0, end: 4, props: { src: '/media/talk.mp4', x: 960, y: 540, w: 1920, h: 1080, volume: 0.8 } }],
+};
+
+const VIDEO_TRACK = {
+  ...VIDEO,
+  meta: { ...VIDEO.meta, title: '视频位置曲线' },
+  elements: [
+    {
+      ...VIDEO.elements[0]!,
+      props: { ...VIDEO.elements[0]!.props, w: 1100, h: 800, muted: true },
+      anim: JITTER.elements[0]!.anim.map((seg) => ({ ...seg, prop: 'x', from: seg.from + 750, to: seg.to + 750 })),
+    },
+  ],
+};
+
 keymap.bind(
   {
+    'shift+f5': () =>
+      void op('put_composition', { name: 'params-video-track', composition: VIDEO_TRACK })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-video-track##talk' })),
+    'shift+f10': () =>
+      void op('put_composition', { name: 'params-video', composition: VIDEO })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-video##talk' })),
     'shift+f6': () =>
       void op('put_composition', { name: 'params-graded', composition: GRADED })
         .then(() => loadProject())
@@ -240,7 +268,7 @@ keymap.bind(
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
       void Promise.all(
-        ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes'].map((name) =>
+        ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes', 'params-video', 'params-video-track'].map((name) =>
           op('delete_composition', { name }).catch(() => undefined),
         ),
       ).then(() => loadProject()),

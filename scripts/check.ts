@@ -1,5 +1,6 @@
 // `pnpm check`, the pre-push check: format, lint and types always, then each heavier step only when the change since
-// main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg (doctor), the render tests and scene CI.
+// main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg (doctor), the render tests, scene CI, and
+// the Studio's UI budget and a short fuzz (scripts/ui-check.ts).
 // It prints what it ran, what it skipped and why, and how long each step took.
 //   node scripts/check.ts        what the change reaches
 //   node scripts/check.ts --all  every step, every example project
@@ -12,7 +13,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { changedFiles, reaches, SKIP } from './changes.ts';
+import { changedFiles, reaches, reachesUi, SKIP } from './changes.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
 import { testArgs, testFiles } from './tests.ts';
 
@@ -102,6 +103,15 @@ const steps: Step[] = [
     run: scenes.length > 0,
     why: 'no change reaches an example project',
     limit: 20 * MIN,
+  },
+  // the web Studio in a real browser, held to bench/ui-perf.json: the regressions a person feels (a drag that asks for
+  // work on every move, memory that climbs) before they reach a PR
+  {
+    name: 'UI perf',
+    cmd: ['node', 'scripts/ui-check.ts'],
+    run: reachesUi(files),
+    why: 'no change reaches the Studio or the web version',
+    limit: 15 * MIN,
   },
 ];
 

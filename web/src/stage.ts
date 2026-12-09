@@ -3,8 +3,19 @@
 // the page, wait for one to be true, and take a picture of a frame. An iframe needs the page's document: in the engine
 // worker a stage is the page's, driven over calls (stage-remote.ts, stage-host.ts).
 import type { Project, Target } from '../../ops/project.ts';
-import { stagePayload, type Pixels, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
+import {
+  stagePayload,
+  type Encoded,
+  type EncodedPacket,
+  type EncodeJob,
+  type Pixels,
+  type Stage,
+  type StageMeta,
+  type StagePayload,
+  type Theme,
+} from './stage-doc.ts';
 import { RemoteStage } from './stage-remote.ts';
+import { engineFetch } from './engine-fetch.ts';
 export { inlineCode, stagePayload, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
 
 const stageUrl = () => new URL('stage.html', document.baseURI).href;
@@ -24,8 +35,8 @@ export class StagePage implements Stage {
   }
 
   /** Opens a stage off screen at the composition's size times scale, loaded with the target. */
-  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number } = {}): Promise<Stage> {
-    return StagePage.show(stagePayload(project, tg, theme), o);
+  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number; motion?: string } = {}): Promise<Stage> {
+    return StagePage.show({ ...stagePayload(project, tg, theme), motion: o.motion }, o);
   }
 
   /**
@@ -85,7 +96,7 @@ export class StagePage implements Stage {
     const files: Record<string, Blob> = {};
     await Promise.all(
       (payload.media ?? []).map(async (rel) => {
-        const r = await fetch(`${this.base}/${rel.split('/').map(encodeURIComponent).join('/')}`);
+        const r = await engineFetch(`${this.base}/${rel.split('/').map(encodeURIComponent).join('/')}`);
         if (r.ok) files[rel] = await r.blob();
       }),
     );
@@ -97,6 +108,7 @@ export class StagePage implements Stage {
         type: 'load',
         doc: payload.doc,
         tokens: payload.tokens,
+        motion: payload.motion,
         flat: true,
       }),
       '*',
@@ -152,6 +164,22 @@ export class StagePage implements Stage {
   async pixels(n: number, scale = this.scale, alpha = false): Promise<Pixels> {
     const r = await this.ask({ moga: 'capture', n, scale, alpha });
     return { width: r.width!, height: r.height!, data: r.pixels! };
+  }
+
+  /** Paints frames and encodes them in the stage (stage-bridge.ts encode); stopped there when `signal` aborts. */
+  async encode(job: EncodeJob, signal?: AbortSignal): Promise<Encoded> {
+    const seq = ++this.next;
+    const stop = () => this.frame.contentWindow?.postMessage({ moga: 'stop', seq }, '*');
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      const r = await new Promise<Reply>((ok, fail) => {
+        this.waiting.set(seq, { ok, fail });
+        this.frame.contentWindow!.postMessage({ moga: 'encode', ...job, seq }, '*');
+      });
+      return { packets: r.packets!, description: r.description };
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
   }
 
   /** Paints frame n and takes a picture of it at the page's size (with alpha: what is see-through stays so). */
@@ -222,7 +250,7 @@ export class StagePage implements Stage {
   private async fetchFor(seq: number, url: string) {
     const win = this.frame.contentWindow;
     try {
-      const r = await fetch(new URL(url, `${location.origin}${this.base}/runtime/stage.html`));
+      const r = await engineFetch(new URL(url, `${location.origin}${this.base}/runtime/stage.html`));
       if (!r.ok) throw new Error(`${r.status}`);
       win?.postMessage({ moga: 'fetched', seq, blob: await r.blob() }, '*');
     } catch (err) {
@@ -242,6 +270,9 @@ type Reply = {
   width?: number;
   height?: number;
   pixels?: ArrayBuffer;
+  /** frames encoded */
+  packets?: EncodedPacket[];
+  description?: ArrayBuffer;
 };
 
 /** The stage page's HTML, fetched once per page. */

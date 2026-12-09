@@ -13,6 +13,7 @@ import { hubUrl } from '../hub.ts';
 import type { Context } from '../context.ts';
 import { Library, type Example, type Region } from '../library.ts';
 import type { Chat, Message } from '../../agent/chat.ts';
+import { mogaAgent } from '../user-agent.ts';
 
 /** How many of the conversation's messages before the feedback go with it, and how long a tool call's input may be. */
 const MESSAGES = 30;
@@ -148,7 +149,7 @@ export async function upload(files: Record<string, Uint8Array>, o: { hub?: strin
       try {
         const r = await fetch(`${hub}/v1/feedback/${key}/${name}`, {
           method: 'PUT',
-          headers: { 'user-agent': 'moga' },
+          headers: mogaAgent(),
           body: files[name] as Uint8Array<ArrayBuffer>,
         });
         // a refusal (not a PNG, too big) is not tried again

@@ -8,6 +8,7 @@ import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
+import { deckStage } from '../ops/presentation-deck.ts';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
 // (src/node/), and the modules that start processes (ops/render.ts, ops/chromium.ts, agent/engines.ts) for their tab versions.
@@ -47,8 +48,8 @@ function prebuiltComponents(): Plugin {
     load(id) {
       if (id !== '\0' + PREBUILT) return null;
       const builds: Record<string, string> = {};
-      for (const name of ['sample', 'sample-en', 'tobs']) {
-        const dir = path.join(repo, 'examples', name);
+      const dirs = ['sample', 'sample-en', 'tobs'].map((n) => path.join(repo, 'examples', n));
+      for (const dir of dirs) {
         const comps = path.join(dir, 'components');
         if (!fs.existsSync(comps)) continue;
         for (const tag of fs.readdirSync(comps)) {
@@ -58,8 +59,28 @@ function prebuiltComponents(): Plugin {
           builds[contentKey(folder)] = moduleCode(dir, tag);
         }
       }
+      // a project published with an earlier version of a sample's component (the Hub's @moga/motion-poster holds
+      // m3e-shape as it was before #846) draws with the current one, which takes the same props: no old build is kept
+      const upgrades = path.join(repo, 'web/component-upgrades.json');
+      this.addWatchFile(upgrades);
+      for (const [tag, keys] of Object.entries(JSON.parse(fs.readFileSync(upgrades, 'utf8')) as Record<string, string[]>)) {
+        if (tag === '//') continue;
+        const now = builds[contentKey(path.join(repo, 'examples/sample/components', tag))];
+        if (!now) throw new Error(`web/component-upgrades.json: no sample component ${tag}`);
+        for (const k of keys) builds[k] = now;
+      }
       return `export default ${JSON.stringify(builds)};`;
     },
+  };
+}
+
+// The worker and page both load these trusted bytes lazily when a person exports an offline deck.
+const DECK_STAGE = 'virtual:moga-deck-stage';
+function prebuiltDeckStage(): Plugin {
+  return {
+    name: 'moga-prebuilt-deck-stage',
+    resolveId: (id) => (id === DECK_STAGE ? '\0' + DECK_STAGE : null),
+    load: (id) => (id === '\0' + DECK_STAGE ? `export default ${JSON.stringify(deckStage())};` : null),
   };
 }
 
@@ -414,6 +435,7 @@ export default defineConfig({
     uatHubGuard(),
     stagePage(),
     prebuiltComponents(),
+    prebuiltDeckStage(),
     relayDev(),
     tabModules(),
     nodePolyfills({
@@ -439,6 +461,7 @@ export default defineConfig({
     plugins: () => [
       uatHubGuard(),
       prebuiltComponents(),
+      prebuiltDeckStage(),
       tabModules(),
       nodePolyfills({
         include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],

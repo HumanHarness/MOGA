@@ -33,6 +33,11 @@ export default class TitleCard extends HTMLElement {
   `Date`, no `performance.now`, no `Math.random` (use `ctx.random(i)`), no network.
 - A component draws into its own DOM (children, a shadow root, a canvas). The host sets its box (`width` × `height`
   px); a component sized for 1080p scales with `ctx.height / 1080`.
+- Optionally, it can also draw into a canvas the host hands it: `paint(g, t, props, ctx)`, `g` a
+  `CanvasRenderingContext2D` already placed at the element's box (its top left at 0,0, turned and scaled as the element
+  is) with the element's opacity set. It draws what `renderAt` would, from the same `t`, `props` and `ctx`, and answers
+  `false` when it cannot draw these props there; the host then calls `renderAt` instead. MOGA's preview uses it to draw
+  many elements into one canvas while it plays ([decision](decisions/studio.md#batched-shapes)); a host may ignore it.
 
 ## 3. ctx
 

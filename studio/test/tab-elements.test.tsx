@@ -2,7 +2,7 @@
 // one), each with its kind's icon and colour. Resting on one outlines it on the preview; a press picks it as a click on
 // the preview does, a nested composition too; its open button (or a double click) opens it in a tab (switched to when
 // it is already open, added when not).
-// Folded, only the heading shows; an asset's tab has no list. Pictures land in out/studio-nsh/tab-elements-*.png.
+// Folded, only the heading shows. Pictures land in out/studio-nsh/tab-elements-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/tab-elements.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -89,7 +89,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(800);
       expect(tabCount(app)).toBe(3);
 
-      // folded: only the heading; an asset's tab has no list
+      // folded: only the heading
       await app.press('id:tab-handle-composition-list-demo');
       await app.waitFor('id:element-list-toggle', { timeout: 5000 });
       await app.press('id:element-list-toggle');
@@ -97,12 +97,6 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:element-rows')).toBe(false);
       await app.press('id:element-list-toggle');
       await app.waitFor('id:element-rows', { timeout: 3000 });
-      await app.keyboard.press('mod+k');
-      await app.type('id:palette-input', 'ctaButton');
-      await app.press('id:palette-row-asset:ctaButton');
-      await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
-      await app.wait(500);
-      expect(app.shows('id:element-list')).toBe(false);
     } finally {
       // the other tests open the project's first composition
       await app.keyboard.press('f7');

@@ -15,6 +15,7 @@ import { Icon } from '../ui/icon';
 import { engines, loadAgentModels, uiLocale } from '../store';
 import type { Engine } from '../api';
 import { t as tr } from 'nsh/i18n';
+import { providerSetup, type Answer, type Need, type Setup } from './provider-setup';
 
 export type ProviderRow = {
   id: string;
@@ -30,6 +31,8 @@ export type ProviderRow = {
   keyFrom?: 'saved' | 'env' | null;
   /** It runs on this computer and needs no key. */
   local?: boolean;
+  /** Model ids added by hand (add_model): listed first among its models, to switch between. */
+  added?: string[];
   /** A model it serves free on a key anyone can make (agent/providers.ts): offered first in the setup card. */
   free?: { model: string; limits: string };
 };
@@ -38,47 +41,107 @@ type ModelList = { live: boolean; models: ModelInfo[] };
 export const providers = signal<{ active: string | null; providers: ProviderRow[] } | null>(null);
 export const loadProviders = () => op<{ active: string | null; providers: ProviderRow[] }>('list_providers').then(providers.set, () => providers.set(null));
 
+/** What a service still needs, said under the form. */
+const NEED: Record<Need, string> = {
+  service: 'providers.need_service',
+  key: 'providers.need_key',
+  url: 'providers.need_url',
+  model: 'providers.need_model',
+};
+
 /** What a form that sets the model service up holds, and how it saves: Settings' full panel and the composer's short
- * one share it. Saving asks the service first (set_provider), so a refused key says so and is not kept. */
+ * one share it. Saving asks the service first (set_provider), so a refused key says so and is not kept; what the
+ * service still needs is said as it named it, and only for the last ask of the service picked now (provider-setup.ts). */
 function providerForm() {
   const chosen = signal<string | null>(null);
   const key = signal('');
-  const url = signal('');
+  // a custom service's address: what is typed, else the one saved (Settings opens on the saved service without a pick,
+  // and saving there once sent an empty address over the saved one)
+  const urlTyped = signal<string | null>(null);
+  const url = Object.assign(() => urlTyped() ?? providers()?.providers.find((p) => p.id === id())?.url ?? '', { set: (v: string) => urlTyped.set(v) });
   const model = signal<string | null>(null);
+  /** A model id typed by hand (a custom service's): the model, once something is typed. */
+  const modelId = signal('');
   const status = signal<{ ok: boolean; text: string } | null>(null);
-  const busy = signal(false);
+  const phase = signal<Setup>({ s: 'editing' });
   const id = () => chosen() ?? providers()?.active ?? 'deepseek';
   const row = () => providers()?.providers.find((p) => p.id === id());
+  const said = (st: Setup) =>
+    st.s === 'ready'
+      ? { ok: true, text: tr('providers.ready', { name: `${row()?.label} · ${st.model}` }) }
+      : st.s === 'missing'
+        ? { ok: false, text: tr(NEED[st.need]) }
+        : st.s === 'refused'
+          ? { ok: false, text: st.error }
+          : null;
+  const setup = providerSetup((st) =>
+    batch(() => {
+      phase.set(st);
+      status.set(said(st));
+    }),
+  );
+  const busy = () => phase().s === 'checking';
   const pick = (v: string) => {
     batch(() => {
+      setup.edit();
       chosen.set(v);
       key.set('');
       model.set(null);
-      status.set(null);
-      url.set(providers()?.providers.find((p) => p.id === v)?.url ?? '');
+      modelId.set('');
+      urlTyped.set(null);
     });
   };
   const save = async () => {
-    busy.set(true);
-    status.set(null);
+    const ask = setup.check();
+    let r: Answer & { models: string[] };
     try {
-      const r = await op<{ model: string | null; models: string[]; ready: boolean }>('set_provider', {
+      r = await op<Answer & { models: string[] }>('set_provider', {
         provider: id(),
         ...(key().trim() ? { key: key().trim() } : {}),
         ...(model() ? { model: model() } : {}),
         ...(id() === 'custom' ? { url: url().trim() } : {}),
       });
+    } catch (e) {
+      setup.refuse(ask, (e as Error).message);
+      return;
+    }
+    // an answer about a service picked away from, or to an ask pressed over, is not this form's any more; what it
+    // saved is still read again below
+    if (setup.answer(ask, r)) {
       model.set(r.model);
       key.set('');
-      status.set(r.ready ? { ok: true, text: tr('providers.ready', { name: `${row()?.label} · ${r.model}` }) } : { ok: false, text: tr('providers.need_key') });
+      modelId.set('');
+    }
+    try {
       await loadProviders();
       engines.set(await op<Engine[]>('list_engines'));
       // the composer's model menu lists the service's models from now on
       void loadAgentModels(true);
     } catch (e) {
       status.set({ ok: false, text: (e as Error).message });
-    } finally {
-      busy.set(false);
+    }
+  };
+  /** A model id typed: it is the model while something is typed. */
+  const typeModel = (v: string) =>
+    batch(() => {
+      modelId.set(v);
+      model.set(v.trim() || null);
+    });
+  /** A model picked from the list: what was typed gives way. */
+  const takeModel = (m: string | null) =>
+    batch(() => {
+      modelId.set('');
+      model.set(m);
+    });
+  /** Forgets a model id added by hand (remove_model). */
+  const removeModel = async (m: string) => {
+    try {
+      await op('remove_model', { provider: id(), model: m });
+      if (model() === m) model.set(null);
+      await loadProviders();
+      void loadAgentModels(true);
+    } catch (e) {
+      status.set({ ok: false, text: (e as Error).message });
     }
   };
   /** Nothing to save with: no key typed or kept, and the service needs one. */
@@ -130,13 +193,16 @@ function providerForm() {
       ? tr('providers.loading_models')
       : models()?.live
         ? tr('providers.n_models', { n: shown, name: row()?.label ?? '' })
-        : tr('providers.suggested');
+        : id() === 'custom'
+          ? tr('providers.type_model')
+          : tr('providers.suggested');
   const live = () => (models()?.live ? { provider: id(), models: models()!.models } : null);
-  return { chosen, key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live };
+  return { chosen, key, url, model, modelId, typeModel, takeModel, removeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live };
 }
 
 export function ProviderSettings() {
-  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
+  const { key, url, model, modelId, typeModel, takeModel, removeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } =
+    providerForm();
   void loadProviders();
   const current = () => model() ?? row()?.model ?? null;
   return (
@@ -152,11 +218,20 @@ export function ProviderSettings() {
         footer={footer(models()?.models.length ?? row()?.models.length ?? 0)}
         onPick={(p, m) => {
           if (p !== id()) pick(p);
-          model.set(m);
+          takeModel(m);
         }}
       />
       <If when={id() === 'custom'}>
         <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="settings-url" />
+        <TextField
+          value={modelId()}
+          onChange={typeModel}
+          onSubmit={() => !empty() && void save()}
+          label={tr('providers.model_id')}
+          placeholder={tr('providers.model_id_hint')}
+          testID="settings-model-id"
+        />
+        <AddedModels ids={row()?.added ?? []} chosen={model() ?? row()?.model ?? null} onPick={takeModel} onRemove={(m) => void removeModel(m)} />
       </If>
       <If when={!row()?.local} else={<Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{keyHint()}</Text>}>
         <KeyField value={key()} onChange={key.set} onSubmit={() => void save()} label="API key" placeholder={keyHint()} testID="settings-key" />
@@ -181,6 +256,34 @@ export function ProviderSettings() {
         </Text>
       </If>
     </View>
+  );
+}
+
+/** The model ids added by hand for a custom service (Settings), as chips: one pressed is the model, its ✕ forgets it. */
+function AddedModels(props: { ids: string[]; chosen: string | null; onPick: (m: string) => void; onRemove: (m: string) => void }) {
+  return (
+    <If when={props.ids.length}>
+      <View class="gap-(--space-1)" testID="settings-added-models">
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('providers.added_models')}</Text>
+        <View class="flex-row flex-wrap gap-(--space-2)">
+          {props.ids.map((m) => (
+            <View class={`${CHIP} pr-(--space-1) ${chipFill(props.chosen === m)}`}>
+              <Press onPress={() => props.onPick(m)} selected={props.chosen === m} accessibilityLabel={m} testID={`settings-added-${m}`}>
+                <Text class={chipText(props.chosen === m)}>{m}</Text>
+              </Press>
+              <Press
+                onPress={() => props.onRemove(m)}
+                class="size-6 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+                accessibilityLabel={tr('providers.remove_model', { id: m })}
+                testID={`settings-remove-${m}`}
+              >
+                <Icon name="x" size={14} tone="muted-foreground" />
+              </Press>
+            </View>
+          ))}
+        </View>
+      </View>
+    </If>
   );
 }
 
@@ -253,8 +356,16 @@ export function OfferPicker(props: {
       chosen={chosen()}
       onPick={(id) => {
         const o = offers().find((x) => rowId(x) === id);
-        if (o) props.onPick(o.provider, o.model);
+        if (o) return props.onPick(o.provider, o.model);
+        // a model id typed for a custom service
+        const [p, m] = id.split(SEP);
+        if (p === 'custom' && m) props.onPick(p, m);
       }}
+      typed={
+        props.provider === 'custom'
+          ? (q) => ({ id: ['custom', q].join(SEP), label: tr('providers.use_model', { id: q }), family: OTHER, keywords: [q] })
+          : undefined
+      }
       placement="bottom"
       align={props.field ? 'start' : 'end'}
       label={tr('chat.setup.service')}
@@ -384,7 +495,19 @@ function ServiceStep(props: { id: string; onPick: (p: ProviderRow) => void }) {
  * 再检查一次. Gone as soon as something can answer.
  */
 export function KeySetup() {
-  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
+  const { key, url, model, modelId, typeModel, takeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
+  /** A custom service with no model id kept and no list read from it: step 3 is the id to type, not a list. */
+  const typeOnly = () => id() === 'custom' && !row()?.added?.length && !(models()?.live && models()!.models.length);
+  const modelField = (label: string) => (
+    <TextField
+      value={modelId()}
+      onChange={typeModel}
+      onSubmit={() => !empty() && void save()}
+      label={label}
+      placeholder={tr('providers.model_id_hint')}
+      testID="chat-setup-model-id"
+    />
+  );
   const rechecking = signal(false);
   void loadProviders();
   const recheck = async () => {
@@ -442,16 +565,23 @@ export function KeySetup() {
         <Step n={3} label={tr('chat.setup.step_model')} />
         <View class="flex-row items-center gap-(--space-2)">
           <View class="min-w-0 flex-1">
-            <OfferPicker
-              field
-              only={id()}
-              testPrefix="chat-setup"
-              provider={id()}
-              model={model() ?? row()?.model ?? row()?.models[0] ?? null}
-              live={live()}
-              footer={footer(models()?.models.length ?? row()?.models.length ?? 0)}
-              onPick={(_, m) => model.set(m)}
-            />
+            <If
+              when={typeOnly()}
+              else={
+                <OfferPicker
+                  field
+                  only={id()}
+                  testPrefix="chat-setup"
+                  provider={id()}
+                  model={model() ?? row()?.model ?? row()?.models[0] ?? null}
+                  live={live()}
+                  footer={footer(models()?.models.length ?? row()?.models.length ?? 0)}
+                  onPick={(_, m) => takeModel(m)}
+                />
+              }
+            >
+              {modelField(tr('providers.model_id'))}
+            </If>
           </View>
           <Button
             label={busy() ? tr('providers.checking') : tr('chat.setup.connect')}
@@ -461,6 +591,8 @@ export function KeySetup() {
             testID="chat-setup-connect"
           />
         </View>
+        {/* a custom service with ids kept: they are in the list above, and one more can be added here */}
+        <If when={id() === 'custom' && !typeOnly()}>{modelField(tr('providers.add_model_id'))}</If>
       </View>
       <If when={status()}>
         <Text

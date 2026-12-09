@@ -2,21 +2,19 @@
 // media still come, a chip in the preview's header with how far they have got (what shows them draws once they are in)
 // or which did not come, with a retry; and a file's own tab (a video, a picture, a sound still coming) shows its progress until it is in, then
 // the file. A file's own tab (a picture, a sound) is here too. Split from preview.tsx.
-import { Image, Text, View } from 'nsh';
+import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
-import { Button, IconButton } from '../ui/button';
+import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { Slider } from '../ui/scrub';
 import { fileUrl } from '../api';
-import { heard, held, seekSound, sounding, toggleSound } from './listen';
-import { isSound } from './tabs';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { mediaFile, reference } from '../store';
 import { scopedComputed } from '../scope';
 import { bring, mediaState, waiting, type MediaState } from './media-state';
 import { size } from './imports';
 import { openMissing } from './missing';
+import { PictureRegion } from './picture-region';
 
 const pct = (v: number) => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
 
@@ -141,49 +139,15 @@ export function MediaWait() {
   );
 }
 
-const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
-
-/** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to; one
+/** A picture under media/ fills the room it has, whole (a sound plays on the preview's bar: sound-frame.tsx); one
  * still coming in shows how far it has got instead. */
 export function MediaStage(props: { path: string }) {
   const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
-  const mine = () => held() === props.path;
-  const t = () => (mine() ? heard().t : 0);
-  const d = () => (mine() ? heard().d : NaN);
   return (
     <If when={!fileWaiting()} else={<MediaWait />}>
       <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
-        {isSound(props.path) ? (
-          <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)" testID="media-sound">
-            <View class="flex-row items-center gap-(--space-4)">
-              <IconButton
-                icon={sounding() === props.path ? 'pause' : 'play'}
-                label={`${sounding() === props.path ? tr('preview.pause') : tr('preview.play')} ${name()}`}
-                variant="filled"
-                onPress={() => toggleSound(props.path)}
-                testID="media-play"
-              />
-              <View class="flex-1 gap-(--space-1)">
-                <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{name()}</Text>
-                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-time">
-                  {`${clockOf(t())} / ${clockOf(d())}`}
-                </Text>
-              </View>
-            </View>
-            <Slider
-              value={t()}
-              min={0}
-              max={Number.isFinite(d()) ? d() : 1}
-              step={0.1}
-              onChange={(v) => seekSound(props.path, v)}
-              time
-              label={tr('preview.heard')}
-              text={clockOf(t())}
-            />
-          </View>
-        ) : (
-          <Image src={fileUrl(props.path)} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
-        )}
+        {/* a box drawn on it circles the part a comment is about (picture-region.tsx) */}
+        <PictureRegion src={fileUrl(props.path)} name={name()} />
       </View>
     </If>
   );

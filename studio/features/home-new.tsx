@@ -11,10 +11,11 @@ import { TextField } from '../ui/field';
 import { dialogBox } from '../ui/dialog';
 import { op, WEB, type ProjectEntry } from '../api';
 import { uiLocale } from '../store';
-import { here, scoped } from '../scope';
+import { here, scoped, type Win } from '../scope';
 import { account } from './account';
 import { myOrgs } from './org-data';
 import { enter } from './home-data';
+import { busy, cloudStatusNow } from './cloud-sync';
 import { folderName, homeView, indexed, viewFolder, viewOrg } from './home-nav';
 
 /** Where a new project goes: '' the MOGA home, `folder:<dir>`, `cloud` one's own space, `org:<id>` an organization's. */
@@ -49,9 +50,19 @@ async function make() {
   try {
     const dir = at.startsWith('folder:') ? inside(at.slice(7), n) : undefined;
     const p = await op<ProjectEntry>('new_project', { name: n, lang: uiLocale(), ...(dir ? { dir } : {}) });
-    await w.run(() => (open.set(false), enter(p.id)));
-    // in the cloud: saved to its space as it opens (the window is on it now)
-    if (at === 'cloud' || at.startsWith('org:')) void op('cloud_save', at === 'cloud' ? {} : { space: at.slice(4) }, w).catch(() => {});
+    // in the cloud: saved to its space as soon as a window is on it, while the first-run look and layout are asked, not
+    // after; the rail follows the save from its start (connecting) to the room joined, not at its next ask (a refusal,
+    // Free's limit, is told by api.ts opFailed)
+    const save =
+      at === 'cloud' || at.startsWith('org:')
+        ? (win: Win) => {
+            win.run(() => busy.set(true));
+            void op('cloud_save', at === 'cloud' ? {} : { space: at.slice(4) }, win)
+              .catch(() => {})
+              .finally(() => win.run(() => (busy.set(false), cloudStatusNow())));
+          }
+        : undefined;
+    await w.run(() => (open.set(false), enter(p.id, save)));
   } catch (e) {
     w.run(() => problem.set((e as Error).message));
   } finally {

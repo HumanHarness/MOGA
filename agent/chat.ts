@@ -9,7 +9,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
-import { elementsAbout, notesOf } from '../ops/feedback.ts';
+import { elementsAbout, noteOnTag, notesOf } from '../ops/feedback.ts';
 import { whereAttrs, whereOf } from '../ops/where.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
@@ -94,7 +94,7 @@ export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
   | { kind: 'example'; id: string }
-  | { kind: 'note'; composition: string; id: string };
+  | { kind: 'note'; composition: string; on?: string /* a library item's comment: composition '' */; id: string };
 /** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */
 export type Routed = { chat: string; title: string; how: 'started' | 'sent' };
 /** A question or permission a turn waits on the person for. */
@@ -398,8 +398,8 @@ export class Chats {
             : this.pointed('moment', attrs, q.composition, { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region }),
         );
       } else if (q.kind === 'note') {
-        const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
-        if (!n) parts.push(`<note id="${q.id}" composition="${q.composition}"/>`);
+        const n = q.on ? undefined : notesOf(this.project, q.composition).find((x) => x.id === q.id);
+        if (q.on || !n) parts.push(q.on ? noteOnTag(this.project, q.on, q.id) : `<note id="${q.id}" composition="${q.composition}"/>`);
         else {
           const attrs = `id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
           parts.push(brief ? `<note ${attrs}>${n.text}</note>` : this.pointed('note', attrs, q.composition, n, n.text, n.id));

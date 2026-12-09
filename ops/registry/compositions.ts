@@ -1,5 +1,5 @@
-// Writing assets and compositions (FR1): put one whole, start one, its format, nest one, add code and sound, patch it,
-// move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
+// Writing assets and compositions (FR1): put one whole, start one, its format, nest one, nest elements in a new one,
+// add code and sound, patch it, move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
 // place, so the order every surface shows stays the same.
 import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
@@ -14,6 +14,7 @@ import { CLEAR } from '../../core/ground.ts';
 import type { Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
+import { NEST_ELEMENTS } from './nest-elements.ts';
 
 const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
 const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
@@ -265,6 +266,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       };
     },
   },
+  NEST_ELEMENTS,
   {
     name: 'used_in',
     fr: 'FR1',
@@ -361,7 +363,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     name: 'add_sound',
     fr: 'FR1',
     description:
-      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first, or find one on MOGA Hub: hub_items { kind: media, use: sfx or music, query: what it should sound like }, then hub_import <package> --items media:<name>); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound is not played: add its file here to hear it.",
+      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first, or find one on MOGA Hub: hub_items { kind: media, use: sfx or music, query: what it should sound like }, then hub_import <package> --items media:<name>); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound already plays with it (its props volume, fadeIn, fadeOut, muted): never add its file here too, or it plays twice.",
     mutates: true,
     input: {
       type: 'object',

@@ -14,6 +14,35 @@ import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { tmpProject } from './helpers.ts';
 
 const dir = tmpProject('product-ui');
+// a component that styles its own element once, when it first draws (as most do: <pill-headline> centres its words so)
+fs.mkdirSync(path.join(dir, 'components/host-style'), { recursive: true });
+fs.writeFileSync(
+  path.join(dir, 'components/host-style/schema.json'),
+  JSON.stringify({ title: 'Host style', description: 'A word centred by its own element', properties: { word: { type: 'string', default: 'centred' } } }),
+);
+fs.writeFileSync(
+  path.join(dir, 'components/host-style/component.ts'),
+  `export default class HostStyle extends HTMLElement {
+  word?: HTMLSpanElement;
+  renderAt(_t: number, p: { word: string }) {
+    if (!this.word) {
+      this.style.cssText = 'display:flex;align-items:center;justify-content:center;width:100%;height:100%;font:600 80px sans-serif';
+      this.word = document.createElement('span');
+      this.append(this.word);
+    }
+    this.word.textContent = p.word;
+  }
+}
+`,
+);
+fs.writeFileSync(
+  path.join(dir, 'compositions/centred.json'),
+  JSON.stringify({
+    version: 2,
+    meta: { width: 1920, height: 1080, fps: 30, duration: 2, background: '#ffffff' },
+    elements: [{ id: 'word', type: 'component', end: 2, props: { tag: 'host-style', x: 960, y: 540, w: 1920, h: 1080 } }],
+  }),
+);
 const ctx = createContext(dir);
 const server = await listen(createStageHandler(ctx.project), 0);
 const browser = await chromium.launch();
@@ -39,12 +68,12 @@ function step<R>(t: T, fn: () => Promise<R>): Promise<R> {
   last = run;
   return run;
 }
-const load = (t: T) =>
+const load = (t: T, composition = 'showcase') =>
   step(t, async () => {
-    await page.evaluate(() => {
+    await page.evaluate((c) => {
       (window as any).TOTAL = undefined;
-      postMessage(JSON.stringify({ type: 'load', composition: 'showcase' }), '*');
-    });
+      postMessage(JSON.stringify({ type: 'load', composition: c }), '*');
+    }, composition);
     await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 60_000 });
   });
 const frame = (t: T, at: number) =>
@@ -98,4 +127,18 @@ test('a component whose code changed is built again', async (t) => {
     (await marked(t)).every((m) => m === 0),
     'new devices',
   );
+});
+
+test('a kept component keeps the style it gave its own element: its words stay centred after a load', async (t) => {
+  const left = () =>
+    step(t, async () => {
+      await page.evaluate(() => (window as any).renderFrame(1));
+      return page.evaluate(() => document.querySelector('[data-own] span')!.getBoundingClientRect().left);
+    });
+  await load(t, 'centred');
+  const fresh = await left();
+  assert.ok(fresh > 100, `centred at first (${fresh})`);
+  // a load of the same composition (a theme, a look or an edit) keeps the element
+  await load(t, 'centred');
+  assert.equal(await left(), fresh);
 });

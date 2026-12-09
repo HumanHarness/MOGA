@@ -19,8 +19,18 @@ export const BAKES = !WEB || typeof VideoEncoder !== 'undefined';
 /** Opened from `moga serve` (the npm package, no desktop app around it). */
 export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
-// the app's frame is not one the page's service worker answers for, so its requests go out through the page
-if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);
+// the app's frame is not one the page's service worker answers for, so its requests go out through the page; one the
+// service worker no longer answers for (it lost the page) would reach the web Worker instead, a billed request that can
+// only fail: MOGA's own surface is refused here, before it leaves, and the page says to reload
+const NOT_RUNNING = 'MOGA is not running in this tab: reload the page';
+export const lostWorker = () => WEB && !(page as { navigator?: { serviceWorker?: { controller?: unknown } } }).navigator?.serviceWorker?.controller;
+const OWN = /^(?:\/p\/[^/]+)?\/api\//;
+if (WEB)
+  (globalThis as { fetch: typeof fetch }).fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (lostWorker() && url.startsWith(page.location!.origin) && OWN.test(new URL(url).pathname)) return Promise.reject(new Error(NOT_RUNNING));
+    return (page as unknown as { fetch: typeof fetch }).fetch(input, init);
+  };
 // the phone app: MOGA runs inside it (in-app.ts), answering IN_APP_ORIGIN; every other request goes out as before
 (globalThis as { fetch: typeof fetch }).fetch = inAppFetch(globalThis.fetch.bind(globalThis));
 export const server = signal(inApp() ? IN_APP_ORIGIN : DEFAULT_SERVER);
@@ -108,6 +118,8 @@ export type Note = {
   to?: number;
   text: string;
   author: string;
+  /** On a library item that is not a composition, as kind:name (ops/note-on.ts): t..to its own seconds, region its own pixels. */
+  on?: string;
   /** Who wrote it: a person or an agent, their account, device and program. */
   by?: Who;
   status: 'open' | 'resolved';
@@ -116,6 +128,8 @@ export type Note = {
   layer?: string;
   /** The elements it is about when it is about several (picked together, or inside a circled region). */
   layers?: string[];
+  /** The part of the frame circled (composition pixels; an item's own pixels). */
+  region?: Region;
   /** A track picked: every element showing the same asset. */
   track?: string;
   /** What else it points at (@ in the annotation field), each kind:id. */
@@ -155,6 +169,8 @@ export type Timeline = {
   composition: string | null;
   asset: string | null;
   reference?: string | null;
+  /** A sound under media/ played on its own clock. */
+  media?: string | null;
   duration: number;
   fps: number;
   width: number;
@@ -284,7 +300,8 @@ export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
   | { kind: 'example'; id: string }
-  | { kind: 'note'; composition: string; id: string };
+  /** composition '' with on: a comment on another library item (kind:name). */
+  | { kind: 'note'; composition: string; on?: string; id: string };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
 export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };

@@ -12,6 +12,7 @@
 // without module workers, or ?engine=page, runs it in the page.
 import { setSource } from '../../core/log.ts';
 import { askEngine, engineInWorker, startEngineWorker, WorkerUnavailable } from './engine-host.ts';
+import { answerHere } from './engine-fetch.ts';
 
 type Ask = { id: number; method?: string; url?: string; headers?: Record<string, string>; body?: string; close?: true };
 type Host = { nsh?: { postMessage(s: string): void } };
@@ -52,7 +53,9 @@ async function engine(): Promise<Answer> {
   if (engineInWorker()) {
     try {
       const worker = await startEngineWorker({ app: true });
-      return (r, to, closed) => askEngine(worker, r, to, closed);
+      const answer: Answer = (r, to, closed) => askEngine(worker, r, to, closed);
+      answerHere(answer);
+      return answer;
     } catch (e) {
       // a web view whose worker cannot run MOGA's script still has the app's engine, in the page as before
       if (!(e instanceof WorkerUnavailable)) throw e;
@@ -76,6 +79,7 @@ async function engine(): Promise<Answer> {
       closed,
     );
   hearWorker(answer);
+  answerHere(answer);
   return answer;
 }
 
@@ -133,7 +137,9 @@ async function run() {
       closed.signal,
     );
   });
-  tell({ ready: true, ms: Math.round(performance.now() - t0) });
+  // what this web view gives MOGA, for the app's log: no service worker (a WKWebView gives one only to the domains an app
+  // binds) leaves the stage asking the app instead (studio/in-app.ts inAppStage)
+  tell({ ready: true, ms: Math.round(performance.now() - t0), serviceWorker: 'serviceWorker' in navigator, worker: engineInWorker() });
 }
 
 run().catch((e: Error) => tell({ failed: e.message }));

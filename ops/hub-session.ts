@@ -71,7 +71,15 @@ export const token = () => (mogaNow() ? (viaSession() ? session()!.token : admin
 /** Whether Hub calls go as MOGA itself rather than as a person. */
 export const actingAsMoga = () => (mogaNow() && (viaSession() || !!admin())) || (!session() && !!admin());
 const bearer = (t: string | undefined): Record<string, string> => (t ? { authorization: `Bearer ${t}` } : {});
-export const authed = (): Record<string, string> => ({ ...bearer(token()), ...(mogaNow() && viaSession() ? { 'x-moga-as': 'moga' } : {}) });
+export const authed = (): Record<string, string> => ({ ...bearer(token()), ...(mogaNow() && viaSession() ? { 'x-moga-as': 'moga' } : {}), ...surfaceHeader() });
+/** Which of MOGA's surfaces is calling (the Studio's server, the command line, an agent's MCP server), so the Hub counts
+ * what each costs (hub/usage.ts; registry.ts says which surface runs the call). A tab says nothing: a header of its own would cost every plain request a preflight. */
+export const calledFrom: { surface?: () => string | undefined } = {};
+export const surfaceHeader = (): Record<string, string> => {
+  const g = globalThis as { document?: unknown; WorkerGlobalScope?: unknown };
+  if (g.document !== undefined || g.WorkerGlobalScope !== undefined) return {};
+  return { 'x-moga-surface': calledFrom.surface?.() ?? 'node' };
+};
 /** Reviewing, trusting, people and plans (hub_review, hub_trust, hub_users, hub_plan): the staff member signed in here
  * as themselves; MOGA's admin token only when nobody who runs the Hub is signed in. */
 export const adminAuthed = (): Record<string, string> => bearer(staff() ? session()!.token : admin() || token());

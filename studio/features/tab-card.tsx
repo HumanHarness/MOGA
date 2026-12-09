@@ -41,7 +41,8 @@ function coverOf(t: Pick<Tab, 'kind' | 'name'>): string {
   const keep = (file?: string) => w.run(() => covers.set({ ...covers(), [k]: file ? outUrl(file) : '' }));
   (t.kind === 'reference'
     ? op<{ file: string }>('reference_frame', { reference: t.name, t: at })
-    : op<{ file: string }[]>('still', { [t.kind]: t.name, t: [at] }).then((x) => x[0])
+    : // perf: once per tab (asked)
+      op<{ file: string }[]>('still', { [t.kind]: t.name, t: [at] }).then((x) => x[0])
   )
     .then((f) => keep(f?.file))
     .catch(() => keep());

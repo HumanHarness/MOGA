@@ -48,8 +48,10 @@ export function said(text: string, refs: Ref[], skill = false) {
     run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)),
   });
 }
-/** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
+/** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. As in After
+ * Effects, a shape, a text or a component is seen in the compositions that use it, never opened on its own. */
 export const opens = (r: Row) =>
+  r.kind !== 'asset' &&
   r.kind !== 'template' &&
   r.kind !== 'codebase' &&
   r.kind !== 'site' &&
@@ -73,7 +75,7 @@ export function open(r: Row) {
   // a file that is not there opens the list of missing files, at it
   if (r.missing) return openMissing(r.missing.src);
   if (!opens(r)) return cite(r);
-  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
+  if (r.kind === 'composition' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
   else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
   // a token opens in the project's tokens, to be set
@@ -107,7 +109,7 @@ export async function importRow(r: Row) {
     await w.run(refresh);
     await w.run(browse);
     w.run(() => {
-      if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
+      if (r.kind === 'composition') openTab({ kind: r.kind, name: got.name });
       tell(tr('library.copied_in', { title: r.title }));
     });
   } catch (e) {

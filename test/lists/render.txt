@@ -10,9 +10,13 @@ test/grade-render.test.ts
 test/ground-render.test.ts
 test/library-sort-sound.test.ts
 test/media-pack.test.ts
+test/nest-elements.test.ts
 test/nested-pick.test.ts
 test/open-package.test.ts
 test/playback.test.ts
+test/presentation-deck-components-render.test.ts
+test/presentation-deck-media-render.test.ts
+test/presentation-deck-render.test.ts
 test/project-cover.test.ts
 test/references.test.ts
 test/render-jobs.test.ts
@@ -22,6 +26,8 @@ test/render.test.ts
 test/search-sample.test.ts
 test/shape-kinds-render.test.ts
 test/solo-grade.test.ts
+test/stage-batch.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
+test/video-sound-render.test.ts
 test/web-ime.test.ts

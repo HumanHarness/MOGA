@@ -69,7 +69,8 @@ test('capture opens only http(s) sites, only for pages on its own origin', async
 test('every provider a page cannot call has a relay to its own URL', async () => {
   const { RELAYS } = await import('../web/worker.ts');
   const { PROVIDERS } = await import('../agent/providers.ts');
-  for (const p of PROVIDERS.filter((p) => !p.browser)) assert.equal(RELAYS[p.id], p.url, p.id);
+  // a relay to a host (relayPath) reaches the provider's URL with that path after it
+  for (const p of PROVIDERS.filter((p) => !p.browser)) assert.equal(RELAYS[p.id] + (p.relayPath ?? ''), p.url, p.id);
 });
 
 test("the tab's build gives Node's import.meta.dirname a value: without it ops/taste.ts throws as the page starts", async () => {
@@ -136,6 +137,8 @@ test('what a tab cannot run names real operations, fields and values, and the we
   }
   assert.equal(webTool('preview', ops.get('preview')!.input), null);
   assert.equal(webTool('render', ops.get('render')!.input), null);
+  assert.equal(webTool('export_html', ops.get('export_html')!.input), null);
+  assert.match(webRefusal('export_html', {})!, /person's to do in the Studio/);
   const link = webTool('link_codebase', ops.get('link_codebase')!.input)!;
   assert.ok(!('url' in link.properties) && 'path' in link.properties);
   const search = JSON.stringify(webTool('search', ops.get('search')!.input));
@@ -166,4 +169,91 @@ test("a public link (/s/<token>) is the Studio's own page, its scripts loaded fr
   await worker.fetch(new Request('https://app.trymoga.app/s/sh_abcdefghijklmnopqrstuv'), env as never);
   await worker.fetch(new Request('https://app.trymoga.app/s/nope'), env as never);
   assert.deepEqual(asked, ['/', '/', '/s/nope']);
+});
+
+test('MOGA calls that miss the tab are answered at the edge, and a missed analytics report counts as sent so it cannot loop', async () => {
+  let looked = 0;
+  const env = { ASSETS: { fetch: async () => (looked++, new Response('not found', { status: 404 })) }, BROWSER: {} as never };
+  const call = (p: string) => worker.fetch(new Request(`https://app.trymoga.app${p}`, { method: 'POST', body: '{}' }), env);
+  for (const p of ['/api/ops/track', '/p/p0123456789/api/ops/track']) {
+    const r = await call(p);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, result: null });
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+  }
+  for (const p of ['/api/ops/compositions', '/p/p0123456789/api/ops/list_chats']) {
+    const r = await call(p);
+    assert.equal(r.status, 503);
+    assert.equal(((await r.json()) as { ok: boolean }).ok, false);
+  }
+  assert.equal(looked, 0);
+});
+
+test('the Worker runs first only on the paths it answers, so the rest of the tab app is served as free assets', async () => {
+  const { API, SHARED, UNMEASURED } = await import('../web/worker.ts');
+  const conf = fs.readFileSync(path.join(import.meta.dirname, '../web/wrangler.jsonc'), 'utf8');
+  const first = JSON.parse(/"run_worker_first":\s*(\[[^\]]*\])/.exec(conf)![1]!) as string[];
+  const routed = (p: string) => first.some((r) => (r.endsWith('/*') ? p.startsWith(r.slice(0, -1)) : p === r));
+  for (const p of [
+    '/relay/anthropic/messages',
+    '/capture',
+    '/api/ops/track',
+    '/p/p0123456789/api/ops/track',
+    `/s/sh_${'a'.repeat(22)}`,
+    '/stage',
+    '/stage.html',
+    '/engine',
+    '/engine.html',
+  ]) {
+    assert.ok(routed(p), `${p} reaches the Worker`);
+  }
+  for (const p of ['/', '/assets/index-abc.js', '/fonts/a.woff2', '/sw.js']) {
+    assert.ok(!routed(p), `${p} is a free asset`);
+    assert.ok(!API.test(p) && !SHARED.test(p) && !UNMEASURED.test(p));
+  }
+});
+
+test('an event stream that misses the tab is held open, so an old tab does not ask for it again every second', async () => {
+  const env = { ASSETS: { fetch: async () => new Response('', { status: 404 }) }, BROWSER: {} as never };
+  const r = await worker.fetch(new Request('https://app.trymoga.app/p/p0123456789/api/events'), env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'text/event-stream');
+  const reader = r.body!.getReader();
+  const first = await reader.read();
+  assert.match(new TextDecoder().decode(first.value), /^: MOGA is not running/);
+  // nothing more comes, and the stream does not end
+  const next = await Promise.race([reader.read().then(() => 'read'), new Promise((ok) => setTimeout(() => ok('open'), 50))]);
+  assert.equal(next, 'open');
+  await reader.cancel();
+});
+
+test('a file this version lacks is never kept by the browser: for seconds after a deploy, the page and its scripts can come from different versions', async () => {
+  // _headers marks every /assets/ answer immutable for a year, a miss too; kept, the loading tile's retry would fail
+  const env = {
+    ASSETS: {
+      fetch: async () =>
+        new Response('', {
+          status: 404,
+          headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        }),
+    },
+    BROWSER: {} as never,
+  };
+  const res = await worker.fetch(new Request('https://app.trymoga.app/assets/boot-gone.js'), env);
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  // a file that is there keeps its year
+  const there = {
+    ASSETS: {
+      fetch: async () =>
+        new Response('x', {
+          headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        }),
+    },
+    BROWSER: {} as never,
+  };
+  assert.equal(
+    (await worker.fetch(new Request('https://app.trymoga.app/assets/boot-here.js'), there)).headers.get('cache-control'),
+    'public, max-age=31536000, immutable',
+  );
 });

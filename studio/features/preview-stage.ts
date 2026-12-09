@@ -4,6 +4,8 @@
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
 import { base, inAppStage, WEB } from '../api';
+import { answerAsk, handsDoc } from './stage-asks';
+import { base64 } from './base64';
 import {
   asset,
   composition,
@@ -22,6 +24,7 @@ import {
 } from '../store';
 import { layerSpan } from './layer-focus';
 import { bakeScale, previewMotion } from './preview-quality';
+import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
@@ -32,14 +35,16 @@ import { stageTally, tick, watch, type StageSecond } from '../perf';
 import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
+import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
+import { layoutDragging } from '../ui/collapse';
 import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
 /** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
-export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number] };
+export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
@@ -103,9 +108,9 @@ export const post = (m: object) => {
 
 /** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
 export const stageFrame = scoped<(() => { x: number; y: number; width: number; height: number }) | null>(null);
-/** Tells the stage page where the frame is (runtime/host.ts "view"): it draws the frame zoomed and moved in its web view,
- * so a zoomed-in frame costs no more pictures than the whole one. */
+/** Tells the stage page where the frame is (host.ts "view"): zoomed in, it costs no more pictures than the whole one. */
 export function sendView() {
+  if (layoutDragging()) return; // a panel's edge dragged, the stage keeps its size until let go (stage-frame.tsx)
   const f = stageFrame()?.();
   if (f) post({ type: 'view', ...f });
 }
@@ -123,13 +128,8 @@ async function filesFor(media: Record<string, string>): Promise<Record<string, {
     owed.map(async ([rel, stamp]) => {
       const r = await fetch(`${base()}/${rel.split('/').map(encodeURIComponent).join('/')}`);
       if (!r.ok) throw new Error(`${rel}: HTTP ${r.status}`);
-      const blob = await r.blob();
-      const data = await new Promise<string>((ok, fail) => {
-        const fr = new FileReader();
-        fr.onload = () => ok(String(fr.result));
-        fr.onerror = () => fail(fr.error ?? new Error(`${rel}: unreadable`));
-        fr.readAsDataURL(blob);
-      });
+      // in plain script: the phone app's script engine has no FileReader
+      const data = `data:${r.headers.get('content-type') || 'application/octet-stream'};base64,${base64(new Uint8Array(await r.arrayBuffer()))}`;
       return [rel, { stamp, data }] as const;
     }),
   );
@@ -511,7 +511,8 @@ export function onMessage(data: string) {
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'progress') {
+  } else if (m.type === 'shown') shown();
+  else if (m.type === 'progress') {
     const p = m as { done?: number; total?: number };
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
@@ -546,6 +547,7 @@ export function onMessage(data: string) {
     tick('playhead.follow');
     playhead.set(t);
   } else if (m.type === 'sound') onStageSound(fromHere(m as SoundMsg));
+  else if (m.type === 'fetch') answerAsk(m as { id?: number; url?: string; range?: string }, post);
   else if (m.type === 'beat') {
     // the stage's heartbeat while it plays (runtime/host.ts): a start or a clock that stopped is noted once
     const b = m as unknown as { phase: string; ms: number; step: number };
@@ -610,7 +612,7 @@ export function load() {
   };
   if (reference()) {
     const ref = reference();
-    if (!WEB) return send({ type: 'load', reference: ref, seq });
+    if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
     const rel = ref.replace(/^\.?\//, '');
     return void fetch(`${base()}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
@@ -629,9 +631,9 @@ export function load() {
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), bakeScale: bakeScale(), ...l, seq };
-  if (!WEB) return send(msg);
-  // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, and its
-  // media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
+  if (!handsDoc()) return send(msg);
+  // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
+  // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
   fetch(`${base()}/api/stage?${q}`)
     .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string } }))
@@ -670,19 +672,20 @@ scopeEffect(() => {
 scopeEffect(() => {
   if (ready()) post({ type: 'solo', ...looking() });
 });
-// while it plays, the stage keeps the time and the playhead follows it
+// playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
-  if (ready() && !playing()) post({ type: 'frame', t: playhead() });
+  if (!ready() || playing()) return frameReset();
+  drawFrame(playhead(), (t) => post({ type: 'frame', t }), !untracked(reference));
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */
 const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
 
-// play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
-// rate and frame-exact, and a reference video in its own <video> (the stage reports each frame); compare mode is
-// stepped from here
+// play in real time from the playhead: a composition on the stage's own clock, frame-exact; a reference video in its own
+// <video> (the stage reports each frame); a sound in the app (sound-frame.tsx); compare mode stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
+  if (soundPlays(playing(), st(), looping)) return;
   const own = st();
   if (!playing()) {
     if (own.playAt && own.playFrames >= 5) {
@@ -713,8 +716,7 @@ scopeEffect(() => {
     return;
   }
   let start = Date.now() - untracked(playhead) * 1000;
-  // an element looked at in 反馈与历史 plays its own stretch over and over, when it starts playing inside it (played
-  // from elsewhere, it plays on as ever)
+  // an element looked at in 反馈与历史 plays its own stretch over and over when it starts playing inside it
   const l0 = untracked(loopSpan);
   const looped = !!l0 && untracked(playhead) >= l0.from - 0.05 && untracked(playhead) <= l0.to + 0.05;
   const w = here();
@@ -753,15 +755,15 @@ export function hit(t: number, region: Region, to?: number, path?: [number, numb
   return r;
 }
 
-/** What the stage draws nearest to these elements on the frame shown, nearest first; asked in line with the hits. */
-export function near(layers: string[], max?: number) {
+/** What the stage draws nearest to these elements on the frame shown or over `at` (a note's moment or stretch; `t` of each: the frame its box is from), nearest first; asked in line with the hits. */
+export function near(layers: string[], max?: number, at?: { from: number; to?: number }) {
   const w = here();
   const ask = () =>
     new Promise<Near[]>((resolve) =>
       w.run(() => {
         if (!untracked(ready)) return resolve([]);
         st().nearWaiter = resolve;
-        post({ type: 'near', layers, ...(max ? { max } : {}) });
+        post({ type: 'near', layers, ...(max ? { max } : {}), ...(at ? { t: at.from, to: at.to } : {}) });
         setTimeout(() => resolve([]), 3000);
       }),
     );
@@ -770,15 +772,15 @@ export function near(layers: string[], max?: number) {
   return r;
 }
 
-/** Every element and nested composition drawn on the frame shown, with its box (gap 0); asked in line with the hits. */
-export function drawn() {
+/** Every element and nested composition drawn on the frame shown (or at `at`'s start), with its box (gap 0); in line with the hits. */
+export function drawn(at?: { from: number; to?: number }) {
   const w = here();
   const ask = () =>
     new Promise<Near[]>((resolve) =>
       w.run(() => {
         if (!untracked(ready)) return resolve([]);
         st().drawnWaiter = resolve;
-        post({ type: 'drawn' });
+        post({ type: 'drawn', ...(at ? { t: at.from } : {}) });
         setTimeout(() => resolve([]), 3000);
       }),
     );

@@ -1,0 +1,72 @@
+// HTML is a presentation download, not a video job: it always carries one whole composition.
+import { Text, View } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import { op } from '../api';
+import { here, scoped } from '../scope';
+import { Segmented } from '../ui/tabs';
+import { Switch } from '../ui/switch';
+
+export const exportKind = scoped<'video' | 'deck'>('video');
+export const deckBusy = scoped(false);
+const trusted = scoped(false);
+
+export function resetDeck() {
+  exportKind.set('video');
+  trusted.set(false);
+}
+
+export function ExportKind(props: { label: string }) {
+  return (
+    <View class="gap-(--space-2)">
+      <Text class={props.label}>{tr('export.kind')}</Text>
+      <Segmented
+        value={exportKind()}
+        onChange={(kind) => {
+          exportKind.set(kind);
+          trusted.set(false);
+        }}
+        items={[
+          { value: 'video' as const, label: tr('export.kind_video') },
+          { value: 'deck' as const, label: tr('export.kind_deck') },
+        ]}
+        testID="export-kind"
+      />
+    </View>
+  );
+}
+
+export function DeckOptions(props: { note: string }) {
+  return (
+    <View class="gap-(--space-2) rounded-(--radius) bg-surface-container p-(--space-4)">
+      <Text class={props.note}>{tr('export.deck_note')}</Text>
+      <View class="flex-row items-center gap-(--space-4)">
+        <Text class={`flex-1 ${props.note}`}>{tr('export.deck_trusted')}</Text>
+        <Switch checked={trusted()} onChange={trusted.set} label={tr('export.deck_trusted')} testID="export-deck-trusted" />
+      </View>
+    </View>
+  );
+}
+
+export async function exportDeck(
+  composition: string,
+  file: string,
+  theme: 'light' | 'dark',
+  download: (out: string, name: string) => Promise<void>,
+  done: () => void,
+  problem: (message: string) => void,
+) {
+  if (deckBusy()) return;
+  deckBusy.set(true);
+  problem('');
+  const w = here();
+  const name = file.toLowerCase().endsWith('.html') ? file : file + '.html';
+  try {
+    const r = await op<{ out: string }>('export_html', { composition, theme, out: `out/${name}`, allow_components: trusted() }, w);
+    await w.run(() => download(r.out, name));
+    w.run(done);
+  } catch (error) {
+    w.run(() => problem(error instanceof Error ? error.message : String(error)));
+  } finally {
+    w.run(() => deckBusy.set(false));
+  }
+}

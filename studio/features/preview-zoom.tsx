@@ -1,12 +1,30 @@
 // The preview's zoom in the Studio: the view kept per thing shown, the gestures that change it and the chip over a
 // zoomed-in frame. The rules (framing, zoom about the pointer, which wheel does what) are in preview-view.ts.
-import { computed, signal, Text, View, type GestureResponderEvent, type KeyEvent, type JSX, type MouseEvent, type PinchEvent, type WheelEvent } from 'nsh';
+import {
+  computed,
+  Image,
+  signal,
+  Text,
+  untracked,
+  View,
+  type GestureResponderEvent,
+  type KeyEvent,
+  type JSX,
+  type MouseEvent,
+  type PinchEvent,
+  type WheelEvent,
+} from 'nsh';
 import { ARROW, dragCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
-import { asset, composition, playing, reference, timeline } from '../store';
-import { bind, scoped } from '../scope';
+import { asset, composition, playhead, playing, reference, timeline } from '../store';
+import { heavyAt } from './frame-owed';
+import { shownShare } from './preview-quality';
+import { underlay } from './zoom-underlay';
+import { viewable } from '../api';
+import { bind, here, scoped } from '../scope';
+import { pressing } from '../background';
 import { sendView, stageFrame } from './preview-stage';
 import { frame, isZoomed, MAX_ZOOM, panBy, previewWheel, stepZoom, WHOLE, zoomAt, zoomText, type Size, type View as ZoomView } from './preview-view.ts';
 
@@ -19,6 +37,9 @@ export type FrameZoom = {
   middle: (e: MouseEvent) => boolean;
   hand: (dx: number, dy: number) => void;
 };
+
+/** How long a pinch, wheel or pan rests before the stage draws the frame at its new size, ms. */
+const ZOOM_REST_MS = 160;
 
 /** The view and what it was for: anything else shown starts whole. */
 const kept = scoped<{ of: string; view: ZoomView }>({ of: '', view: WHOLE });
@@ -75,18 +96,55 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   const view = () => (kept().of === shownNow() ? kept().view : WHOLE);
   const shown = computed(() => frame(room(), film(), view()));
   const zoomed = () => !off() && isZoomed(shown().view);
-  stageFrame.set(() => shown().image);
+  // a pinch, a wheel or a pan moves the picture the stage last drew (`held`), scaled and moved as it goes; only once the
+  // hand rests (ZOOM_REST_MS, fingers off) is the stage told, and draws the frame sharp at the new size once. Told at
+  // each step, a page drew its whole frame again for each (blurs and all), which in WebKit holds the UI's thread: a
+  // pinch on an iPad went in jolts, as a scrub did
+  const held = signal<ReturnType<typeof frame> | null>(null);
+  const w = here();
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  const settle = () =>
+    w.run(() => {
+      if (pressing()) return void (rest = setTimeout(settle, ZOOM_REST_MS));
+      held.set(null);
+      sendView();
+    });
+  stageFrame.set(() => (held() ?? shown()).image);
+  // the share of the film's pixels the screen shows it at, fitted whole: the size its seconds bake at (preview-quality.ts)
+  shownShare.set(() => {
+    const r = room();
+    if (!r.width || !timeline()?.width) return null;
+    return (frame(r, film(), WHOLE).image.width * (globalThis.devicePixelRatio || 1)) / film().width;
+  });
   const set = (v: ZoomView) => {
+    clearTimeout(rest);
+    held.set(null);
     kept.set({ of: shownNow(), view: v });
     sendView();
   };
+  const glide = (v: ZoomView) => {
+    // a frame light to draw is drawn sharp at each step; only a heavy one, where it would hold the UI, is held
+    if (!held() && !w.run(() => heavyAt(untracked(playhead)))) return set(v);
+    if (!held()) held.set(shown());
+    kept.set({ of: shownNow(), view: v });
+    clearTimeout(rest);
+    rest = setTimeout(settle, ZOOM_REST_MS);
+  };
+  /** The stage's box while the picture is held: the size it was drawn at, moved and scaled to where the frame is now. */
+  const gliding = computed(() => {
+    const h = held();
+    if (!h || !h.image.width) return null;
+    const m = shown();
+    const k = m.image.width / h.image.width;
+    return { width: h.mask.width, height: h.mask.height, x: m.image.x - h.image.x * k, y: m.image.y - h.image.y * k, k };
+  });
   // a point of the frame (its own points, at this zoom) in the body's
   const inRoom = (p: { x: number; y: number }) => ({
     x: shown().mask.left + shown().image.x + p.x,
     y: shown().mask.top + shown().image.y + p.y,
   });
-  const zoomBy = (k: number, at?: { x: number; y: number }) => set(zoomAt(room(), film(), shown().view, shown().view.zoom * k, at));
-  const moveBy = (dx: number, dy: number) => set(panBy(room(), film(), shown().view, dx, dy));
+  const zoomBy = (k: number, at?: { x: number; y: number }) => glide(zoomAt(room(), film(), shown().view, shown().view.zoom * k, at));
+  const moveBy = (dx: number, dy: number) => glide(panBy(room(), film(), shown().view, dx, dy));
   /** A wheel the zoom takes (true): over the frame about the pointer (`at`, the body's points), around it about the middle. */
   const wheel = (e: WheelEvent, at?: { x: number; y: number }) => {
     if (off()) return false;
@@ -124,6 +182,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   return {
     shown,
     zoomed,
+    gliding,
     /** The chip over the corner: zoomed in, with the pointer over the preview, and while it plays only just after the
      * pointer moved. */
     chip: () => zoomed() && overPreview() && (!playing() || stirred()),
@@ -153,6 +212,15 @@ export function ZoomedFrame(props: { zoom: ReturnType<typeof previewZoom>; stage
       onStartShouldSetResponder={() => true}
       testID="stage-mask"
     >
+      {/* while a zoom or pan holds the stage, the whole frame's picture under it: what the held stage never drew shows
+      that instead of nothing (zoom-underlay.ts) */}
+      <If when={props.zoom.gliding() && underlay()?.t === playhead()}>
+        <Image
+          src={viewable(underlay()?.url ?? '')}
+          style={{ position: 'absolute', left: f().image.x, top: f().image.y, width: f().image.width, height: f().image.height }}
+          testID="stage-underlay"
+        />
+      </If>
       {/* the stage's web view is the part that shows, not the whole zoomed frame: the stage page moves and zooms the frame
       in it (sendView) */}
       {props.stage}

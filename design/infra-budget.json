@@ -1,0 +1,16 @@
+{
+  "$comment": "A day's Cloudflare usage that scripts/infra-cost.ts holds the account to (pnpm infra:cost). Set from the days before the 2026-12-08 loop; lower a line when a change makes it cheaper, never raise one without saying why in the PR.",
+  "perDay": {
+    "workerRequests": 1000000,
+    "workerCpuMs": 2500000,
+    "doRequests": 50000,
+    "d1RowsWritten": 100000,
+    "r2ClassA": 10000,
+    "r2ClassB": 100000
+  },
+  "perScriptRequestsPerDay": {
+    "*": 50000,
+    "botharness-connect-relay": 800000,
+    "moga-web": 50000
+  }
+}

@@ -1,5 +1,6 @@
 // Deleted items leave the preview: their tabs close and their pins go (tabs-gone.ts says which). Renamed ones stay,
 // under their new name.
+import { untracked } from 'nsh';
 import { op, type Info } from '../api';
 import { here } from '../scope';
 import { active, closeTabsWhere, info, switchTab, tabs, type Tab } from '../store';
@@ -37,7 +38,9 @@ export async function dropMissing() {
   const gone = s.run(() => missing([...tabs(), ...pins()], i));
   const commits = gone.length ? await op<Commit[]>('history', { limit: 20 }, s).catch(() => []) : [];
   s.run(() => {
-    info.set(i);
+    // the same answer again changes nothing: what follows the project's info (missing media, the library) is not
+    // asked for again
+    if (JSON.stringify(i) !== JSON.stringify(untracked(info))) info.set(i);
     const dropped: Gone[] = [];
     for (const g of gone) {
       const to = renamedTo(g, commits, i);

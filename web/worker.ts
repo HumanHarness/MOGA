@@ -19,6 +19,8 @@ export const RELAYS: Record<string, string> = {
   qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
   siliconflow: 'https://api.siliconflow.cn/v1',
   volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
+  // the host: it chats at /openai/v1 and lists its models at /v1 (agent/providers.ts relayPath, listAlso)
+  modelarts: 'https://api.modelarts-maas.com',
   together: 'https://api.together.xyz/v1',
   fireworks: 'https://api.fireworks.ai/inference/v1',
 };
@@ -109,6 +111,16 @@ export async function capture(req: Request, browser: BrowserWorker): Promise<Res
 export const UNMEASURED = /^\/(stage|engine)(\.html)?$/;
 export async function page(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 'MOGA_ENV' | 'MOGA_DEPLOY_SHA'>): Promise<Response> {
   const res = await assets.fetch(req);
+  // A file this version does not have. For some seconds after a deploy, the page and its scripts can be answered by
+  // different versions (the new one is still reaching every Cloudflare machine): a page names a /assets/ file the
+  // version answering does not have. _headers marks every /assets/ answer immutable for a year, this one too, and the
+  // browser would then keep the miss and fail every retry. A miss is never kept: the loading tile's retry
+  // (src/boot-tile.ts) asks again.
+  if (res.status === 404) {
+    const miss = new Response(res.body, res);
+    miss.headers.set('cache-control', 'no-store');
+    return miss;
+  }
   const unmeasured = UNMEASURED.test(new URL(req.url).pathname) && (res.headers.get('content-type') ?? '').startsWith('text/html');
   const uat = env?.MOGA_ENV === 'uat';
   if (!unmeasured && !uat) return res;
@@ -135,19 +147,105 @@ export async function shared(req: Request, assets: Env['ASSETS'], env?: Pick<Env
   return out;
 }
 
+/**
+ * MOGA's HTTP surface (/api/ops, /api/events, under /p/<id> too) is answered in the tab by its service worker (sw.ts),
+ * never here. A request that reaches the Worker came from a page the service worker does not control (a hard reload,
+ * a browser without service workers, an update between two workers), so it is answered here at once, without a look in
+ * the assets. Builds before #828 reported each failed `track` through `track` again: on 2026-12-08 that looped at
+ * ~7M requests an hour from tabs left open. `track` is answered as done, so such a tab stops at its first report;
+ * anything else says MOGA is not running in this tab, as JSON op() reads, never cached.
+ */
+export const API = /^(?:\/p\/[^/]+)?\/api\//;
+export const HOLD_MS = 15 * 60_000;
+export const HOLD_PING_MS = 20_000;
+const EVENTS = /^(?:\/p\/[^/]+)?\/api\/events\/?$/;
+const TRACK = /^(?:\/p\/[^/]+)?\/api\/ops\/track\/?$/;
+export function api(req: Request): Response {
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  const p = new URL(req.url).pathname;
+  if (TRACK.test(p)) return new Response('{"ok":true,"result":null}', { headers });
+  // the event stream is held open with nothing in it: builds before #838 asked again a second after any answer that
+  // ended (a 503 included), ~3,600 requests an hour per tab; one that stays open is one request for as long as it lasts
+  if (EVENTS.test(p)) {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const w = writable.getWriter();
+    const line = (t: string) => w.write(new TextEncoder().encode(`: ${t}\n\n`));
+    // a comment now and every HOLD_PING_MS: a stream nobody writes to is closed as soon as the Worker has nothing left
+    // to do, and the old tab asks again a second later. After HOLD_MS it ends, so a tab left open asks a few times an hour.
+    void (async () => {
+      try {
+        await line('MOGA is not running in this tab: reload the page');
+        for (let t = 0; t < HOLD_MS; t += HOLD_PING_MS) {
+          await new Promise((ok) => setTimeout(ok, HOLD_PING_MS));
+          await line('ping');
+        }
+        await w.close();
+      } catch {
+        /* the tab went away */
+      }
+    })();
+    return new Response(readable, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+  }
+  return new Response(JSON.stringify({ ok: false, error: 'MOGA is not running in this tab: reload the page' }), { status: 503, headers });
+}
+
+/** What a request to this Worker was for, counted to see what the web app costs (scripts/infra-cost.ts --surfaces): a
+ * relay names its provider (an agent's model calls from the tab), never a key or a path past it. */
+export function routeOf(pathname: string): string {
+  const relayed = /^\/relay\/([a-z0-9-]+)/.exec(pathname);
+  if (relayed) return `relay:${RELAYS[relayed[1]!] ? relayed[1] : 'unknown'}`;
+  if (pathname === '/capture') return 'capture';
+  // an operation by its name (MOGA's own words, never the project's): what a tab without its service worker keeps asking
+  const api = /^(?:\/p\/[^/]+)?\/api\/(ops\/)?([a-z_]{1,40})/.exec(pathname);
+  if (api) return api[1] ? `api:${api[2]}` : `api:/${api[2]}`;
+  if (API.test(pathname)) return 'api';
+  if (SHARED.test(pathname)) return 'shared';
+  if (UNMEASURED.test(pathname)) return 'stage';
+  return 'page';
+}
+
+/** The kind of device, from its user agent: enough to tell the phone app, an iPad and a desktop browser apart. */
+export function deviceOf(req: Request): string {
+  const ua = req.headers.get('user-agent') ?? '';
+  if (/iPad/.test(ua)) return 'ipad';
+  if (/iPhone/.test(ua)) return 'iphone';
+  if (/Android/.test(ua)) return 'android';
+  if (/Macintosh/.test(ua)) return /Version\/[\d.]+ Safari/.test(ua) ? 'mac-safari' : 'mac';
+  if (/Windows/.test(ua)) return 'windows';
+  return ua ? 'other' : 'none';
+}
+
 type Env = {
   ASSETS: { fetch(req: Request): Promise<Response> };
+  /** Workers Analytics Engine: one data point per request (routeOf) */
+  USAGE?: { writeDataPoint(p: { blobs: string[]; doubles: number[]; indexes: string[] }): void };
   BROWSER: BrowserWorker;
   MOGA_ENV?: string;
   MOGA_DEPLOY_SHA?: string;
 };
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    const u = new URL(req.url);
-    if (u.hostname.startsWith('www.')) return Response.redirect(`${u.protocol}//${u.hostname.slice(4)}${u.pathname}${u.search}`, 301);
-    if (u.pathname.startsWith('/relay/')) return relay(req);
-    if (u.pathname === '/capture') return capture(req, env.BROWSER);
-    if (SHARED.test(u.pathname)) return shared(req, env.ASSETS, env);
-    return page(req, env.ASSETS, env);
+    const res = await answer(req, env);
+    try {
+      const route = routeOf(new URL(req.url).pathname);
+      env.USAGE?.writeDataPoint({
+        blobs: ['web-app', route, `${Math.floor(res.status / 100)}xx`, req.method, deviceOf(req)],
+        doubles: [0],
+        indexes: ['web-app'],
+      });
+    } catch {
+      /* counting never fails a request */
+    }
+    return res;
   },
 };
+
+async function answer(req: Request, env: Env): Promise<Response> {
+  const u = new URL(req.url);
+  if (u.hostname.startsWith('www.')) return Response.redirect(`${u.protocol}//${u.hostname.slice(4)}${u.pathname}${u.search}`, 301);
+  if (u.pathname.startsWith('/relay/')) return relay(req);
+  if (u.pathname === '/capture') return capture(req, env.BROWSER);
+  if (API.test(u.pathname)) return api(req);
+  if (SHARED.test(u.pathname)) return shared(req, env.ASSETS, env);
+  return page(req, env.ASSETS, env);
+}

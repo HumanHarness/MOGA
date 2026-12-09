@@ -87,7 +87,7 @@ function componentParam(name: string, s: PropSchema & Record<string, unknown>, p
 const clean = (p: Param): Param => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Param;
 
 /** The values a person tunes on an element: a code element's declared params, a component's schema props (by the
- * schema's order, each with its group), none for any other kind. */
+ * schema's order, each with its group), a video's sound, none for any other kind. */
 export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>, luts: string[] = []): Param[] {
   if (type === 'code') {
     const declared = (props.params ?? {}) as Record<string, CodeParam>;
@@ -109,10 +109,31 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
     });
   }
   if (type === 'adjustment') return adjustmentParams(props, luts);
+  if (type === 'video') return videoParams(props);
+  if (type === 'audio') return videoParams(props).filter((p) => p.prop === 'volume');
   if (type === 'shape' || type === 'rect') return shapeParams(props);
   if (type === 'component' && schema)
     return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
   return [];
+}
+
+/** A video's own sound as the values a person tunes: its volume (1 = as recorded, keyframed for a duck or a swell) and
+ * whether it is muted (switched, not keyframed). core.ts videoSound reads them. */
+function videoParams(props: Record<string, unknown>): Param[] {
+  return [
+    {
+      name: 'volume',
+      prop: 'volume',
+      label: 'Volume',
+      type: 'number',
+      min: 0,
+      max: 2,
+      step: 0.01,
+      value: typeof props.volume === 'number' ? props.volume : 1,
+      keyable: true,
+    },
+    { name: 'muted', prop: 'muted', label: 'Mute', type: 'boolean', value: props.muted === true, keyable: false },
+  ];
 }
 
 /** An adjustment element's grade as the values a person tunes, each keyframed as its own prop (core/grade.ts gradeOf
@@ -297,13 +318,110 @@ export const paramSegments = (prop: string, stops: Stop[]): Segment[] =>
 /** A param's stops without the one at a moment. */
 export const withoutStop = (stops: Stop[], t: number, fps: number): Stop[] => stops.filter((s) => Math.round(s.t * fps) !== Math.round(t * fps));
 
-/** The params of a compiled element and its keyframes: each param with its stops, and the moments they make. */
-export function elementParams(layer: CompiledLayer, schema: Pick<ComponentSchema, 'properties'> | undefined, fps: number, tokens: Tokens, luts?: string[]) {
-  const params = paramsOf(layer.type, layer.props as Record<string, unknown>, schema, luts);
+/** Integer switches, counts and seeds are not continuous curves. Their existing editing paths are unchanged. */
+export const canFitProp = (prop: string) => !['front', 'sides', 'typed', 'staggerSeed'].includes(prop);
+
+const PX = new Set(['x', 'y', 'z', 'w', 'h', 'blur', 'clipX', 'clipY', 'clipW', 'clipH', 'clipR', 'fontSize', 'lens', 'focus']);
+const DEGREES = new Set(['rotate', 'tiltX', 'tiltY', 'roll']);
+
+/** The kinds of element drawn in the frame, which have a place and a look of their own (TRANSFORM_PARAMS). */
+const TRANSFORMED = new Set(['shape', 'rect', 'text', 'image', 'video', 'component', 'code', 'html', 'composition']);
+
+/** An element's place and look, as an After Effects layer's transform: x and y (not on one that follows a path), scale,
+ * rotation and opacity, each keyframed as its own prop; a nested composition also its timing in the one it is placed
+ * in (in: where in its own clock it starts, rate: how fast it plays), set where they rest. */
+function transformParams(layer: CompiledLayer): Param[] {
+  const props = layer.props as Record<string, unknown>;
+  const n = (k: string, d: number) => (typeof props[k] === 'number' ? (props[k] as number) : d);
+  const out: Param[] = [];
+  if (!layer.path?.length)
+    out.push(
+      { name: 'x', prop: 'x', label: 'X', type: 'number', step: 1, unit: 'px', value: n('x', 960), keyable: true, group: 'transform' },
+      { name: 'y', prop: 'y', label: 'Y', type: 'number', step: 1, unit: 'px', value: n('y', 540), keyable: true, group: 'transform' },
+    );
+  out.push(
+    { name: 'scale', prop: 'scale', label: 'Scale', type: 'number', min: 0, max: 4, step: 0.01, value: n('scale', 1), keyable: true, group: 'transform' },
+    {
+      name: 'rotate',
+      prop: 'rotate',
+      label: 'Rotation',
+      type: 'number',
+      min: -360,
+      max: 360,
+      step: 1,
+      unit: '°',
+      value: n('rotate', 0),
+      keyable: true,
+      group: 'transform',
+    },
+    {
+      name: 'opacity',
+      prop: 'opacity',
+      label: 'Opacity',
+      type: 'number',
+      min: 0,
+      max: 1,
+      step: 0.01,
+      value: n('opacity', 1),
+      keyable: true,
+      group: 'transform',
+    },
+  );
+  if (layer.type === 'composition')
+    out.push(
+      { name: 'in', prop: 'in', label: 'In', type: 'number', min: 0, step: 0.1, unit: 's', value: n('in', 0), keyable: false, group: 'timing' },
+      { name: 'rate', prop: 'rate', label: 'Speed', type: 'number', min: 0.1, max: 4, step: 0.05, value: n('rate', 1), keyable: false, group: 'timing' },
+    );
+  return out;
+}
+
+/** Tunable params plus already-keyed, continuous numeric tracks written directly on this element, including
+ * position, depth, scale and opacity. No extra controls for unanimated props or motion supplied by an asset/preset. */
+export function elementParams(
+  layer: CompiledLayer,
+  schema: Pick<ComponentSchema, 'properties'> | undefined,
+  fps: number,
+  tokens: Tokens,
+  luts?: string[],
+  authored: readonly Segment[] = [],
+) {
+  const params = layer.id === '@camera' ? [] : paramsOf(layer.type, layer.props as Record<string, unknown>, schema, luts);
+  const keyed = new Map<string, CompiledSegment[]>();
+  for (const segment of layer.anim) {
+    const track = keyed.get(segment.prop) ?? [];
+    track.push(segment);
+    keyed.set(segment.prop, track);
+  }
+  const count = new Map<string, number>();
+  for (const seg of authored) count.set(seg.prop, (count.get(seg.prop) ?? 0) + 1);
+  // where it is and how it shows, on every element that is drawn, keyframed or not (a value moved by a motion preset
+  // rather than by its own keyframes is left out, as it cannot be keyframed here without fighting the preset)
+  if (layer.id !== '@camera' && TRANSFORMED.has(layer.type))
+    for (const t of transformParams(layer))
+      if ((keyed.get(t.prop)?.length ?? 0) === (count.get(t.prop) ?? 0) && !params.some((p) => p.prop === t.prop || p.name === t.name)) params.push(t);
+  for (const [prop, n] of count) {
+    if (!canFitProp(prop) || params.some((p) => p.prop === prop || p.name === prop)) continue;
+    if (layer.path?.length && (prop === 'x' || prop === 'y')) continue;
+    const track = keyed.get(prop);
+    if (track?.length !== n) continue;
+    const value = layer.props[prop] ?? track[0]?.from;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const stops = stopsOf(track, value, fps, tokens);
+    if (!stops.every((s) => typeof s.v === 'number' && Number.isFinite(s.v))) continue;
+    params.push({
+      name: prop,
+      prop,
+      label: /^[xyzwh]$/.test(prop) ? prop.toUpperCase() : prop,
+      type: 'number',
+      value,
+      keyable: true,
+      ...(PX.has(prop) ? { unit: 'px' } : DEGREES.has(prop) ? { unit: '°' } : {}),
+    });
+  }
   const stops: Record<string, Stop[]> = {};
   for (const p of params) {
-    const segs = layer.anim.filter((g) => g.prop === p.prop);
-    if (segs.length) stops[p.name] = stopsOf(segs, p.value, fps, tokens);
+    const segs = keyed.get(p.prop);
+    if (segs?.length) stops[p.name] = stopsOf(segs, p.value, fps, tokens);
   }
   return { params: params.map((p) => (stops[p.name] ? { ...p, stops: stops[p.name] } : p)), keys: keysOf(stops, fps) };
 }
