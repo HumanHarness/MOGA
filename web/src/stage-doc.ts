@@ -8,6 +8,25 @@ export type StageMeta = { duration: number; fps: number; width: number; height: 
 /** A picture as its RGBA pixels, row after row (ImageData's layout). */
 export type Pixels = { width: number; height: number; data: ArrayBuffer };
 
+/** What an encode is asked: frames [from, to) at `scale`, `width`×`height` (even), timed from frame `first`, at the
+ * rate control the export's Mediabunny would choose (a quantizer where the encoder takes one, else a bitrate). */
+export type EncodeJob = {
+  from: number;
+  to: number;
+  first: number;
+  fps: number;
+  scale: number;
+  width: number;
+  height: number;
+  bitrate: number;
+  quantizer: number | null;
+};
+/** A frame encoded: key frame or not, its time and length (µs) and its bytes (AVC, length-prefixed). */
+export type EncodedPacket = { key: boolean; t: number; d: number; data: ArrayBuffer };
+
+/** Frames encoded in the stage: their packets in order and the decoder's description (avcC). */
+export type Encoded = { packets: EncodedPacket[]; description?: ArrayBuffer };
+
 /** What a stage is loaded with: the document and tokens, where its project is served in the tab (`/p/<id>`, or '' for
  * the one the tab started with) and the media/… files it names, which the page hands to its sandboxed stage. */
 /** motion: how motion blur is drawn (runtime/depth.ts), full when left out. */
@@ -29,6 +48,8 @@ export type Stage = {
   capture(n: number, scale?: number, alpha?: boolean): Promise<HTMLCanvasElement | OffscreenCanvas>;
   /** Frame n's picture as RGBA pixels: what an export encodes, with no canvas between (export.ts). */
   pixels(n: number, scale?: number, alpha?: boolean): Promise<Pixels>;
+  /** Frames painted and encoded to H.264 in the stage, never read back (a bake, export.ts encodeInStages). */
+  encode?(job: EncodeJob, signal?: AbortSignal): Promise<Encoded>;
   close(): Promise<void>;
 };
 

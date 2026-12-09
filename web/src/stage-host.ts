@@ -1,10 +1,13 @@
 // The page's side of the stages its engine worker drives (stage-remote.ts): each stage an iframe here, by number.
 import { StagePage } from './stage.ts';
 import { moving, type Handlers } from './rpc.ts';
+import type { EncodeJob } from './stage-doc.ts';
 
 // in the page a stage is always this page's own
 const stages = new Map<number, StagePage>();
 let next = 0;
+/** The encodes running, by the worker's number for each: aborted to stop one. */
+const encoding = new Map<number, AbortController>();
 const of = (id: number) => {
   const s = stages.get(id);
   if (!s) throw new Error(`no stage ${id}`);
@@ -38,6 +41,20 @@ export const stageHandlers: Handlers = {
     const s = of(id);
     const p = await s.pixels(n, scale, alpha);
     return moving({ ...p, errors: [...s.errors] }, [p.data]);
+  },
+  async 'stage.encode'(id: number, job: EncodeJob, call: number) {
+    const s = of(id);
+    const stop = new AbortController();
+    encoding.set(call, stop);
+    try {
+      const e = await s.encode(job, stop.signal);
+      return moving({ ...e, errors: [...s.errors] }, [...e.packets.map((p) => p.data), ...(e.description ? [e.description] : [])]);
+    } finally {
+      encoding.delete(call);
+    }
+  },
+  'stage.stop'(_id: number, call: number) {
+    encoding.get(call)?.abort();
   },
   async 'stage.close'(id: number) {
     const s = stages.get(id);

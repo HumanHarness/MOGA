@@ -11,7 +11,7 @@ import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, type Stage, canvasPng, inlineCode, stagePayload, type Theme } from './stage.ts';
 import { docPayload, type StagePayload } from './stage-doc.ts';
-import { exportVideo } from './export.ts';
+import { encodeInStages, exportVideo } from './export.ts';
 import { mediaStill, probe } from './media.ts';
 
 export type { Theme };
@@ -63,8 +63,10 @@ const BAKE_IDLE_MS = 15_000;
  * MacBook Air M3 (kiko-promo-film, 20 s, motion full, scale 0.375): 1 stage 12.5 s, 2 stages 8.5 s, 3 stages 19.4 s
  * (one second stalled 12 s, a slower start: the M3 with 8 GB was out of memory). */
 const BAKE_STAGES = 2;
-const bakeStageCount = () =>
-  typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent) ? 1 : BAKE_STAGES;
+/** WebKit (Safari, an iPad): its stage shares the page's thread, and its H.264 encoder stalls on all but the baseline
+ * profile (Mediabunny's note), so it bakes with one stage and encodes here. */
+const webKit = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
+const bakeStageCount = () => (webKit ? 1 : BAKE_STAGES);
 export class RenderError extends Error {}
 /** A bake's stages for one document (Renderer.bakeStages): the first, those open so far, and the bakes using them. */
 type Baking = { key: string; first: Promise<Stage>; ready: Stage[]; pages?: Stage[]; dropped: boolean; users: number; idle?: ReturnType<typeof setTimeout> };
@@ -270,23 +272,41 @@ export class Renderer extends EventEmitter {
     let broken = false;
     try {
       const { pages = [] } = await Promise.race([held, stalled]);
-      r = await Promise.race([
-        exportVideo(this.project, target, {
-          theme: o.theme,
-          pages,
-          range: { fromFrame: o.fromFrame, toFrame: o.toFrame },
-          scale: o.scale,
-          silent: true,
-          motion: o.motion,
-          encode: { codec: 'h264', keyframe: 1 },
-          signal: stop.signal,
-          onProgress: (d) => {
-            arm();
-            o.onFrame?.(d);
-          },
-        }),
-        stalled,
-      ]);
+      const progress = (d: number) => {
+        arm();
+        o.onFrame?.(d);
+      };
+      const range = { fromFrame: o.fromFrame, toFrame: o.toFrame };
+      // painted and encoded in the stages, where they can (Chromium): no picture read back; else as an export
+      const inStage =
+        this.stageEncodes && pages.every((p) => p.encode) ? encodeInStages(pages, { range, scale: o.scale, signal: stop.signal, onProgress: progress }) : null;
+      const encoded = inStage
+        ? await Promise.race([
+            inStage.catch((e: Error) => {
+              if (stop.signal.aborted) throw e;
+              console.warn(`bake: the stages could not encode (${e.message}); encoding here instead`);
+              this.stageEncodes = false;
+              return null;
+            }),
+            stalled,
+          ])
+        : null;
+      r =
+        encoded ??
+        (await Promise.race([
+          exportVideo(this.project, target, {
+            theme: o.theme,
+            pages,
+            range,
+            scale: o.scale,
+            silent: true,
+            motion: o.motion,
+            encode: { codec: 'h264', keyframe: 1 },
+            signal: stop.signal,
+            onProgress: progress,
+          }),
+          stalled,
+        ]));
     } catch (e) {
       // a stage stopped mid-frame, stalled or broken is not kept
       broken = true;
@@ -304,6 +324,9 @@ export class Renderer extends EventEmitter {
     fs.writeFileSync(o.out, Buffer.from(await r.blob.arrayBuffer()));
     return true;
   }
+  /** Whether the bake's stages encode what they paint (encodeInStages); false once they could not. */
+  // not on Android either: there a frame made from a picture the browser painted failed its encoder (stage-capture.ts)
+  private stageEncodes = !webKit && !(typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent));
   private bakings = new Map<string, Baking>();
   /** The stages a bake paints with, kept from one second to the next while what they show is the same: opening one
    * cost about 0.6 s of each second's bake in the cloud, 7-10 s on a MacBook Air short of memory. The first one bakes as

@@ -7,7 +7,7 @@ import { snapdom } from '@zumer/snapdom';
 import { MATTE } from '../../core/ground.ts';
 import { textZoom, unzoomed } from '../../runtime/text-zoom.ts';
 
-type W = Window & { mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void>; mogaPrepare(): void };
+type W = Window & { mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void>; mogaPrepare(gpu?: boolean): void };
 const w = window as unknown as W;
 
 // The animation frames the stage's code asked for and that have not run yet. A picture waits for frames only while
@@ -124,27 +124,32 @@ const DIRECT =
   ENGINE === 'html-in-canvas' &&
   typeof (HTMLCanvasElement.prototype as unknown as { requestPaint?: unknown }).requestPaint === 'function' &&
   typeof (CanvasRenderingContext2D.prototype as unknown as { drawElementImage?: unknown }).drawElementImage === 'function';
-let direct: { canvas: PaintCanvas; holder: HTMLElement; g: Draws } | null = null;
+let direct: { canvas: PaintCanvas; holder: HTMLElement; g: Draws; gpu: boolean } | null = null;
 
 /** Puts the stage inside its paint canvas, before a frame is painted (stage-bridge.ts): a node moved is connected again,
- * so a component reset by the move paints that frame anew. */
-w.mogaPrepare = () => {
-  if (!DIRECT || direct) return;
+ * so a component reset by the move paints that frame anew. gpu: a canvas the encoder takes as it is (an encode in the
+ * stage), not one the CPU reads back (pixels): a canvas made to be read is drawn by the CPU. */
+w.mogaPrepare = (gpu = false) => {
+  if (!DIRECT || direct?.gpu === gpu) return;
   const stage = document.getElementById('stage');
-  if (!stage?.parentNode) return;
+  const at = direct?.canvas ?? stage;
+  if (!stage || !at?.parentNode) return;
   const canvas = document.createElement('canvas') as PaintCanvas;
-  const g = canvas.getContext('2d', { willReadFrequently: true }) as Draws | null;
+  const g = canvas.getContext('2d', { willReadFrequently: !gpu }) as Draws | null;
   if (!g) return;
   canvas.setAttribute('layoutsubtree', '');
   canvas.setAttribute('content', 'drawable');
   canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%';
-  const holder = document.createElement('div');
-  holder.setAttribute('drawable', '');
-  holder.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden';
-  stage.parentNode.insertBefore(canvas, stage);
-  holder.appendChild(stage);
+  at.parentNode.insertBefore(canvas, at);
+  const holder = direct?.holder ?? document.createElement('div');
+  if (!direct) {
+    holder.setAttribute('drawable', '');
+    holder.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden';
+    holder.appendChild(stage);
+  }
   canvas.appendChild(holder);
-  direct = { canvas, holder, g };
+  direct?.canvas.remove();
+  direct = { canvas, holder, g, gpu };
 };
 
 /** The stage at `scale`, drawn by the browser into its canvas at its next paint; null if it did not paint in time or
