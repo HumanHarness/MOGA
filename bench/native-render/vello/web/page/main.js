@@ -69,6 +69,38 @@ try {
   };
   // what the canvas shows: a frame drawn again and read back through a 2D canvas, as data URL (checks)
   window.stage = stage;
+  // every frame once, one per animation frame: each draw's time and the gaps between animation frames (benches)
+  window.bench = async () => {
+    const drawMs = [],
+      gapMs = [];
+    let prev = performance.now();
+    for (let i = 0; i < lines.length; i++) {
+      await new Promise(requestAnimationFrame);
+      const now = performance.now();
+      gapMs.push(now - prev);
+      prev = now;
+      const t0 = performance.now();
+      stage.draw(lines[i], '#000000');
+      drawMs.push(performance.now() - t0);
+    }
+    // the GPU's share: wait for the last frame's work to finish
+    const t0 = performance.now();
+    await stage.snapshot();
+    return { frames: lines.length, drawMs, gapMs, lastFrameFlushMs: performance.now() - t0 };
+  };
+  // frame i read back as a PNG data URL
+  window.still = async (i) => {
+    draw(i);
+    const px = await stage.snapshot();
+    const cv = new OffscreenCanvas(1920, 1080);
+    cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), 1920, 1080), 0, 0);
+    const b = await cv.convertToBlob();
+    return await new Promise((ok) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result);
+      r.readAsDataURL(b);
+    });
+  };
   window.grab = (i) => {
     if (i >= 0) draw(i);
     const cv = document.createElement('canvas');
