@@ -255,7 +255,7 @@ fn reach(st: &[Step]) -> f64 {
     st.iter().map(|s| match *s { Step::Gauss(x, y) => 3.0 * x.max(y) as f64, Step::Streak(x, y, _) => (x.hypot(y) / 2.0) as f64, Step::Warp(_) => 1e9, Step::Color(..) => 0.0 }).sum()
 }
 
-fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, layer: &mut dyn FnMut(Scene, Vec<Step>, Rect, usize) -> (vello::peniko::ImageData, Rect)) -> usize {
+fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, layer: &mut dyn FnMut(Scene, Vec<Step>, Rect, usize) -> (vello::peniko::ImageData, Rect, (u32, u32))) -> usize {
     let mut n = 0;
     // what each open scene has drawn over, so a filtered layer is only as big as its content and the filter's reach
     let mut bounds: Vec<Rect> = vec![Rect::ZERO; scenes.len()];
@@ -320,11 +320,12 @@ fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, 
                         s => s,
                     }).collect();
                     let depth = scenes.len();
-                    let (img, at) = layer(sub, st, r, depth);
+                    let (img, at, k) = layer(sub, st, r, depth);
                     grow(&mut bounds, at);
                     let scene = scenes.last_mut().unwrap();
                     if alpha < 1.0 { scene.push_layer(Fill::NonZero, Mix::Normal, alpha, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h)); }
-                    scene.draw_image(&img, Affine::translate((at.x0, at.y0)));
+                    // a blur's result may come smaller than its layer: drawn back up here, bilinearly
+                    scene.draw_image(&img, Affine::translate((at.x0, at.y0)) * Affine::scale_non_uniform(k.0 as f64, k.1 as f64));
                     if alpha < 1.0 { scene.pop_layer(); }
                 }
             }
@@ -415,7 +416,7 @@ fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, 
 
 /// A filtered layer waiting to be drawn: its scene in frame px, the corner and size of its texture, its filter, the
 /// texture its image reads, how deep it sits in other filtered layers, and where it lands on the atlas.
-struct Job { scene: Scene, origin: (f64, f64), size: (u32, u32), steps: Vec<Step>, out: wgpu::Texture, depth: usize, at: (u32, u32) }
+struct Job { scene: Scene, origin: (f64, f64), size: (u32, u32), pre: (u32, u32), steps: Vec<Step>, out: wgpu::Texture, depth: usize, at: (u32, u32) }
 
 /// The widest an atlas of filtered layers gets.
 const ATLAS: u32 = 4096;
@@ -440,6 +441,10 @@ fn main() {
     let mut cur: Option<(u32, u32, wgpu::Texture, wgpu::TextureView, wgpu::Buffer)> = None;
     let mut stdout = std::io::BufWriter::with_capacity(1 << 24, std::io::stdout().lock());
     let (mut frames, mut ops, mut t_paint, mut t_parse) = (0u32, 0usize, 0.0, 0.0);
+    // MOGAPAINT_PROFILE=1: where a frame's time goes (building the scenes, the filtered layers, the frame, readback),
+    // waiting for the GPU after each
+    let prof = std::env::var("MOGAPAINT_PROFILE").is_ok();
+    let mut stage = [0f64; 6];
     let t0 = Instant::now();
     for line in std::io::stdin().lock().lines() {
         let a = Instant::now();
@@ -470,20 +475,25 @@ fn main() {
             // sizes in steps of 64 px, so a moving layer reuses its textures frame after frame
             let (lw, lh) = ((r.width() as u32).div_ceil(64) * 64, (r.height() as u32).div_ceil(64) * 64);
             let r = Rect::new(r.x0, r.y0, r.x0 + lw as f64, r.y0 + lh as f64);
-            let k = used.entry((lw, lh)).or_insert(0);
-            let slot = pool.entry((lw, lh)).or_default();
+            // the image: the layer's size, or smaller when its filter ends in a wide blur
+            let ok = fx::out_scale(&st);
+            let (iw, ih) = (lw / ok.0, lh / ok.1);
+            let k = used.entry((iw, ih)).or_insert(0);
+            let slot = pool.entry((iw, ih)).or_default();
             if slot.len() <= *k {
-                let img = vello::peniko::ImageData { data: vello::peniko::Blob::new(Arc::new(vec![0u8; (lw * lh * 4) as usize])), format: vello::peniko::ImageFormat::Rgba8, alpha_type: vello::peniko::ImageAlphaType::AlphaPremultiplied, width: lw, height: lh };
-                slot.push((img, fx::target(&device, lw, lh, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_SRC)));
+                let img = vello::peniko::ImageData { data: vello::peniko::Blob::new(Arc::new(vec![0u8; (iw * ih * 4) as usize])), format: vello::peniko::ImageFormat::Rgba8, alpha_type: vello::peniko::ImageAlphaType::AlphaPremultiplied, width: iw, height: ih };
+                slot.push((img, fx::target(&device, iw, ih, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_SRC)));
             }
             let (img, out) = &slot[*k];
             *k += 1;
             renderer.override_image(img, Some(wgpu::TexelCopyTextureInfoBase { texture: out.clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }));
-            jobs.push(Job { scene: sub, origin: (r.x0, r.y0), size: (lw, lh), steps: st, out: out.clone(), depth, at: (0, 0) });
-            (img.clone(), r)
+            jobs.push(Job { scene: sub, origin: (r.x0, r.y0), size: (lw, lh), pre: fx::prescale(&st), steps: st, out: out.clone(), depth, at: (0, 0) });
+            (img.clone(), r, ok)
         };
         ops += paint(&mut scenes, &fr, w as f64, h as f64, &mut tx, &mut layer);
         drop(layer);
+        let mut lap = Instant::now();
+        if prof { stage[0] += b.elapsed().as_secs_f64(); }
         // the deepest first: a layer's scene draws the images of the layers inside it
         jobs.sort_by(|a, b| b.depth.cmp(&a.depth));
         let mut i = 0;
@@ -496,7 +506,7 @@ fn main() {
             while start < end {
                 let (mut x, mut y, mut shelf, mut n) = (0u32, 0u32, 0u32, start);
                 while n < end {
-                    let (lw, lh) = jobs[n].size;
+                    let (lw, lh) = (jobs[n].size.0 / jobs[n].pre.0, jobs[n].size.1 / jobs[n].pre.1);
                     if x + lw > ATLAS { x = 0; y += shelf; shelf = 0; }
                     if y + lh > ATLAS && n > start { break; }
                     jobs[n].at = (x, y);
@@ -504,19 +514,24 @@ fn main() {
                     shelf = shelf.max(lh);
                     n += 1;
                 }
-                let (aw, ah) = (jobs[start..n].iter().map(|j| j.at.0 + j.size.0).max().unwrap(), jobs[start..n].iter().map(|j| j.at.1 + j.size.1).max().unwrap());
+                let drawn = |j: &Job| (j.size.0 / j.pre.0, j.size.1 / j.pre.1);
+                let (aw, ah) = (jobs[start..n].iter().map(|j| j.at.0 + drawn(j).0).max().unwrap(), jobs[start..n].iter().map(|j| j.at.1 + drawn(j).1).max().unwrap());
                 let mut sheet = Scene::new();
                 for j in &jobs[start..n] {
                     let (x, y) = (j.at.0 as f64, j.at.1 as f64);
-                    sheet.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x, y, x + j.size.0 as f64, y + j.size.1 as f64));
-                    sheet.append(&j.scene, Some(Affine::translate((x - j.origin.0, y - j.origin.1))));
+                    // a layer blurred wide is drawn smaller to begin with: its pixels would only be averaged away
+                    let (dw, dh) = drawn(j);
+                    sheet.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x, y, x + dw as f64, y + dh as f64));
+                    let shrink = Affine::scale_non_uniform(1.0 / j.pre.0 as f64, 1.0 / j.pre.1 as f64);
+                    sheet.append(&j.scene, Some(Affine::translate((x, y)) * shrink * Affine::translate((-j.origin.0, -j.origin.1))));
                     sheet.pop_layer();
                 }
                 let key = (aw.div_ceil(256) * 256, ah.div_ceil(256) * 256);
                 let at = atlas.entry(key).or_insert_with(|| fx::target(&device, key.0, key.1, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::empty()));
                 renderer.render_to_texture(&device, &queue, &sheet, &at.create_view(&Default::default()), &RenderParams { base_color: Color::TRANSPARENT, width: key.0, height: key.1, antialiasing_method: AaConfig::Area }).unwrap();
+                if prof { device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); stage[4] += lap.elapsed().as_secs_f64(); stage[5] += (key.0 * key.1) as f64; lap = Instant::now(); }
                 let mut enc = device.create_command_encoder(&Default::default());
-                for j in &jobs[start..n] { fx.apply(&device, &mut enc, at, j.at, j.size, &j.steps, &j.out); }
+                for j in &jobs[start..n] { fx.apply(&device, &mut enc, at, j.at, j.size, j.pre, &j.steps, &j.out); }
                 queue.submit([enc.finish()]);
                 atlas_used.insert(key);
                 start = n;
@@ -526,8 +541,10 @@ fn main() {
         pool.retain(|k, _| used.contains_key(k));
         atlas.retain(|k, _| atlas_used.contains(k));
         atlas_used.clear();
+        if prof { device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); stage[1] += lap.elapsed().as_secs_f64(); lap = Instant::now(); }
         fx.frame_end();
         renderer.render_to_texture(&device, &queue, &scenes[0], view, &RenderParams { base_color: matte, width: w, height: h, antialiasing_method: AaConfig::Area }).unwrap();
+        if prof { device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); stage[2] += lap.elapsed().as_secs_f64(); lap = Instant::now(); }
         let bpr = (w * 4).div_ceil(256) * 256;
         let mut enc = device.create_command_encoder(&Default::default());
         enc.copy_texture_to_buffer(tex.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) } },
@@ -537,6 +554,7 @@ fn main() {
         sl.map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let data = sl.get_mapped_range().unwrap();
+        if prof { stage[3] += lap.elapsed().as_secs_f64(); }
         t_paint += b.elapsed().as_secs_f64();
         let f = fr["frame"].as_u64().unwrap();
         if raw {
@@ -551,6 +569,10 @@ fn main() {
         frames += 1;
     }
     stdout.flush().unwrap();
+    if prof {
+        let n = frames.max(1) as f64 / 1e3;
+        eprintln!("{{\"sceneMs\":{:.2},\"atlasMs\":{:.2},\"atlasMpx\":{:.2},\"filterMs\":{:.2},\"frameMs\":{:.2},\"readbackMs\":{:.2}}}", stage[0] / n, stage[4] / n, stage[5] / n / 1e9, stage[1] / n, stage[2] / n, stage[3] / n);
+    }
     eprintln!("{{\"painter\":\"vello\",\"adapter\":{:?},\"frames\":{frames},\"ops\":{ops},\"paintMs\":{:.2},\"parseMs\":{:.2},\"wallMs\":{:.2}}}",
         adapter.get_info().name, t_paint * 1000.0 / frames.max(1) as f64, t_parse * 1000.0 / frames.max(1) as f64, t0.elapsed().as_secs_f64() * 1000.0 / frames.max(1) as f64);
 }

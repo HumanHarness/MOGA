@@ -165,22 +165,24 @@ impl Fx {
     /// Filters the `size` px of `src` at `at` (Vello's straight-alpha layer, on an atlas) by `steps` into `out` (premultiplied RGBA8, the image Vello draws).
     /// A wide Gaussian runs as Skia's does: the layer halved until the blur is at most MAX_SIGMA there, blurred, and
     /// drawn back up bilinearly, so its cost stays about the same whatever the radius.
-    pub fn apply(&mut self, device: &wgpu::Device, enc: &mut wgpu::CommandEncoder, src: &wgpu::Texture, at: (u32, u32), size: (u32, u32), steps: &[Step], out: &wgpu::Texture) {
+    /// `pre`: how many times smaller the layer was drawn on the atlas along x and y (`prescale` of its first step).
+    pub fn apply(&mut self, device: &wgpu::Device, enc: &mut wgpu::CommandEncoder, src: &wgpu::Texture, at: (u32, u32), size: (u32, u32), pre: (u32, u32), steps: &[Step], out: &wgpu::Texture) {
         let (w, h) = size;
+        let mut pre = Some(pre).filter(|&p| p != (1, 1));
         let base = |kind: f32| { let mut p = [0f32; 16]; p[0] = kind; p };
         // each pass: its parameters and the size it writes; the first reads the layer from its place on the atlas
         let mut first = base(0.0);
         first[2] = at.0 as f32;
         first[3] = at.1 as f32;
-        let mut ps: Vec<([f32; 16], (u32, u32))> = vec![(first, (w, h))];
+        let mut ps: Vec<([f32; 16], (u32, u32))> = vec![(first, pre.map_or((w, h), |(kx, ky)| (w / kx, h / ky)))];
         for s in steps {
             match *s {
                 Step::Gauss(sx, sy) => {
                     if sx.max(sy) < 0.05 { continue; }
                     // each axis halved on its own: a sideways motion blur keeps its full height
-                    let halvings = |s: f32| { let mut k = 1u32; while s / k as f32 > MAX_SIGMA && k < 64 { k *= 2; } k };
                     let (kx, ky) = (halvings(sx), halvings(sy));
-                    let (mut size, mut fx, mut fy) = ((w, h), 1, 1);
+                    // a layer drawn that much smaller already (only the first step) starts there
+                    let (mut size, mut fx, mut fy) = match pre.take() { Some(p) => ((w / p.0, h / p.1), p.0, p.1), None => ((w, h), 1, 1) };
                     while fx < kx || fy < ky {
                         let (hx, hy) = (fx < kx, fy < ky);
                         size = (if hx { size.0.div_ceil(2) } else { size.0 }, if hy { size.1.div_ceil(2) } else { size.1 });
@@ -230,6 +232,11 @@ impl Fx {
         }
         // intermediate textures by size, two of each, kept between calls
         let mut cur: Option<((u32, u32), usize)> = None;
+        // a last pass back up to the layer's size writes the output itself
+        let fuse = ps.len() > 1 && ps.last().map_or(false, |(p, s)| p[0] == 6.0 && *s == (w, h));
+        let mut tail = if fuse { ps.pop() } else { None };
+        // an output smaller than the layer (out_scale) skips the way back up: whoever draws it scales it
+        if out.width() < w || out.height() < h { tail = None; }
         for (p, size) in &ps {
             let slot = match cur { Some((s, i)) if s == *size => 1 - i, _ => 0 };
             self.used.insert(*size);
@@ -241,7 +248,7 @@ impl Fx {
         }
         let (s, i) = cur.unwrap();
         let last = self.mids[&s][i].clone();
-        self.pass(device, enc, &last, out, base(5.0));
+        self.pass(device, enc, &last, out, tail.map_or(base(5.0), |t| t.0));
     }
 
     /// At a frame's end: drops intermediate textures of sizes that frame did not use.
@@ -249,6 +256,19 @@ impl Fx {
         let used = std::mem::take(&mut self.used);
         self.mids.retain(|k, _| used.contains(k));
     }
+}
+
+/// How many times to halve an axis so a Gaussian of `s` on it is at most MAX_SIGMA.
+pub fn halvings(s: f32) -> u32 { let mut k = 1u32; while s / k as f32 > MAX_SIGMA && k < 64 { k *= 2; } k }
+
+/// How much smaller a layer whose filter is `steps` can be drawn in the first place: its first step's halvings.
+pub fn prescale(steps: &[Step]) -> (u32, u32) {
+    match steps.first() { Some(Step::Gauss(sx, sy)) if sx.max(*sy) >= 0.05 => (halvings(*sx), halvings(*sy)), _ => (1, 1) }
+}
+
+/// How much smaller than its layer a filter's result can stay: a last step that is a wide blur leaves it that small.
+pub fn out_scale(steps: &[Step]) -> (u32, u32) {
+    match steps.last() { Some(Step::Gauss(sx, sy)) if sx.max(*sy) >= 0.05 => (halvings(*sx), halvings(*sy)), _ => (1, 1) }
 }
 
 /// The widest Gaussian run at full size; wider ones run on a halved layer (Skia's GPU blur keeps σ ≤ 4 the same way).
