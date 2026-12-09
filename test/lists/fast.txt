@@ -164,6 +164,7 @@ test/project-link.test.ts
 test/project-now.test.ts
 test/project-packages.test.ts
 test/projects.test.ts
+test/provider-setup.test.ts
 test/providers.test.ts
 test/publish-pick.test.ts
 test/quiet-menu.test.ts
