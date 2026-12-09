@@ -198,3 +198,24 @@ test('Huawei Cloud MaaS chats at /openai/v1 and lists the models opened for the 
   assert.deepEqual([r.ready, r.model, r.models], [true, 'deepseek-v4.1-flash-1017', ['deepseek-v4.1-flash-1017']]);
   assert.deepEqual(asked, ['https://api.modelarts-maas.com/openai/v1/models', 'https://api.modelarts-maas.com/v1/models']);
 });
+
+test("on the web, a listed service's address pasted as a custom one goes through that service's relay", async (t) => {
+  const { route } = await import('../agent/providers.ts');
+  const before = route.via;
+  route.via = (p) => (p.browser ? null : `https://app.example/relay/${p.id}${p.relayPath ?? ''}`);
+  t.after(() => (route.via = before));
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    asked.push(url);
+    return url.endsWith('/relay/modelarts/v1/models')
+      ? Response.json({ data: [{ id: 'deepseek-v4.1-flash-1017', status: 'active' }] })
+      : new Response('{}', { status: 404 });
+  });
+  const r = await run('list_models', { provider: 'custom', url: 'https://api.modelarts-maas.com/openai/v1', key: 'maas-key' });
+  assert.equal(asked[0], 'https://app.example/relay/modelarts/openai/v1/models');
+  assert.ok(r.models.some((m: { id: string }) => m.id === 'deepseek-v4.1-flash-1017'));
+  assert.equal(asked[1], 'https://app.example/relay/modelarts/v1/models');
+  // another site is called as it is
+  await run('list_models', { provider: 'custom', url: 'https://llm.example/v1', key: 'k' });
+  assert.equal(asked.at(-1), 'https://llm.example/v1/models');
+});

@@ -287,7 +287,30 @@ export function webBlocked(e: unknown, url: string): Error | null {
 }
 export function endpoint(p: Provider, s: ProviderSettings): string {
   const own = p.id === 'custom' ? (s.url ?? '') : p.url;
-  return (route.via?.(p) ?? own).replace(/\/$/, '');
+  return (route.via?.(p) ?? (p.id === 'custom' ? viaKnown(own) : null) ?? own).replace(/\/$/, '');
+}
+
+/** On the web, a custom address that is a listed service's (ModelArts MaaS's address pasted as a custom one) goes
+ * through that service's relay, as the service picked by name does: the relay still forwards only to its own host. */
+function viaKnown(own: string): string | null {
+  if (!route.via || !own) return null;
+  let u: URL;
+  try {
+    u = new URL(own);
+  } catch {
+    return null;
+  }
+  for (const q of PROVIDERS) {
+    if (q.browser || !q.url) continue;
+    const via = route.via(q);
+    if (!via) continue;
+    const at = new URL(q.url);
+    if (at.host !== u.host) continue;
+    // a relay to the host takes any path on it; one to a base URL only paths under it
+    if (q.relayPath) return via.slice(0, via.length - q.relayPath.length) + u.pathname.replace(/\/$/, '');
+    if (own.replace(/\/$/, '').startsWith(q.url)) return via + own.replace(/\/$/, '').slice(q.url.length);
+  }
+  return null;
 }
 
 /** The key a provider runs on: the one saved in Settings, else its environment variable; a local one needs none. */
@@ -382,7 +405,9 @@ export async function serviceModels(
   // a custom service's list may sit beside its chat path rather than under it: ModelArts MaaS chats at
   // …/openai/v1 and lists at /v1/models on the same host
   const also = p.listAlso && base.endsWith(p.listAlso.from) ? [base.slice(0, -p.listAlso.from.length) + p.listAlso.to] : [];
-  const lists = [base, ...also, ...(p.id === 'custom' ? siblings(base) : [])];
+  // a custom one's beside it on its own host, through the relay when that host is a listed service's (viaKnown)
+  const beside = p.id === 'custom' ? siblings((s.url ?? '').replace(/\/$/, '')).map((x) => viaKnown(x) ?? x) : [];
+  const lists = [base, ...also, ...beside];
   for (const at of lists) {
     const all = await readList(p, at, headers, signal);
     if (all === 'unreachable') return suggested;
