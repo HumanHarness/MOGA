@@ -1,0 +1,36 @@
+{
+  "title": "Button",
+  "description": "The common button in five sizes and five colour styles. A toggle morphs round ↔ square as selected goes 0 → 1; pressed squishes its corners and hovered / pressed lay the state layer over it.",
+  "props": {
+    "label": { "type": "string", "default": "Get started" },
+    "icon": { "type": "icon", "default": "" },
+    "variant": { "type": "string", "default": "filled", "enum": ["filled", "tonal", "outlined", "elevated", "text"] },
+    "size": { "type": "string", "default": "s", "enum": ["xs", "s", "m", "l", "xl"] },
+    "shape": { "type": "string", "default": "round", "enum": ["round", "square"] },
+    "toggle": { "type": "boolean", "default": false },
+    "selected": { "type": "number", "default": 0 },
+    "pressed": { "type": "number", "default": 0 },
+    "hovered": { "type": "number", "default": 0 }
+  },
+  "script": "frame.js",
+  "elements": [
+    {
+      "id": "face",
+      "type": "row",
+      "props": {
+        "h": "$h",
+        "padding": [0, "$pad"],
+        "gap": "$gap",
+        "radius": "$radius",
+        "fill": "$bg",
+        "stroke": "$border",
+        "strokeWidth": "$outline",
+        "shadows": "$shadows"
+      },
+      "elements": [
+        { "id": "icon", "type": "icon", "props": { "name": "$icon", "size": "$iconSize", "color": "$fg" } },
+        { "id": "label", "type": "text", "props": { "text": "$label", "role": "$type", "color": "$fg" } }
+      ]
+    }
+  ]
+}

@@ -114,10 +114,20 @@ pub struct Fx {
 
 const STRIDE: u64 = 256;
 
-pub fn target(device: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat, extra: wgpu::TextureUsages) -> wgpu::Texture {
+pub fn target(
+    device: &wgpu::Device,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    extra: wgpu::TextureUsages,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -128,39 +138,119 @@ pub fn target(device: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat
 }
 
 fn uniforms(device: &wgpu::Device, n: u64) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor { label: None, size: n * STRIDE, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: n * STRIDE,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
 
 impl Fx {
     pub fn new(device: &wgpu::Device) -> Self {
         let entries = |fmt: wgpu::TextureFormat| {
             [
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: fmt, view_dimension: wgpu::TextureViewDimension::D2 }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: wgpu::BufferSize::new(64) }, count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: fmt,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(64),
+                    },
+                    count: None,
+                },
             ]
         };
         let pipe = |name: &str, fmt: wgpu::TextureFormat| {
-            let bl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &entries(fmt) });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(SHADER.replace("FORMAT", name).into()) });
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bl)], immediate_size: 0 });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: Some(&pl), module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None })
+            let bl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: None,
+                entries: &entries(fmt),
+            });
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: None,
+                source: wgpu::ShaderSource::Wgsl(SHADER.replace("FORMAT", name).into()),
+            });
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(&bl)],
+                immediate_size: 0,
+            });
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: None,
+                layout: Some(&pl),
+                module: &module,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            })
         };
         let mid = pipe("rgba16float", wgpu::TextureFormat::Rgba16Float);
         let out = pipe("rgba8unorm", wgpu::TextureFormat::Rgba8Unorm);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
-        Fx { mid, out, sampler, mids: Default::default(), used: Default::default(), pending: Vec::new(), uni: uniforms(device, 256), groups: Default::default() }
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Fx {
+            mid,
+            out,
+            sampler,
+            mids: Default::default(),
+            used: Default::default(),
+            pending: Vec::new(),
+            uni: uniforms(device, 256),
+            groups: Default::default(),
+        }
     }
 
     /// Records filtering the `size` px of `src` at `at` (Vello's straight-alpha layer, on an atlas, drawn `pre` times
     /// smaller along x and y: `prescale` of its steps) into `out` (premultiplied RGBA8, the image Vello draws; as small
     /// as `out_scale` lets it be). A wide Gaussian runs as Skia's does: on the layer halved until the blur is at most
     /// MAX_SIGMA there. Nothing runs until flush.
-    pub fn apply(&mut self, device: &wgpu::Device, src: &wgpu::Texture, at: (u32, u32), size: (u32, u32), pre: (u32, u32), steps: &[Step], out: &wgpu::Texture) {
+    pub fn apply(
+        &mut self,
+        device: &wgpu::Device,
+        src: &wgpu::Texture,
+        at: (u32, u32),
+        size: (u32, u32),
+        pre: (u32, u32),
+        steps: &[Step],
+        out: &wgpu::Texture,
+    ) {
         let (w, h) = size;
         let mut pre = Some(pre).filter(|&p| p != (1, 1));
-        let base = |kind: f32| { let mut p = [0f32; 16]; p[0] = kind; p };
+        let base = |kind: f32| {
+            let mut p = [0f32; 16];
+            p[0] = kind;
+            p
+        };
         let drawn = pre.map_or((w, h), |(kx, ky)| (w / kx, h / ky));
         // each pass: its parameters and the size it writes; the first reads the layer from its place on the atlas
         let mut first = base(0.0);
@@ -170,23 +260,37 @@ impl Fx {
         for s in steps {
             match *s {
                 Step::Gauss(sx, sy) => {
-                    if sx.max(sy) < 0.05 { continue; }
+                    if sx.max(sy) < 0.05 {
+                        continue;
+                    }
                     let (kx, ky) = (halvings(sx), halvings(sy));
                     // a layer drawn that much smaller already (only the first step) starts there
-                    let (mut size, mut fx, mut fy) = match pre.take() { Some(p) => ((w / p.0, h / p.1), p.0, p.1), None => ((w, h), 1, 1) };
+                    let (mut size, mut fx, mut fy) = match pre.take() {
+                        Some(p) => ((w / p.0, h / p.1), p.0, p.1),
+                        None => ((w, h), 1, 1),
+                    };
                     // each axis halved on its own: a sideways motion blur keeps its full height
                     while fx < kx || fy < ky {
                         let (hx, hy) = (fx < kx, fy < ky);
-                        size = (if hx { size.0.div_ceil(2) } else { size.0 }, if hy { size.1.div_ceil(2) } else { size.1 });
+                        size = (
+                            if hx { size.0.div_ceil(2) } else { size.0 },
+                            if hy { size.1.div_ceil(2) } else { size.1 },
+                        );
                         let mut p = base(6.0);
                         p[4] = if hx { 0.5 } else { 1.0 };
                         p[5] = if hy { 0.5 } else { 1.0 };
                         ps.push((p, size));
-                        if hx { fx *= 2; }
-                        if hy { fy *= 2; }
+                        if hx {
+                            fx *= 2;
+                        }
+                        if hy {
+                            fy *= 2;
+                        }
                     }
                     for (sig, dx, dy) in [(sx / kx as f32, 1.0, 0.0), (sy / ky as f32, 0.0, 1.0)] {
-                        if sig < 0.05 { continue; }
+                        if sig < 0.05 {
+                            continue;
+                        }
                         let mut p = base(1.0);
                         p[1] = (sig * 3.0).ceil();
                         p[2] = dx;
@@ -239,22 +343,45 @@ impl Fx {
         let n = ps.len();
         let mut cur: Option<((u32, u32), usize)> = None;
         for (k, (p, size)) in ps.into_iter().enumerate() {
-            let from = match cur { Some((s, i)) => self.mids[&s][i].clone(), None => src.clone() };
+            let from = match cur {
+                Some((s, i)) => self.mids[&s][i].clone(),
+                None => src.clone(),
+            };
             if k + 1 == n {
                 self.pending.push((from, out.clone(), p));
                 break;
             }
-            let slot = match cur { Some((s, i)) if s == size => 1 - i, _ => 0 };
+            let slot = match cur {
+                Some((s, i)) if s == size => 1 - i,
+                _ => 0,
+            };
             self.used.insert(size);
-            self.mids.entry(size).or_insert_with(|| [0, 1].map(|_| target(device, size.0, size.1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::empty())));
+            self.mids.entry(size).or_insert_with(|| {
+                [0, 1].map(|_| {
+                    target(
+                        device,
+                        size.0,
+                        size.1,
+                        wgpu::TextureFormat::Rgba16Float,
+                        wgpu::TextureUsages::empty(),
+                    )
+                })
+            });
             self.pending.push((from, self.mids[&size][slot].clone(), p));
             cur = Some((size, slot));
         }
     }
 
     /// Runs every pass recorded since the last flush, in one compute pass of `enc`.
-    pub fn flush(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder) {
-        if self.pending.is_empty() { return; }
+    pub fn flush(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+    ) {
+        if self.pending.is_empty() {
+            return;
+        }
         let n = self.pending.len() as u64;
         if self.uni.size() < n * STRIDE {
             self.uni = uniforms(device, n.next_power_of_two());
@@ -262,26 +389,55 @@ impl Fx {
         }
         let mut bytes = vec![0u8; (n * STRIDE) as usize];
         for (i, (_, _, p)) in self.pending.iter().enumerate() {
-            for (j, v) in p.iter().enumerate() { bytes[i * STRIDE as usize + j * 4..][..4].copy_from_slice(&v.to_le_bytes()); }
+            for (j, v) in p.iter().enumerate() {
+                bytes[i * STRIDE as usize + j * 4..][..4].copy_from_slice(&v.to_le_bytes());
+            }
         }
         queue.write_buffer(&self.uni, 0, &bytes);
         let mut cp = enc.begin_compute_pass(&Default::default());
         for (i, (src, dst, _)) in std::mem::take(&mut self.pending).into_iter().enumerate() {
-            let pipe = if dst.format() == wgpu::TextureFormat::Rgba8Unorm { &self.out } else { &self.mid };
+            let pipe = if dst.format() == wgpu::TextureFormat::Rgba8Unorm {
+                &self.out
+            } else {
+                &self.mid
+            };
             let (w, h) = (dst.width(), dst.height());
             let (sampler, uni) = (&self.sampler, &self.uni);
-            let bg = self.groups.entry((src.clone(), dst.clone())).or_insert_with(|| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: None,
-                    layout: &pipe.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src.create_view(&Default::default())) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&dst.create_view(&Default::default())) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: uni, offset: 0, size: wgpu::BufferSize::new(64) }) },
-                    ],
-                })
-            });
+            let bg = self
+                .groups
+                .entry((src.clone(), dst.clone()))
+                .or_insert_with(|| {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: None,
+                        layout: &pipe.get_bind_group_layout(0),
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(
+                                    &src.create_view(&Default::default()),
+                                ),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(
+                                    &dst.create_view(&Default::default()),
+                                ),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: uni,
+                                    offset: 0,
+                                    size: wgpu::BufferSize::new(64),
+                                }),
+                            },
+                        ],
+                    })
+                });
             cp.set_pipeline(pipe);
             cp.set_bind_group(0, &*bg, &[(i as u64 * STRIDE) as u32]);
             cp.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
@@ -293,21 +449,34 @@ impl Fx {
         let used = std::mem::take(&mut self.used);
         self.mids.retain(|k, _| used.contains(k));
         let mids: HashSet<wgpu::Texture> = self.mids.values().flatten().cloned().collect();
-        self.groups.retain(|(a, b), _| (mids.contains(a) || alive(a)) && (mids.contains(b) || alive(b)));
+        self.groups
+            .retain(|(a, b), _| (mids.contains(a) || alive(a)) && (mids.contains(b) || alive(b)));
     }
 }
 
 /// How many times to halve an axis so a Gaussian of `s` on it is at most MAX_SIGMA.
-pub fn halvings(s: f32) -> u32 { let mut k = 1u32; while s / k as f32 > MAX_SIGMA && k < 64 { k *= 2; } k }
+pub fn halvings(s: f32) -> u32 {
+    let mut k = 1u32;
+    while s / k as f32 > MAX_SIGMA && k < 64 {
+        k *= 2;
+    }
+    k
+}
 
 /// How much smaller a layer whose filter is `steps` can be drawn in the first place: its first step's halvings.
 pub fn prescale(steps: &[Step]) -> (u32, u32) {
-    match steps.first() { Some(Step::Gauss(sx, sy)) if sx.max(*sy) >= 0.05 => (halvings(*sx), halvings(*sy)), _ => (1, 1) }
+    match steps.first() {
+        Some(Step::Gauss(sx, sy)) if sx.max(*sy) >= 0.05 => (halvings(*sx), halvings(*sy)),
+        _ => (1, 1),
+    }
 }
 
 /// How much smaller than its layer a filter's result can stay: a last step that is a wide blur leaves it that small.
 pub fn out_scale(steps: &[Step]) -> (u32, u32) {
-    match steps.last() { Some(Step::Gauss(sx, sy)) if sx.max(*sy) >= 0.05 => (halvings(*sx), halvings(*sy)), _ => (1, 1) }
+    match steps.last() {
+        Some(Step::Gauss(sx, sy)) if sx.max(*sy) >= 0.05 => (halvings(*sx), halvings(*sy)),
+        _ => (1, 1),
+    }
 }
 
 /// The widest Gaussian run at full size; wider ones run on a halved layer (Skia's GPU blur keeps σ ≤ 4 the same way).

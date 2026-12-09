@@ -712,7 +712,8 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
         if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, c.tokens, theme) ?? v;
         props[k] = native.types[k] === 'number' ? (typeof v === 'number' ? v : Number(v)) : v;
       }
-      for (const op of native.paint(props, base)) ops.push(at({ ...op, ...clip }, lm) as Op);
+      const env: Env = { lt, role: (n) => String(resolve(`{md.sys.color.${n}}`, c.tokens, theme) ?? 'transparent') };
+      for (const op of native.paint(props, base, env)) ops.push(at({ ...op, ...clip }, lm) as Op);
       return;
     }
     out.skipped.push({ id: l.id, type: l.type, ...(name ? { in: name } : {}) });
@@ -772,16 +773,8 @@ let pendingDefs: Record<string, number[]> | undefined;
 /** Loads the native adapters for the components a project has (m3e-shape: its own shapes.ts makes the path). */
 export async function loadNatives(dir: string) {
   const { existsSync, readFileSync } = await import('node:fs');
-  const shape = `${dir}/components/m3e-shape`;
-  if (!existsSync(`${shape}/shapes.ts`)) return;
-  const { shapePoints } = await import(`${shape}/shapes.ts`);
-  const schema = JSON.parse(readFileSync(`${shape}/schema.json`, 'utf8'));
-  const defaults: Record<string, unknown> = {},
-    types: Record<string, string> = {};
-  for (const [k, v] of Object.entries<any>(schema.properties ?? {})) {
-    if (v.default !== undefined) defaults[k] = v.default;
-    if (v.type) types[k] = v.type;
-  }
+  // the M3 Expressive shapes' point tables (built in, for now the sample project's own)
+  const { shapePoints } = await import(`${HERE}../../../examples/sample/components/m3e-shape/shapes.ts`);
   // each shape's points go to the painter once (a frame's defs), and an element sends only its morph between two
   const sent = new Set<string>();
   const def = (name: string) => {
@@ -789,6 +782,16 @@ export async function loadNatives(dir: string) {
     sent.add(name);
     (pendingDefs ??= {})[`m3e:${name}`] = (shapePoints(name) as [number, number][]).flat();
   };
+  await loadComponents(def);
+  const shape = `${dir}/components/m3e-shape`;
+  if (!existsSync(`${shape}/shapes.ts`)) return;
+  const schema = JSON.parse(readFileSync(`${shape}/schema.json`, 'utf8'));
+  const defaults: Record<string, unknown> = {},
+    types: Record<string, string> = {};
+  for (const [k, v] of Object.entries<any>(schema.properties ?? {})) {
+    if (v.default !== undefined) defaults[k] = v.default;
+    if (v.type) types[k] = v.type;
+  }
   natives.set('m3e-shape', {
     defaults,
     types,
@@ -825,6 +828,181 @@ export async function loadNatives(dir: string) {
       ];
     },
   });
+}
+
+const HERE = new URL('.', import.meta.url).pathname;
+
+/**
+ * The components in MOGA's own format (bench/native-render/components/<tag>/: component.json, a template of
+ * primitives with "$name" bindings, and frame.js, a pure function of time and props run with kit.js), registered as
+ * natives that expand into the painter's ops.
+ */
+async function loadComponents(def: (name: string) => void) {
+  const { existsSync, readdirSync, readFileSync } = await import('node:fs');
+  const root = `${HERE}../components`;
+  if (!existsSync(root)) return;
+  const kit = await import(`${root}/kit.js`);
+  const { ICONS } = await import(`${HERE}../../../examples/sample/components/m3e-shape/icons.ts`);
+  const roles = typescale(readFileSync(`${HERE}../../../runtime/m3e.css`, 'utf8'));
+  for (const tag of readdirSync(root)) {
+    const file = `${root}/${tag}/component.json`;
+    if (!existsSync(file)) continue;
+    const spec = JSON.parse(readFileSync(file, 'utf8'));
+    const frame = spec.script ? (await import(`${root}/${tag}/${spec.script}`)).frame : null;
+    const defaults: Record<string, unknown> = {},
+      types: Record<string, string> = {};
+    for (const [k, v] of Object.entries<any>(spec.props ?? {})) {
+      if (v.default !== undefined) defaults[k] = v.default;
+      if (v.type) types[k] = v.type === 'color' || v.type === 'icon' ? 'string' : v.type;
+    }
+    natives.set(tag, {
+      defaults,
+      types,
+      paint: (p, base, env) => {
+        const vars = { ...p, ...(frame ? frame(env.lt, p, { ...kit, role: env.role }) : {}) };
+        const bind = (v: any): any =>
+          typeof v === 'string' && v.startsWith('$')
+            ? vars[v.slice(1)]
+            : typeof v === 'string' && v.startsWith('{')
+              ? env.role(v.replace(/^\{md\.sys\.color\.|\}$/g, ''))
+              : Array.isArray(v)
+                ? v.map(bind)
+                : v && typeof v === 'object'
+                  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bind(x)]))
+                  : v;
+        const prim = (e: any, at: Record<string, any>): Record<string, any> | null => {
+          const q = bind(e.props ?? {});
+          const pos = {
+            id: `${base.id}/${e.id}`,
+            x: at.x + (+q.x || 0),
+            y: at.y + (+q.y || 0),
+            rotate: at.rotate,
+            scale: at.scale,
+            opacity: at.opacity * (q.opacity ?? 1),
+          };
+          if (pos.opacity <= 0.001) return null;
+          if (e.type === 'shape') {
+            const w = +q.w || 0,
+              h = +q.h || 0;
+            if (q.morph) {
+              def(q.morph.from);
+              def(q.morph.to);
+              return {
+                k: 'path',
+                ...pos,
+                w,
+                h,
+                d: '',
+                morph: { from: `m3e:${q.morph.from}`, to: `m3e:${q.morph.to}`, k: +q.morph.k || 0, rotation: +q.morph.rotation || 0 },
+                fill: q.fill,
+                strokeWidth: 0,
+              };
+            }
+            const d = kindPath(q, w, h) ?? q.d;
+            return d
+              ? { k: 'path', ...pos, w, h, d, fill: q.fill, stroke: q.stroke, strokeWidth: +q.strokeWidth || 0 }
+              : { k: 'box', ...pos, w, h, radius: +q.radius || 0, fill: q.fill, stroke: q.stroke, strokeWidth: +q.strokeWidth || 0, shadow: false };
+          }
+          if (e.type === 'icon') {
+            const nodes = ICONS[q.name];
+            if (!nodes) return null;
+            const size = +q.size || 24;
+            return {
+              k: 'path',
+              ...pos,
+              w: 24,
+              h: 24,
+              scale: pos.scale * (size / 24),
+              d: iconPath(nodes),
+              stroke: q.color,
+              strokeWidth: q.strokeWidth ?? (size >= 32 ? 2.25 : 2),
+              box: [size, size],
+            };
+          }
+          if (e.type === 'text') {
+            const r = roles[q.role] ?? { size: 14, weight: 500, tracking: 0 };
+            const size = +q.fontSize || r.size;
+            return {
+              k: 'text',
+              ...pos,
+              family: ['Google Sans Flex Variable', 'Noto Sans SC'],
+              fontSize: size,
+              fontWeight: +q.fontWeight || r.weight,
+              color: q.color,
+              align: 'center',
+              w: 0,
+              wrap: false,
+              letterSpacing: r.tracking / size,
+              spans: [{ t: String(q.text ?? '') }],
+            };
+          }
+          if (e.type === 'row' || e.type === 'column') {
+            const kids = (e.elements ?? []).map((k: any) => prim(k, { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 })).filter(Boolean);
+            const pad = Array.isArray(q.padding) ? q.padding : [+q.padding || 0, +q.padding || 0];
+            return {
+              k: 'stack',
+              ...pos,
+              dir: e.type,
+              w: +q.w || 0,
+              h: +q.h || 0,
+              pad: [+pad[0] || 0, +pad[1] || 0],
+              gap: +q.gap || 0,
+              radius: +q.radius || 0,
+              fill: q.fill,
+              stroke: q.stroke,
+              strokeWidth: +q.strokeWidth || 0,
+              shadows: Array.isArray(q.shadows) ? q.shadows : undefined,
+              children: kids,
+            };
+          }
+          return null;
+        };
+        return (spec.elements ?? []).map((e: any) => prim(e, base)).filter(Boolean) as Record<string, any>[];
+      },
+    });
+  }
+}
+
+/** The type scale's roles (m3e.css --md-sys-typescale-<role>-size / -weight / -tracking), in px. */
+function typescale(css: string) {
+  const out: Record<string, { size: number; weight: number; tracking: number }> = {};
+  for (const m of css.matchAll(/--md-sys-typescale-([a-z-]+?)-(size|weight|tracking):\s*([-\d.]+)/g)) {
+    const r = (out[m[1]!] ??= { size: 14, weight: 400, tracking: 0 });
+    r[m[2] === 'size' ? 'size' : m[2] === 'weight' ? 'weight' : 'tracking'] = +m[3]!;
+  }
+  return out;
+}
+
+/** A Lucide icon's elements (24 × 24) as one SVG path. */
+function iconPath(nodes: [string, Record<string, string>][]) {
+  const n = (v: string | undefined, d = 0) => (v === undefined ? d : +v);
+  const ellipse = (cx: number, cy: number, rx: number, ry: number) =>
+    `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`;
+  return nodes
+    .map(([tag, a]) => {
+      if (tag === 'path') return a.d;
+      if (tag === 'circle') return ellipse(n(a.cx), n(a.cy), n(a.r), n(a.r));
+      if (tag === 'ellipse') return ellipse(n(a.cx), n(a.cy), n(a.rx), n(a.ry));
+      if (tag === 'line') return `M${a.x1} ${a.y1}L${a.x2} ${a.y2}`;
+      if (tag === 'polyline' || tag === 'polygon')
+        return (
+          'M' +
+          a
+            .points!.trim()
+            .split(/[\s,]+/)
+            .reduce((s: string, v, i) => s + (i % 2 ? ' ' : i ? 'L' : '') + v, '') +
+          (tag === 'polygon' ? 'Z' : '')
+        );
+      if (tag === 'rect') {
+        const [x, y, w, h] = [n(a.x), n(a.y), n(a.width), n(a.height)];
+        const r = Math.min(n(a.rx, n(a.ry)), w / 2, h / 2);
+        return r > 0
+          ? `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`
+          : `M${x} ${y}h${w}v${h}h${-w}Z`;
+      }
+      return '';
+    })
+    .join('');
 }
 
 const nextOf = (c: Compiled, g: CompiledGroup) => {

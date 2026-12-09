@@ -1,0 +1,22 @@
+{
+  "title": "Loading indicator",
+  "description": "M3 Expressive's loader: a shape that morphs through seven shapes while it spins, each morph landing on a spring.",
+  "props": {
+    "phase": { "type": "number", "default": 0, "description": "Seconds on its own loop: keyframe it linearly with time." },
+    "contained": { "type": "boolean", "default": false },
+    "size": { "type": "number", "default": 48 },
+    "color": { "type": "color", "default": "{md.sys.color.primary}" },
+    "shapes": { "type": "array", "default": ["soft-burst", "cookie-9", "pentagon", "pill", "sunny", "cookie-4", "oval"] },
+    "stiffness": { "type": "number", "default": 200, "x-moga-group": "Spring" },
+    "damping": { "type": "number", "default": 0.6, "x-moga-group": "Spring" }
+  },
+  "script": "frame.js",
+  "elements": [
+    { "id": "bg", "type": "shape", "props": { "kind": "ellipse", "w": "$size", "h": "$size", "fill": "{md.sys.color.primary-container}", "opacity": "$bg" } },
+    {
+      "id": "face",
+      "type": "shape",
+      "props": { "morph": { "from": "$from", "to": "$to", "k": "$k", "rotation": "$turn" }, "w": "$inner", "h": "$inner", "fill": "$fill" }
+    }
+  ]
+}

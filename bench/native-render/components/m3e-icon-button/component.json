@@ -1,0 +1,23 @@
+{
+  "title": "Icon button",
+  "description": "An icon-only button in five sizes and three widths. A toggle morphs round ↔ square and changes colour as selected goes 0 → 1; pressed squishes its corners and lays the state layer over it.",
+  "props": {
+    "icon": { "type": "icon", "default": "heart" },
+    "variant": { "type": "string", "default": "filled", "enum": ["standard", "filled", "tonal", "outlined"] },
+    "size": { "type": "string", "default": "s", "enum": ["xs", "s", "m", "l", "xl"] },
+    "width": { "type": "string", "default": "default", "enum": ["narrow", "default", "wide"] },
+    "shape": { "type": "string", "default": "round", "enum": ["round", "square"] },
+    "toggle": { "type": "boolean", "default": true },
+    "selected": { "type": "number", "default": 0 },
+    "pressed": { "type": "number", "default": 0 }
+  },
+  "script": "frame.js",
+  "elements": [
+    {
+      "id": "face",
+      "type": "row",
+      "props": { "w": "$w", "h": "$h", "radius": "$radius", "fill": "$bg", "stroke": "$border", "strokeWidth": "$outline" },
+      "elements": [{ "id": "icon", "type": "icon", "props": { "name": "$icon", "size": "$iconSize", "color": "$fg" } }]
+    }
+  ]
+}
