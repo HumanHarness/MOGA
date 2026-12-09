@@ -3,7 +3,17 @@
 // the page, wait for one to be true, and take a picture of a frame. An iframe needs the page's document: in the engine
 // worker a stage is the page's, driven over calls (stage-remote.ts, stage-host.ts).
 import type { Project, Target } from '../../ops/project.ts';
-import { stagePayload, type Pixels, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
+import {
+  stagePayload,
+  type Encoded,
+  type EncodedPacket,
+  type EncodeJob,
+  type Pixels,
+  type Stage,
+  type StageMeta,
+  type StagePayload,
+  type Theme,
+} from './stage-doc.ts';
 import { RemoteStage } from './stage-remote.ts';
 import { engineFetch } from './engine-fetch.ts';
 export { inlineCode, stagePayload, type Stage, type StageMeta, type StagePayload, type Theme } from './stage-doc.ts';
@@ -156,6 +166,22 @@ export class StagePage implements Stage {
     return { width: r.width!, height: r.height!, data: r.pixels! };
   }
 
+  /** Paints frames and encodes them in the stage (stage-bridge.ts encode); stopped there when `signal` aborts. */
+  async encode(job: EncodeJob, signal?: AbortSignal): Promise<Encoded> {
+    const seq = ++this.next;
+    const stop = () => this.frame.contentWindow?.postMessage({ moga: 'stop', seq }, '*');
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      const r = await new Promise<Reply>((ok, fail) => {
+        this.waiting.set(seq, { ok, fail });
+        this.frame.contentWindow!.postMessage({ moga: 'encode', ...job, seq }, '*');
+      });
+      return { packets: r.packets!, description: r.description };
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
+  }
+
   /** Paints frame n and takes a picture of it at the page's size (with alpha: what is see-through stays so). */
   async capture(n: number, scale = this.scale, alpha = false): Promise<OffscreenCanvas> {
     const bitmap = await this.captureBitmap(n, scale, alpha);
@@ -244,6 +270,9 @@ type Reply = {
   width?: number;
   height?: number;
   pixels?: ArrayBuffer;
+  /** frames encoded */
+  packets?: EncodedPacket[];
+  description?: ArrayBuffer;
 };
 
 /** The stage page's HTML, fetched once per page. */
