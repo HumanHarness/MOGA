@@ -225,6 +225,10 @@ export const BAKE_OPERATIONS: Operation[] = [
           description:
             "Paint with at most this many of the Mac's WebKit capture views (one per performance core by default): fewer while the preview plays, so playing keeps the cores it needs.",
         },
+        fresh: {
+          type: 'boolean',
+          description: 'Bake again even the seconds already baked as the composition is now (for measuring how long baking takes).',
+        },
         keep: {
           type: 'number',
           minimum: 0.25,
@@ -254,7 +258,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         for (const s of seconds) {
           ctx.signal?.throwIfAborted();
           const file = path.join(dir, `${segment(s)}.mp4`);
-          if (fs.existsSync(file)) {
+          if (!i.fresh && fs.existsSync(file)) {
             // asked for again: the newest, so the last to go when out/baked/ is full
             const now = new Date();
             fs.utimesSync(file, now, now);

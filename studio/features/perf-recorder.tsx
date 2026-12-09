@@ -10,6 +10,7 @@ import { Icon } from '../ui/icon';
 import { latest, watch, type Second } from '../perf';
 import { playing } from '../store';
 import { settingsOpen } from './settings-open';
+import { benchPhase, benchProgress, startBench, stopBench } from './bake-bench';
 
 export const RECORD = 10;
 
@@ -118,6 +119,78 @@ export function PerfRecorder() {
               <Button label={tr('diagnostics.perf_bar_result')} icon="gauge" size="sm" onPress={result} testID="perf-bar-result" />
             </If>
             <IconButton icon="x" label={tr('diagnostics.perf_bar_close')} size="sm" onPress={close} testID="perf-bar-close" />
+          </View>
+        </View>
+      </View>
+    </If>
+  );
+}
+
+/** 烘焙测试 (bake-bench.ts) from the Performance card: the bar shows and Settings closes, so the composition to measure
+ * can be opened first. */
+export function armBench() {
+  benchPhase.set('ready');
+  settingsOpen.set(false);
+}
+
+/** The same floating bar for 烘焙测试: what to do, how far the run is, and the way back to its result. */
+export function BenchBar() {
+  const size = signal({ w: 0, h: 0 });
+  const float = floating({ key: 'moga.perf-bar-at', size, start: (area, s) => ({ x: (area.w - s.w) / 2, b: area.h - s.h - 16 }) });
+  const lift = surface(float);
+  const running = () => benchPhase() === 'bake' || benchPhase() === 'scrub';
+  return (
+    <If when={benchPhase() !== 'off'}>
+      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={float.onArea}>
+        <View
+          {...lift.props}
+          class="absolute max-w-full rounded-(--radius-full)"
+          style={{ ...lift.style(), left: float.place().x, bottom: float.place().b }}
+          accessibilityLabel={tr('diagnostics.bench')}
+          onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
+          ref={(r: ViewRef) => lift.ref(r)}
+          testID="bench-bar"
+        >
+          <View
+            class="flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-secondary-container py-(--space-2) pl-(--space-5) pr-(--space-2)"
+            style={PASS}
+          >
+            <Ground lift={lift} round="rounded-(--radius-full)" testID="bench-bar-ground" />
+            <View style={LABEL}>
+              <Icon
+                name={running() ? 'circle-dot' : benchPhase() === 'done' ? 'check' : 'gauge'}
+                size={18}
+                tone={running() ? 'destructive' : 'on-secondary-container'}
+              />
+            </View>
+            <Text class={WORDS} style={LABEL} testID="bench-bar-words">
+              {benchPhase() === 'ready'
+                ? tr('diagnostics.bench_ready')
+                : benchPhase() === 'bake'
+                  ? tr('diagnostics.bench_baking', { done: benchProgress().done, of: benchProgress().of })
+                  : benchPhase() === 'scrub'
+                    ? tr('diagnostics.bench_scrubbing', { s: benchProgress().done })
+                    : tr('diagnostics.perf_bar_done')}
+            </Text>
+            <If when={benchPhase() === 'ready'}>
+              <Button label={tr('diagnostics.perf_bar_start')} icon="play" size="sm" onPress={startBench} testID="bench-bar-start" />
+            </If>
+            <If when={running()}>
+              <Button label={tr('diagnostics.perf_bar_stop')} icon="square" variant="tonal" size="sm" onPress={stopBench} testID="bench-bar-stop" />
+            </If>
+            <If when={benchPhase() === 'done'}>
+              <Button
+                label={tr('diagnostics.perf_bar_result')}
+                icon="gauge"
+                size="sm"
+                onPress={() => {
+                  benchPhase.set('off');
+                  settingsOpen.set(true);
+                }}
+                testID="bench-bar-result"
+              />
+            </If>
+            <IconButton icon="x" label={tr('diagnostics.perf_bar_close')} size="sm" onPress={stopBench} testID="bench-bar-close" />
           </View>
         </View>
       </View>
