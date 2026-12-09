@@ -7,7 +7,9 @@ import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { latest, sum, type Second } from '../perf';
 import { Card } from './diagnostics-card';
-import { armRecording, RECORD, recorded } from './perf-recorder';
+import { armBench, armRecording, RECORD, recorded } from './perf-recorder';
+import { benchResult, benchText } from './bake-bench';
+import { copy } from './copy';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 const WINDOW = 60;
@@ -94,6 +96,26 @@ export function PerfCard() {
       action={<Button label={tr('diagnostics.perf_record')} icon="circle" variant="tonal" size="sm" onPress={armRecording} testID="diagnostics-perf-record" />}
       testID="diagnostics-perf"
     >
+      <View class="flex-row items-center gap-(--space-3)">
+        <Text class={`flex-1 ${SMALL} text-muted-foreground`}>{tr('diagnostics.bench_body')}</Text>
+        <Button label={tr('diagnostics.bench')} icon="gauge" variant="tonal" size="sm" onPress={armBench} testID="diagnostics-bench" />
+      </View>
+      <If when={benchResult()}>
+        <View class="flex-row items-center gap-(--space-3)">
+          <Text class={`flex-1 ${SMALL} font-medium text-foreground`}>{tr('diagnostics.bench_result')}</Text>
+          <Button
+            label={tr('diagnostics.bench_copy')}
+            icon="copy"
+            variant="text"
+            size="sm"
+            onPress={() => void copy(benchText(benchResult()!), tr('diagnostics.bench_result'))}
+            testID="diagnostics-bench-copy"
+          />
+        </View>
+        <Text class={`${SMALL} tabular-nums text-foreground`} testID="diagnostics-bench-result">
+          {benchText(benchResult()!)}
+        </Text>
+      </If>
       <If when={recorded()}>
         <Text class={`${SMALL} font-medium text-foreground`}>{tr('diagnostics.perf_recorded', { s: RECORD })}</Text>
         <Summary seconds={recorded()!} testID="diagnostics-perf-recorded" />
