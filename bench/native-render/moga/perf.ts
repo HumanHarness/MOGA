@@ -5,63 +5,55 @@
 //   native    the display list (core, ms a frame), mogapaint on the GPU (scene, render and readback, ms a frame), and
 //             the two piped into ffmpeg as an MP4 with the same encoder settings as moga's final render
 // Prints one JSON line.  Usage: node perf.ts <project> <composition> [--frames N] [--skip preview,export,native]
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { chromium } from "playwright";
-import { Project } from "../../../ops/project.ts";
-import { createStageHandler, listen } from "../../../ops/stage-server.ts";
-import { frameAt, loadNatives } from "./display-list.ts";
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { Project } from '../../../ops/project.ts';
+import { createStageHandler, listen } from '../../../ops/stage-server.ts';
+import { frameAt, loadNatives } from './display-list.ts';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const REPO = path.resolve(HERE, "../../..");
+const REPO = path.resolve(HERE, '../../..');
 const args = process.argv.slice(2);
 const opt = (k: string) => {
   const i = args.indexOf(k);
   return i >= 0 ? args[i + 1] : undefined;
 };
 const [src, comp] = args;
-const skip = new Set((opt("--skip") ?? "").split(","));
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "perf-"));
-const dir = path.join(work, "p");
+const skip = new Set((opt('--skip') ?? '').split(','));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'perf-'));
+const dir = path.join(work, 'p');
 fs.cpSync(path.resolve(src!), dir, { recursive: true });
-fs.rmSync(path.join(dir, "out"), { recursive: true, force: true });
+fs.rmSync(path.join(dir, 'out'), { recursive: true, force: true });
 
 await loadNatives(dir);
 // what the native painter does not draw yet is taken out of the copy, so all three draw the same picture
 {
   const c0 = new Project(dir).compiled({ composition: comp! });
   const by: Record<string, Set<string>> = {};
-  for (let f = 0; f < c0.frames; f += 5)
-    for (const x of frameAt(c0, f).skipped)
-      (by[x.in || comp!] ??= new Set()).add(x.id);
-  const cd = path.join(dir, "compositions");
-  for (const file of fs.readdirSync(cd).filter((f) => f.endsWith(".json"))) {
+  for (let f = 0; f < c0.frames; f += 5) for (const x of frameAt(c0, f).skipped) (by[x.in || comp!] ??= new Set()).add(x.id);
+  const cd = path.join(dir, 'compositions');
+  for (const file of fs.readdirSync(cd).filter((f) => f.endsWith('.json'))) {
     const ids = by[file.slice(0, -5)];
     if (!ids) continue;
-    const d = JSON.parse(fs.readFileSync(path.join(cd, file), "utf8"));
-    const strip = (ls: any[] | undefined): any[] | undefined =>
-      ls
-        ?.filter((l) => !ids.has(l.id))
-        .map((l) => ({ ...l, elements: strip(l.elements) }));
+    const d = JSON.parse(fs.readFileSync(path.join(cd, file), 'utf8'));
+    const strip = (ls: any[] | undefined): any[] | undefined => ls?.filter((l) => !ids.has(l.id)).map((l) => ({ ...l, elements: strip(l.elements) }));
     if (d.elements) d.elements = strip(d.elements);
     if (d.layers) d.layers = strip(d.layers);
     for (const sc of d.scenes ?? []) sc.layers = strip(sc.layers);
     fs.writeFileSync(path.join(cd, file), JSON.stringify(d));
   }
-  var stripped = Object.fromEntries(
-    Object.entries(by).map(([k, v]) => [k, v.size]),
-  );
+  var stripped = Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.size]));
 }
 const project = new Project(dir);
 const c = project.compiled({ composition: comp! });
 const total = c.frames;
-const N = Math.min(total, Number(opt("--frames")) || total);
+const N = Math.min(total, Number(opt('--frames')) || total);
 const stats = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
-  const q = (k: number) =>
-    +s[Math.min(s.length - 1, Math.floor(k * s.length))]!.toFixed(2);
+  const q = (k: number) => +s[Math.min(s.length - 1, Math.floor(k * s.length))]!.toFixed(2);
   return {
     mean: +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2),
     p50: q(0.5),
@@ -77,13 +69,12 @@ const out: Record<string, unknown> = {
   frames: N,
 };
 
-if (!skip.has("native")) {
+if (!skip.has('native')) {
   // the display list: every frame once to warm up, then timed
   const lists: string[] = [];
   // (the point tables the warm-up made go out with the first timed frame)
   let defs: Record<string, number[]> = {};
-  for (let f = 0; f < Math.min(N, 10); f++)
-    Object.assign(defs, frameAt(c, f).defs);
+  for (let f = 0; f < Math.min(N, 10); f++) Object.assign(defs, frameAt(c, f).defs);
   const dl: number[] = [];
   let ops = 0;
   for (let f = 0; f < N; f++) {
@@ -95,25 +86,21 @@ if (!skip.has("native")) {
     ops += fr.ops.length;
     lists.push(s);
   }
-  const listFile = path.join(work, "frames.ndjson");
-  fs.writeFileSync(listFile, lists.join("\n") + "\n");
-  const paint = path.join(HERE, "../vello/target/release/mogapaint");
-  const raw = spawnSync(
-    "sh",
-    ["-c", `"${paint}" "${work}/n" --raw < "${listFile}" > /dev/null`],
-    { encoding: "utf8" },
-  );
-  const timing = JSON.parse(raw.stderr.trim().split("\n").pop()!);
+  const listFile = path.join(work, 'frames.ndjson');
+  fs.writeFileSync(listFile, lists.join('\n') + '\n');
+  const paint = path.join(HERE, '../vello/target/release/mogapaint');
+  const raw = spawnSync('sh', ['-c', `"${paint}" "${work}/n" --raw < "${listFile}" > /dev/null`], { encoding: 'utf8' });
+  const timing = JSON.parse(raw.stderr.trim().split('\n').pop()!);
   // export: list → paint → encode, as one pipe, wall clock
-  const mp4 = path.join(work, "native.mp4");
+  const mp4 = path.join(work, 'native.mp4');
   const t0 = performance.now();
   const enc = spawnSync(
-    "sh",
+    'sh',
     [
-      "-c",
+      '-c',
       `"${paint}" "${work}/n" --raw < "${listFile}" 2>/dev/null | ffmpeg -v error -y -f rawvideo -pix_fmt rgba -s ${c.meta.width}x${c.meta.height} -r ${c.meta.fps} -i - -c:v libx264 -preset veryfast -crf 18 -g ${c.meta.fps * 2} -pix_fmt yuv420p "${mp4}"`,
     ],
-    { encoding: "utf8" },
+    { encoding: 'utf8' },
   );
   const encMs = performance.now() - t0;
   out.native = {
@@ -123,30 +110,21 @@ if (!skip.has("native")) {
     // mogapaint's own figures are per frame: scene build, GPU render and readback until the pixels are on the CPU
     frameMs: timing.paintMs,
     wallMs: timing.wallMs,
-    exportMsPerFrame:
-      enc.status === 0
-        ? +((encMs + dl.reduce((a, b) => a + b, 0)) / N).toFixed(2)
-        : `failed: ${enc.stderr}`,
+    exportMsPerFrame: enc.status === 0 ? +((encMs + dl.reduce((a, b) => a + b, 0)) / N).toFixed(2) : `failed: ${enc.stderr}`,
   };
 }
 
-if (!skip.has("preview")) {
+if (!skip.has('preview')) {
   const server = await listen(createStageHandler(project));
   const port = (server.address() as { port: number }).port;
   const browser = await chromium.launch({
-    args: process.env.CHROME_ARGS?.split(" ") ?? [],
+    args: process.env.CHROME_ARGS?.split(' ') ?? [],
   });
   const page = await browser.newPage({
     viewport: { width: c.meta.width, height: c.meta.height },
   });
-  await page.goto(
-    `http://127.0.0.1:${port}/runtime/stage.html?composition=${encodeURIComponent(comp!)}`,
-  );
-  await page.waitForFunction(
-    () => !!(window as any).MOGA && (window as any).ready,
-    null,
-    { timeout: 120_000 },
-  );
+  await page.goto(`http://127.0.0.1:${port}/runtime/stage.html?composition=${encodeURIComponent(comp!)}`);
+  await page.waitForFunction(() => !!(window as any).MOGA && (window as any).ready, null, { timeout: 120_000 });
   await page.evaluate(() => (window as any).ready);
   const r = await page.evaluate(async (n) => {
     const w = window as any;
@@ -175,9 +153,9 @@ if (!skip.has("preview")) {
   const g = stats(r.gaps);
   out.preview = {
     gpu: await page.evaluate(() => {
-      const gl = document.createElement("canvas").getContext("webgl");
-      const d = gl?.getExtension("WEBGL_debug_renderer_info");
-      return d ? gl!.getParameter(d.UNMASKED_RENDERER_WEBGL) : "none";
+      const gl = document.createElement('canvas').getContext('webgl');
+      const d = gl?.getExtension('WEBGL_debug_renderer_info');
+      return d ? gl!.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'none';
     }),
     renderFrameMs: stats(r.js),
     playFrameGapMs: g,
@@ -187,38 +165,34 @@ if (!skip.has("preview")) {
   server.close();
 }
 
-if (!skip.has("export")) {
+if (!skip.has('export')) {
   const ex: Record<string, number | string> = {};
   for (const workers of [1, 3]) {
-    fs.rmSync(path.join(dir, "out"), { recursive: true, force: true });
+    fs.rmSync(path.join(dir, 'out'), { recursive: true, force: true });
     const t0 = performance.now();
     try {
       execFileSync(
         process.execPath,
         [
-          path.join(REPO, "cli/moga.ts"),
-          "render",
-          "--project",
+          path.join(REPO, 'cli/moga.ts'),
+          'render',
+          '--project',
           dir,
-          "--composition",
+          '--composition',
           comp!,
-          "--to",
+          '--to',
           String(N / c.meta.fps),
-          "--workers",
+          '--workers',
           String(workers),
-          "--out",
+          '--out',
           path.join(work, `chrome-${workers}.mp4`),
-          "--json",
+          '--json',
         ],
-        { cwd: REPO, stdio: ["ignore", "pipe", "pipe"] },
+        { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] },
       );
-      ex[`workers${workers}MsPerFrame`] = +(
-        (performance.now() - t0) /
-        N
-      ).toFixed(2);
+      ex[`workers${workers}MsPerFrame`] = +((performance.now() - t0) / N).toFixed(2);
     } catch (e) {
-      ex[`workers${workers}`] =
-        `failed: ${String((e as { stderr?: Buffer }).stderr ?? e).slice(0, 300)}`;
+      ex[`workers${workers}`] = `failed: ${String((e as { stderr?: Buffer }).stderr ?? e).slice(0, 300)}`;
     }
   }
   out.export = ex;

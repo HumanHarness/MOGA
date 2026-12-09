@@ -2,59 +2,33 @@
 // into a flat list of draw ops in world pixels. The core decides every value (keyframes, eases, tokens, groups); the
 // painter only draws. What a tracer does not cover yet is listed in `skipped`, so a parity check knows what to mask.
 //   node display-list.ts <project dir> <composition> <from frame> <to frame>   → one JSON line per frame on stdout
-import { Project } from "../../../ops/project.ts";
-import {
-  clamp,
-  groupsAt,
-  layerLive,
-  layerProps,
-  MOTION_DEFAULTS,
-  nestedTime,
-  resolve,
-  typeTimes,
-  TYPE_FADE_FRAMES,
-  unitDelays,
-} from "../../../core/core.ts";
-import { groundOf } from "../../../core/ground.ts";
-import { fitNested } from "../../../core/fit.ts";
-import {
-  cameraProps,
-  camOf,
-  depthIndex,
-  lensBlur,
-  linePieces,
-  linePoints,
-  nearFade,
-  NO_CAM,
-  project,
-  type Cam,
-} from "../../../core/depth.ts";
-import { flatCamera, streak } from "../../../runtime/depth.ts";
-import { groupLook } from "../../../runtime/transitions.ts";
-import { typedText } from "../../../runtime/typing.ts";
-import { propsOf } from "../../../runtime/props.ts";
-import { kindPath } from "../../../core/shapes.ts";
-import type {
-  Compiled,
-  CompiledGroup,
-  CompiledLayer,
-} from "../../../core/types.ts";
+import { Project } from '../../../ops/project.ts';
+import { clamp, groupsAt, layerLive, layerProps, MOTION_DEFAULTS, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES, unitDelays } from '../../../core/core.ts';
+import { groundOf } from '../../../core/ground.ts';
+import { fitNested } from '../../../core/fit.ts';
+import { cameraProps, camOf, depthIndex, lensBlur, linePieces, linePoints, nearFade, NO_CAM, project, type Cam } from '../../../core/depth.ts';
+import { flatCamera, streak } from '../../../runtime/depth.ts';
+import { groupLook } from '../../../runtime/transitions.ts';
+import { typedText } from '../../../runtime/typing.ts';
+import { propsOf } from '../../../runtime/props.ts';
+import { kindPath } from '../../../core/shapes.ts';
+import type { Compiled, CompiledGroup, CompiledLayer } from '../../../core/types.ts';
 type Live = ReturnType<typeof groupsAt>[number];
 
 export type Op =
-  | { k: "fill"; color: string; m?: M }
+  | { k: 'fill'; color: string; m?: M }
   /** a group of its own: everything up to the matching pop is drawn with alpha, inside clips, faded by a wipe mask (x from, x to) */
   | {
-      k: "push";
+      k: 'push';
       m: M;
       alpha: number;
       clips: Shape[];
       mask?: [number, number];
       fx?: Fx[];
     }
-  | { k: "pop" }
+  | { k: 'pop' }
   | {
-      k: "box";
+      k: 'box';
       m?: M;
       clip?: Clip;
       id: string;
@@ -72,7 +46,7 @@ export type Op =
       shadow: boolean;
     }
   | {
-      k: "path";
+      k: 'path';
       m?: M;
       clip?: Clip;
       draw?: number;
@@ -101,7 +75,7 @@ export type Op =
       strokeWidth: number;
     }
   | {
-      k: "text";
+      k: 'text';
       m?: M;
       clip?: Clip;
       id: string;
@@ -138,11 +112,7 @@ export type Span = {
 export type Clip = { x: number; y: number; w: number; h: number; r: number };
 /** A filter step in screen px, in the order CSS applies them: a Gaussian (std dev x, y), a motion streak (the move, its
  * copies), a perspective warp (screen → source homography, row-major), a colour change (contrast, brightness). */
-export type Fx =
-  | ["gauss", number, number]
-  | ["streak", number, number, number]
-  | ["warp", ...number[]]
-  | ["color", number, number];
+export type Fx = ['gauss', number, number] | ['streak', number, number, number] | ['warp', ...number[]] | ['color', number, number];
 /** A clip shape in the frame's pixels of its own matrix (m, else the push's): a rounded rect, a circle, a polygon. */
 export type Shape = {
   rect?: [number, number, number, number];
@@ -167,25 +137,16 @@ export type Frame = {
 
 // the stage's families (runtime/runtime.ts FONTS; the body's own for sans)
 const FONTS: Record<string, string[]> = {
-  sans: ["Roboto", "Noto Sans SC"],
-  serif: ["Noto Serif", "Noto Sans SC"],
-  mono: ["JetBrains Mono", "Noto Sans SC"],
-  flex: ["Google Sans Flex Variable", "Noto Sans SC"],
+  sans: ['Roboto', 'Noto Sans SC'],
+  serif: ['Noto Serif', 'Noto Sans SC'],
+  mono: ['JetBrains Mono', 'Noto Sans SC'],
+  flex: ['Google Sans Flex Variable', 'Noto Sans SC'],
 };
-const units = (text: string, by: string) =>
-  by === "word"
-    ? text.split(/(\s+)/).filter((u) => u !== "")
-    : Array.from(text);
+const units = (text: string, by: string) => (by === 'word' ? text.split(/(\s+)/).filter((u) => u !== '') : Array.from(text));
 
 /** A text's line as the stage builds it at lt (runtime/runtime.ts paintLayer, runtime/typing.ts paintTyping). */
-function spansOf(
-  l: CompiledLayer,
-  p: Record<string, any>,
-  lt: number,
-  c: Compiled,
-  theme: string,
-): Span[] {
-  const full = String(p.text ?? "");
+function spansOf(l: CompiledLayer, p: Record<string, any>, lt: number, c: Compiled, theme: string): Span[] {
+  const full = String(p.text ?? '');
   const g = Array.from(full);
   if (l.typing) {
     const at = typeTimes(full, l.typing, c.meta.fps);
@@ -200,12 +161,11 @@ function spansOf(
     const typing = shown > 0 && lt < at[g.length - 1]! + 2 / c.meta.fps;
     if (p.caret)
       out.push({
-        t: "",
+        t: '',
         caret: true,
         o: typing || Math.floor(lt * 2) % 2 === 0 ? 1 : 0,
       });
-    if (p.hold === true && shown < g.length)
-      out.push({ t: g.slice(shown).join(""), hide: true });
+    if (p.hold === true && shown < g.length) out.push({ t: g.slice(shown).join(''), hide: true });
     return out;
   }
   if (p.split && !p.caret && p.typed === undefined) {
@@ -216,18 +176,14 @@ function spansOf(
     return us.map((u) => {
       if (/^\s+$/.test(u)) return { t: u };
       const q = layerProps(l, lt - delays[i++]!, c, theme);
-      const v = (k: string) =>
-        q[k] === undefined ? MOTION_DEFAULTS[k]! : Number(q[k]);
+      const v = (k: string) => (q[k] === undefined ? MOTION_DEFAULTS[k]! : Number(q[k]));
       return {
         t: u,
         unit: true,
-        o: clamp(v("char:opacity")),
-        dy: v("char:y"),
-        sc: v("char:scale"),
-        wt:
-          q["char:fontWeight"] === undefined
-            ? undefined
-            : Number(q["char:fontWeight"]),
+        o: clamp(v('char:opacity')),
+        dy: v('char:y'),
+        sc: v('char:scale'),
+        wt: q['char:fontWeight'] === undefined ? undefined : Number(q['char:fontWeight']),
       };
     });
   }
@@ -237,18 +193,17 @@ function spansOf(
     const out: Span[] = [{ t: shown }];
     if (p.caret)
       out.push({
-        t: "",
+        t: '',
         caret: true,
         o: typing || Math.floor(lt * 2) % 2 === 0 ? 1 : 0,
       });
-    if (p.typed !== undefined && p.hold === true)
-      out.push({ t: full.slice(shown.length), hide: true });
+    if (p.typed !== undefined && p.hold === true) out.push({ t: full.slice(shown.length), hide: true });
     return out;
   }
   return [{ t: full }];
 }
 
-const none = (c: unknown) => !c || c === "none" || c === "transparent";
+const none = (c: unknown) => !c || c === 'none' || c === 'transparent';
 
 /** A 2D affine as CSS's matrix(a, b, c, d, e, f): x' = a x + c y + e, y' = b x + d y + f. */
 export type M = [number, number, number, number, number, number];
@@ -274,10 +229,10 @@ const scaleOf = (m: M) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
 function cssFx(f: string, k: number): Fx[] {
   const out: Fx[] = [];
   const b = /blur\(([\d.]+)px\)/.exec(f);
-  if (b && +b[1]! > 0.05) out.push(["gauss", +b[1]! * k, +b[1]! * k]);
+  if (b && +b[1]! > 0.05) out.push(['gauss', +b[1]! * k, +b[1]! * k]);
   const c = /contrast\(([\d.]+)\)/.exec(f),
     br = /brightness\(([\d.]+)\)/.exec(f);
-  if (c || br) out.push(["color", c ? +c[1]! : 1, br ? +br[1]! : 1]);
+  if (c || br) out.push(['color', c ? +c[1]! : 1, br ? +br[1]! : 1]);
   return out;
 }
 
@@ -286,154 +241,40 @@ function cssMatrix(s: string): M | null {
   let m = I;
   const z: number[] = [];
   for (const [, fn, args] of s.matchAll(/(\w+)\(([^)]*)\)/g)) {
-    const a = args!.split(",").map((x) => parseFloat(x));
-    if (fn === "translate") m = mul(m, tr(a[0]!, a[1] ?? 0));
-    else if (fn === "translateX") m = mul(m, tr(a[0]!, 0));
-    else if (fn === "translateY") m = mul(m, tr(0, a[0]!));
-    else if (fn === "scale") m = mul(m, sc(a[0]!, a[1] ?? a[0]!));
-    else if (fn === "rotate") m = mul(m, rot(a[0]!));
-    else if (
-      fn === "rotateY" &&
-      Math.abs(Math.sin((a[0]! * Math.PI) / 180)) < 1e-6 &&
-      Math.cos((a[0]! * Math.PI) / 180) > 0
-    )
-      continue;
-    else if (fn === "perspective" || fn === "translateZ") z.push(a[0]!);
+    const a = args!.split(',').map((x) => parseFloat(x));
+    if (fn === 'translate') m = mul(m, tr(a[0]!, a[1] ?? 0));
+    else if (fn === 'translateX') m = mul(m, tr(a[0]!, 0));
+    else if (fn === 'translateY') m = mul(m, tr(0, a[0]!));
+    else if (fn === 'scale') m = mul(m, sc(a[0]!, a[1] ?? a[0]!));
+    else if (fn === 'rotate') m = mul(m, rot(a[0]!));
+    else if (fn === 'rotateY' && Math.abs(Math.sin((a[0]! * Math.PI) / 180)) < 1e-6 && Math.cos((a[0]! * Math.PI) / 180) > 0) continue;
+    else if (fn === 'perspective' || fn === 'translateZ') z.push(a[0]!);
     else return null;
   }
   // a turn at rest (cube, flip settled): its perspective and depth moves cancel out
-  if (z.length && Math.abs(z.slice(1).reduce((x, y) => x + y, 0)) > 1e-6)
-    return null;
+  if (z.length && Math.abs(z.slice(1).reduce((x, y) => x + y, 0)) > 1e-6) return null;
   return m;
 }
 
 type M4 = number[]; // row-major 4 × 4, acting on column vectors
-const m4 = (a: M4, b: M4): M4 =>
-  Array.from({ length: 16 }, (_, i) =>
-    [0, 1, 2, 3].reduce(
-      (s, k) => s + a[(i >> 2) * 4 + k]! * b[k * 4 + (i & 3)]!,
-      0,
-    ),
-  );
-const t4 = (x: number, y: number, z: number): M4 => [
-  1,
-  0,
-  0,
-  x,
-  0,
-  1,
-  0,
-  y,
-  0,
-  0,
-  1,
-  z,
-  0,
-  0,
-  0,
-  1,
-];
+const m4 = (a: M4, b: M4): M4 => Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((s, k) => s + a[(i >> 2) * 4 + k]! * b[k * 4 + (i & 3)]!, 0));
+const t4 = (x: number, y: number, z: number): M4 => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
 /** A CSS transform list with 3D functions (cube, flip, tilt) as a 4 × 4 matrix about the frame's centre. */
 function css3d(s: string, W: number, H: number): M4 {
   let m = t4(W / 2, H / 2, 0);
   for (const [, fn, args] of s.matchAll(/(\w+)\(([^)]*)\)/g)) {
-    const a = args!.split(",").map((x) => parseFloat(x));
+    const a = args!.split(',').map((x) => parseFloat(x));
     const r = ((a[0] ?? 0) * Math.PI) / 180;
     const f: Record<string, () => M4> = {
-      perspective: () => [
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        -1 / a[0]!,
-        1,
-      ],
-      scale: () => [
-        a[0]!,
-        0,
-        0,
-        0,
-        0,
-        a[1] ?? a[0]!,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-      ],
+      perspective: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1 / a[0]!, 1],
+      scale: () => [a[0]!, 0, 0, 0, 0, a[1] ?? a[0]!, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
       translateX: () => t4(a[0]!, 0, 0),
       translateY: () => t4(0, a[0]!, 0),
       translateZ: () => t4(0, 0, a[0]!),
       translate: () => t4(a[0]!, a[1] ?? 0, 0),
-      rotateY: () => [
-        Math.cos(r),
-        0,
-        Math.sin(r),
-        0,
-        0,
-        1,
-        0,
-        0,
-        -Math.sin(r),
-        0,
-        Math.cos(r),
-        0,
-        0,
-        0,
-        0,
-        1,
-      ],
-      rotateX: () => [
-        1,
-        0,
-        0,
-        0,
-        0,
-        Math.cos(r),
-        -Math.sin(r),
-        0,
-        0,
-        Math.sin(r),
-        Math.cos(r),
-        0,
-        0,
-        0,
-        0,
-        1,
-      ],
-      rotate: () => [
-        Math.cos(r),
-        -Math.sin(r),
-        0,
-        0,
-        Math.sin(r),
-        Math.cos(r),
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-      ],
+      rotateY: () => [Math.cos(r), 0, Math.sin(r), 0, 0, 1, 0, 0, -Math.sin(r), 0, Math.cos(r), 0, 0, 0, 0, 1],
+      rotateX: () => [1, 0, 0, 0, 0, Math.cos(r), -Math.sin(r), 0, 0, Math.sin(r), Math.cos(r), 0, 0, 0, 0, 1],
+      rotate: () => [Math.cos(r), -Math.sin(r), 0, 0, Math.sin(r), Math.cos(r), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     };
     if (f[fn!]) m = m4(m, f[fn!]!());
   }
@@ -449,8 +290,7 @@ function homography(from: number[][], to: number[][]): number[] {
   });
   for (let c = 0; c < 8; c++) {
     let p = c;
-    for (let r = c + 1; r < 8; r++)
-      if (Math.abs(A[r]![c]!) > Math.abs(A[p]![c]!)) p = r;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r]![c]!) > Math.abs(A[p]![c]!)) p = r;
     [A[c], A[p]] = [A[p]!, A[c]!];
     for (let r = 0; r < 8; r++) {
       if (r === c) continue;
@@ -463,20 +303,14 @@ function homography(from: number[][], to: number[][]): number[] {
 /** Where a 4 × 4 matrix puts a point of the frame (z 0) on the screen, and how far in front of the eye it stays. */
 const proj = (m: M4, x: number, y: number) => {
   const w = m[12]! * x + m[13]! * y + m[15]!;
-  return [
-    (m[0]! * x + m[1]! * y + m[3]!) / w,
-    (m[4]! * x + m[5]! * y + m[7]!) / w,
-    w,
-  ];
+  return [(m[0]! * x + m[1]! * y + m[3]!) / w, (m[4]! * x + m[5]! * y + m[7]!) / w, w];
 };
 
 /** A group's clip-path (circle, inset, polygon in % of the frame) as a shape in frame pixels. */
 function clipShape(s: string, W: number, H: number): Shape | null {
-  const px = (v: string, of: number) =>
-    v.endsWith("%") ? (parseFloat(v) / 100) * of : parseFloat(v);
+  const px = (v: string, of: number) => (v.endsWith('%') ? (parseFloat(v) / 100) * of : parseFloat(v));
   let m;
-  if ((m = /^circle\(([\d.]+)px at 50% 50%\)$/.exec(s)))
-    return { circle: [W / 2, H / 2, +m[1]!] };
+  if ((m = /^circle\(([\d.]+)px at 50% 50%\)$/.exec(s))) return { circle: [W / 2, H / 2, +m[1]!] };
   if ((m = /^inset\(([^)]*)\)$/.exec(s))) {
     const [t, r, b, l] = m[1]!.trim().split(/\s+/);
     return { rect: [px(l!, W), px(t!, H), W - px(r!, W), H - px(b!, H)] };
@@ -484,18 +318,14 @@ function clipShape(s: string, W: number, H: number): Shape | null {
   if ((m = /^polygon\(([^)]*)\)$/.exec(s)))
     return {
       poly: m[1]!
-        .split(",")
+        .split(',')
         .map((p) => p.trim().split(/\s+/))
         .map(([x, y]) => [px(x!, W), px(y!, H)]),
     };
   return null;
 }
 
-export function frameAt(
-  c: Compiled,
-  frame: number,
-  theme = c.meta.theme || "light",
-): Frame {
+export function frameAt(c: Compiled, frame: number, theme = c.meta.theme || 'light'): Frame {
   const out: Frame = {
     frame,
     width: c.meta.width,
@@ -504,22 +334,14 @@ export function frameAt(
     skipped: [],
     todo: [],
   };
-  paintComposition(c, frame / c.meta.fps, I, out, theme, "", 0);
+  paintComposition(c, frame / c.meta.fps, I, out, theme, '', 0);
   out.todo = [...new Set(out.todo)];
   if (pendingDefs) ((out.defs = pendingDefs), (pendingDefs = undefined));
   return out;
 }
 
 /** A composition at time t, drawn through m (its frame's pixels to the output's): its groups as layers of their own. */
-function paintComposition(
-  c: Compiled,
-  t: number,
-  m: M,
-  out: Frame,
-  theme: string,
-  name: string,
-  depth: number,
-) {
+function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: string, name: string, depth: number) {
   const ops = out.ops;
   const W = c.meta.width,
     H = c.meta.height;
@@ -528,7 +350,7 @@ function paintComposition(
   const at = (o: object, mm: M) => (isI(mm) ? o : { ...o, m: mm });
   const paintGroup = (lv: Live, outer: M) => {
     const g = lv.group;
-    if (g.shared) out.todo.push("shared depth space");
+    if (g.shared) out.todo.push('shared depth space');
     const look = groupLook({
       inType: lv.inType,
       outType: lv.outType,
@@ -554,27 +376,17 @@ function paintComposition(
       ];
       const to = corners.map(([x, y]) => proj(m, x!, y!));
       if (to.some((q) => q[2]! <= 0)) return;
-      const area = to.reduce(
-        (a, q, i) =>
-          a + q[0]! * to[(i + 1) % 4]![1]! - to[(i + 1) % 4]![0]! * q[1]!,
-        0,
-      );
-      if (look.hide === "hidden" && area <= 0) return;
+      const area = to.reduce((a, q, i) => a + q[0]! * to[(i + 1) % 4]![1]! - to[(i + 1) % 4]![0]! * q[1]!, 0);
+      if (look.hide === 'hidden' && area <= 0) return;
       const screen = to.map((q) => {
         const [x, y] = [q[0]!, q[1]!];
-        return [
-          outer[0] * x + outer[2] * y + outer[4],
-          outer[1] * x + outer[3] * y + outer[5],
-        ];
+        return [outer[0] * x + outer[2] * y + outer[4], outer[1] * x + outer[3] * y + outer[5]];
       });
       warp = [
-        "warp",
+        'warp',
         ...homography(
           screen,
-          corners.map(([x, y]) => [
-            outer[0] * x! + outer[2] * y! + outer[4],
-            outer[1] * x! + outer[3] * y! + outer[5],
-          ]),
+          corners.map(([x, y]) => [outer[0] * x! + outer[2] * y! + outer[4], outer[1] * x! + outer[3] * y! + outer[5]]),
         ),
       ];
       own = I;
@@ -584,63 +396,35 @@ function paintComposition(
     const clips: Shape[] = [{ rect: [0, 0, W, H], inner: true }];
     const cs = look.clip ? clipShape(look.clip, W, H) : null;
     if (cs) clips.push(cs);
-    const mk =
-      /linear-gradient\(90deg, #000 ([-\d.]+)%, transparent ([-\d.]+)%\)/.exec(
-        look.mask,
-      );
+    const mk = /linear-gradient\(90deg, #000 ([-\d.]+)%, transparent ([-\d.]+)%\)/.exec(look.mask);
     // its filters, drawn before its transform scales them: the shot's motion blur and defocus, then a burn to white
     const k = scaleOf(gm);
     const fx: Fx[] = [
-      ...(look.sx >= 0.3 || look.round >= 0.05
-        ? [["gauss", (look.sx + look.round) * k, look.round * k] as Fx]
-        : []),
+      ...(look.sx >= 0.3 || look.round >= 0.05 ? [['gauss', (look.sx + look.round) * k, look.round * k] as Fx] : []),
       ...cssFx(look.filter, k),
       ...(warp ? [warp] : []),
     ];
     ops.push({
-      k: "push",
+      k: 'push',
       m: gm,
       alpha: clamp(look.op),
       clips,
       ...(mk
         ? {
-            mask: [(+mk[1]! / 100) * W, (+mk[2]! / 100) * W] as [
-              number,
-              number,
-            ],
+            mask: [(+mk[1]! / 100) * W, (+mk[2]! / 100) * W] as [number, number],
           }
         : {}),
       ...(fx.length ? { fx } : {}),
     });
-    const ground =
-      g.background || (g.parent === null ? groundOf(c.meta.background) : "");
+    const ground = g.background || (g.parent === null ? groundOf(c.meta.background) : '');
     const gc = ground && resolve(ground, c.tokens, theme);
-    if (!none(gc))
-      ops.push({ k: "fill", color: String(gc), ...(isI(gm) ? {} : { m: gm }) });
+    if (!none(gc)) ops.push({ k: 'fill', color: String(gc), ...(isI(gm) ? {} : { m: gm }) });
     // the world: what the group's camera moves (a flat camera; a lens places in depth: tracer 4)
-    const cam = g.camera
-      ? camOf(cameraProps(g.camera, lv.lt, t, c, theme))
-      : null;
+    const cam = g.camera ? camOf(cameraProps(g.camera, lv.lt, t, c, theme)) : null;
     // a camera with a shutter smears its whole space by the way each element crossed the frame
     const prev =
-      cam?.lens && cam.shutter
-        ? camOf(
-            cameraProps(
-              g.camera!,
-              lv.lt - cam.shutter / 360 / c.meta.fps,
-              t - cam.shutter / 360 / c.meta.fps,
-              c,
-              theme,
-            ),
-          )
-        : null;
-    const wm = mul(
-      gm,
-      mul(
-        tr(look.drift || 0, 0),
-        cam && !cam.lens ? (cssMatrix(flatCamera(cam, W, H)) ?? I) : I,
-      ),
-    );
+      cam?.lens && cam.shutter ? camOf(cameraProps(g.camera!, lv.lt - cam.shutter / 360 / c.meta.fps, t - cam.shutter / 360 / c.meta.fps, c, theme)) : null;
+    const wm = mul(gm, mul(tr(look.drift || 0, 0), cam && !cam.lens ? (cssMatrix(flatCamera(cam, W, H)) ?? I) : I));
     // fixed elements stay on the frame: before the world's first element they sit under it, after it over it. In a
     // depth space (a lens) every element is placed by its own projection and all of them, fixed ones and the groups
     // that share the space included, stand in one stacking order by depth (runtime/depth.ts placeInDepth)
@@ -659,7 +443,7 @@ function paintComposition(
             collect(sub.group);
             continue;
           }
-          const zz = sub.outType === "uncover" ? 1 : 0;
+          const zz = sub.outType === 'uncover' ? 1 : 0;
           world.push({
             z: lens ? Number(depthIndex(lens.lens + lens.z)) + zz : zz,
             i: i++,
@@ -667,9 +451,7 @@ function paintComposition(
           });
           continue;
         }
-        const l = g.layers.find((x) => x.id === ch.layer) as
-          | CompiledLayer
-          | undefined;
+        const l = g.layers.find((x) => x.id === ch.layer) as CompiledLayer | undefined;
         if (!l) continue;
         const list = l.fixed ? (world.length ? over : under) : world;
         if (!layerLive(l, g, t)) {
@@ -683,16 +465,7 @@ function paintComposition(
           list.push({
             z: Math.round(z * 100),
             i: i++,
-            paint: () =>
-              paintLayer(
-                l,
-                lt,
-                l.fixed ? gm : wm,
-                p,
-                false,
-                cam ?? NO_CAM,
-                null,
-              ),
+            paint: () => paintLayer(l, lt, l.fixed ? gm : wm, p, false, cam ?? NO_CAM, null),
           });
           continue;
         }
@@ -704,7 +477,7 @@ function paintComposition(
           });
           continue;
         }
-        const line = l.type === "shape" ? linePoints(p.points) : null;
+        const line = l.type === 'shape' ? linePoints(p.points) : null;
         if (line) {
           for (const piece of linePiecesOf(p, line, lens, W, H))
             list.push({
@@ -721,7 +494,7 @@ function paintComposition(
           i++;
           continue;
         }
-        if (p.tiltX || p.tiltY) out.todo.push("tilt");
+        if (p.tiltX || p.tiltY) out.todo.push('tilt');
         const placed = {
           ...p,
           x: q.sx,
@@ -731,21 +504,11 @@ function paintComposition(
           opacity: clamp(Number(p.opacity ?? 1)) * seen,
           idle: 0,
         };
-        const zi =
-          Number(p.front) > 0
-            ? 10_000_000
-            : Number(
-                depthIndex(
-                  p.cardZ === undefined
-                    ? q.d
-                    : lens.lens + lens.z - Number(p.cardZ),
-                ),
-              );
+        const zi = Number(p.front) > 0 ? 10_000_000 : Number(depthIndex(p.cardZ === undefined ? q.d : lens.lens + lens.z - Number(p.cardZ)));
         list.push({
           z: zi,
           i: i++,
-          paint: () =>
-            paintLayer(l, lt, wm, placed, true, lens, prev, p, q.s, q.d),
+          paint: () => paintLayer(l, lt, wm, placed, true, lens, prev, p, q.s, q.d),
         });
       }
     };
@@ -756,29 +519,18 @@ function paintComposition(
       : [...under, ...world.sort((a, b) => a.z - b.z || a.i - b.i), ...over];
     // a blur swap blurs what is in the shot, not its ground
     const wf = cssFx(look.worldFilter, k);
-    if (wf.length) ops.push({ k: "push", m: I, alpha: 1, clips: [], fx: wf });
+    if (wf.length) ops.push({ k: 'push', m: I, alpha: 1, clips: [], fx: wf });
     for (const it of all) it.paint();
-    if (wf.length) ops.push({ k: "pop" });
-    ops.push({ k: "pop" });
+    if (wf.length) ops.push({ k: 'pop' });
+    ops.push({ k: 'pop' });
   };
-  const paintLayer = (
-    l: CompiledLayer,
-    lt: number,
-    lm: M,
-    p: Record<string, any>,
-    placed: boolean,
-    cam: Cam,
-    prev: Cam | null,
-    raw = p,
-    qs = 1,
-    qd = 0,
-  ) => {
+  const paintLayer = (l: CompiledLayer, lt: number, lm: M, p: Record<string, any>, placed: boolean, cam: Cam, prev: Cam | null, raw = p, qs = 1, qd = 0) => {
     // its filters (runtime/runtime.ts paintLayer, motionBlur; runtime/depth.ts placeInDepth), in screen px: the motion
     // streak, then the blur, drawn on a layer of its own around whatever ops it paints
     const fx = layerFx(l, lt, lm, p, placed, cam, prev, raw, qs, qd);
-    if (fx.length) ops.push({ k: "push", m: I, alpha: 1, clips: [], fx });
+    if (fx.length) ops.push({ k: 'push', m: I, alpha: 1, clips: [], fx });
     paintOne(l, lt, lm, p, placed);
-    if (fx.length) ops.push({ k: "pop" });
+    if (fx.length) ops.push({ k: 'pop' });
   };
   const layerFx = (
     l: CompiledLayer,
@@ -798,66 +550,30 @@ function paintComposition(
     const L = mul(lm, mul(rot(+p.rotate || 0), sc(p.scale ?? 1)));
     const k = scaleOf(L);
     if ((l.motionBlur || (prev && !l.fixed && !raw.points)) && qs) {
-      const angle = prev
-        ? cam.shutter!
-        : l.motionBlur === true
-          ? 180
-          : Number(l.motionBlur) || 0;
+      const angle = prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
       const q = layerProps(l, lt - angle / 360 / c.meta.fps, c, theme);
-      const [dx, dy] = angle
-        ? streak(
-            l,
-            raw,
-            q,
-            cam.lens && !prev ? { ...cam, zoom: qs } : cam,
-            prev,
-            W,
-            H,
-          )
-        : [0, 0];
+      const [dx, dy] = angle ? streak(l, raw, q, cam.lens && !prev ? { ...cam, zoom: qs } : cam, prev, W, H) : [0, 0];
       if (Math.hypot(dx, dy) >= 1) {
         const bw = +raw.w || 0,
           bh = +raw.h || 0;
-        const taps =
-          bw * bh > 640 * 360
-            ? 1
-            : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
-        const sx =
-            taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.5 : Math.abs(dx) * 0.3,
-          sy =
-            taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.5 : Math.abs(dy) * 0.3;
+        const taps = bw * bh > 640 * 360 ? 1 : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
+        const sx = taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.5 : Math.abs(dx) * 0.3,
+          sy = taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.5 : Math.abs(dy) * 0.3;
         // the filter is in the element's own px: its turn, scale and the group's matrix carry it to the screen
-        if (taps > 1)
-          fx.push([
-            "streak",
-            L[0] * dx + L[2] * dy,
-            L[1] * dx + L[3] * dy,
-            taps,
-          ]);
-        fx.push(["gauss", sx * k, sy * k]);
+        if (taps > 1) fx.push(['streak', L[0] * dx + L[2] * dy, L[1] * dx + L[3] * dy, taps]);
+        fx.push(['gauss', sx * k, sy * k]);
       }
     }
     // the blur: its own, and the camera's depth of field away from the focus
     const blur = placed
       ? (Number(raw.blur) || 0) + lensBlur(qd, cam)
-      : (Number(p.blur) || 0) +
-        (l.fixed ? 0 : cam.aperture * Math.abs(z - cam.focus)) /
-          (l.fixed ? 1 : cam.zoom);
+      : (Number(p.blur) || 0) + (l.fixed ? 0 : cam.aperture * Math.abs(z - cam.focus)) / (l.fixed ? 1 : cam.zoom);
     const screen = placed ? blur : blur * k;
-    if (screen > 0.05 * (placed ? 1 : k)) fx.push(["gauss", screen, screen]);
+    if (screen > 0.05 * (placed ? 1 : k)) fx.push(['gauss', screen, screen]);
     return fx;
   };
-  const paintOne = (
-    l: CompiledLayer,
-    lt: number,
-    lm: M,
-    p: Record<string, any>,
-    placed: boolean,
-  ) => {
-    const bob =
-      l.idle && !placed
-        ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6
-        : 0;
+  const paintOne = (l: CompiledLayer, lt: number, lm: M, p: Record<string, any>, placed: boolean) => {
+    const bob = l.idle && !placed ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
     const base = {
       id: l.id,
       x: +p.x || 0,
@@ -881,14 +597,13 @@ function paintComposition(
             },
           }
         : {};
-    if (l.type === "shape" || l.type === "rect") {
-      const d =
-        kindPath(p, base.w, base.h) ?? (typeof p.d === "string" ? p.d : null);
+    if (l.type === 'shape' || l.type === 'rect') {
+      const d = kindPath(p, base.w, base.h) ?? (typeof p.d === 'string' ? p.d : null);
       if (d)
         ops.push(
           at(
             {
-              k: "path",
+              k: 'path',
               ...base,
               ...clip,
               d,
@@ -905,7 +620,7 @@ function paintComposition(
         ops.push(
           at(
             {
-              k: "box",
+              k: 'box',
               ...base,
               ...clip,
               fill: none(p.fill) ? undefined : p.fill,
@@ -919,24 +634,23 @@ function paintComposition(
         );
       return;
     }
-    if (l.type === "text") {
-      const font = String(p.font || "sans");
+    if (l.type === 'text') {
+      const font = String(p.font || 'sans');
       const { w, h: _h, ...pos } = base;
       ops.push(
         at(
           {
-            k: "text",
+            k: 'text',
             ...pos,
             ...clip,
-            family: FONTS[font] ?? [font.replace(/"/g, ""), "Noto Sans SC"],
+            family: FONTS[font] ?? [font.replace(/"/g, ''), 'Noto Sans SC'],
             fontSize: +p.fontSize || 16,
             fontWeight: +p.fontWeight || 700,
-            color: String(p.color ?? "#000"),
-            align: p.align || "center",
+            color: String(p.color ?? '#000'),
+            align: p.align || 'center',
             w,
             wrap: !!w && !!p.wrap,
-            letterSpacing:
-              p.letterSpacing !== undefined ? +p.letterSpacing : -0.01,
+            letterSpacing: p.letterSpacing !== undefined ? +p.letterSpacing : -0.01,
             spans: spansOf(l, p, lt, c, theme),
           },
           lm,
@@ -944,7 +658,7 @@ function paintComposition(
       );
       return;
     }
-    if (l.type === "composition") {
+    if (l.type === 'composition') {
       // a nested composition: drawn at its own size, fitted into the layer's box, at its own time, inside the box
       const child = c.nested?.[String(l.props.composition)];
       const ct = child && depth < 8 ? nestedTime(p, lt, child) : null;
@@ -952,7 +666,7 @@ function paintComposition(
         ops.push(
           at(
             {
-              k: "box",
+              k: 'box',
               ...base,
               radius: +p.radius || 0,
               strokeWidth: 0,
@@ -962,27 +676,10 @@ function paintComposition(
           ) as Op,
         );
       if (!child || ct === null) return;
-      const box = mul(
-        lm,
-        mul(
-          tr(base.x, base.y),
-          mul(
-            rot(base.rotate),
-            mul(sc(base.scale), tr(-base.w / 2, -base.h / 2)),
-          ),
-        ),
-      );
-      const f = fitNested(
-        p,
-        base.w,
-        base.h,
-        child.meta.width,
-        child.meta.height,
-      );
+      const box = mul(lm, mul(tr(base.x, base.y), mul(rot(base.rotate), mul(sc(base.scale), tr(-base.w / 2, -base.h / 2)))));
+      const f = fitNested(p, base.w, base.h, child.meta.width, child.meta.height);
       const inner = mul(box, mul(tr(f.ox, f.oy), sc(f.sx, f.sy)));
-      const clips: Shape[] = [
-        { rect: [0, 0, base.w, base.h], r: +p.radius || 0, m: box },
-      ];
+      const clips: Shape[] = [{ rect: [0, 0, base.w, base.h], r: +p.radius || 0, m: box }];
       if (f.crop)
         clips.push({
           rect: [f.crop.x, f.crop.y, f.crop.x + f.crop.w, f.crop.y + f.crop.h],
@@ -990,49 +687,29 @@ function paintComposition(
         });
       if (clip.clip)
         clips.push({
-          rect: [
-            clip.clip.x - clip.clip.w / 2,
-            clip.clip.y - clip.clip.h / 2,
-            clip.clip.x + clip.clip.w / 2,
-            clip.clip.y + clip.clip.h / 2,
-          ],
+          rect: [clip.clip.x - clip.clip.w / 2, clip.clip.y - clip.clip.h / 2, clip.clip.x + clip.clip.w / 2, clip.clip.y + clip.clip.h / 2],
           r: clip.clip.r,
           m: lm,
         });
-      ops.push({ k: "push", m: inner, alpha: base.opacity, clips });
-      paintComposition(
-        child,
-        ct,
-        inner,
-        out,
-        theme,
-        String(l.props.composition),
-        depth + 1,
-      );
-      ops.push({ k: "pop" });
+      ops.push({ k: 'push', m: inner, alpha: base.opacity, clips });
+      paintComposition(child, ct, inner, out, theme, String(l.props.composition), depth + 1);
+      ops.push({ k: 'pop' });
       return;
     }
-    if (l.type === "component" && natives.has(String(p.tag))) {
+    if (l.type === 'component' && natives.has(String(p.tag))) {
       // a component drawn natively: its props as renderAt gets them (defaults, attrs, attr:* keyframes, tokens resolved)
       const native = natives.get(String(p.tag))!;
       const props: Record<string, any> = {
         ...native.defaults,
         ...(p.attrs ?? l.props.attrs ?? {}),
       };
-      for (const k in p) if (k.startsWith("attr:")) props[k.slice(5)] = p[k];
+      for (const k in p) if (k.startsWith('attr:')) props[k.slice(5)] = p[k];
       for (const k in props) {
         let v = props[k];
-        if (typeof v === "string" && v.startsWith("{"))
-          v = resolve(v, c.tokens, theme) ?? v;
-        props[k] =
-          native.types[k] === "number"
-            ? typeof v === "number"
-              ? v
-              : Number(v)
-            : v;
+        if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, c.tokens, theme) ?? v;
+        props[k] = native.types[k] === 'number' ? (typeof v === 'number' ? v : Number(v)) : v;
       }
-      for (const op of native.paint(props, base))
-        ops.push(at({ ...op, ...clip }, lm) as Op);
+      for (const op of native.paint(props, base)) ops.push(at({ ...op, ...clip }, lm) as Op);
       return;
     }
     out.skipped.push({ id: l.id, type: l.type, ...(name ? { in: name } : {}) });
@@ -1042,13 +719,7 @@ function paintComposition(
 }
 
 /** A line in depth (a shape with points): its pieces, each projected, as thick as its distance draws it, at its own depth. */
-function linePiecesOf(
-  p: Record<string, any>,
-  line: number[][],
-  cam: Cam,
-  W: number,
-  H: number,
-): { z: number; op: Op }[] {
+function linePiecesOf(p: Record<string, any>, line: number[][], cam: Cam, W: number, H: number): { z: number; op: Op }[] {
   const k = Number(p.scale ?? 1),
     o = [Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0];
   const pieces = linePieces(
@@ -1067,8 +738,8 @@ function linePiecesOf(
     out.push({
       z: Number(depthIndex(d)),
       op: {
-        k: "path",
-        id: `${p.id ?? "line"}#${i}`,
+        k: 'path',
+        id: `${p.id ?? 'line'}#${i}`,
         x: 0,
         y: 0,
         w: 0,
@@ -1076,10 +747,8 @@ function linePiecesOf(
         rotate: 0,
         scale: 1,
         opacity: clamp(Number(p.opacity ?? 1)) * seen,
-        d:
-          "M" +
-          qs.map((q) => `${q.sx.toFixed(1)} ${q.sy.toFixed(1)}`).join(" L"),
-        stroke: p.stroke || "#000",
+        d: 'M' + qs.map((q) => `${q.sx.toFixed(1)} ${q.sy.toFixed(1)}`).join(' L'),
+        stroke: p.stroke || '#000',
         strokeWidth: (Number(p.strokeWidth ?? 8) || 0) * k * s,
       },
     });
@@ -1091,10 +760,7 @@ function linePiecesOf(
 type Native = {
   defaults: Record<string, unknown>;
   types: Record<string, string>;
-  paint: (
-    p: Record<string, any>,
-    base: Record<string, any>,
-  ) => Record<string, any>[];
+  paint: (p: Record<string, any>, base: Record<string, any>) => Record<string, any>[];
 };
 export const natives = new Map<string, Native>();
 /** Point tables made since the last frame went out: frameAt hands them to the painter with that frame. */
@@ -1102,11 +768,11 @@ let pendingDefs: Record<string, number[]> | undefined;
 
 /** Loads the native adapters for the components a project has (m3e-shape: its own shapes.ts makes the path). */
 export async function loadNatives(dir: string) {
-  const { existsSync, readFileSync } = await import("node:fs");
+  const { existsSync, readFileSync } = await import('node:fs');
   const shape = `${dir}/components/m3e-shape`;
   if (!existsSync(`${shape}/shapes.ts`)) return;
   const { shapePoints } = await import(`${shape}/shapes.ts`);
-  const schema = JSON.parse(readFileSync(`${shape}/schema.json`, "utf8"));
+  const schema = JSON.parse(readFileSync(`${shape}/schema.json`, 'utf8'));
   const defaults: Record<string, unknown> = {},
     types: Record<string, string> = {};
   for (const [k, v] of Object.entries<any>(schema.properties ?? {})) {
@@ -1118,11 +784,9 @@ export async function loadNatives(dir: string) {
   const def = (name: string) => {
     if (sent.has(name)) return;
     sent.add(name);
-    (pendingDefs ??= {})[`m3e:${name}`] = (
-      shapePoints(name) as [number, number][]
-    ).flat();
+    (pendingDefs ??= {})[`m3e:${name}`] = (shapePoints(name) as [number, number][]).flat();
   };
-  natives.set("m3e-shape", {
+  natives.set('m3e-shape', {
     defaults,
     types,
     paint: (p, base) => {
@@ -1134,11 +798,11 @@ export async function loadNatives(dir: string) {
       const draw = Math.max(0, Math.min(1, p.draw ?? 1));
       return [
         {
-          k: "path",
+          k: 'path',
           ...base,
           w,
           h,
-          d: "",
+          d: '',
           morph:
             (def(p.from),
             def(p.to),
@@ -1162,19 +826,14 @@ export async function loadNatives(dir: string) {
 
 const nextOf = (c: Compiled, g: CompiledGroup) => {
   const parent = c.groups.find((x) => x.id === g.parent);
-  const sibs = parent
-    ? parent.children.filter((x) => x.group !== undefined).map((x) => x.group!)
-    : [];
+  const sibs = parent ? parent.children.filter((x) => x.group !== undefined).map((x) => x.group!) : [];
   const i = sibs.indexOf(g.id);
-  return i >= 0 && i + 1 < sibs.length
-    ? c.groups.find((x) => x.id === sibs[i + 1])
-    : undefined;
+  return i >= 0 && i + 1 < sibs.length ? c.groups.find((x) => x.id === sibs[i + 1]) : undefined;
 };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const [dir, composition, from = "0", to = from] = process.argv.slice(2);
+  const [dir, composition, from = '0', to = from] = process.argv.slice(2);
   await loadNatives(dir!);
   const c = new Project(dir!).compiled({ composition: composition! });
-  for (let f = +from; f <= +to; f++)
-    process.stdout.write(JSON.stringify(frameAt(c, f)) + "\n");
+  for (let f = +from; f <= +to; f++) process.stdout.write(JSON.stringify(frameAt(c, f)) + '\n');
 }
