@@ -6,8 +6,9 @@
 // Studio asked MOGA for (`/api/ops/<name>`).
 //   Chromium at a desktop's size, or WebKit at an iPad Pro 11's (`browser: 'ipad'`): Linux WebKit is never killed for
 //   its memory as iOS kills a tab, so its memory is compared, not taken as the iPad's.
-import { execSync } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { preview, type PreviewServer } from 'vite';
@@ -60,6 +61,9 @@ export type Sample = {
   heapMB: number | null;
   /** the resident memory of the browser's page processes (Chromium's renderers, WebKit's web content process), MB */
   rssMB: number | null;
+  /** the desktop app's MOGA (`--desktop`): the resident memory of `moga serve` and every process it started (its
+   * renderer's browser), MB; null on the web version, where MOGA runs in the tab */
+  serverMB: number | null;
   /** DOM nodes in the Studio's page */
   nodes: number;
   /** pictures (<img>) on screen, and the pixels their decoded images hold, in megapixels */
@@ -84,6 +88,82 @@ export async function serve(dist = path.join(REPO, 'web/dist')): Promise<{ base:
     preview: { port: 0, host: '127.0.0.1' },
   });
   return { base: server.resolvedUrls!.local[0]!, server };
+}
+
+/** The desktop app's MOGA: `moga serve` on a copy of `project` in a temp folder, with a MOGA home of its own, serving
+ * the Studio as the desktop app's window shows it (studio-web/, `pnpm studio:web`). Operations run in that process and
+ * the browser it starts to render stills, not in the tab, so its memory is measured too (`serverMB`). */
+export async function serveDesktop(project: string): Promise<{ base: string; close: () => Promise<void> }> {
+  if (!fs.existsSync(path.join(REPO, 'studio-web', 'index.html'))) throw new Error('no Studio for moga serve in studio-web/: run pnpm studio:web');
+  const root = path.isAbsolute(project) ? project : path.join(REPO, 'examples', project);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-ui-desktop-'));
+  const dir = path.join(tmp, 'project');
+  fs.cpSync(root, dir, { recursive: true, filter: (f) => !/[/\\](out|node_modules)$/.test(f) });
+  const port = await new Promise<number>((ok) => {
+    const t = net.createServer().listen(0, '127.0.0.1', () => {
+      const p = (t.address() as net.AddressInfo).port;
+      t.close(() => ok(p));
+    });
+  });
+  const child = spawn(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'serve', '--project', dir, '--port', String(port)], {
+    cwd: dir,
+    env: { ...process.env, MOGA_HOME: path.join(tmp, 'home') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let said = '';
+  child.stdout!.on('data', (b) => (said += b));
+  child.stderr!.on('data', (b) => (said += b));
+  const base = await new Promise<string>((ok, fail) => {
+    const t = setTimeout(() => fail(new Error(`moga serve did not start in 60 s:\n${said}`)), 60_000);
+    const look = () => {
+      const m = /MOGA → (http:\/\/127\.0\.0\.1:\d+)\//.exec(said);
+      if (m) {
+        clearTimeout(t);
+        ok(m[1]!);
+      }
+    };
+    child.stdout!.on('data', look);
+    child.on('exit', (c) => fail(new Error(`moga serve exited (${c}):\n${said}`)));
+  });
+  server = child.pid ?? null;
+  return {
+    base,
+    close: async () => {
+      const gone = new Promise((r) => child.once('exit', r));
+      child.kill('SIGTERM');
+      await Promise.race([gone, new Promise((r) => setTimeout(r, 5000))]);
+      if (child.exitCode === null) child.kill('SIGKILL');
+      server = null;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    },
+  };
+}
+/** `moga serve`'s process while one runs (serveDesktop): its tree is MOGA's, not the page's. */
+let server: number | null = null;
+/** Every process `pid` started, and it: their pids and RSS in KB, from one `ps`. */
+function tree(pid: number): Map<number, number> {
+  const rows = execSync('ps -eo pid=,ppid=,rss=')
+    .toString()
+    .trim()
+    .split('\n')
+    .map((l) => l.trim().split(/\s+/).map(Number) as [number, number, number]);
+  const out = new Map<number, number>();
+  let grew = true;
+  out.set(pid, rows.find((r) => r[0] === pid)?.[2] ?? 0);
+  while (grew) {
+    grew = false;
+    for (const [p, pp, rss] of rows)
+      if (out.has(pp) && !out.has(p)) {
+        out.set(p, rss);
+        grew = true;
+      }
+  }
+  return out;
+}
+/** RSS (MB) of `moga serve` and what it started, while one runs. Linux and macOS (ps). */
+export function serverRss(): number | null {
+  if (server == null || os.platform() === 'win32') return null;
+  return Math.round([...tree(server).values()].reduce((a, b) => a + b, 0) / 1024);
 }
 
 /** A browser to open Studios in. WebKit keeps OPFS only in a profile on disk (an ephemeral context fails to open it
@@ -134,7 +214,15 @@ function projectFiles(project: string): [string, string][] {
 export async function openStudio(
   browser: Launched,
   base: string,
-  opts: { engine: Engine; project: string; composition?: string; colorScheme?: 'light' | 'dark'; storage?: Record<string, string> },
+  opts: {
+    engine: Engine;
+    project: string;
+    composition?: string;
+    colorScheme?: 'light' | 'dark';
+    storage?: Record<string, string>;
+    /** `base` is the desktop app's MOGA (serveDesktop), already on the project: nothing to put in the tab */
+    served?: boolean;
+  },
 ): Promise<Studio> {
   const context = await browser.newContext({
     ...(opts.engine === 'ipad' ? devices['iPad Pro 11 landscape'] : { viewport: { width: 1440, height: 900 } }),
@@ -166,25 +254,28 @@ export async function openStudio(
 
   const started = () => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 120_000 });
   await page.goto(base);
-  await started();
-  // the project as the tab's start project (web/src/store.ts keeps it in OPFS at moga/project), read on the next load
-  await page.evaluate(async (files: [string, string][]) => {
-    const moga = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga', { create: true });
-    await moga.removeEntry('project', { recursive: true }).catch(() => {});
-    const root = await moga.getDirectoryHandle('project', { create: true });
-    for (const [rel, b64] of files) {
-      let d = root;
-      const parts = rel.split('/');
-      const name = parts.pop()!;
-      for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
-      const w = await (await d.getFileHandle(name, { create: true })).createWritable();
-      await w.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
-      await w.close();
-    }
-  }, projectFiles(opts.project));
-  if (opts.composition) await page.evaluate((k: string[]) => localStorage.setItem(k[0]!, k[1]!), [KEY('moga.composition'), opts.composition]);
-  await page.reload();
-  await started();
+  if (!opts.served) await seed();
+  async function seed() {
+    await started();
+    // the project as the tab's start project (web/src/store.ts keeps it in OPFS at moga/project), read on the next load
+    await page.evaluate(async (files: [string, string][]) => {
+      const moga = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga', { create: true });
+      await moga.removeEntry('project', { recursive: true }).catch(() => {});
+      const root = await moga.getDirectoryHandle('project', { create: true });
+      for (const [rel, b64] of files) {
+        let d = root;
+        const parts = rel.split('/');
+        const name = parts.pop()!;
+        for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
+        const w = await (await d.getFileHandle(name, { create: true })).createWritable();
+        await w.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+        await w.close();
+      }
+    }, projectFiles(opts.project));
+    if (opts.composition) await page.evaluate((k: string[]) => localStorage.setItem(k[0]!, k[1]!), [KEY('moga.composition'), opts.composition]);
+    await page.reload();
+    await started();
+  }
   // the start screen lists it first among the recent projects
   const name = JSON.parse(
     fs.readFileSync(path.join(path.isAbsolute(opts.project) ? opts.project : path.join(REPO, 'examples', opts.project), 'moga.json'), 'utf8'),
@@ -260,6 +351,7 @@ export async function openStudio(
     return {
       heapMB,
       rssMB: pageRss(opts.engine),
+      serverMB: serverRss(),
       nodes: dom.nodes,
       images: dom.images,
       imageMP: dom.imageMP,
@@ -319,10 +411,12 @@ function pageRss(engine: Engine): number | null {
   if (os.platform() !== 'linux') return null;
   const is =
     engine === 'ipad' ? (a: string) => /WebProcess/.test(a) && /webkit|WPE|WebKit/i.test(a) : (a: string) => /--type=renderer/.test(a) && /chrom/i.test(a);
+  // the desktop's MOGA renders in a browser of its own: its renderers are MOGA's (serverMB), not the page's
+  const mine = server == null ? new Map<number, number>() : tree(server);
   let mb = 0;
-  for (const line of execSync('ps -eo rss=,args=').toString().split('\n')) {
-    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
-    if (m && is(m[2]!)) mb += Number(m[1]) / 1024;
+  for (const line of execSync('ps -eo pid=,rss=,args=').toString().split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (m && !mine.has(Number(m[1])) && is(m[3]!)) mb += Number(m[2]) / 1024;
   }
   return mb ? Math.round(mb) : null;
 }
