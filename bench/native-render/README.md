@@ -17,6 +17,6 @@ one JSON frame of draw ops per line; `vello/src/bin/mogapaint.rs` paints them on
 <composition> <frames…>` renders the same frames with `moga still` (Chrome), with what the tracer does not cover yet
 taken out, and prints PSNR and the share of pixels that differ.
 
-| Tracer | Covers | Parity (sample-en, 3 frames each) |
-| --- | --- | --- |
+| Tracer   | Covers                                                                                                                          | Parity (sample-en, 3 frames each)                                     |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | 1 Shapes | box (fill, radius, inside stroke, shadow), path (d, kinds, stroke, draw/drawStart), clip box, x/y/rotate/scale/opacity, grounds | 16 compositions ≥ 45 dB, ≤ 0.01 % pixels off by > 32 (1 px tolerance) |

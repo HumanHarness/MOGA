@@ -26,15 +26,33 @@ window.benchCanvas = (frames) => {
 const b = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, headless: !process.env.HEADED });
 const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
 await p.setContent(`<html><body style="margin:0"><script>${js}</script></body></html>`);
-const gpu = await p.evaluate(() => { const g = document.createElement('canvas').getContext('webgl'); const e = g && g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; });
+const gpu = await p.evaluate(() => {
+  const g = document.createElement('canvas').getContext('webgl');
+  const e = g && g.getExtension('WEBGL_debug_renderer_info');
+  return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown';
+});
 const cdp = await p.context().newCDPSession(p);
 const F = +(process.argv[2] ?? 60);
-await p.evaluate(() => apply(0)); await cdp.send('Page.captureScreenshot', { format: 'png' });
+await p.evaluate(() => apply(0));
+await cdp.send('Page.captureScreenshot', { format: 'png' });
 const t0 = performance.now();
-for (let f = 0; f < F; f++) { await p.evaluate((f) => apply(f), f); await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 100, optimizeForSpeed: true }); }
+for (let f = 0; f < F; f++) {
+  await p.evaluate((f) => apply(f), f);
+  await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 100, optimizeForSpeed: true });
+}
 const ms = performance.now() - t0;
-console.log(JSON.stringify({ engine: 'chrome DOM + CDP screenshot', version: b.version(), gpu, headed: !!process.env.HEADED, frames: F, msPerFrame: +(ms / F).toFixed(1) }));
-await p.evaluate(() => apply(30)); if (process.env.OUT) fs.writeFileSync(process.env.OUT + '/out-chrome.png', await p.screenshot());
+console.log(
+  JSON.stringify({
+    engine: 'chrome DOM + CDP screenshot',
+    version: b.version(),
+    gpu,
+    headed: !!process.env.HEADED,
+    frames: F,
+    msPerFrame: +(ms / F).toFixed(1),
+  }),
+);
+await p.evaluate(() => apply(30));
+if (process.env.OUT) fs.writeFileSync(process.env.OUT + '/out-chrome.png', await p.screenshot());
 const cvs = await p.evaluate((n) => benchCanvas(n), F);
 console.log(JSON.stringify({ engine: 'chrome Canvas2D + getImageData', gpu, frames: F, msPerFrame: +cvs.toFixed(1) }));
 await b.close();

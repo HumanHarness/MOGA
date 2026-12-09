@@ -9,14 +9,25 @@ import readline from 'node:readline';
 import { Film } from './engine.mjs';
 let film;
 const ops = {
-  load: (m) => { film = new Film(m.source); return { frames: film.frames, fps: film.fps, properties: film.properties() }; },
+  load: (m) => {
+    film = new Film(m.source);
+    return { frames: film.frames, fps: film.fps, properties: film.properties() };
+  },
   set: (m) => (film.set(m.path, m.prop, String(m.value)), {}),
   key: (m) => (film.setKey(m.path, m.prop, m.t, m.value), {}),
-  frame: (m) => { const t = performance.now(); const cv = film.draw(m.n, m.scale ?? 1); return { ms: +(performance.now() - t).toFixed(1), png: cv.toBuffer('image/png').toString('base64') }; },
+  frame: (m) => {
+    const t = performance.now();
+    const cv = film.draw(m.n, m.scale ?? 1);
+    return { ms: +(performance.now() - t).toFixed(1), png: cv.toBuffer('image/png').toString('base64') };
+  },
   properties: () => ({ properties: film.properties() }),
   source: () => ({ source: film.source() }),
 };
 for await (const line of readline.createInterface({ input: process.stdin })) {
-  try { const m = JSON.parse(line); process.stdout.write(JSON.stringify({ ok: true, ...ops[m.op](m) }) + '\n'); }
-  catch (e) { process.stdout.write(JSON.stringify({ ok: false, error: e.message }) + '\n'); }
+  try {
+    const m = JSON.parse(line);
+    process.stdout.write(JSON.stringify({ ok: true, ...ops[m.op](m) }) + '\n');
+  } catch (e) {
+    process.stdout.write(JSON.stringify({ ok: false, error: e.message }) + '\n');
+  }
 }

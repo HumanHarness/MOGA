@@ -10,8 +10,41 @@ import type { Compiled, CompiledGroup, CompiledLayer } from '../../../core/types
 
 export type Op =
   | { k: 'fill'; color: string }
-  | { k: 'box'; clip?: Clip; id: string; x: number; y: number; w: number; h: number; rotate: number; scale: number; opacity: number; fill?: string; radius: number; stroke?: string; strokeWidth: number; shadow: boolean }
-  | { k: 'path'; clip?: Clip; draw?: number; drawStart?: number; id: string; x: number; y: number; w: number; h: number; rotate: number; scale: number; opacity: number; d: string; fill?: string; stroke?: string; strokeWidth: number };
+  | {
+      k: 'box';
+      clip?: Clip;
+      id: string;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      rotate: number;
+      scale: number;
+      opacity: number;
+      fill?: string;
+      radius: number;
+      stroke?: string;
+      strokeWidth: number;
+      shadow: boolean;
+    }
+  | {
+      k: 'path';
+      clip?: Clip;
+      draw?: number;
+      drawStart?: number;
+      id: string;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      rotate: number;
+      scale: number;
+      opacity: number;
+      d: string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth: number;
+    };
 /** A world-space rounded box the element shows only inside (clipX, clipY: its centre; clipW, clipH, clipR). */
 export type Clip = { x: number; y: number; w: number; h: number; r: number };
 export type Frame = { frame: number; width: number; height: number; ops: Op[]; skipped: { id: string; type: string }[] };
@@ -20,7 +53,8 @@ const none = (c: unknown) => !c || c === 'none' || c === 'transparent';
 
 export function frameAt(c: Compiled, frame: number, theme = c.meta.theme || 'light'): Frame {
   const t = frame / c.meta.fps;
-  const ops: Op[] = [], skipped: Frame['skipped'] = [];
+  const ops: Op[] = [],
+    skipped: Frame['skipped'] = [];
   const bg = resolve(c.meta.background, c.tokens, theme);
   if (!none(bg)) ops.push({ k: 'fill', color: String(bg) });
   const live = groupsAt(c, t);
@@ -40,13 +74,43 @@ export function frameAt(c: Compiled, frame: number, theme = c.meta.theme || 'lig
   };
   const paintLayer = (l: CompiledLayer, lt: number) => {
     const p = propsOf(l, lt, c, theme);
-    const base = { id: l.id, x: +p.x || 0, y: +p.y || 0, w: +p.w || 0, h: +p.h || 0, rotate: +p.rotate || 0, scale: p.scale ?? 1, opacity: Math.min(1, Math.max(0, p.opacity ?? 1)) };
+    const base = {
+      id: l.id,
+      x: +p.x || 0,
+      y: +p.y || 0,
+      w: +p.w || 0,
+      h: +p.h || 0,
+      rotate: +p.rotate || 0,
+      scale: p.scale ?? 1,
+      opacity: Math.min(1, Math.max(0, p.opacity ?? 1)),
+    };
     if (base.opacity <= 0) return;
     const clip = p.clipW && p.clipH ? { clip: { x: +p.clipX || 0, y: +p.clipY || 0, w: +p.clipW, h: +p.clipH, r: +p.clipR || 0 } } : {};
     if (l.type === 'shape' || l.type === 'rect') {
       const d = kindPath(p, base.w, base.h) ?? (typeof p.d === 'string' ? p.d : null);
-      if (d) ops.push({ k: 'path', ...base, ...clip, d, draw: p.draw === undefined ? undefined : +p.draw, drawStart: +p.drawStart || 0, fill: none(p.fill) ? undefined : p.fill, stroke: none(p.stroke) ? undefined : p.stroke, strokeWidth: p.strokeWidth ?? 8 });
-      else ops.push({ k: 'box', ...base, ...clip, fill: none(p.fill) ? undefined : p.fill, radius: +p.radius || 0, stroke: none(p.stroke) ? undefined : p.stroke, strokeWidth: p.strokeWidth ?? 2, shadow: !!p.shadow });
+      if (d)
+        ops.push({
+          k: 'path',
+          ...base,
+          ...clip,
+          d,
+          draw: p.draw === undefined ? undefined : +p.draw,
+          drawStart: +p.drawStart || 0,
+          fill: none(p.fill) ? undefined : p.fill,
+          stroke: none(p.stroke) ? undefined : p.stroke,
+          strokeWidth: p.strokeWidth ?? 8,
+        });
+      else
+        ops.push({
+          k: 'box',
+          ...base,
+          ...clip,
+          fill: none(p.fill) ? undefined : p.fill,
+          radius: +p.radius || 0,
+          stroke: none(p.stroke) ? undefined : p.stroke,
+          strokeWidth: p.strokeWidth ?? 2,
+          shadow: !!p.shadow,
+        });
       return;
     }
     skipped.push({ id: l.id, type: l.type });
