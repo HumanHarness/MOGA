@@ -3,7 +3,7 @@
 // panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
 // have): the path on one line (the group and the composition it is in, a frame or a stretch), the picked elements and
 // what is drawn next to them on the frame, one row of cards to go in and out of the pick (nearby.tsx); then the
-// stretch's ends as wide as the row leaves them, hide, focus and
+// stretch's ends as wide as the row leaves them, hide, focus, crop, 调整 (its values and keyframes: adjust.tsx) and
 // close; then the words, 批注 (kept for the batch handed to an agent: hand-feedback.tsx) and thumbs. With the stretch, that is how several elements
 // over a time range are picked. Moved by its own surface (any part no control takes: ui/floating.tsx surface), raised
 // while hovered or pressed, it stays inside the window and where it was left; its corners size it (toolbar-size.tsx). On a touch screen
@@ -42,6 +42,7 @@ import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { CropToggle } from './crop-trim';
+import { AdjustToggle } from './adjust';
 import { compositionIcon, compositionLabel, elementLook } from './labels';
 import { DEFAULT_LABEL, LOOK, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
@@ -233,6 +234,10 @@ export function SelectionToolbar() {
                 </If>
                 <If when={!subject()}>
                   <CropToggle />
+                </If>
+                {/* its values and keyframes, tuned in the composition (adjust.tsx) */}
+                <If when={!subject()}>
+                  <AdjustToggle size={SIZE} />
                 </If>
                 <IconButton
                   icon="x"

@@ -30,6 +30,8 @@ import { elementsOf, openLayer, opensLayer, pickLayer, pickScene, toggleLayer } 
 import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
 import { layerFocus } from './layer-focus';
+import { adjusted } from './adjusted';
+import { ElementValues } from './param-rows';
 import { LookButton } from './visibility';
 import { missingOf, openMissing } from './missing';
 import { iconOfTrack, trackLabel } from './labels';
@@ -301,6 +303,14 @@ export function ElementList() {
                     {row}
                   </RightMenu>
                 );
+                // the element adjusted (adjust.tsx): its values open under its own row, wherever it is in the list
+                if (!r.removed && !iconsOnly() && adjusted()?.layer === r.id)
+                  return (
+                    <View class="gap-(--space-1)">
+                      {item}
+                      <ElementValues id={r.id} />
+                    </View>
+                  );
                 // compare mode: under a row the change touched, taking its part of the change back (element-revert.tsx)
                 return status(r) && !iconsOnly() ? (
                   <View>

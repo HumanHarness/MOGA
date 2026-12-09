@@ -1,6 +1,6 @@
 // 预合成 on the preview's right-click menu and the element list's: the picked elements of the composition in front move
 // into a new composition of their own, and a composition element showing it takes their place (the nest_elements
-// operation, one change, undone by the snack bar's 撤回 or the undo key). The new composition is named after the first
+// operation, one change, undone by the undo key). The new composition is named after the first
 // of them; the snack bar's 打开 opens it. Only elements of the composition itself, not inside a group of it.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';

@@ -16,7 +16,7 @@ import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { Slider } from '../ui/scrub';
 import { POINTER } from '../ui/cursors';
 import type { Tokens } from '../../core/types.ts';
-import { layerFocus } from './layer-focus';
+import { valueFocus } from './adjusted';
 import { reloadTokens, tokenList } from './choices';
 import { easeStops } from './params';
 import { progressAt, specInto, type CurveStop } from './curve-maths';
@@ -64,7 +64,7 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
   };
   /** The project's own ease tokens. */
   const own = computed(() =>
-    (tokenList(layerFocus()?.composition ?? '') ?? [])
+    (tokenList(valueFocus()?.composition ?? '') ?? [])
       .filter((t) => t.own && !t.kit && EASE_TYPES.has(t.type))
       .map((t): CurvePreset => ({
         name: t.name || t.ref.replace(/^\{|\}$/g, ''),

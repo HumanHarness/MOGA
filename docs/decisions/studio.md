@@ -414,3 +414,52 @@ guard taken out must fail: a key without the theme (`NoTheme`), a key of every e
 
 **Next.** A run redraws only the boxes of its dirty elements (dirty rectangles) when few of them changed; the stage
 measured on the Mac's GPU; other components that draw many of themselves (texts, simple boxes) learn `paint`.
+
+## 20. Only a composition opens
+
+<a id="only-compositions-open"></a>
+_Accepted 2026-12-09._
+
+As in After Effects, where a shape, text or solid layer cannot be opened and a precomp opens as a composition, only a
+composition opens in a preview tab of its own: a composition of the project, a composition element nested in the one in
+front (it opens the composition it shows), or an inline one. A shape, a text, a picture, a video or a component element
+does not: a double press on its row in the tab column's element list does nothing, and the preview's right-click menu
+has no 打开 for it (`opensLayer` in `studio/features/feedback.ts`). It is looked at where it plays, in its composition,
+and its values and keyframes are tuned there with 调整 ([21](#adjust-in-composition)). Animation made once to be used in
+several places lives in a composition, nested where it is used; elements already placed move into one with 预合成
+(`nest_elements`, [document model §8](document-model.md#nest-elements)). A library component does not open a tab of its
+own either: it is seen in a composition.
+
+- **Why.** An element's own tab showed one element on its own clock, so the same thing had two places to be tuned, and
+  a component's tab had a timeline it does not own. With only compositions opening, every tab is a composition, every
+  element has its time range in one, and what is reused is a composition.
+- **Tabs already open.** An element's tab kept from before still shows (its values list stays at the column's foot);
+  nothing opens a new one.
+
+## 21. An element's values and keyframes are tuned in its composition (调整)
+
+<a id="adjust-in-composition"></a>
+_Accepted 2026-12-09._
+
+An element picked alone in a composition's tab, the selection toolbar's 调整 (`toolbar-adjust`, `studio/features/adjust.tsx`)
+shows its values and keyframes there, one level of detail at a time: the composition, then the element, then a value
+(its chip), then a keyframe (its diamond, then its popover).
+
+- **Under its row, not under the list.** Its values open right after its row in the tab column's element list
+  (`ElementValues` in `studio/features/param-rows.tsx`), so with 25 elements the third one's values are under the third
+  one, not a scroll away in a section after all of them. The column has no section of its own for them.
+- **Over the play bar.** The values with keyframes are chips in one line that scrolls sideways, and their keyframes a row
+  of diamonds, over the play bar's track on the composition's clock (`KeyChipLine`, `KeyRow`), as an element's tab
+  showed them; a diamond opens its popover and the curve area.
+- **Every value, the keyed ones first.** All of an element's values are listed: its own (a shape's, a component's
+  props, a code element's params) and, on every element drawn in the frame, its place and look as an After Effects
+  layer's transform: x, y, scale, rotation, opacity (`element_params`, group `transform`), and a nested composition's
+  timing in the one it is placed in: in and speed (group `timing`, set where they rest). A composition element's own
+  keyframes there are its own, apart from those inside the composition it shows. By default only the values with
+  keyframes are listed while it has any; a chip shows all of them, and back. A value without keyframes changed sets
+  where it rests; its ◇ starts its keyframes at the playhead.
+- **On for the composition, about the pick.** 调整 is turned on for the composition in front; the element picked alone
+  there is the one adjusted, so another one picked is adjusted in its place, and nothing picked (or several) shows none
+  until one is picked again; pressed again it turns off (`adjusting`, `adjusted` in `studio/features/adjusted.ts`, derived
+  from the pick, no effect; the value editors read `valueFocus`, an element's tab or the element adjusted).
+- Enforced by `studio/test/element-adjust.test.tsx`, `test/params.test.ts` and `test/shapes.test.ts`.

@@ -12,7 +12,7 @@ import { stamp } from '../store';
 import { IconButton } from '../ui/button';
 import { PARAM_LOOK } from '../ui/param-look';
 import { closeValue, deleteFocusedKey, focusedKey, resetValue, shutNow, tuneValue, valueOpen } from './key-edit';
-import { layerFocus } from './layer-focus';
+import { valueFocus } from './adjusted';
 import { Control } from './param-rows';
 import { draft, lookOf } from './params';
 
@@ -88,7 +88,7 @@ function ValueCard() {
             </View>
           </If>
         </View>
-        <Control p={f()!.p} x={f()!.x} composition={layerFocus()?.composition ?? ''} id={`key-value-${f()!.x.name}`} onValue={tuneValue} />
+        <Control p={f()!.p} x={f()!.x} composition={valueFocus()?.composition ?? ''} id={`key-value-${f()!.x.name}`} onValue={tuneValue} />
         <View class="flex-row items-center gap-(--space-1)">
           <IconButton icon="rotate-ccw" size="sm" label={tr('preview.key_reset')} disabled={!tuned()} onPress={resetValue} testID="key-value-reset" />
           <View class="flex-1" />
