@@ -18,6 +18,10 @@ _Avoid_: description (that is what someone wrote after looking at an item), summ
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
+**Nesting elements** (预合成):
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+_Avoid_: precomp (the result is a composition), grouping (a group is a composition written inline)
+
 **Crop**:
 The region of a nested composition a composition element shows (`crop: { x, y, w, h }`, in that composition's own pixels), fitted into the element's box. The composition itself is unchanged; another element can show another region of it.
 _Avoid_: mask, region of interest, viewport

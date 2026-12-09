@@ -87,6 +87,21 @@ Enforced by: `test/crop-render.test.ts` (a crop shows only its region, pixel for
 
 A storyboard, a contact sheet or a board of variants is an ordinary composition: shots nested as composition elements with `loop: true`, laid out side by side on a large frame, so they play together and a director reviews the whole look at once. We did not add a new kind of document for it. What differs is only the check: the rules that judge a film's cuts, pacing and 1080p reading report false problems on a board (a loop wrapping reads as a handoff, labels on a 4K sheet as too small). The composition opts out with `meta.allow.film`, a reason a reviewer reads, as a layer opts out of a rule with `allow`; `FILM_ONLY` in `core/lint.ts` names the rules it leaves out, and every other check (tokens, components, media, code, nested compositions) stays. An empty reason opts out of nothing.
 
+## 8. Animation made once lives in a composition; elements are nested, components carry no timeline
+
+<a id="nest-elements"></a>
+_Accepted with nest_elements._
+
+The model is After Effects': every element has a stretch of time in the composition that holds it (`start` / `end`, a still picture too), its keyframes count from its own start, and a composition element shows another composition through `in` (the nested composition's second at the element's start) and `rate`, so time goes down one level at a time: `t_inner = in + (t_outer − start) × rate`, the same rule at every depth (`nestedTime` in `core/core.ts`). A composition nested in several places is one document: a keyframe changed in it changes every place, and a place that wants only part of it sets `in` and `end` (seconds 4 to 6 of a 10-second B at 0 to 2 of A: `start: 0, end: 2, props: { in: 4 }`). The project is a graph of compositions, not a tree.
+
+`nest_elements` is After Effects' Pre-compose: elements of a composition move into a new composition, of the same size, frame rate and theme with a transparent ground, lasting from the first of them to the last, their times shifted to start at 0 and their keyframes unchanged; a composition element covering the frame takes their place in the drawing order and over their stretch, so every frame draws as before. It moves only the composition's own elements, not those inside a group, and refuses a sequence (times follow from order), a depth space (each element has its own depth), an element `fixed` under a camera, and an element pinned (`on`, `card`) or focused on across the move, so nothing changes on screen without saying so. In the Studio it is 预合成 on the menu of what is picked.
+
+A component gives its element a box and draws from the element's time (`ctx.duration`); it has no timeline of its own and no keyframes. An animation made once and used in many places is a composition, not a component's built-in timeline, because a composition's keyframes are edited in the Studio like any others and it nests any depth; a component's code would hide them.
+
+We compared three ways ([prototype](https://claude.ai/artifact/D5JLEoAbaxtLayrnyxxptB)): referenced compositions (this one), inline copies (`elements` of a group, kept for a part used once: each copy is changed by itself and its keyframes are shifted by hand), and components with their own timeline (rejected: a black box in the hierarchy, edited only in code).
+
+Enforced by: `test/nest-elements.test.ts` (the frames before and after are the same, keyframes kept, the new composition nested elsewhere is used in both, what cannot move is refused and nothing is half done), `test/format.test.ts` and `test/used-in.test.ts` (`in`, `rate`, `loop` and the time taken back).
+
 ## HTML presentation
 
 An HTML deck uses the original composition timeline: each page is a half-open
