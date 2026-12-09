@@ -63,9 +63,13 @@ const BAKE_IDLE_MS = 15_000;
  * MacBook Air M3 (kiko-promo-film, 20 s, motion full, scale 0.375): 1 stage 12.5 s, 2 stages 8.5 s, 3 stages 19.4 s
  * (one second stalled 12 s, a slower start: the M3 with 8 GB was out of memory). */
 const BAKE_STAGES = 2;
-const bakeStageCount = () =>
-  typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent) ? 1 : BAKE_STAGES;
+/** WebKit (Safari, an iPad): its stage shares the page's thread, and its H.264 encoder stalls on all but the baseline
+ * profile (Mediabunny's note), so it bakes with one stage and encodes here. */
+const webKit = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
+const bakeStageCount = () => (webKit ? 1 : BAKE_STAGES);
 export class RenderError extends Error {}
+/** A bake's stages for one document (Renderer.bakeStages): the first, those open so far, and the bakes using them. */
+type Baking = { key: string; first: Promise<Stage>; ready: Stage[]; pages?: Stage[]; dropped: boolean; users: number; idle?: ReturnType<typeof setTimeout> };
 
 // Stills on one stage page, one at a time, kept warm a few seconds for the next: each page is a full-size stage with its
 // own fonts, and the library asking a cover of every composition at once opened 25 together (4.2 GB on WebKit, where an
@@ -264,8 +268,10 @@ export class Renderer extends EventEmitter {
     };
     arm();
     let r: Awaited<ReturnType<typeof exportVideo>>;
+    const held = this.bakeStages(target, o.theme, o.motion);
+    let broken = false;
     try {
-      const pages = await Promise.race([this.bakeStages(target, o.theme, o.motion), stalled]);
+      const { pages = [] } = await Promise.race([held, stalled]);
       r = await Promise.race([
         exportVideo(this.project, target, {
           theme: o.theme,
@@ -285,57 +291,69 @@ export class Renderer extends EventEmitter {
       ]);
     } catch (e) {
       // a stage stopped mid-frame, stalled or broken is not kept
-      this.dropBakeStages();
+      broken = true;
       throw e;
     } finally {
       clearTimeout(timer);
-      this.idleBakeStages();
+      // once held (a stall can win the race before the stages are open)
+      void held.then(
+        (b) => this.releaseBakeStages(b, broken),
+        () => {},
+      );
     }
     if (r.ext !== 'mp4') return false;
     fs.mkdirSync(path.dirname(o.out), { recursive: true });
     fs.writeFileSync(o.out, Buffer.from(await r.blob.arrayBuffer()));
     return true;
   }
-  /** The stages a bake paints with, kept from one second to the next while what they show is the same: opening one
-   * cost about 0.6 s of each second's bake in the cloud, 7-10 s on a MacBook Air short of memory. The first one bakes as
-   * soon as it is open; the others are opened one after another behind it (opened together on that Mac, two took 20 s
-   * before the first frame) and join from the next second on. Closed after BAKE_IDLE_MS with no second to bake. */
-  private baking: { key: string; first: Promise<Stage>; ready: Stage[]; dropped: boolean; idle?: ReturnType<typeof setTimeout> } | null = null;
-  private async bakeStages(target: Target, theme: Theme | undefined, motion: string | undefined): Promise<Stage[]> {
+  private bakings = new Map<string, Baking>();
+  /** This target's stages, opened if none are (the first, then the rest behind it), held until releaseBakeStages. Stages
+   * of another document a bake is not using are closed: one set at a time, unless two bakes (another theme, motion or
+   * composition: the preview's and a bake asked for) run at once, when each keeps its own; taking the other's (one slot,
+   * replaced while a bake waited for its stage) painted the other document (black on an iPad) or a stage it closed. */
+  private async bakeStages(target: Target, theme: Theme | undefined, motion: string | undefined): Promise<Baking> {
     const payload = { ...stagePayload(this.project, target, theme), motion };
     const key = JSON.stringify(payload);
-    if (this.baking?.key !== key) {
-      this.dropBakeStages();
-      const b: NonNullable<Renderer['baking']> = { key, first: StagePage.show(payload), ready: [], dropped: false };
-      b.first.catch(() => {});
+    let b = this.bakings.get(key);
+    if (!b) {
+      for (const o of this.bakings.values()) if (!o.users) this.dropBakeStages(o);
+      const nb: Baking = { key, first: StagePage.show(payload), ready: [], dropped: false, users: 0 };
+      nb.first.catch(() => {});
       // the rest, one at a time behind the first; one that fails to open is left out
       void (async () => {
         try {
-          b.ready.push(await b.first);
-          for (let k = 1; k < bakeStageCount() && !b.dropped; k++) {
+          nb.ready.push(await nb.first);
+          for (let k = 1; k < bakeStageCount() && !nb.dropped; k++) {
             const s = await StagePage.show(payload);
-            if (b.dropped) void s.close();
-            else b.ready.push(s);
+            if (nb.dropped) void s.close();
+            else nb.ready.push(s);
           }
         } catch {}
       })();
-      this.baking = b;
+      this.bakings.set(key, nb);
+      b = nb;
     }
-    clearTimeout(this.baking.idle);
-    this.baking.idle = undefined;
-    const first = await this.baking.first;
-    return this.baking.ready.length ? [...this.baking.ready] : [first];
-  }
-  private idleBakeStages() {
-    const b = this.baking;
-    if (!b) return;
+    b.users++;
     clearTimeout(b.idle);
-    b.idle = setTimeout(() => this.baking === b && this.dropBakeStages(), BAKE_IDLE_MS);
+    b.idle = undefined;
+    try {
+      const first = await b.first;
+      b.pages = b.ready.length ? [...b.ready] : [first];
+      return b;
+    } catch (e) {
+      this.releaseBakeStages(b, true);
+      throw e;
+    }
   }
-  private dropBakeStages() {
-    const b = this.baking;
-    this.baking = null;
-    if (!b) return;
+  /** Done with a bake's stages: closed if broken (stopped mid-frame, stalled), else after BAKE_IDLE_MS with no bake. */
+  private releaseBakeStages(b: Baking, broken = false) {
+    b.users--;
+    if (broken) this.dropBakeStages(b);
+    else if (!b.users && !b.dropped) b.idle = setTimeout(() => !b.users && this.dropBakeStages(b), BAKE_IDLE_MS);
+  }
+  private dropBakeStages(b: Baking) {
+    if (this.bakings.get(b.key) === b) this.bakings.delete(b.key);
+    if (b.dropped) return;
     b.dropped = true;
     clearTimeout(b.idle);
     void b.first.then(() => Promise.all(b.ready.map((p) => p.close()))).catch(() => {});
