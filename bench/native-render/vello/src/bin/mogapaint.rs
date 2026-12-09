@@ -116,6 +116,10 @@ fn paint_text(scene: &mut Scene, op: &Value, tx: &mut Text) {
     let bh = tx.layout.height() as f64;
     let (o, sc) = (num(op, "opacity", 1.0), num(op, "scale", 1.0));
     let tr = mat(op) * Affine::translate((num(op, "x", 0.0), num(op, "y", 0.0))) * Affine::rotate(num(op, "rotate", 0.0).to_radians()) * Affine::scale(sc) * Affine::translate((-bw / 2.0, -bh / 2.0));
+    // a box only moved (no turn, no scale): Chrome paints it on a whole-pixel row (its x keeps its fraction)
+    let tr = if { let c = tr.as_coeffs(); c[0] == 1.0 && c[1] == 0.0 && c[2] == 0.0 && c[3] == 1.0 } {
+        let c = tr.as_coeffs(); Affine::translate((0.0, c[5].round() - c[5])) * tr
+    } else { tr };
     let color = txt(op, "color").and_then(|c| color(c, 1.0)).unwrap_or(Color::BLACK);
     // a unit's box: its glyphs' extent along the line, the line's height
     let mut units: Vec<Option<(f32, f32, f32, f32)>> = vec![None; spans.len()];

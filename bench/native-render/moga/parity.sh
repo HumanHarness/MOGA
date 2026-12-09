@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Parity of the native painter against MOGA's own Chrome render, on what the tracer covers: the composition is copied
 # with every element the display list skips taken out, rendered as stills by `moga still`, painted by mogapaint, and
-# both are compared on a black matte. Motion blur (tracer 5) is taken out of both unless KEEP_MOTION_BLUR is set.  Usage: parity.sh <project> <composition> <frame> [<frame>…]
+# both are compared on a black matte. Motion blur and a lens's depth-of-field blur (tracer 5) are taken out of both
+# unless KEEP_MOTION_BLUR is set.  Usage: parity.sh <project> <composition> <frame> [<frame>…]
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../../.." && pwd)
 PROJ=$(cd "$1" && pwd); COMP=$2; shift 2
@@ -13,7 +14,7 @@ for(const l of s.trim().split("\n")){const f=JSON.parse(l);for(const x of f.skip
 console.log(JSON.stringify({by:Object.fromEntries(Object.entries(by).map(([k,v])=>[k,[...v]])),todo:[...todo]}))})' "$COMP")
 node -e '
 const fs=require("fs"),[dir,skip]=process.argv.slice(1),{by}=JSON.parse(skip);
-const still=(o)=>{if(o&&typeof o==="object"){if(!Array.isArray(o)){delete o.motionBlur;delete o.shutter;}Object.values(o).forEach(still);}};
+const still=(o)=>{if(o&&typeof o==="object"){if(!Array.isArray(o)){delete o.motionBlur;delete o.shutter;if(o.lens!==undefined)delete o.aperture;}Object.values(o).forEach(still);}};
 for(const file of fs.readdirSync(dir).filter(f=>f.endsWith(".json"))){const d=JSON.parse(fs.readFileSync(dir+"/"+file));const ids=new Set(by[file.slice(0,-5)]||[]);
 const strip=(ls)=>ls&&ls.filter(l=>!ids.has(l.id)).map(l=>({...l,elements:strip(l.elements)}));
 if(!process.env.KEEP_MOTION_BLUR)still(d);

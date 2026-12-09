@@ -6,7 +6,7 @@ import { Project } from '../../../ops/project.ts';
 import { clamp, groupsAt, layerLive, layerProps, MOTION_DEFAULTS, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES, unitDelays } from '../../../core/core.ts';
 import { groundOf } from '../../../core/ground.ts';
 import { fitNested } from '../../../core/fit.ts';
-import { cameraProps, camOf } from '../../../core/depth.ts';
+import { cameraProps, camOf, depthIndex, linePieces, linePoints, nearFade, project, type Cam } from '../../../core/depth.ts';
 import { flatCamera } from '../../../runtime/depth.ts';
 import { groupLook } from '../../../runtime/transitions.ts';
 import { typedText } from '../../../runtime/typing.ts';
@@ -255,35 +255,84 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
     if (!none(gc)) ops.push({ k: 'fill', color: String(gc), ...(isI(gm) ? {} : { m: gm }) });
     // the world: what the group's camera moves (a flat camera; a lens places in depth: tracer 4)
     const cam = g.camera ? camOf(cameraProps(g.camera, lv.lt, t, c, theme)) : null;
-    if (cam?.lens) out.todo.push('camera lens');
+    if (cam?.lens && cam.aperture > 0) out.todo.push('lens blur');
     const wm = mul(gm, mul(tr(look.drift || 0, 0), cam && !cam.lens ? (cssMatrix(flatCamera(cam, W, H)) ?? I) : I));
-    // fixed elements stay on the frame: before the world's first element they sit under it, after it over it
+    // fixed elements stay on the frame: before the world's first element they sit under it, after it over it. In a
+    // depth space (a lens) every element is placed by its own projection and all of them, fixed ones and the groups
+    // that share the space included, stand in one stacking order by depth (runtime/depth.ts placeInDepth)
     type Item = { z: number; i: number; paint: () => void };
     const under: Item[] = [],
       world: Item[] = [],
       over: Item[] = [];
-    g.children.forEach((ch, i) => {
-      if (ch.group) {
-        const sub = byId.get(ch.group);
-        if (sub) {
+    const lens = cam?.lens ? cam : null;
+    let i = 0;
+    const collect = (g: CompiledGroup) => {
+      for (const ch of g.children) {
+        if (ch.group) {
+          const sub = byId.get(ch.group);
+          if (!sub) continue;
+          if (sub.group.shared && lens) {
+            collect(sub.group);
+            continue;
+          }
           const zz = sub.outType === 'uncover' ? 1 : 0;
-          world.push({ z: zz, i, paint: () => paintGroup(sub, wm) });
+          world.push({ z: lens ? Number(depthIndex(lens.lens + lens.z)) + zz : zz, i: i++, paint: () => paintGroup(sub, wm) });
+          continue;
         }
-        return;
+        const l = g.layers.find((x) => x.id === ch.layer) as CompiledLayer | undefined;
+        if (!l) continue;
+        const list = l.fixed ? (world.length ? over : under) : world;
+        if (!layerLive(l, g, t)) {
+          i++;
+          continue;
+        }
+        const lt = t - l.start;
+        const p = propsOf(l, lt, c, theme);
+        const z = Number(p.z) || 0;
+        if (!lens) {
+          list.push({ z: Math.round(z * 100), i: i++, paint: () => paintLayer(l, lt, l.fixed ? gm : wm, p) });
+          continue;
+        }
+        if (l.fixed) {
+          list.push({ z: 10_000_001 + Math.max(0, Math.round(z * 100)), i: i++, paint: () => paintLayer(l, lt, gm, p) });
+          continue;
+        }
+        const line = l.type === 'shape' ? linePoints(p.points) : null;
+        if (line) {
+          for (const piece of linePiecesOf(p, line, lens, W, H)) list.push({ z: piece.z, i: i, paint: () => ops.push(at(piece.op, wm) as Op) });
+          i++;
+          continue;
+        }
+        const q = project(+p.x || 0, +p.y || 0, z, lens, W, H);
+        const seen = nearFade(q.d, lens.lens);
+        if (seen <= 0) {
+          i++;
+          continue;
+        }
+        if (p.tiltX || p.tiltY) out.todo.push('tilt');
+        const placed = {
+          ...p,
+          x: q.sx,
+          y: q.sy,
+          rotate: (+p.rotate || 0) - (lens.roll || 0),
+          scale: (p.scale ?? 1) * q.s,
+          opacity: clamp(Number(p.opacity ?? 1)) * seen,
+          idle: 0,
+        };
+        const zi = Number(p.front) > 0 ? 10_000_000 : Number(depthIndex(p.cardZ === undefined ? q.d : lens.lens + lens.z - Number(p.cardZ)));
+        list.push({ z: zi, i: i++, paint: () => paintLayer(l, lt, wm, placed, true) });
       }
-      const l = g.layers.find((x) => x.id === ch.layer) as CompiledLayer | undefined;
-      if (!l) return;
-      const item = { z: 0, i, paint: () => layerLive(l, g, t) && paintLayer(l, t - l.start, l.fixed ? gm : wm) };
-      if (layerLive(l, g, t)) item.z = Math.round((Number(propsOf(l, t - l.start, c, theme).z) || 0) * 100);
-      (l.fixed ? (world.length ? over : under) : world).push(item);
-    });
-    // z-index orders the world's elements, ties in document order
-    for (const list of [under, world.sort((a, b) => a.z - b.z || a.i - b.i), over]) for (const it of list) it.paint();
+    };
+    collect(g);
+    // z-index orders the elements, ties in document order
+    const all = lens
+      ? [...under, ...world, ...over].sort((a, b) => a.z - b.z || a.i - b.i)
+      : [...under, ...world.sort((a, b) => a.z - b.z || a.i - b.i), ...over];
+    for (const it of all) it.paint();
     ops.push({ k: 'pop' });
   };
-  const paintLayer = (l: CompiledLayer, lt: number, lm: M) => {
-    const p = propsOf(l, lt, c, theme);
-    const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
+  const paintLayer = (l: CompiledLayer, lt: number, lm: M, p: Record<string, any>, placed = false) => {
+    const bob = l.idle && !placed ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
     const base = {
       id: l.id,
       x: +p.x || 0,
@@ -384,6 +433,44 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
   };
   const root = live.find((l) => l.group.parent === null);
   if (root) paintGroup(root, m);
+}
+
+/** A line in depth (a shape with points): its pieces, each projected, as thick as its distance draws it, at its own depth. */
+function linePiecesOf(p: Record<string, any>, line: number[][], cam: Cam, W: number, H: number): { z: number; op: Op }[] {
+  const k = Number(p.scale ?? 1),
+    o = [Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0];
+  const pieces = linePieces(
+    line.map((q) => q.map((v, j) => o[j]! + v * k)),
+    p.draw === undefined ? 1 : Number(p.draw),
+    Number(p.drawStart) || 0,
+  );
+  const out: { z: number; op: Op }[] = [];
+  pieces.forEach((piece, i) => {
+    const qs = piece?.map((q) => project(q[0]!, q[1]!, q[2]!, cam, W, H)) ?? [];
+    if (!qs.length) return;
+    const d = qs.reduce((a, q) => a + q.d, 0) / qs.length;
+    const seen = Math.min(...qs.map((q) => nearFade(q.d, cam.lens)));
+    if (seen <= 0) return;
+    const s = (cam.lens / d) * cam.zoom;
+    out.push({
+      z: Number(depthIndex(d)),
+      op: {
+        k: 'path',
+        id: `${p.id ?? 'line'}#${i}`,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        rotate: 0,
+        scale: 1,
+        opacity: clamp(Number(p.opacity ?? 1)) * seen,
+        d: 'M' + qs.map((q) => `${q.sx.toFixed(1)} ${q.sy.toFixed(1)}`).join(' L'),
+        stroke: p.stroke || '#000',
+        strokeWidth: (Number(p.strokeWidth ?? 8) || 0) * k * s,
+      },
+    });
+  });
+  return out;
 }
 
 const nextOf = (c: Compiled, g: CompiledGroup) => {
