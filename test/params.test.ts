@@ -105,6 +105,11 @@ test('element_params answers each component param with its group', async () => {
       ['title', 'attr:title', '标题'],
       ['note', 'attr:note', '注释'],
       ['scale', 'attr:scale', undefined],
+      // where it is and how it shows, every drawn element's (its own scale is the component's, so not twice)
+      ['x', 'x', 'transform'],
+      ['y', 'y', 'transform'],
+      ['rotate', 'rotate', 'transform'],
+      ['opacity', 'opacity', 'transform'],
     ],
   );
 });
@@ -141,7 +146,7 @@ test('element_params lists the values and their keyframes; set_param sets one wh
   const before = await at();
   assert.deepEqual(
     before.params.map((p: any) => p.name),
-    ['angle', 'tint', 'on', 'mode'],
+    ['angle', 'tint', 'on', 'mode', 'x', 'y', 'scale', 'rotate', 'opacity'],
   );
   assert.deepEqual(before.keys, []);
 

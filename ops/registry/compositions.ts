@@ -1,5 +1,5 @@
-// Writing assets and compositions (FR1): put one whole, start one, its format, nest one, add code and sound, patch it,
-// move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
+// Writing assets and compositions (FR1): put one whole, start one, its format, nest one, nest elements in a new one,
+// add code and sound, patch it, move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
 // place, so the order every surface shows stays the same.
 import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
@@ -14,6 +14,7 @@ import { CLEAR } from '../../core/ground.ts';
 import type { Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
+import { NEST_ELEMENTS } from './nest-elements.ts';
 
 const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
 const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
@@ -265,6 +266,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       };
     },
   },
+  NEST_ELEMENTS,
   {
     name: 'used_in',
     fr: 'FR1',

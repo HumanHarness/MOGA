@@ -97,6 +97,7 @@ const ICON: Record<string, IconName> = {
   new_composition: 'folder-plus',
   set_format: 'rectangle-horizontal',
   nest_composition: 'combine',
+  nest_elements: 'combine',
   add_code: 'file-code',
   add_adjustment: 'sliders-horizontal',
   add_sound: 'audio-lines',

@@ -11,6 +11,7 @@ import { t as tr } from 'nsh/i18n';
 import { playhead, stamp } from '../store';
 import { POINTER } from '../ui/cursors';
 import { Hint, IconButton } from '../ui/button';
+import { Chip } from '../ui/chip';
 import { ColorValue, type ColorPreset } from '../ui/color';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -22,6 +23,7 @@ import { colorOf, tokenList, tokenTitle } from './choices';
 import { seek } from './feedback';
 import { holdParam, setHeldParam } from './held-param';
 import { layerFocus } from './layer-focus';
+import { valueFocus } from './adjusted';
 import { KeyChips } from './param-chips';
 import { draft, easeStop, filtered, frameOf, lookOf, momentOf, params, setParam, shown, stopHere, type Param, type Params, type Stop } from './params';
 import { iconsOnly, paramsOpen, setTabs } from './tab-layout';
@@ -376,21 +378,71 @@ function Pinned(props: { p: Params; name: string; composition: string }) {
 }
 
 function Rows(props: { heading: JSX.Element }) {
-  const p = () => params()!;
-  const comp = () => layerFocus()?.composition ?? '';
-  // the colours a value offers are the composition's: asked for once
-  tokenList(comp());
   return (
     <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
       {props.heading}
+      <Values />
+    </Scroll>
+  );
+}
+
+/** An element's values: the chips of those with keyframes, then a row for each (with `keyedOnly`, only those with
+ * keyframes, while it has any). */
+function Values(props: { keyedOnly?: boolean }) {
+  const p = () => params()!;
+  const comp = () => valueFocus()?.composition ?? '';
+  // the colours a value offers are the composition's: asked for once
+  tokenList(comp());
+  return (
+    <>
       <If when={p().keys.length > 0}>
         <View class="pb-(--space-1)">
           <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
         </View>
       </If>
-      {p().params.map((x) => (
-        <ParamRow p={p()} x={x} composition={comp()} />
-      ))}
-    </Scroll>
+      {p()
+        .params.filter((x) => !props.keyedOnly || !p().keys.length || x.stops?.length)
+        .map((x) => (
+          <ParamRow p={p()} x={x} composition={comp()} />
+        ))}
+    </>
+  );
+}
+
+/** Under an element's row in a composition's tab: only its values with keyframes (the ones a person comes back to), or
+ * all of them; kept while the app is open. */
+const keyedOnly = signal(true);
+
+/** The values of the element adjusted in a composition's tab, opened under its row in the element list
+ * (tab-elements.tsx), so with many elements they are where the element is, never a scroll away under the list. */
+export function ElementValues(props: { id: string }) {
+  const here = () => valueFocus()?.layer === props.id && params()?.element === props.id;
+  return (
+    <View
+      class="ml-(--space-4) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low px-(--space-2) py-(--space-2)"
+      testID={`element-values-${props.id}`}
+    >
+      <If
+        when={here() && params()!.params.length > 0}
+        else={
+          <Text class="px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {here() ? tr('preview.adjust_none') : tr('common.loading')}
+          </Text>
+        }
+      >
+        <If when={params()!.keys.length > 0}>
+          <View class="flex-row px-(--space-1)">
+            <Chip
+              label={keyedOnly() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
+              icon={keyedOnly() ? 'list-filter' : 'diamond-filled'}
+              size="sm"
+              onPress={() => keyedOnly.set(!keyedOnly())}
+              testID={`element-values-toggle-${props.id}`}
+            />
+          </View>
+        </If>
+        <Values keyedOnly={keyedOnly()} />
+      </If>
+    </View>
   );
 }

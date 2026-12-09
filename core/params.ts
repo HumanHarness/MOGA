@@ -324,6 +324,57 @@ export const canFitProp = (prop: string) => !['front', 'sides', 'typed', 'stagge
 const PX = new Set(['x', 'y', 'z', 'w', 'h', 'blur', 'clipX', 'clipY', 'clipW', 'clipH', 'clipR', 'fontSize', 'lens', 'focus']);
 const DEGREES = new Set(['rotate', 'tiltX', 'tiltY', 'roll']);
 
+/** The kinds of element drawn in the frame, which have a place and a look of their own (TRANSFORM_PARAMS). */
+const TRANSFORMED = new Set(['shape', 'rect', 'text', 'image', 'video', 'component', 'code', 'html', 'composition']);
+
+/** An element's place and look, as an After Effects layer's transform: x and y (not on one that follows a path), scale,
+ * rotation and opacity, each keyframed as its own prop; a nested composition also its timing in the one it is placed
+ * in (in: where in its own clock it starts, rate: how fast it plays), set where they rest. */
+function transformParams(layer: CompiledLayer): Param[] {
+  const props = layer.props as Record<string, unknown>;
+  const n = (k: string, d: number) => (typeof props[k] === 'number' ? (props[k] as number) : d);
+  const out: Param[] = [];
+  if (!layer.path?.length)
+    out.push(
+      { name: 'x', prop: 'x', label: 'X', type: 'number', step: 1, unit: 'px', value: n('x', 960), keyable: true, group: 'transform' },
+      { name: 'y', prop: 'y', label: 'Y', type: 'number', step: 1, unit: 'px', value: n('y', 540), keyable: true, group: 'transform' },
+    );
+  out.push(
+    { name: 'scale', prop: 'scale', label: 'Scale', type: 'number', min: 0, max: 4, step: 0.01, value: n('scale', 1), keyable: true, group: 'transform' },
+    {
+      name: 'rotate',
+      prop: 'rotate',
+      label: 'Rotation',
+      type: 'number',
+      min: -360,
+      max: 360,
+      step: 1,
+      unit: '°',
+      value: n('rotate', 0),
+      keyable: true,
+      group: 'transform',
+    },
+    {
+      name: 'opacity',
+      prop: 'opacity',
+      label: 'Opacity',
+      type: 'number',
+      min: 0,
+      max: 1,
+      step: 0.01,
+      value: n('opacity', 1),
+      keyable: true,
+      group: 'transform',
+    },
+  );
+  if (layer.type === 'composition')
+    out.push(
+      { name: 'in', prop: 'in', label: 'In', type: 'number', min: 0, step: 0.1, unit: 's', value: n('in', 0), keyable: false, group: 'timing' },
+      { name: 'rate', prop: 'rate', label: 'Speed', type: 'number', min: 0.1, max: 4, step: 0.05, value: n('rate', 1), keyable: false, group: 'timing' },
+    );
+  return out;
+}
+
 /** Tunable params plus already-keyed, continuous numeric tracks written directly on this element, including
  * position, depth, scale and opacity. No extra controls for unanimated props or motion supplied by an asset/preset. */
 export function elementParams(
@@ -343,6 +394,11 @@ export function elementParams(
   }
   const count = new Map<string, number>();
   for (const seg of authored) count.set(seg.prop, (count.get(seg.prop) ?? 0) + 1);
+  // where it is and how it shows, on every element that is drawn, keyframed or not (a value moved by a motion preset
+  // rather than by its own keyframes is left out, as it cannot be keyframed here without fighting the preset)
+  if (layer.id !== '@camera' && TRANSFORMED.has(layer.type))
+    for (const t of transformParams(layer))
+      if ((keyed.get(t.prop)?.length ?? 0) === (count.get(t.prop) ?? 0) && !params.some((p) => p.prop === t.prop || p.name === t.name)) params.push(t);
   for (const [prop, n] of count) {
     if (!canFitProp(prop) || params.some((p) => p.prop === prop || p.name === prop)) continue;
     if (layer.path?.length && (prop === 'x' || prop === 'y')) continue;

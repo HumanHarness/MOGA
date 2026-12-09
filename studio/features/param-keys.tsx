@@ -35,7 +35,7 @@ import { PARAM_LOOK } from '../ui/param-look';
 import { inContent } from '../ui/zoom';
 import { seek } from './feedback';
 import { tokenList } from './choices';
-import { layerFocus } from './layer-focus';
+import { valueFocus } from './adjusted';
 import { samplerOf, tokenMap } from './curve-maths';
 import { addGhost, closeValue, focusMoved, focusedKey, ghost, pressKey } from './key-edit';
 import { KeyPopover } from './key-popover';
@@ -108,7 +108,7 @@ export function KeyRow(props: { from: number; to: number }) {
     return out;
   });
   /** The followed value's keyframes compiled, for its line inside a band. */
-  const tokens = computed(() => tokenMap(tokenList(layerFocus()?.composition ?? '')));
+  const tokens = computed(() => tokenMap(tokenList(valueFocus()?.composition ?? '')));
   const followed = computed(() => {
     const p = params();
     const f = follows();
