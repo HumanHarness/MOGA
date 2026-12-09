@@ -7,7 +7,7 @@
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
 import { info } from '../store';
-import { signal, Text, View } from 'nsh';
+import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -421,12 +421,13 @@ export function CallRow(props: { c: Call; m: Message; small?: boolean }) {
 /** Calls one after another that all look, or all change, folded into one line: their icons, how many, and what they
  * were about; pressed, a row each. A group with a failed or running call opens by itself. */
 export function CallGroup(props: { calls: Call[]; m: Message }) {
+  // kept while the group grows (a reply calling the same kind of tool again), so it stays as the person left it
   const change = changes(props.calls[0]!);
-  const failed = props.calls.filter((c) => c.ok === false).length;
-  const busy = props.calls.some((c) => c.running);
-  const open = signal(failed > 0 || busy);
-  const icons = [...new Set(props.calls.map((c) => iconOf(c.name)))].slice(0, 3);
-  const about = [...new Set(props.calls.map((c) => aboutOf(c).split(' · ')[0]!).filter(Boolean))].join(tr('common.list_sep'));
+  const failed = () => props.calls.filter((c) => c.ok === false).length;
+  const busy = () => props.calls.some((c) => c.running);
+  const open = signal(failed() > 0 || busy());
+  const icons = () => [...new Set(props.calls.map((c) => iconOf(c.name)))].slice(0, 3);
+  const about = () => [...new Set(props.calls.map((c) => aboutOf(c).split(' · ')[0]!).filter(Boolean))].join(tr('common.list_sep'));
   return (
     <View class="rounded-(--radius) bg-surface-container-low" testID="tool-call-group">
       <Press
@@ -436,25 +437,25 @@ export function CallGroup(props: { calls: Call[]; m: Message }) {
         testID="tool-call-group-toggle"
       >
         <View class="flex-row items-center gap-(--space-1)">
-          {icons.map((name) => (
-            <Icon name={name} size={14} tone={change ? 'on-secondary-container' : 'muted-foreground'} />
-          ))}
+          <Each of={icons()}>{(name) => <Icon name={name()} size={14} tone={change ? 'on-secondary-container' : 'muted-foreground'} />}</Each>
         </View>
-        {busy ? <Dot tone="primary" /> : null}
+        <If when={busy()}>
+          <Dot tone="primary" />
+        </If>
         <Text class="shrink-0 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) tracking-(--type-label-large-tracking) font-medium text-foreground">
           {change ? tr('call.changed', { n: props.calls.length }) : tr('call.looked', { n: props.calls.length })}
         </Text>
-        <Text class={`${SMALL} min-w-0 flex-1 truncate text-muted-foreground`}>{about}</Text>
-        <If when={failed}>
-          <Text class={`${SMALL} shrink-0 text-destructive`}>{tr('call.failed', { n: failed })}</Text>
+        <Text class={`${SMALL} min-w-0 flex-1 truncate text-muted-foreground`}>{about()}</Text>
+        <If when={failed()}>
+          <Text class={`${SMALL} shrink-0 text-destructive`}>{tr('call.failed', { n: failed() })}</Text>
         </If>
         <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
       </Press>
       <If when={open()}>
         <View class="px-(--space-2) pb-(--space-2)">
-          {props.calls.map((c) => (
-            <CallRow c={c} m={props.m} small />
-          ))}
+          <Each of={props.calls} key={callKey}>
+            {(c) => <CallRow c={c()} m={props.m} small />}
+          </Each>
         </View>
       </If>
     </View>
@@ -463,24 +464,37 @@ export function CallGroup(props: { calls: Call[]; m: Message }) {
 
 /** Calls that came together, as Settings shows them: a row each, or runs of looking and of changing as groups (a
  * run of one stays a row). */
+/** A call's row key: the same while the call stands as it did (what the person opened in it stays as the reply goes
+ * on), new once it finishes or fails. */
+const callKey = (c: Call, i: number) => `${i}:${c.name}:${c.ok}:${!!c.running}`;
+
 export function Calls(props: { calls: Call[]; m: Message; grouped: boolean }) {
-  if (!props.grouped)
-    return (
-      <View testID="tool-calls">
-        {props.calls.map((c) => (
-          <CallRow c={c} m={props.m} />
-        ))}
-      </View>
-    );
-  const runs: Call[][] = [];
-  for (const c of props.calls) {
-    const last = runs[runs.length - 1];
-    if (last && changes(last[0]!) === changes(c)) last.push(c);
-    else runs.push([c]);
-  }
+  const runs = computed(() => {
+    const out: Call[][] = [];
+    for (const c of props.calls) {
+      const last = out[out.length - 1];
+      if (last && changes(last[0]!) === changes(c)) last.push(c);
+      else out.push([c]);
+    }
+    return out;
+  });
   return (
-    <View class="gap-(--space-2)" testID="tool-calls">
-      {runs.map((run) => (run.length > 1 ? <CallGroup calls={run} m={props.m} /> : <CallRow c={run[0]!} m={props.m} />))}
-    </View>
+    <If
+      when={props.grouped}
+      else={
+        <View testID="tool-calls">
+          <Each of={props.calls} key={callKey}>
+            {(c) => <CallRow c={c()} m={props.m} />}
+          </Each>
+        </View>
+      }
+    >
+      <View class="gap-(--space-2)" testID="tool-calls">
+        {/* a group keeps its row while it grows; a call alone keeps its own while it stands as it did */}
+        <Each of={runs()} key={(run, i) => (run.length > 1 ? `group:${i}:${changes(run[0]!)}` : `call:${i}:${callKey(run[0]!, 0)}`)}>
+          {(run) => (run().length > 1 ? <CallGroup calls={run()} m={props.m} /> : <CallRow c={run()[0]!} m={props.m} />)}
+        </Each>
+      </View>
+    </If>
   );
 }

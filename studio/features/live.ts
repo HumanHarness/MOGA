@@ -16,6 +16,7 @@ import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, presence, type Participant } from './presence';
 import { heardBake, type BakeProgress } from './bake-status';
+import { keepMessages } from './chat-keep';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -110,7 +111,7 @@ async function chatChanged(id: string) {
   const c = await op<Chat>('get_chat', { id }, w);
   if (chat.of(w)()?.id !== id) return;
   w.run(() => {
-    chat.set(c);
+    chat.set(keepMessages(chat(), c));
     if (working(c)) follow(id);
   });
 }

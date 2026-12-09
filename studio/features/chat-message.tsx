@@ -1,7 +1,7 @@
 // One message of the conversation: what it quotes, the agent's reply as steps (words, thoughts, the tools it used)
 // with its work summed up, the questions and permissions it asked, and taking a reply back. Split from chat.tsx.
 import { refLook } from './labels';
-import { signal, Text, View } from 'nsh';
+import { computed, signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
 import { ReplyText } from './reply-mentions';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -181,21 +181,20 @@ export function statsOf(u: NonNullable<Message['usage']>) {
 export function StepList(props: { m: Message; steps: Step[]; running: boolean }) {
   return (
     <View class="gap-(--space-3)" testID="reply-steps">
-      {props.steps.map((step) =>
-        step.kind === 'tools' ? (
-          <Calls calls={step.calls} m={props.m} grouped={replySteps() === 'groups'} />
-        ) : step.kind === 'thinking' ? (
-          <Thought text={step.text} running={props.running} />
-        ) : (
-          <ReplyText
-            markdown={step.text}
-            options={{ streaming: props.running }}
-            class={`${ANSWER} text-foreground`}
-            classes={MD}
-            codeBlockActions={CODE_ACTIONS}
-          />
-        ),
-      )}
+      {/* a step keeps its row by its place and kind: the text being written stays one TextView, which reads again only
+          the block being written; only the last step is still coming */}
+      <Each of={props.steps} key={(s, i) => `${i}:${s.kind}`}>
+        {(step, i) => {
+          const last = () => props.running && i() === props.steps.length - 1;
+          const kind = step().kind;
+          if (kind === 'tools') return <Calls calls={(step() as Extract<Step, { kind: 'tools' }>).calls} m={props.m} grouped={replySteps() === 'groups'} />;
+          const text = () => (step() as Extract<Step, { kind: 'text' | 'thinking' }>).text;
+          if (kind === 'thinking') return <Thought text={text()} running={last()} />;
+          return (
+            <ReplyText markdown={text()} options={{ streaming: last() }} class={`${ANSWER} text-foreground`} classes={MD} codeBlockActions={CODE_ACTIONS} />
+          );
+        }}
+      </Each>
     </View>
   );
 }
@@ -268,22 +267,28 @@ export function partsOf(m: Message) {
 
 /** A reply on the page's ground at the panel's full width: its work, then the answer. */
 export function Reply(props: { m: Message }) {
-  const m = props.m;
+  // worked out once per change of the message, and read by the parts that follow it
+  const parts = computed(() => partsOf(props.m));
+  const running = () => props.m.status === 'running';
   return (
     <View class="gap-(--space-4)">
-      {partsOf(m).work.length ? <Work m={m} steps={partsOf(m).work} /> : null}
-      <If when={m.status === 'running' && !m.text && !m.tools?.length && !m.thinking?.length}>
+      <If when={parts().work.length}>
+        <Work m={props.m} steps={parts().work} />
+      </If>
+      <If when={running() && !props.m.text && !props.m.tools?.length && !props.m.thinking?.length}>
         <Text class={`${ANSWER} text-muted-foreground`}>{tr('chat.thinking')}</Text>
       </If>
-      {partsOf(m).answer.map((step, k, all) => (
-        <ReplyText
-          markdown={step.kind === 'text' ? step.text : ''}
-          options={{ streaming: m.status === 'running' && k === all.length - 1 }}
-          class={`${ANSWER} text-foreground`}
-          classes={MD}
-          codeBlockActions={CODE_ACTIONS}
-        />
-      ))}
+      <Each of={parts().answer} key="index">
+        {(step, k) => (
+          <ReplyText
+            markdown={step().kind === 'text' ? (step() as Extract<Step, { kind: 'text' }>).text : ''}
+            options={{ streaming: running() && k() === parts().answer.length - 1 }}
+            class={`${ANSWER} text-foreground`}
+            classes={MD}
+            codeBlockActions={CODE_ACTIONS}
+          />
+        )}
+      </Each>
     </View>
   );
 }
@@ -513,22 +518,29 @@ function messageMenu(m: Message): MenuEntries {
   ];
 }
 
+/** A question card's row key: the same while it waits, new once answered. A permission also turns with its turn's end,
+ * which closes it. */
+const askKey = (x: { a: NonNullable<Message['asks']>[number]; running: boolean }) =>
+  x.a.questions ? `${x.a.id}:${x.a.allow}` : `${x.a.id}:${x.a.allow}:${x.running}`;
+
 export function Bubble(props: { m: Message }) {
-  const m = props.m;
-  if (m.from === 'report') return <Reports m={m} />;
-  const mine = m.role === 'user';
+  // the row stays while its message changes (a reply streaming in, a question answered): read it where it is used, so
+  // only what changed is drawn again; who sent it never changes
+  const m = () => props.m;
+  if (props.m.from === 'report') return <Reports m={m()} />;
+  const mine = props.m.role === 'user';
   return (
     // only what the person said is a bubble; a reply is Markdown on the panel's ground at its full width
-    <RightMenu items={() => messageMenu(m)}>
-      <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-stretch'}`} testID={`message-${m.role}`}>
+    <RightMenu items={() => messageMenu(m())}>
+      <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-stretch'}`} testID={`message-${m().role}`}>
         <View class={mine ? 'max-w-full gap-(--space-3) rounded-(--radius-lg) bg-primary-container px-(--space-4) py-(--space-3)' : 'gap-(--space-3)'}>
-          {(m.quotes ?? []).map((q) => (
+          {(m().quotes ?? []).map((q) => (
             <QuoteCard q={q} mine={mine} />
           ))}
-          <If when={m.skill || m.refs?.length}>
+          <If when={m().skill || m().refs?.length}>
             <View class="flex-row flex-wrap gap-(--space-2)">
-              {m.skill ? <Chip label={`/${m.skill}`} icon="slash" tone="primary" /> : null}
-              {(m.refs ?? []).map((r) => (
+              {m().skill ? <Chip label={`/${m().skill}`} icon="slash" tone="primary" /> : null}
+              {(m().refs ?? []).map((r) => (
                 <Chip
                   label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
                   icon={r.focus ? 'app-window' : refIcon(r)}
@@ -537,72 +549,84 @@ export function Bubble(props: { m: Message }) {
               ))}
             </View>
           </If>
-          <If when={mine && m.text}>
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
+          <If when={mine && m().text}>
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m().text}</Text>
           </If>
           {/* the reply: its work folded (a card, or a line), then the answer in full */}
-          {mine ? null : <Reply m={m} />}
-          {!mine && chat()?.orchestrator ? <Assignments m={m} /> : null}
-          {m.limit ? (
-            <LimitNotice m={m} />
-          ) : (
-            <If when={m.error}>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
-            </If>
-          )}
-          {(m.asks ?? []).map((a) => (
-            <Asked a={a} running={m.status === 'running'} />
-          ))}
+          <If when={!mine}>
+            <Reply m={m()} />
+          </If>
+          <If when={!mine && chat()?.orchestrator}>
+            <Assignments m={m()} />
+          </If>
+          <If
+            when={m().limit}
+            else={
+              <If when={m().error}>
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">
+                  {m().ref ? `${m().error} (${m().ref})` : m().error}
+                </Text>
+              </If>
+            }
+          >
+            <LimitNotice m={m()} />
+          </If>
+          {/* each question kept while it waits, so what the person picked or typed stays as the reply goes on; drawn again
+              once it is answered (and a permission once its turn ends) */}
+          <Each of={(m().asks ?? []).map((a) => ({ a, running: m().status === 'running' }))} key={askKey}>
+            {(x) => <Asked a={x().a} running={x().running} />}
+          </Each>
           {/* whether the reply is still coming, and once it is done what it took */}
-          <If when={!mine && m.status === 'running'}>
+          <If when={!mine && m().status === 'running'}>
             <View class="flex-row items-center gap-(--space-2)" testID="reply-streaming">
               <Dot tone="primary" />
               <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr('chat.answering')}</Text>
             </View>
           </If>
-          <If when={!mine && m.status === 'done' && m.usage && statsOf(m.usage)}>
+          <If when={!mine && m().status === 'done' && m().usage && statsOf(m().usage ?? {})}>
             <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="reply-stats">
-              {statsOf(m.usage ?? {})}
+              {statsOf(m().usage ?? {})}
             </Text>
           </If>
         </View>
-        {mine && m.to?.length ? <RoutedTo m={m} /> : null}
+        <If when={mine && m().to?.length}>
+          <RoutedTo m={m()} />
+        </If>
         <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
           {mine ? (
-            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{sender(m)}</Text>
+            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{sender(m())}</Text>
           ) : (
-            <ReplyModel m={m} />
+            <ReplyModel m={m()} />
           )}
-          {mine && m.later ? <Later m={m} /> : null}
+          <Each of={mine && m().later ? [m()] : []}>{(x) => <Later m={x()} />}</Each>
           <IconButton
             icon="quote"
             label={tr('chat.quote_message')}
             size="sm"
-            onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
-            testID={`quote-${m.id}`}
+            onPress={() => quote({ kind: 'message', message: m().id, excerpt: m().text.slice(0, 120) })}
+            testID={`quote-${m().id}`}
           />
-          <If when={revertable(m)}>
+          <If when={revertable(m())}>
             <Press
-              onPress={() => void revert(m)}
-              accessibilityLabel={undo()[m.id] ? tr('chat.undo_revert_long') : tr('chat.revert_long')}
+              onPress={() => void revert(m())}
+              accessibilityLabel={undo()[m().id] ? tr('chat.undo_revert_long') : tr('chat.revert_long')}
               class="flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
-              testID={`before-${m.id}`}
+              testID={`before-${m().id}`}
             >
               <Icon name="undo-2" size={16} tone="primary" />
               <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">
-                {undo()[m.id] ? tr('chat.undo_revert') : tr('chat.revert')}
+                {undo()[m().id] ? tr('chat.undo_revert') : tr('chat.revert')}
               </Text>
             </Press>
           </If>
         </View>
         {/* with no preview on screen, the reply's change before and after (features/turn-compare.tsx); then each element
           it changed, to keep or take back on its own (features/review.tsx) */}
-        <If when={!mine && m.checkpoint}>
-          <TurnFrames m={m} />
-        </If>
-        <If when={!mine && m.checkpoint && m.status !== 'running'}>
-          <TurnChanges m={m} compare={isOpen(PREVIEW) ? undefined : () => showTurn(m)} />
-        </If>
+        {/* these read the message once: drawn again when it changes (a reply's own row, while it runs) */}
+        <Each of={!mine && m().checkpoint ? [m()] : []}>{(x) => <TurnFrames m={x()} />}</Each>
+        <Each of={!mine && m().checkpoint && m().status !== 'running' ? [m()] : []}>
+          {(x) => <TurnChanges m={x()} compare={isOpen(PREVIEW) ? undefined : () => showTurn(x())} />}
+        </Each>
       </View>
     </RightMenu>
   );
