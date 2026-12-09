@@ -102,6 +102,7 @@ const PROVIDERS = new Set([
   'qwen',
   'siliconflow',
   'volcengine',
+  'modelarts',
   'together',
   'fireworks',
 ]);

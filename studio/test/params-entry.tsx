@@ -215,8 +215,24 @@ const VIDEO = {
   elements: [{ id: 'talk', type: 'video', start: 0, end: 4, props: { src: '/media/talk.mp4', x: 960, y: 540, w: 1920, h: 1080, volume: 0.8 } }],
 };
 
+const VIDEO_TRACK = {
+  ...VIDEO,
+  meta: { ...VIDEO.meta, title: '视频位置曲线' },
+  elements: [
+    {
+      ...VIDEO.elements[0]!,
+      props: { ...VIDEO.elements[0]!.props, w: 1100, h: 800, muted: true },
+      anim: JITTER.elements[0]!.anim.map((seg) => ({ ...seg, prop: 'x', from: seg.from + 750, to: seg.to + 750 })),
+    },
+  ],
+};
+
 keymap.bind(
   {
+    'shift+f5': () =>
+      void op('put_composition', { name: 'params-video-track', composition: VIDEO_TRACK })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-video-track##talk' })),
     'shift+f10': () =>
       void op('put_composition', { name: 'params-video', composition: VIDEO })
         .then(() => loadProject())
@@ -252,7 +268,7 @@ keymap.bind(
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
       void Promise.all(
-        ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes', 'params-video'].map((name) =>
+        ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes', 'params-video', 'params-video-track'].map((name) =>
           op('delete_composition', { name }).catch(() => undefined),
         ),
       ).then(() => loadProject()),

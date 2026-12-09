@@ -28,6 +28,7 @@
       "level": 1,
       "modules": [
         "core/core.ts",
+        "core/compiled-layers.ts",
         "core/sound-track.ts",
         "core/pointer-path.ts",
         "core/bake-key.ts",
@@ -107,6 +108,7 @@
         "ops/project-package.ts",
         "ops/package-format.ts",
         "ops/hub.ts",
+        "ops/user-agent.ts",
         "ops/hub-covers.ts",
         "ops/hub-review.ts",
         "ops/curve-presets.ts",

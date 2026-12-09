@@ -58,6 +58,8 @@ const PERSON_ONLY = new Set([
   'list_providers',
   'list_models',
   'set_provider',
+  'add_model',
+  'remove_model',
 ]);
 
 type Schema = { properties?: Record<string, Record<string, unknown>> } & Record<string, unknown>;

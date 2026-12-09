@@ -69,7 +69,8 @@ test('capture opens only http(s) sites, only for pages on its own origin', async
 test('every provider a page cannot call has a relay to its own URL', async () => {
   const { RELAYS } = await import('../web/worker.ts');
   const { PROVIDERS } = await import('../agent/providers.ts');
-  for (const p of PROVIDERS.filter((p) => !p.browser)) assert.equal(RELAYS[p.id], p.url, p.id);
+  // a relay to a host (relayPath) reaches the provider's URL with that path after it
+  for (const p of PROVIDERS.filter((p) => !p.browser)) assert.equal(RELAYS[p.id] + (p.relayPath ?? ''), p.url, p.id);
 });
 
 test("the tab's build gives Node's import.meta.dirname a value: without it ops/taste.ts throws as the page starts", async () => {
@@ -224,4 +225,35 @@ test('an event stream that misses the tab is held open, so an old tab does not a
   const next = await Promise.race([reader.read().then(() => 'read'), new Promise((ok) => setTimeout(() => ok('open'), 50))]);
   assert.equal(next, 'open');
   await reader.cancel();
+});
+
+test('a file this version lacks is never kept by the browser: for seconds after a deploy, the page and its scripts can come from different versions', async () => {
+  // _headers marks every /assets/ answer immutable for a year, a miss too; kept, the loading tile's retry would fail
+  const env = {
+    ASSETS: {
+      fetch: async () =>
+        new Response('', {
+          status: 404,
+          headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        }),
+    },
+    BROWSER: {} as never,
+  };
+  const res = await worker.fetch(new Request('https://app.trymoga.app/assets/boot-gone.js'), env);
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  // a file that is there keeps its year
+  const there = {
+    ASSETS: {
+      fetch: async () =>
+        new Response('x', {
+          headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        }),
+    },
+    BROWSER: {} as never,
+  };
+  assert.equal(
+    (await worker.fetch(new Request('https://app.trymoga.app/assets/boot-here.js'), there)).headers.get('cache-control'),
+    'public, max-age=31536000, immutable',
+  );
 });

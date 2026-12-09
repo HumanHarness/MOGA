@@ -19,6 +19,8 @@ export const RELAYS: Record<string, string> = {
   qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
   siliconflow: 'https://api.siliconflow.cn/v1',
   volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
+  // the host: it chats at /openai/v1 and lists its models at /v1 (agent/providers.ts relayPath, listAlso)
+  modelarts: 'https://api.modelarts-maas.com',
   together: 'https://api.together.xyz/v1',
   fireworks: 'https://api.fireworks.ai/inference/v1',
 };
@@ -109,6 +111,16 @@ export async function capture(req: Request, browser: BrowserWorker): Promise<Res
 export const UNMEASURED = /^\/(stage|engine)(\.html)?$/;
 export async function page(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 'MOGA_ENV' | 'MOGA_DEPLOY_SHA'>): Promise<Response> {
   const res = await assets.fetch(req);
+  // A file this version does not have. For some seconds after a deploy, the page and its scripts can be answered by
+  // different versions (the new one is still reaching every Cloudflare machine): a page names a /assets/ file the
+  // version answering does not have. _headers marks every /assets/ answer immutable for a year, this one too, and the
+  // browser would then keep the miss and fail every retry. A miss is never kept: the loading tile's retry
+  // (src/boot-tile.ts) asks again.
+  if (res.status === 404) {
+    const miss = new Response(res.body, res);
+    miss.headers.set('cache-control', 'no-store');
+    return miss;
+  }
   const unmeasured = UNMEASURED.test(new URL(req.url).pathname) && (res.headers.get('content-type') ?? '').startsWith('text/html');
   const uat = env?.MOGA_ENV === 'uat';
   if (!unmeasured && !uat) return res;

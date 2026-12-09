@@ -124,8 +124,8 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
-          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-linux-x86_64.tar.gz -o "$archive"
-          printf '%s  %s\n' 3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076 "$archive" | sha256sum --check
+          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-linux-x86_64.tar.gz -o "$archive"
+          printf '%s  %s\n' d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200 "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
       - name: Build UAT Studio Web

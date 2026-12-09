@@ -88,17 +88,81 @@ const ticker = setInterval(() => {
   if (!failed && s >= 8) wait!.textContent = say('web.boot.waiting', { s });
 }, 1000);
 
+// For some seconds after a deploy, Cloudflare machines answer with different versions: the page can come from one and
+// its scripts from another that lacks them (404). A script of this site that did not download is asked for again by
+// loading the page again, a few times over about half a minute, before the start says it failed. The tries are counted
+// in this tab's sessionStorage, and forgotten two minutes after the first (a later failure gets its own tries; a file
+// that is missing for good fails after the last try, as before, and Reload then tries once more).
+const RETRY_WAITS = [1000, 2000, 4000, 8000, 8000];
+const RETRY_KEY = 'moga.boot.retries';
+const RETRY_FORGET_MS = 2 * 60_000;
+function retried(): number[] {
+  try {
+    const at = JSON.parse(sessionStorage.getItem(RETRY_KEY) || '[]') as number[];
+    return at.length && Date.now() - at[0]! < RETRY_FORGET_MS ? at : [];
+  } catch {
+    return [];
+  }
+}
+let retrying = false;
+/** Loads the page again for a script of this site that did not download; false when the tries are used up. */
+function retry(file: string): boolean {
+  if (retrying) return true;
+  if (failed || !log?.isConnected) return false;
+  const at = retried();
+  if (at.length >= RETRY_WAITS.length) return false;
+  try {
+    sessionStorage.setItem(RETRY_KEY, JSON.stringify([...at, Date.now()]));
+  } catch {
+    return false; // no storage: the tries could not be counted, and the page would reload for ever
+  }
+  retrying = true;
+  console.warn(`[moga boot] ${file} did not download, loading the page again (try ${at.length + 1} of ${RETRY_WAITS.length})`);
+  line!.textContent = say('web.boot.retrying', { file });
+  wait!.textContent = '';
+  setTimeout(() => location.reload(), RETRY_WAITS[at.length]);
+  return true;
+}
+/** A script this site serves that did not download: its path, or null. */
+function missing(e: Event | PromiseRejectionEvent): string | null {
+  if (e.target instanceof HTMLScriptElement) {
+    const u = new URL(e.target.src, location.href);
+    return u.origin === location.origin ? u.pathname : null;
+  }
+  // a script imported while one ran: Chrome "Failed to fetch dynamically imported module: <url>", Firefox "error
+  // loading dynamically imported module: <url>", Safari "Importing a module script failed."
+  const r = (e as PromiseRejectionEvent).reason as { message?: string } | undefined;
+  const m = /dynamically imported module:?\s*(\S+)|^Importing a module script failed/i.exec(String(r?.message ?? ''));
+  if (!m) return null;
+  if (!m[1]) return 'a script';
+  try {
+    const u = new URL(m[1], location.href);
+    return u.origin === location.origin ? u.pathname : null;
+  } catch {
+    return null;
+  }
+}
+
 // a script that did not load (its error does not bubble: caught on the way down), or an error thrown while one ran
 addEventListener(
   'error',
   (e) => {
     const t = e.target;
-    if (t instanceof HTMLScriptElement) fail(say('web.boot.not_loaded', { file: new URL(t.src, location.href).pathname }));
-    else if (e instanceof ErrorEvent && e.message) fail(e.message.replace(/^Uncaught /, ''));
+    if (t instanceof HTMLScriptElement) {
+      const file = missing(e);
+      if (file && retry(file)) return;
+      fail(
+        say('web.boot.not_loaded', {
+          file: new URL(t.src, location.href).pathname,
+        }),
+      );
+    } else if (e instanceof ErrorEvent && e.message) fail(e.message.replace(/^Uncaught /, ''));
   },
   true,
 );
 addEventListener('unhandledrejection', (e) => {
+  const file = missing(e);
+  if (file && retry(file)) return;
   const r = e.reason as { message?: string } | undefined;
   fail(String(r?.message ?? r));
 });
