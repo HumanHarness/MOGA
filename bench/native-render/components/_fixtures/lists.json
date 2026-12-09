@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "lists",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 1,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "l0",
+      "type": "component",
+      "props": {
+        "tag": "m3e-list",
+        "x": 420,
+        "y": 540,
+        "w": 400,
+        "h": 500,
+        "attrs": {
+          "items": ["bot|托布|总管 · 在线", "compass|架构师|正在评审 PR", "flask-conical|测试工程师|跑完 128 个用例", "|没有图标的一行|"],
+          "selected": [0, 0, 0, 0],
+          "width": 360,
+          "segmented": true
+        }
+      }
+    },
+    {
+      "id": "l1",
+      "type": "component",
+      "props": {
+        "tag": "m3e-list",
+        "x": 960,
+        "y": 540,
+        "w": 400,
+        "h": 500,
+        "attrs": {
+          "items": ["bot|托布|总管 · 在线", "compass|架构师|正在评审 PR", "flask-conical|测试工程师|跑完 128 个用例", "|没有图标的一行|"],
+          "selected": [0, 1, 0, 0.5],
+          "width": 360,
+          "segmented": true
+        }
+      }
+    },
+    {
+      "id": "l2",
+      "type": "component",
+      "props": {
+        "tag": "m3e-list",
+        "x": 1500,
+        "y": 540,
+        "w": 400,
+        "h": 500,
+        "attrs": {
+          "items": ["bot|托布|总管 · 在线", "compass|架构师|正在评审 PR", "flask-conical|测试工程师|跑完 128 个用例"],
+          "selected": [1, 0, 0],
+          "width": 360,
+          "segmented": false
+        }
+      }
+    }
+  ]
+}

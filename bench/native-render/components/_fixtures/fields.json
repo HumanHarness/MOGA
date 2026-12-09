@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "fields",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 1,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "f0",
+      "type": "component",
+      "props": {
+        "tag": "m3e-text-field",
+        "x": 400,
+        "y": 250,
+        "w": 360,
+        "h": 140,
+        "attrs": {
+          "width": 280,
+          "label": "名字",
+          "value": "",
+          "supporting": "",
+          "icon": "",
+          "variant": "outlined",
+          "typed": 0
+        },
+        "attr:typed": 0,
+        "attr:focused": 0,
+        "attr:phase": 0
+      }
+    },
+    {
+      "id": "f1",
+      "type": "component",
+      "props": {
+        "tag": "m3e-text-field",
+        "x": 960,
+        "y": 250,
+        "w": 360,
+        "h": 140,
+        "attrs": {
+          "width": 280,
+          "label": "名字",
+          "value": "托布 Tobs",
+          "supporting": "至少两个字",
+          "icon": "",
+          "variant": "outlined",
+          "focused": 1
+        },
+        "attr:typed": 1,
+        "attr:focused": 1,
+        "attr:phase": 0
+      }
+    },
+    {
+      "id": "f2",
+      "type": "component",
+      "props": {
+        "tag": "m3e-text-field",
+        "x": 1520,
+        "y": 250,
+        "w": 360,
+        "h": 140,
+        "attrs": {
+          "width": 280,
+          "label": "名字",
+          "value": "托布 Tobs",
+          "supporting": "",
+          "icon": "bot",
+          "variant": "outlined"
+        },
+        "attr:typed": 1,
+        "attr:focused": 0,
+        "attr:phase": 0
+      }
+    },
+    {
+      "id": "f3",
+      "type": "component",
+      "props": {
+        "tag": "m3e-text-field",
+        "x": 400,
+        "y": 620,
+        "w": 360,
+        "h": 140,
+        "attrs": {
+          "width": 280,
+          "label": "名字",
+          "value": "",
+          "supporting": "",
+          "icon": "",
+          "variant": "filled",
+          "typed": 0
+        },
+        "attr:typed": 0,
+        "attr:focused": 0,
+        "attr:phase": 0
+      }
+    },
+    {
+      "id": "f4",
+      "type": "component",
+      "props": {
+        "tag": "m3e-text-field",
+        "x": 960,
+        "y": 620,
+        "w": 360,
+        "h": 140,
+        "attrs": {
+          "width": 280,
+          "label": "名字",
+          "value": "托布 Tobs",
+          "supporting": "至少两个字",
+          "icon": "",
+          "variant": "filled",
+          "focused": 1
+        },
+        "attr:typed": 1,
+        "attr:focused": 1,
+        "attr:phase": 0
+      }
+    },
+    {
+      "id": "f5",
+      "type": "component",
+      "props": {
+        "tag": "m3e-text-field",
+        "x": 1520,
+        "y": 620,
+        "w": 360,
+        "h": 140,
+        "attrs": {
+          "width": 280,
+          "label": "名字",
+          "value": "托布 Tobs",
+          "supporting": "",
+          "icon": "bot",
+          "variant": "filled",
+          "typed": 0,
+          "focused": 0
+        },
+        "attr:typed": 0,
+        "attr:focused": 0,
+        "attr:phase": 0
+      },
+      "anim": [
+        {
+          "prop": "attr:focused",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 0.5
+        },
+        {
+          "prop": "attr:typed",
+          "from": 0,
+          "to": 1,
+          "at": "0f",
+          "dur": 1,
+          "ease": "linear"
+        }
+      ]
+    }
+  ]
+}

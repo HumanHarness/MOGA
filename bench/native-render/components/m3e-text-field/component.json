@@ -1,0 +1,67 @@
+{
+  "title": "Text field",
+  "description": "Filled and outlined text fields. typed (0 → 1) types the value in, focused (0 → 1) floats the label and colours the outline, and the caret blinks on phase (seconds) while it has focus.",
+  "props": {
+    "variant": { "type": "string", "default": "outlined", "enum": ["filled", "outlined"] },
+    "label": { "type": "string", "default": "名字" },
+    "value": { "type": "string", "default": "" },
+    "typed": { "type": "number", "default": 1 },
+    "focused": { "type": "number", "default": 0 },
+    "phase": { "type": "number", "default": 0 },
+    "supporting": { "type": "string", "default": "" },
+    "icon": { "type": "icon", "default": "" },
+    "width": { "type": "number", "default": 280 }
+  },
+  "script": "frame.js",
+  "elements": [
+    {
+      "id": "root",
+      "type": "column",
+      "props": { "w": "$width", "gap": 4, "align": "start" },
+      "elements": [
+        {
+          "id": "field",
+          "type": "row",
+          "props": { "w": "$width", "h": 56, "radius": "$radius", "fill": "$fill", "stroke": "$ring", "strokeWidth": "$ringWidth" },
+          "elements": [
+            {
+              "id": "icon",
+              "if": "$icon",
+              "type": "icon",
+              "props": { "float": true, "x": 12, "y": 16, "name": "$icon", "size": 24, "color": "{md.sys.color.on-surface-variant}" }
+            },
+            {
+              "id": "line",
+              "if": "$filled",
+              "type": "shape",
+              "props": { "float": true, "x": 0, "y": "$lineY", "w": "$width", "h": "$lineWidth", "fill": "$lineColor" }
+            },
+            {
+              "id": "label",
+              "type": "row",
+              "props": { "float": true, "x": "$labelX", "y": "$labelY", "padding": [0, "$labelPad"], "fill": "$labelBg" },
+              "elements": [
+                { "id": "text", "type": "text", "props": { "text": "$label", "role": "$labelRole", "fontSize": "$labelSize", "color": "$labelColor" } }
+              ]
+            },
+            {
+              "id": "input",
+              "type": "row",
+              "props": { "float": true, "x": "$left", "y": "$valueY", "h": 24, "gap": 1 },
+              "elements": [
+                { "id": "value", "if": "$shown", "type": "text", "props": { "text": "$shown", "role": "body-large", "color": "{md.sys.color.on-surface}" } },
+                { "id": "caret", "type": "shape", "props": { "w": 2, "h": 20, "fill": "$caret" } }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "supporting",
+          "if": "$supporting",
+          "type": "text",
+          "props": { "x": 16, "text": "$supporting", "role": "body-small", "color": "{md.sys.color.on-surface-variant}" }
+        }
+      ]
+    }
+  ]
+}

@@ -15,7 +15,8 @@ use std::io::{BufRead, Write};
 use std::sync::Arc;
 use std::time::Instant;
 use vello::kurbo::{
-    Affine, BezPath, Cap, Join, ParamCurve, ParamCurveArclen, PathSeg, Rect, RoundedRect, Stroke,
+    Affine, BezPath, Cap, Join, ParamCurve, ParamCurveArclen, PathSeg, Rect, RoundedRect,
+    RoundedRectRadii, Stroke,
 };
 use vello::peniko::{
     Color, Fill, Mix,
@@ -221,7 +222,7 @@ fn paint_text(scene: &mut Scene, op: &Value, tx: &mut Text) -> Rect {
         num(op, "fontWeight", 700.0) as f32,
     )));
     b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
-        1.15,
+        num(op, "lineHeight", 1.15) as f32,
     )));
     b.push_default(StyleProperty::LetterSpacing(
         num(op, "letterSpacing", -0.01) as f32 * fs,
@@ -780,8 +781,29 @@ fn paint(
                             );
                         }
                     }
+                    // radii: [top-left, top-right, bottom-right, bottom-left], in place of one radius
+                    let corners = |inset: f64| -> RoundedRectRadii {
+                        match op.get("radii").and_then(Value::as_array) {
+                            Some(v) => {
+                                let c = |i: usize| {
+                                    (v.get(i).and_then(Value::as_f64).unwrap_or(0.0) - inset)
+                                        .min(bw / 2.0)
+                                        .min(bh / 2.0)
+                                        .max(0.0)
+                                };
+                                RoundedRectRadii::new(c(0), c(1), c(2), c(3))
+                            }
+                            None => RoundedRectRadii::from_single_radius((r - inset).max(0.0)),
+                        }
+                    };
                     if let Some(c) = fill.and_then(|f| color(f, a)) {
-                        scene.fill(Fill::NonZero, tr, c, None, &RoundedRect::from_rect(rect, r));
+                        scene.fill(
+                            Fill::NonZero,
+                            tr,
+                            c,
+                            None,
+                            &RoundedRect::from_rect(rect, corners(0.0)),
+                        );
                     }
                     // CSS border, box-sizing border-box: drawn inside the box
                     if let Some(c) = stroke.and_then(|f| color(f, a)) {
@@ -791,7 +813,7 @@ fn paint(
                             tr,
                             c,
                             None,
-                            &RoundedRect::from_rect(inner, (r - sw / 2.0).max(0.0)),
+                            &RoundedRect::from_rect(inner, corners(sw / 2.0)),
                         );
                     }
                 } else {
@@ -851,8 +873,11 @@ struct Job {
 const ATLAS: u32 = 4096;
 
 /// A row or column of a component (a stack op): laid out here, where text can be measured, into its box (a rounded
-/// rect with its fill and inside stroke) and its children placed along it, each centred across it, the run centred in
-/// the box (a fixed w / h, or its content and padding). Every child takes the stack's transform and opacity.
+/// rect with its fill and inside stroke, `radii` for corners of their own) and its children placed along it. The box
+/// is a fixed w / h or its content and padding (pad: [across, start, end]). Along it the run is centred, or starts at
+/// the padding with justify "start"; a child with `grow` takes its share of the room left. Across it a child is
+/// centred, or starts at the padding with align "start". A child with a `slot` takes only that much of the run and is
+/// clipped to it. A stack may hold stacks. Every child takes the stack's transform and opacity.
 fn expand_stacks(ops: &mut Vec<Value>, tx: &mut Text) {
     if !ops.iter().any(|o| txt(o, "k") == Some("stack")) {
         return;
@@ -863,117 +888,219 @@ fn expand_stacks(ops: &mut Vec<Value>, tx: &mut Text) {
             out.push(op);
             continue;
         }
-        let row = txt(&op, "dir") != Some("column");
-        let kids = op["children"].as_array().cloned().unwrap_or_default();
-        // each child's size: an icon's box, a path's box times its scale, a text's line as laid out
-        let sizes: Vec<(f64, f64)> = kids
-            .iter()
-            .map(|k| {
-                if let Some(b) = k.get("box").and_then(Value::as_array) {
-                    return (b[0].as_f64().unwrap_or(0.0), b[1].as_f64().unwrap_or(0.0));
-                }
-                if txt(k, "k") == Some("text") {
-                    let mut probe = k.clone();
-                    for f in ["x", "y", "rotate"] {
-                        probe[f] = 0.0.into();
-                    }
-                    probe["scale"] = 1.0.into();
-                    let fs = num(k, "fontSize", 16.0);
-                    let r = paint_text(&mut Scene::new(), &probe, tx);
-                    return (r.width() - fs, r.height() - fs);
-                }
-                let s = num(k, "scale", 1.0);
-                (num(k, "w", 0.0) * s, num(k, "h", 0.0) * s)
-            })
-            .collect();
-        // pad: [across, start, end]; end is start when left out
-        let pv = |i: usize| op["pad"].get(i).and_then(Value::as_f64);
-        let pad = (pv(0).unwrap_or(0.0), pv(1).unwrap_or(0.0));
-        let pad_end = pv(2).unwrap_or(pad.1);
-        let gap = num(&op, "gap", 0.0);
-        // a child's slot: how much of the run it takes, when less than its size (it shows only what fits, from its start)
-        let slots: Vec<Option<f64>> = kids
-            .iter()
-            .map(|k| k.get("slot").and_then(Value::as_f64))
-            .collect();
-        let along: f64 = sizes
-            .iter()
-            .zip(&slots)
-            .map(|(s, slot)| slot.unwrap_or(if row { s.0 } else { s.1 }))
-            .sum::<f64>()
-            + gap * sizes.len().saturating_sub(1) as f64;
-        let across = sizes
-            .iter()
-            .map(|s| if row { s.1 } else { s.0 })
-            .fold(0.0, f64::max);
-        let (cw, ch) = if row {
-            (along + pad.1 + pad_end, across + 2.0 * pad.0)
-        } else {
-            (across + 2.0 * pad.1, along + pad.1 + pad_end)
-        };
-        let (bw, bh) = (
-            if num(&op, "w", 0.0) > 0.0 {
-                num(&op, "w", 0.0)
-            } else {
-                cw
-            },
-            if num(&op, "h", 0.0) > 0.0 {
-                num(&op, "h", 0.0)
-            } else {
-                ch
-            },
-        );
-        let m = mat(&op)
-            * Affine::translate((num(&op, "x", 0.0), num(&op, "y", 0.0)))
-            * Affine::rotate(num(&op, "rotate", 0.0).to_radians())
-            * Affine::scale(num(&op, "scale", 1.0));
-        let mv: Vec<Value> = m.as_coeffs().iter().map(|&v| v.into()).collect();
-        let o = num(&op, "opacity", 1.0);
-        let mut b = serde_json::json!({ "k": "box", "id": op["id"].clone(), "x": 0.0, "y": 0.0, "w": bw, "h": bh, "rotate": 0.0, "scale": 1.0, "opacity": o,
-            "radius": num(&op, "radius", 0.0), "strokeWidth": num(&op, "strokeWidth", 0.0), "shadow": false, "m": mv.clone() });
-        for f in ["fill", "stroke"] {
-            if let Some(c) = txt(&op, f).filter(|c| *c != "transparent") {
-                b[f] = c.into();
-            }
-        }
-        if let Some(sh) = op.get("shadows").filter(|v| v.is_array()) {
-            b["shadows"] = sh.clone();
-        }
-        if num(&op, "strokeWidth", 0.0) <= 0.0 {
-            b.as_object_mut().unwrap().remove("stroke");
-        }
-        out.push(b);
-        let mut at = -along / 2.0 + (pad.1 - pad_end) / 2.0;
-        for ((mut k, s), slot) in kids.into_iter().zip(sizes).zip(slots) {
-            let size = if row { s.0 } else { s.1 };
-            let len = slot.unwrap_or(size);
-            let (cx, cy) = if row {
-                (at + size / 2.0, 0.0)
-            } else {
-                (0.0, at + size / 2.0)
-            };
-            if slot.is_some() {
-                if len <= 0.0 {
-                    at += gap;
-                    continue;
-                }
-                let (w, h) = if row { (len, bh) } else { (bw, len) };
-                let (x, y) = if row {
-                    (at + len / 2.0, 0.0)
-                } else {
-                    (0.0, at + len / 2.0)
-                };
-                k["clip"] = serde_json::json!({ "x": x, "y": y, "w": w, "h": h, "r": 0.0 });
-            }
-            at += len + gap;
-            k["x"] = (num(&k, "x", 0.0) + cx).into();
-            k["y"] = (num(&k, "y", 0.0) + cy).into();
-            k["m"] = Value::Array(mv.clone());
-            k["opacity"] = (num(&k, "opacity", 1.0) * o).into();
-            out.push(k);
-        }
+        let m = mat(&op);
+        place_stack(op, m, None, &mut out, tx);
     }
     *ops = out;
+}
+
+fn stack_pad(op: &Value) -> (f64, f64, f64) {
+    let pv = |i: usize| op["pad"].get(i).and_then(Value::as_f64);
+    let start = pv(1).unwrap_or(0.0);
+    (pv(0).unwrap_or(0.0), start, pv(2).unwrap_or(start))
+}
+
+/// Whether a stack's child floats out of its run.
+fn floats(k: &Value) -> bool {
+    k.get("float").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The size a child takes in a stack: an icon's box, a text's line as laid out, a stack's own size, a path's box
+/// times its scale.
+fn child_size(k: &Value, tx: &mut Text) -> (f64, f64) {
+    if let Some(b) = k.get("box").and_then(Value::as_array) {
+        return (b[0].as_f64().unwrap_or(0.0), b[1].as_f64().unwrap_or(0.0));
+    }
+    match txt(k, "k") {
+        Some("text") => {
+            let mut probe = k.clone();
+            for f in ["x", "y", "rotate"] {
+                probe[f] = 0.0.into();
+            }
+            probe["scale"] = 1.0.into();
+            probe.as_object_mut().unwrap().remove("m");
+            let fs = num(k, "fontSize", 16.0);
+            let r = paint_text(&mut Scene::new(), &probe, tx);
+            ((r.width() - fs).max(0.0), (r.height() - fs).max(0.0))
+        }
+        Some("stack") => {
+            let (w, h) = stack_size(k, tx);
+            let s = num(k, "scale", 1.0);
+            (w * s, h * s)
+        }
+        _ => {
+            let s = num(k, "scale", 1.0);
+            (num(k, "w", 0.0) * s, num(k, "h", 0.0) * s)
+        }
+    }
+}
+
+/// A stack's box: its fixed w / h, or what its children and padding take.
+fn stack_size(op: &Value, tx: &mut Text) -> (f64, f64) {
+    let row = txt(op, "dir") != Some("column");
+    let kids: Vec<Value> = op["children"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|k| !floats(k))
+        .collect();
+    let (pa, ps, pe) = stack_pad(op);
+    let gap = num(op, "gap", 0.0);
+    let (mut along, mut across) = (0.0f64, 0.0f64);
+    for k in &kids {
+        let s = child_size(k, tx);
+        along += k
+            .get("slot")
+            .and_then(Value::as_f64)
+            .unwrap_or(if row { s.0 } else { s.1 });
+        across = across.max(if row { s.1 } else { s.0 });
+    }
+    along += gap * kids.len().saturating_sub(1) as f64;
+    let (cw, ch) = if row {
+        (along + ps + pe, across + 2.0 * pa)
+    } else {
+        (across + 2.0 * pa, along + ps + pe)
+    };
+    let fixed = |f: &str, v: f64| {
+        if num(op, f, 0.0) > 0.0 {
+            num(op, f, 0.0)
+        } else {
+            v
+        }
+    };
+    (fixed("w", cw), fixed("h", ch))
+}
+
+/// Lays a stack out into its box op and its children, in `parent` (the matrix of the stack it sits in, if any; a
+/// child's own x / y / rotate / scale then place it in that).
+fn place_stack(
+    op: Value,
+    parent: Affine,
+    size: Option<(f64, f64)>,
+    out: &mut Vec<Value>,
+    tx: &mut Text,
+) {
+    let row = txt(&op, "dir") != Some("column");
+    let (fl, kids): (Vec<Value>, Vec<Value>) = op["children"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .partition(floats);
+    let sizes: Vec<(f64, f64)> = kids.iter().map(|k| child_size(k, tx)).collect();
+    let slots: Vec<Option<f64>> = kids
+        .iter()
+        .map(|k| k.get("slot").and_then(Value::as_f64))
+        .collect();
+    let (pa, ps, pe) = stack_pad(&op);
+    let gap = num(&op, "gap", 0.0);
+    let (bw, bh) = size.unwrap_or_else(|| stack_size(&op, tx));
+    let along: f64 = sizes
+        .iter()
+        .zip(&slots)
+        .map(|(s, slot)| slot.unwrap_or(if row { s.0 } else { s.1 }))
+        .sum::<f64>()
+        + gap * sizes.len().saturating_sub(1) as f64;
+    let (room, span) = if row {
+        (bw - ps - pe, bh - 2.0 * pa)
+    } else {
+        (bh - ps - pe, bw - 2.0 * pa)
+    };
+    let grows: f64 = kids.iter().map(|k| num(k, "grow", 0.0).max(0.0)).sum();
+    let extra = (room - along).max(0.0);
+    let start = txt(&op, "justify") == Some("start") || grows > 0.0;
+    let across_start = txt(&op, "align") == Some("start");
+    let m = parent
+        * Affine::translate((num(&op, "x", 0.0), num(&op, "y", 0.0)))
+        * Affine::rotate(num(&op, "rotate", 0.0).to_radians())
+        * Affine::scale(num(&op, "scale", 1.0));
+    let mv: Vec<Value> = m.as_coeffs().iter().map(|&v| v.into()).collect();
+    let o = num(&op, "opacity", 1.0);
+    let mut b = serde_json::json!({ "k": "box", "id": op["id"].clone(), "x": 0.0, "y": 0.0, "w": bw, "h": bh, "rotate": 0.0, "scale": 1.0, "opacity": o,
+        "radius": num(&op, "radius", 0.0), "strokeWidth": num(&op, "strokeWidth", 0.0), "shadow": false, "m": mv.clone() });
+    for f in ["fill", "stroke"] {
+        if let Some(c) = txt(&op, f).filter(|c| *c != "transparent") {
+            b[f] = c.into();
+        }
+    }
+    for f in ["shadows", "radii"] {
+        if let Some(v) = op.get(f).filter(|v| v.is_array()) {
+            b[f] = v.clone();
+        }
+    }
+    if num(&op, "strokeWidth", 0.0) <= 0.0 {
+        b.as_object_mut().unwrap().remove("stroke");
+    }
+    if b.get("fill").is_some() || b.get("stroke").is_some() || b.get("shadows").is_some() {
+        out.push(b);
+    }
+    let lo = if row { -bw / 2.0 } else { -bh / 2.0 };
+    let mut at = if start {
+        lo + ps
+    } else {
+        -along / 2.0 + (ps - pe) / 2.0
+    };
+    for ((mut k, s), slot) in kids.into_iter().zip(sizes).zip(slots) {
+        let grow = if grows > 0.0 {
+            extra * num(&k, "grow", 0.0).max(0.0) / grows
+        } else {
+            0.0
+        };
+        let (sa, sx) = if row { (s.0, s.1) } else { (s.1, s.0) };
+        let size = sa + grow;
+        let len = slot.unwrap_or(size);
+        let c_along = at + size / 2.0;
+        let c_across = if across_start {
+            -span / 2.0 + sx / 2.0
+        } else {
+            0.0
+        };
+        let (cx, cy) = if row {
+            (c_along, c_across)
+        } else {
+            (c_across, c_along)
+        };
+        if let Some(slot) = slot {
+            if slot <= 0.0 {
+                at += gap;
+                continue;
+            }
+            let (w, h) = if row { (len, bh) } else { (bw, len) };
+            let (x, y) = if row {
+                (at + len / 2.0, 0.0)
+            } else {
+                (0.0, at + len / 2.0)
+            };
+            k["clip"] = serde_json::json!({ "x": x, "y": y, "w": w, "h": h, "r": 0.0 });
+        }
+        at += len + gap;
+        k["x"] = (num(&k, "x", 0.0) + cx).into();
+        k["y"] = (num(&k, "y", 0.0) + cy).into();
+        k["opacity"] = (num(&k, "opacity", 1.0) * o).into();
+        if txt(&k, "k") == Some("stack") {
+            // a grown stack takes the room it was given along its parent's run
+            let own = stack_size(&k, tx);
+            let fit = if row { (size, own.1) } else { (own.0, size) };
+            place_stack(k, m, Some(if grow > 0.0 { fit } else { own }), out, tx);
+            continue;
+        }
+        k["m"] = Value::Array(mv.clone());
+        out.push(k);
+    }
+    // floating children sit out of the run, their x / y their top-left corner from the box's (CSS position: absolute)
+    for mut k in fl {
+        let (w, h) = child_size(&k, tx);
+        k["x"] = (num(&k, "x", 0.0) - bw / 2.0 + w / 2.0).into();
+        k["y"] = (num(&k, "y", 0.0) - bh / 2.0 + h / 2.0).into();
+        k["opacity"] = (num(&k, "opacity", 1.0) * o).into();
+        if txt(&k, "k") == Some("stack") {
+            place_stack(k, m, None, out, tx);
+            continue;
+        }
+        k["m"] = Value::Array(mv.clone());
+        out.push(k);
+    }
 }
 
 fn main() {

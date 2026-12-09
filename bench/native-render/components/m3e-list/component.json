@@ -1,0 +1,44 @@
+{
+  "title": "List",
+  "description": "M3 Expressive's segmented list. Each row is \"icon|headline|supporting\"; a selected row (0 → 1 per row) rounds its corners fully and turns secondary-container, its icon tile turning primary.",
+  "props": {
+    "items": { "type": "array", "default": ["bot|托布|总管 · 在线", "compass|架构师|正在评审 PR", "flask-conical|测试工程师|跑完 128 个用例"] },
+    "selected": { "type": "array", "default": [0, 0, 0] },
+    "width": { "type": "number", "default": 320 },
+    "segmented": { "type": "boolean", "default": true }
+  },
+  "script": "frame.js",
+  "elements": [
+    {
+      "id": "list",
+      "type": "column",
+      "props": { "w": "$width", "gap": "$gap" },
+      "elements": [
+        {
+          "id": "row",
+          "each": "$rows",
+          "type": "row",
+          "props": { "w": "$width", "h": "$h", "padding": [0, 16], "gap": 16, "justify": "start", "radius": "$radius", "fill": "$bg" },
+          "elements": [
+            {
+              "id": "tile",
+              "if": "$icon",
+              "type": "row",
+              "props": { "w": 40, "h": 40, "radius": "$tileRadius", "fill": "$tile" },
+              "elements": [{ "id": "icon", "type": "icon", "props": { "name": "$icon", "size": 20, "color": "$tileFg" } }]
+            },
+            {
+              "id": "text",
+              "type": "column",
+              "props": { "grow": 1, "align": "start", "padding": [0, 8] },
+              "elements": [
+                { "id": "head", "type": "text", "props": { "text": "$head", "role": "body-large", "color": "{md.sys.color.on-surface}" } },
+                { "id": "sub", "if": "$sub", "type": "text", "props": { "text": "$sub", "role": "body-medium", "color": "{md.sys.color.on-surface-variant}" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

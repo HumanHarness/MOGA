@@ -888,22 +888,34 @@ async function loadComponents(def: (name: string) => void) {
       types,
       paint: (p, base, env) => {
         const vars = { ...p, ...(frame ? frame(env.lt, p, { ...kit, role: env.role }) : {}) };
-        const bind = (v: any): any =>
+        type Scope = Record<string, any>;
+        const bind = (v: any, sc: Scope): any =>
           typeof v === 'string' && v.startsWith('$')
-            ? vars[v.slice(1)]
+            ? sc[v.slice(1)]
             : typeof v === 'string' && v.startsWith('{md.sys.color.')
               ? env.role(v.replace(/^\{md\.sys\.color\.|\}$/g, ''))
               : Array.isArray(v)
-                ? v.map(bind)
+                ? v.map((x) => bind(x, sc))
                 : v && typeof v === 'object'
-                  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bind(x)]))
+                  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bind(x, sc)]))
                   : v;
-        const prim = (e: any, at: Record<string, any>, inStack = false): Record<string, any> | null => {
-          const q = bind(e.props ?? {});
+        // an element with "each": "$list" stands for one copy per item, the item's fields (and its index) in scope;
+        // one with "if": "$name" is there only while that is truthy
+        const expand = (els: any[], sc: Scope): [any, Scope][] =>
+          els.flatMap((e): [any, Scope][] => {
+            if (e.each === undefined) return e.if === undefined || bind(e.if, sc) ? [[e, sc]] : [];
+            const list = bind(e.each, sc);
+            return (Array.isArray(list) ? list : []).map((item, index) => [
+              { ...e, id: `${e.id}${index}` },
+              { ...sc, ...(item && typeof item === 'object' ? item : { item }), index },
+            ]);
+          });
+        const prim = (e: any, at: Record<string, any>, inStack = false, sc: Scope = vars): Record<string, any> | null => {
+          const q = bind(e.props ?? {}, sc);
           // the template's own keyframes, as a composition writes them on a layer, in the component's local time
           if (Array.isArray(e.anim)) {
             const byProp: Record<string, Segment[]> = {};
-            for (const seg of bind(e.anim)) (byProp[seg.prop] ??= []).push(seg);
+            for (const seg of bind(e.anim, sc)) (byProp[seg.prop] ??= []).push(seg);
             for (const [k, segs] of Object.entries(byProp)) q[k] = env.keyed(segs, q[k]);
           }
           const pos = {
@@ -913,6 +925,8 @@ async function loadComponents(def: (name: string) => void) {
             rotate: at.rotate + (+q.rotate || 0),
             scale: at.scale * (q.scale ?? 1),
             opacity: at.opacity * (q.opacity ?? 1),
+            // in a stack: out of its run, x / y its top-left from the stack's (CSS position: absolute)
+            float: q.float ? true : undefined,
           };
           // a stack's child keeps its place in the run while it is unseen
           if (pos.opacity <= 0.001 && !inStack) return null;
@@ -956,7 +970,7 @@ async function loadComponents(def: (name: string) => void) {
             };
           }
           if (e.type === 'text') {
-            const r = roles[q.role] ?? { size: 14, weight: 500, tracking: 0 };
+            const r = roles[q.role] ?? { size: 14, weight: 500, tracking: 0, line: 0 };
             const size = +q.fontSize || r.size;
             return {
               k: 'text',
@@ -969,11 +983,14 @@ async function loadComponents(def: (name: string) => void) {
               w: 0,
               wrap: false,
               letterSpacing: r.tracking / size,
+              lineHeight: r.line ? r.line / size : undefined,
               spans: [{ t: String(q.text ?? '') }],
             };
           }
           if (e.type === 'row' || e.type === 'column') {
-            const kids = (e.elements ?? []).map((k: any) => prim(k, { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 }, true)).filter(Boolean);
+            const kids = expand(e.elements ?? [], sc)
+              .map(([k, v]) => prim(k, { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 }, true, v))
+              .filter(Boolean);
             // padding: n, [across, along] or [across, start, end]
             const pad = Array.isArray(q.padding) ? q.padding : [+q.padding || 0, +q.padding || 0];
             return {
@@ -984,17 +1001,23 @@ async function loadComponents(def: (name: string) => void) {
               h: +q.h || 0,
               pad: [+pad[0] || 0, +pad[1] || 0, +(pad[2] ?? pad[1]) || 0],
               gap: +q.gap || 0,
-              radius: +q.radius || 0,
+              radius: Array.isArray(q.radius) ? 0 : +q.radius || 0,
               fill: q.fill,
               stroke: q.stroke,
               strokeWidth: +q.strokeWidth || 0,
               shadows: Array.isArray(q.shadows) ? q.shadows : undefined,
+              radii: Array.isArray(q.radius) ? q.radius.map((r: unknown) => +(r as number) || 0) : undefined,
+              justify: q.justify,
+              align: q.align,
+              grow: q.grow,
               children: kids,
             };
           }
           return null;
         };
-        return (spec.elements ?? []).map((e: any) => prim(e, base)).filter(Boolean) as Record<string, any>[];
+        return expand(spec.elements ?? [], vars)
+          .map(([e, sc]) => prim(e, base, false, sc))
+          .filter(Boolean) as Record<string, any>[];
       },
     });
   }
@@ -1002,10 +1025,10 @@ async function loadComponents(def: (name: string) => void) {
 
 /** The type scale's roles (m3e.css --md-sys-typescale-<role>-size / -weight / -tracking), in px. */
 function typescale(css: string) {
-  const out: Record<string, { size: number; weight: number; tracking: number }> = {};
-  for (const m of css.matchAll(/--md-sys-typescale-([a-z-]+?)-(size|weight|tracking):\s*([-\d.]+)/g)) {
-    const r = (out[m[1]!] ??= { size: 14, weight: 400, tracking: 0 });
-    r[m[2] === 'size' ? 'size' : m[2] === 'weight' ? 'weight' : 'tracking'] = +m[3]!;
+  const out: Record<string, { size: number; weight: number; tracking: number; line: number }> = {};
+  for (const m of css.matchAll(/--md-sys-typescale-([a-z-]+?)-(size|weight|tracking|line-height):\s*([-\d.]+)/g)) {
+    const r = (out[m[1]!] ??= { size: 14, weight: 400, tracking: 0, line: 0 });
+    r[m[2] === 'line-height' ? 'line' : (m[2] as 'size' | 'weight' | 'tracking')] = +m[3]!;
   }
   return out;
 }
