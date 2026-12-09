@@ -3,7 +3,7 @@
 // stays the same.
 import os from 'node:os';
 import { ENGINES } from '../../agent/engines.ts';
-import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../../agent/providers.ts';
+import { PROVIDERS, active, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../../agent/providers.ts';
 import type { Operation } from '../operation.ts';
 import { limitOf } from '../../agent/limits.ts';
 
@@ -121,7 +121,7 @@ export const ENGINE_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR8',
     description:
-      'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use.',
+      'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use, whether the api engine is ready, and when it is not what it still needs (need: key, url or model; a custom service that lists no models needs its model id given).',
     input: {
       type: 'object',
       required: ['provider'],
@@ -143,7 +143,8 @@ export const ENGINE_OPERATIONS: Operation[] = [
       else if (!s.models[p.id] || !models.includes(s.models[p.id]!)) s.models[p.id] = p.models.find((m) => models.includes(m)) ?? models[0];
       s.active = p.id;
       writeProviders(s);
-      return { provider: p.id, model: s.models[p.id] ?? null, models, ready: ENGINES.api.available().ok };
+      const a = active(s);
+      return { provider: p.id, model: s.models[p.id] ?? null, models, ready: !('missing' in a), ...('missing' in a ? { need: a.need } : {}) };
     },
   },
   {

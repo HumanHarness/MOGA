@@ -15,6 +15,7 @@ import { Icon } from '../ui/icon';
 import { engines, loadAgentModels, uiLocale } from '../store';
 import type { Engine } from '../api';
 import { t as tr } from 'nsh/i18n';
+import { providerSetup, type Answer, type Need, type Setup } from './provider-setup';
 
 export type ProviderRow = {
   id: string;
@@ -38,47 +39,77 @@ type ModelList = { live: boolean; models: ModelInfo[] };
 export const providers = signal<{ active: string | null; providers: ProviderRow[] } | null>(null);
 export const loadProviders = () => op<{ active: string | null; providers: ProviderRow[] }>('list_providers').then(providers.set, () => providers.set(null));
 
+/** What a service still needs, said under the form. */
+const NEED: Record<Need, string> = {
+  service: 'providers.need_service',
+  key: 'providers.need_key',
+  url: 'providers.need_url',
+  model: 'providers.need_model',
+};
+
 /** What a form that sets the model service up holds, and how it saves: Settings' full panel and the composer's short
- * one share it. Saving asks the service first (set_provider), so a refused key says so and is not kept. */
+ * one share it. Saving asks the service first (set_provider), so a refused key says so and is not kept; what the
+ * service still needs is said as it named it, and only for the last ask of the service picked now (provider-setup.ts). */
 function providerForm() {
   const chosen = signal<string | null>(null);
   const key = signal('');
   const url = signal('');
   const model = signal<string | null>(null);
   const status = signal<{ ok: boolean; text: string } | null>(null);
-  const busy = signal(false);
+  const phase = signal<Setup>({ s: 'editing' });
   const id = () => chosen() ?? providers()?.active ?? 'deepseek';
   const row = () => providers()?.providers.find((p) => p.id === id());
+  const said = (st: Setup) =>
+    st.s === 'ready'
+      ? { ok: true, text: tr('providers.ready', { name: `${row()?.label} · ${st.model}` }) }
+      : st.s === 'missing'
+        ? { ok: false, text: tr(NEED[st.need]) }
+        : st.s === 'refused'
+          ? { ok: false, text: st.error }
+          : null;
+  const setup = providerSetup((st) =>
+    batch(() => {
+      phase.set(st);
+      status.set(said(st));
+    }),
+  );
+  const busy = () => phase().s === 'checking';
   const pick = (v: string) => {
     batch(() => {
+      setup.edit();
       chosen.set(v);
       key.set('');
       model.set(null);
-      status.set(null);
       url.set(providers()?.providers.find((p) => p.id === v)?.url ?? '');
     });
   };
   const save = async () => {
-    busy.set(true);
-    status.set(null);
+    const ask = setup.check();
+    let r: Answer & { models: string[] };
     try {
-      const r = await op<{ model: string | null; models: string[]; ready: boolean }>('set_provider', {
+      r = await op<Answer & { models: string[] }>('set_provider', {
         provider: id(),
         ...(key().trim() ? { key: key().trim() } : {}),
         ...(model() ? { model: model() } : {}),
         ...(id() === 'custom' ? { url: url().trim() } : {}),
       });
+    } catch (e) {
+      setup.refuse(ask, (e as Error).message);
+      return;
+    }
+    // an answer about a service picked away from, or to an ask pressed over, is not this form's any more; what it
+    // saved is still read again below
+    if (setup.answer(ask, r)) {
       model.set(r.model);
       key.set('');
-      status.set(r.ready ? { ok: true, text: tr('providers.ready', { name: `${row()?.label} · ${r.model}` }) } : { ok: false, text: tr('providers.need_key') });
+    }
+    try {
       await loadProviders();
       engines.set(await op<Engine[]>('list_engines'));
       // the composer's model menu lists the service's models from now on
       void loadAgentModels(true);
     } catch (e) {
       status.set({ ok: false, text: (e as Error).message });
-    } finally {
-      busy.set(false);
     }
   };
   /** Nothing to save with: no key typed or kept, and the service needs one. */
@@ -130,7 +161,9 @@ function providerForm() {
       ? tr('providers.loading_models')
       : models()?.live
         ? tr('providers.n_models', { n: shown, name: row()?.label ?? '' })
-        : tr('providers.suggested');
+        : id() === 'custom'
+          ? tr('providers.type_model')
+          : tr('providers.suggested');
   const live = () => (models()?.live ? { provider: id(), models: models()!.models } : null);
   return { chosen, key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live };
 }
@@ -253,8 +286,16 @@ export function OfferPicker(props: {
       chosen={chosen()}
       onPick={(id) => {
         const o = offers().find((x) => rowId(x) === id);
-        if (o) props.onPick(o.provider, o.model);
+        if (o) return props.onPick(o.provider, o.model);
+        // a model id typed for a custom service
+        const [p, m] = id.split(SEP);
+        if (p === 'custom' && m) props.onPick(p, m);
       }}
+      typed={
+        props.provider === 'custom'
+          ? (q) => ({ id: ['custom', q].join(SEP), label: tr('providers.use_model', { id: q }), family: OTHER, keywords: [q] })
+          : undefined
+      }
       placement="bottom"
       align={props.field ? 'start' : 'end'}
       label={tr('chat.setup.service')}

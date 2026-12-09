@@ -251,17 +251,20 @@ export function keyOf(p: Provider, s: ProviderSettings): string | undefined {
 export const hasKey = (p: Provider, s: ProviderSettings) => !!(p.local || keyOf(p, s));
 
 export type Active = { provider: Provider; key: string; model: string; url: string; headers: Record<string, string> };
-/** The provider the `api` engine would use now, with its key and model, or why there is none. */
-export function active(s = readProviders(), id?: string): Active | { missing: string } {
+/** What a service still lacks before the `api` engine can call it, the first of them in the order the setup asks:
+ * a service, its key, (custom) its address, a model. */
+export type Need = 'service' | 'key' | 'url' | 'model';
+/** The provider the `api` engine would use now, with its key and model, or what it still needs (`need`) and why. */
+export function active(s = readProviders(), id?: string): Active | { missing: string; need: Need } {
   // a conversation may name another service with a key than the one Settings made active (the composer's API models)
   const p = (id ?? s.active) && providerOf((id ?? s.active)!);
-  if (!p) return { missing: '还没选模型服务：在设置里选一家，填上 key' };
+  if (!p) return { missing: '还没选模型服务：在设置里选一家，填上 key', need: 'service' };
   const key = keyOf(p, s) ?? (p.local ? p.id : undefined);
-  if (!key) return { missing: `${p.label} 还没有 key` };
+  if (!key) return { missing: `${p.label} 还没有 key`, need: 'key' };
   const url = endpoint(p, s);
-  if (!url) return { missing: '自定义服务还没有地址' };
+  if (!url) return { missing: '自定义服务还没有地址', need: 'url' };
   const model = s.models[p.id] ?? p.models[0];
-  if (!model) return { missing: `${p.label} 还没选模型` };
+  if (!model) return { missing: `${p.label} 还没选模型`, need: 'model' };
   return { provider: p, key, model, url, headers: { ...p.headers } };
 }
 

@@ -115,6 +115,7 @@ test/listen-volume.test.ts
 test/live-delete-tabs.test.ts
 test/live-first-join.test.ts
 test/live-read.test.ts
+test/live-retry.test.ts
 test/live-sync-fail.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
@@ -145,6 +146,7 @@ test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
+test/perf-lint.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
@@ -164,10 +166,12 @@ test/project-link.test.ts
 test/project-now.test.ts
 test/project-packages.test.ts
 test/projects.test.ts
+test/provider-setup.test.ts
 test/providers.test.ts
 test/publish-pick.test.ts
 test/quiet-menu.test.ts
 test/recent-groups.test.ts
+test/reconnect-give-up.test.ts
 test/refs.test.ts
 test/region.test.ts
 test/registry.test.ts
@@ -188,6 +192,7 @@ test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts
 test/state-tables.test.ts
+test/studio-base64.test.ts
 test/studio-log.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts

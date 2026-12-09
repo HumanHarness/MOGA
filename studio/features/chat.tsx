@@ -650,6 +650,7 @@ function stillOf(composition: string, t: number): string | undefined {
   if (!asked().has(k)) {
     asked().add(k);
     const update = stills.update;
+    // perf: once per still (asked, by composition, time and theme)
     void op<{ file: string }[]>('still', { composition, theme, t: [t] })
       .then(([f]) => f && update((all) => ({ ...all, [k]: f.file })))
       .catch(() => undefined);

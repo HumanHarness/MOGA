@@ -23,6 +23,8 @@ export type Socket = {
  * fetching: files this copy is getting, with how far (total 0 until the first chunk is in); full: set when the Hub refused an upload for want of space (sync.md#media-states). */
 export type SyncStatus = {
   room: string;
+  /** offline for so long that it stopped asking the room (ops/live-sync.ts LINK_GIVE_UP_MS): live_sync_reconnect starts it */
+  paused?: boolean;
   state: SyncState;
   rev: number;
   joining?: true;

@@ -32,6 +32,8 @@ type Live =
       fetching?: Record<string, { done: number; total: number }>;
       full?: string;
       error?: string;
+      /** offline so long it stopped asking the room: 重新连接 (live_sync_reconnect) starts it again */
+      paused?: boolean;
     };
 type Status = {
   auto: boolean;

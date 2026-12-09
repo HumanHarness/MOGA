@@ -50,7 +50,8 @@ function run(here, module, expect) {
     fs.rmSync(meta, { recursive: true, force: true });
     const out = `${r.stdout}${r.stderr}`;
     // a temporal property broken (a liveness one) reads "temporal violated"
-    const broken = /Invariant (\w+) is violated/.exec(out)?.[1] ?? (out.includes('Temporal properties were violated') ? 'temporal' : undefined);
+    const broken =
+      /(?:Invariant|Action property) (\w+) is violated/.exec(out)?.[1] ?? (out.includes('Temporal properties were violated') ? 'temporal' : undefined);
     const passed = out.includes('Model checking completed. No error has been found.');
     if (!broken && !passed) {
       console.error(`${cfg}: TLC did not finish\n${out}`);
