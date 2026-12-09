@@ -6,8 +6,8 @@ import { Project } from '../../../ops/project.ts';
 import { clamp, groupsAt, layerLive, layerProps, MOTION_DEFAULTS, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES, unitDelays } from '../../../core/core.ts';
 import { groundOf } from '../../../core/ground.ts';
 import { fitNested } from '../../../core/fit.ts';
-import { cameraProps, camOf, depthIndex, linePieces, linePoints, nearFade, project, type Cam } from '../../../core/depth.ts';
-import { flatCamera } from '../../../runtime/depth.ts';
+import { cameraProps, camOf, depthIndex, lensBlur, linePieces, linePoints, nearFade, NO_CAM, project, type Cam } from '../../../core/depth.ts';
+import { flatCamera, streak } from '../../../runtime/depth.ts';
 import { groupLook } from '../../../runtime/transitions.ts';
 import { typedText } from '../../../runtime/typing.ts';
 import { propsOf } from '../../../runtime/props.ts';
@@ -18,7 +18,7 @@ type Live = ReturnType<typeof groupsAt>[number];
 export type Op =
   | { k: 'fill'; color: string; m?: M }
   /** a group of its own: everything up to the matching pop is drawn with alpha, inside clips, faded by a wipe mask (x from, x to) */
-  | { k: 'push'; m: M; alpha: number; clips: Shape[]; mask?: [number, number] }
+  | { k: 'push'; m: M; alpha: number; clips: Shape[]; mask?: [number, number]; fx?: Fx[] }
   | { k: 'pop' }
   | {
       k: 'box';
@@ -84,8 +84,11 @@ export type Op =
 export type Span = { t: string; o?: number; dy?: number; sc?: number; wt?: number; unit?: boolean; hide?: boolean; caret?: boolean };
 /** A world-space rounded box the element shows only inside (clipX, clipY: its centre; clipW, clipH, clipR). */
 export type Clip = { x: number; y: number; w: number; h: number; r: number };
+/** A filter step in screen px, in the order CSS applies them: a Gaussian (std dev x, y), a motion streak (the move, its
+ * copies), a perspective warp (screen → source homography, row-major), a colour change (contrast, brightness). */
+export type Fx = ['gauss', number, number] | ['streak', number, number, number] | ['warp', ...number[]] | ['color', number, number];
 /** A clip shape in the frame's pixels of its own matrix (m, else the push's): a rounded rect, a circle, a polygon. */
-export type Shape = { rect?: [number, number, number, number]; r?: number; circle?: [number, number, number]; poly?: number[][]; m?: M };
+export type Shape = { rect?: [number, number, number, number]; r?: number; circle?: [number, number, number]; poly?: number[][]; m?: M; inner?: boolean };
 /** What a tracer does not draw yet: elements (their ids, in a nested composition's own file when `in` names it), and
  * looks it cannot take out of the Chrome side (todo). */
 export type Frame = { frame: number; width: number; height: number; ops: Op[]; skipped: { id: string; type: string; in?: string }[]; todo: string[] };
@@ -169,6 +172,18 @@ const rot = (deg: number): M => {
 };
 const isI = (m: M) => m.every((v, i) => Math.abs(v - I[i]!) < 1e-9);
 
+const scaleOf = (m: M) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+/** A CSS filter list's blur() and contrast()/brightness(), drawn at scale k. */
+function cssFx(f: string, k: number): Fx[] {
+  const out: Fx[] = [];
+  const b = /blur\(([\d.]+)px\)/.exec(f);
+  if (b && +b[1]! > 0.05) out.push(['gauss', +b[1]! * k, +b[1]! * k]);
+  const c = /contrast\(([\d.]+)\)/.exec(f),
+    br = /brightness\(([\d.]+)\)/.exec(f);
+  if (c || br) out.push(['color', c ? +c[1]! : 1, br ? +br[1]! : 1]);
+  return out;
+}
+
 /** A CSS transform list of 2D functions as a matrix; null for a 3D one (perspective, rotateY…: tracer 4). */
 function cssMatrix(s: string): M | null {
   let m = I;
@@ -188,6 +203,56 @@ function cssMatrix(s: string): M | null {
   if (z.length && Math.abs(z.slice(1).reduce((x, y) => x + y, 0)) > 1e-6) return null;
   return m;
 }
+
+type M4 = number[]; // row-major 4 × 4, acting on column vectors
+const m4 = (a: M4, b: M4): M4 => Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((s, k) => s + a[(i >> 2) * 4 + k]! * b[k * 4 + (i & 3)]!, 0));
+const t4 = (x: number, y: number, z: number): M4 => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
+/** A CSS transform list with 3D functions (cube, flip, tilt) as a 4 × 4 matrix about the frame's centre. */
+function css3d(s: string, W: number, H: number): M4 {
+  let m = t4(W / 2, H / 2, 0);
+  for (const [, fn, args] of s.matchAll(/(\w+)\(([^)]*)\)/g)) {
+    const a = args!.split(',').map((x) => parseFloat(x));
+    const r = ((a[0] ?? 0) * Math.PI) / 180;
+    const f: Record<string, () => M4> = {
+      perspective: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1 / a[0]!, 1],
+      scale: () => [a[0]!, 0, 0, 0, 0, a[1] ?? a[0]!, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      translateX: () => t4(a[0]!, 0, 0),
+      translateY: () => t4(0, a[0]!, 0),
+      translateZ: () => t4(0, 0, a[0]!),
+      translate: () => t4(a[0]!, a[1] ?? 0, 0),
+      rotateY: () => [Math.cos(r), 0, Math.sin(r), 0, 0, 1, 0, 0, -Math.sin(r), 0, Math.cos(r), 0, 0, 0, 0, 1],
+      rotateX: () => [1, 0, 0, 0, 0, Math.cos(r), -Math.sin(r), 0, 0, Math.sin(r), Math.cos(r), 0, 0, 0, 0, 1],
+      rotate: () => [Math.cos(r), -Math.sin(r), 0, 0, Math.sin(r), Math.cos(r), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    };
+    if (f[fn!]) m = m4(m, f[fn!]!());
+  }
+  return m4(m, t4(-W / 2, -H / 2, 0));
+}
+/** The homography taking the four points `from` to `to` (row-major 3 × 3), by solving its eight unknowns. */
+function homography(from: number[][], to: number[][]): number[] {
+  const A: number[][] = [];
+  from.forEach(([x, y], i) => {
+    const [u, v] = to[i]!;
+    A.push([x!, y!, 1, 0, 0, 0, -u! * x!, -u! * y!, u!]);
+    A.push([0, 0, 0, x!, y!, 1, -v! * x!, -v! * y!, v!]);
+  });
+  for (let c = 0; c < 8; c++) {
+    let p = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r]![c]!) > Math.abs(A[p]![c]!)) p = r;
+    [A[c], A[p]] = [A[p]!, A[c]!];
+    for (let r = 0; r < 8; r++) {
+      if (r === c) continue;
+      const k = A[r]![c]! / A[c]![c]!;
+      for (let j = c; j < 9; j++) A[r]![j]! -= k * A[c]![j]!;
+    }
+  }
+  return [...A.map((r, i) => r[8]! / r[i]!), 1];
+}
+/** Where a 4 × 4 matrix puts a point of the frame (z 0) on the screen, and how far in front of the eye it stays. */
+const proj = (m: M4, x: number, y: number) => {
+  const w = m[12]! * x + m[13]! * y + m[15]!;
+  return [(m[0]! * x + m[1]! * y + m[3]!) / w, (m[4]! * x + m[5]! * y + m[7]!) / w, w];
+};
 
 /** A group's clip-path (circle, inset, polygon in % of the frame) as a shape in frame pixels. */
 function clipShape(s: string, W: number, H: number): Shape | null {
@@ -237,25 +302,64 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
       inDur: g.transition?.dur || 0.001,
       outDur: nextOf(c, g)?.transition?.dur || 0.001,
     });
-    const own = cssMatrix(look.tr);
+    let own = cssMatrix(look.tr);
+    // a turn in 3D (cube, flip): the shot is drawn flat and warped onto the quad its corners project to; turned away
+    // with backface-visibility hidden, it is not drawn
+    let warp: Fx | null = null;
     if (!own) {
-      out.todo.push(`3D transition (${lv.inType ?? lv.outType})`);
-      return;
+      const m = css3d(look.tr, W, H);
+      const corners = [
+        [0, 0],
+        [W, 0],
+        [W, H],
+        [0, H],
+      ];
+      const to = corners.map(([x, y]) => proj(m, x!, y!));
+      if (to.some((q) => q[2]! <= 0)) return;
+      const area = to.reduce((a, q, i) => a + q[0]! * to[(i + 1) % 4]![1]! - to[(i + 1) % 4]![0]! * q[1]!, 0);
+      if (look.hide === 'hidden' && area <= 0) return;
+      const screen = to.map((q) => {
+        const [x, y] = [q[0]!, q[1]!];
+        return [outer[0] * x + outer[2] * y + outer[4], outer[1] * x + outer[3] * y + outer[5]];
+      });
+      warp = [
+        'warp',
+        ...homography(
+          screen,
+          corners.map(([x, y]) => [outer[0] * x! + outer[2] * y! + outer[4], outer[1] * x! + outer[3] * y! + outer[5]]),
+        ),
+      ];
+      own = I;
     }
-    if (look.filter || look.worldFilter || look.sx >= 0.3 || look.round >= 0.05) out.todo.push(`transition blur (${lv.inType ?? lv.outType})`);
     // the group's element: the frame, transformed about its centre, showing only inside itself and its clip-path
     const gm = mul(outer, mul(tr(W / 2, H / 2), mul(own, tr(-W / 2, -H / 2))));
-    const clips: Shape[] = [{ rect: [0, 0, W, H] }];
+    const clips: Shape[] = [{ rect: [0, 0, W, H], inner: true }];
     const cs = look.clip ? clipShape(look.clip, W, H) : null;
     if (cs) clips.push(cs);
     const mk = /linear-gradient\(90deg, #000 ([-\d.]+)%, transparent ([-\d.]+)%\)/.exec(look.mask);
-    ops.push({ k: 'push', m: gm, alpha: clamp(look.op), clips, ...(mk ? { mask: [(+mk[1]! / 100) * W, (+mk[2]! / 100) * W] as [number, number] } : {}) });
+    // its filters, drawn before its transform scales them: the shot's motion blur and defocus, then a burn to white
+    const k = scaleOf(gm);
+    const fx: Fx[] = [
+      ...(look.sx >= 0.3 || look.round >= 0.05 ? [['gauss', (look.sx + look.round) * k, look.round * k] as Fx] : []),
+      ...cssFx(look.filter, k),
+      ...(warp ? [warp] : []),
+    ];
+    ops.push({
+      k: 'push',
+      m: gm,
+      alpha: clamp(look.op),
+      clips,
+      ...(mk ? { mask: [(+mk[1]! / 100) * W, (+mk[2]! / 100) * W] as [number, number] } : {}),
+      ...(fx.length ? { fx } : {}),
+    });
     const ground = g.background || (g.parent === null ? groundOf(c.meta.background) : '');
     const gc = ground && resolve(ground, c.tokens, theme);
     if (!none(gc)) ops.push({ k: 'fill', color: String(gc), ...(isI(gm) ? {} : { m: gm }) });
     // the world: what the group's camera moves (a flat camera; a lens places in depth: tracer 4)
     const cam = g.camera ? camOf(cameraProps(g.camera, lv.lt, t, c, theme)) : null;
-    if (cam?.lens && cam.aperture > 0) out.todo.push('lens blur');
+    // a camera with a shutter smears its whole space by the way each element crossed the frame
+    const prev =
+      cam?.lens && cam.shutter ? camOf(cameraProps(g.camera!, lv.lt - cam.shutter / 360 / c.meta.fps, t - cam.shutter / 360 / c.meta.fps, c, theme)) : null;
     const wm = mul(gm, mul(tr(look.drift || 0, 0), cam && !cam.lens ? (cssMatrix(flatCamera(cam, W, H)) ?? I) : I));
     // fixed elements stay on the frame: before the world's first element they sit under it, after it over it. In a
     // depth space (a lens) every element is placed by its own projection and all of them, fixed ones and the groups
@@ -290,11 +394,11 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
         const p = propsOf(l, lt, c, theme);
         const z = Number(p.z) || 0;
         if (!lens) {
-          list.push({ z: Math.round(z * 100), i: i++, paint: () => paintLayer(l, lt, l.fixed ? gm : wm, p) });
+          list.push({ z: Math.round(z * 100), i: i++, paint: () => paintLayer(l, lt, l.fixed ? gm : wm, p, false, cam ?? NO_CAM, null) });
           continue;
         }
         if (l.fixed) {
-          list.push({ z: 10_000_001 + Math.max(0, Math.round(z * 100)), i: i++, paint: () => paintLayer(l, lt, gm, p) });
+          list.push({ z: 10_000_001 + Math.max(0, Math.round(z * 100)), i: i++, paint: () => paintLayer(l, lt, gm, p, false, lens, prev) });
           continue;
         }
         const line = l.type === 'shape' ? linePoints(p.points) : null;
@@ -320,7 +424,7 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
           idle: 0,
         };
         const zi = Number(p.front) > 0 ? 10_000_000 : Number(depthIndex(p.cardZ === undefined ? q.d : lens.lens + lens.z - Number(p.cardZ)));
-        list.push({ z: zi, i: i++, paint: () => paintLayer(l, lt, wm, placed, true) });
+        list.push({ z: zi, i: i++, paint: () => paintLayer(l, lt, wm, placed, true, lens, prev, p, q.s, q.d) });
       }
     };
     collect(g);
@@ -328,10 +432,62 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
     const all = lens
       ? [...under, ...world, ...over].sort((a, b) => a.z - b.z || a.i - b.i)
       : [...under, ...world.sort((a, b) => a.z - b.z || a.i - b.i), ...over];
+    // a blur swap blurs what is in the shot, not its ground
+    const wf = cssFx(look.worldFilter, k);
+    if (wf.length) ops.push({ k: 'push', m: I, alpha: 1, clips: [], fx: wf });
     for (const it of all) it.paint();
+    if (wf.length) ops.push({ k: 'pop' });
     ops.push({ k: 'pop' });
   };
-  const paintLayer = (l: CompiledLayer, lt: number, lm: M, p: Record<string, any>, placed = false) => {
+  const paintLayer = (l: CompiledLayer, lt: number, lm: M, p: Record<string, any>, placed: boolean, cam: Cam, prev: Cam | null, raw = p, qs = 1, qd = 0) => {
+    // its filters (runtime/runtime.ts paintLayer, motionBlur; runtime/depth.ts placeInDepth), in screen px: the motion
+    // streak, then the blur, drawn on a layer of its own around whatever ops it paints
+    const fx = layerFx(l, lt, lm, p, placed, cam, prev, raw, qs, qd);
+    if (fx.length) ops.push({ k: 'push', m: I, alpha: 1, clips: [], fx });
+    paintOne(l, lt, lm, p, placed);
+    if (fx.length) ops.push({ k: 'pop' });
+  };
+  const layerFx = (
+    l: CompiledLayer,
+    lt: number,
+    lm: M,
+    p: Record<string, any>,
+    placed: boolean,
+    cam: Cam,
+    prev: Cam | null,
+    raw: Record<string, any>,
+    qs: number,
+    qd: number,
+  ): Fx[] => {
+    const fx: Fx[] = [];
+    if (+p.opacity <= 0.001 || (p.scale ?? 1) <= 0.001) return fx;
+    const z = Number(raw.z) || 0;
+    const L = mul(lm, mul(rot(+p.rotate || 0), sc(p.scale ?? 1)));
+    const k = scaleOf(L);
+    if ((l.motionBlur || (prev && !l.fixed && !raw.points)) && qs) {
+      const angle = prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
+      const q = layerProps(l, lt - angle / 360 / c.meta.fps, c, theme);
+      const [dx, dy] = angle ? streak(l, raw, q, cam.lens && !prev ? { ...cam, zoom: qs } : cam, prev, W, H) : [0, 0];
+      if (Math.hypot(dx, dy) >= 1) {
+        const bw = +raw.w || 0,
+          bh = +raw.h || 0;
+        const taps = bw * bh > 640 * 360 ? 1 : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
+        const sx = taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.5 : Math.abs(dx) * 0.3,
+          sy = taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.5 : Math.abs(dy) * 0.3;
+        // the filter is in the element's own px: its turn, scale and the group's matrix carry it to the screen
+        if (taps > 1) fx.push(['streak', L[0] * dx + L[2] * dy, L[1] * dx + L[3] * dy, taps]);
+        fx.push(['gauss', sx * k, sy * k]);
+      }
+    }
+    // the blur: its own, and the camera's depth of field away from the focus
+    const blur = placed
+      ? (Number(raw.blur) || 0) + lensBlur(qd, cam)
+      : (Number(p.blur) || 0) + (l.fixed ? 0 : cam.aperture * Math.abs(z - cam.focus)) / (l.fixed ? 1 : cam.zoom);
+    const screen = placed ? blur : blur * k;
+    if (screen > 0.05 * (placed ? 1 : k)) fx.push(['gauss', screen, screen]);
+    return fx;
+  };
+  const paintOne = (l: CompiledLayer, lt: number, lm: M, p: Record<string, any>, placed: boolean) => {
     const bob = l.idle && !placed ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
     const base = {
       id: l.id,
@@ -344,7 +500,6 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
       opacity: Math.min(1, Math.max(0, p.opacity ?? 1)),
     };
     if (base.opacity <= 0.001 || base.scale <= 0.001) return;
-    if ((Number(p.blur) || 0) > 0.05) out.todo.push('layer blur');
     const clip = p.clipW && p.clipH ? { clip: { x: +p.clipX || 0, y: +p.clipY || 0, w: +p.clipW, h: +p.clipH, r: +p.clipR || 0 } } : {};
     if (l.type === 'shape' || l.type === 'rect') {
       const d = kindPath(p, base.w, base.h) ?? (typeof p.d === 'string' ? p.d : null);

@@ -13,6 +13,10 @@ use vello::kurbo::{Affine, BezPath, Cap, Join, ParamCurve, ParamCurveArclen, Pat
 use vello::peniko::{color::{parse_color, AlphaColor, Srgb}, Color, Fill, Mix};
 use vello::wgpu;
 use vello::{AaConfig, RenderParams, Renderer, RendererOptions, Scene};
+mod fx;
+/// The margin, px, a filtered layer is drawn with round the frame.
+const PAD: u32 = 128;
+use fx::{Fx, Step};
 
 fn color(s: &str, alpha: f64) -> Option<Color> {
     let c: AlphaColor<Srgb> = parse_color(s).ok()?.to_alpha_color();
@@ -67,7 +71,7 @@ struct Text { fcx: FontContext, lcx: LayoutContext<u32>, layout: Layout<u32> }
 
 /// A text layer as the stage lays it out: a box centred on (x, y), as wide as its text (or w), lines 1.15em apart,
 /// each span of its line drawn with its own opacity, and a split unit moved and scaled about its own centre.
-fn paint_text(scene: &mut Scene, op: &Value, tx: &mut Text) {
+fn paint_text(scene: &mut Scene, op: &Value, tx: &mut Text) -> Rect {
     let fs = num(op, "fontSize", 16.0) as f32;
     let spans = op["spans"].as_array().unwrap();
     let mut text = String::new();
@@ -178,6 +182,8 @@ fn paint_text(scene: &mut Scene, op: &Value, tx: &mut Text) {
             }
         }
     }
+    // what it covers: its box, with room for glyphs reaching past their line (a split unit moved or scaled further)
+    tr.transform_rect_bbox(Rect::new(0.0, 0.0, bw, bh).inflate(fs as f64 * 0.5, fs as f64 * 0.5))
 }
 
 /// The part of a path from `a` to `b` of its length (0–1), as pathLength 1 with a dash array draws it.
@@ -202,45 +208,119 @@ fn trim(p: &BezPath, a: f64, b: f64) -> BezPath {
     out
 }
 
-fn paint(scene: &mut Scene, frame: &Value, w: f64, h: f64, tx: &mut Text) -> usize {
+/// A filter step as the display list writes it: ["gauss", sx, sy], ["streak", dx, dy, taps], ["warp", 9 numbers of the
+/// inverse homography], ["color", contrast, brightness].
+fn steps(v: &Value) -> Vec<Step> {
+    v.as_array().map(|a| a.iter().filter_map(|s| {
+        let s = s.as_array()?;
+        let n = |i: usize| s.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        Some(match s[0].as_str()? {
+            "gauss" => Step::Gauss(n(1), n(2)),
+            "streak" => Step::Streak(n(1), n(2), n(3).max(1.0) as u32),
+            "warp" => Step::Warp(std::array::from_fn(|i| n(i + 1))),
+            "color" => Step::Color(n(1), n(2)),
+            _ => return None,
+        })
+    }).collect()).unwrap_or_default()
+}
+
+/// Paints a frame's ops. A push with filter steps starts a scene of its own; at its pop that scene is drawn on a layer,
+/// filtered by `layer`, and the result drawn into the scene under it as an image, inside its clips and alpha.
+/// How far a filter spreads what it is given, px.
+fn reach(st: &[Step]) -> f64 {
+    st.iter().map(|s| match *s { Step::Gauss(x, y) => 3.0 * x.max(y) as f64, Step::Streak(x, y, _) => (x.hypot(y) / 2.0) as f64, Step::Warp(_) => 1e9, Step::Color(..) => 0.0 }).sum()
+}
+
+fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, layer: &mut dyn FnMut(&Scene, &[Step], Rect) -> (vello::peniko::ImageData, Rect)) -> usize {
     let mut n = 0;
-    // each open push: how many layers it pushed, and its wipe mask (from x, to x, matrix)
-    let mut stack: Vec<(usize, Option<(f64, f64, Affine)>)> = Vec::new();
+    // what each open scene has drawn over, so a filtered layer is only as big as its content and the filter's reach
+    let mut bounds: Vec<Rect> = vec![Rect::ZERO; scenes.len()];
+    let all = Rect::new(-(PAD as f64), -(PAD as f64), w + PAD as f64, h + PAD as f64);
+    let grow = |bounds: &mut Vec<Rect>, r: Rect| { let b = bounds.last_mut().unwrap(); *b = if b.area() == 0.0 { r } else { b.union(r) }; };
+    // each open push: how many layers it pushed, its wipe mask (from x, to x, matrix), its filter and alpha
+    let mut stack: Vec<(usize, Option<(f64, f64, Affine)>, Option<(Vec<Step>, f32, usize)>)> = Vec::new();
     for op in frame["ops"].as_array().unwrap() {
         n += 1;
-        match txt(op, "k").unwrap() {
-            "push" => {
-                let m = mat(op);
-                let clips = op["clips"].as_array().cloned().unwrap_or_default();
-                for c in &clips { clip_shape(scene, c, m); }
-                let alpha = num(op, "alpha", 1.0) as f32;
-                let mask = op.get("mask").and_then(Value::as_array).map(|a| (a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), m));
-                // a group layer when it fades or is masked: CSS opacity and mask-image composite the group as one
-                let own = alpha < 1.0 || mask.is_some();
-                if own { scene.push_layer(Fill::NonZero, Mix::Normal, alpha, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h)); }
-                stack.push((clips.len() + own as usize, mask));
+        let k = txt(op, "k").unwrap();
+        if k == "push" {
+            let scene = scenes.last_mut().unwrap();
+            let m = mat(op);
+            let all = op["clips"].as_array().cloned().unwrap_or_default();
+            let fxs = op.get("fx").map(steps).filter(|s| !s.is_empty());
+            // a filtered group's own frame (overflow: hidden) clips what it filters; its clip-path clips the result
+            let (inner, clips): (Vec<Value>, Vec<Value>) = all.into_iter().partition(|c| fxs.is_some() && c.get("inner").and_then(Value::as_bool).unwrap_or(false));
+            for c in &clips { clip_shape(scene, c, m); }
+            let alpha = num(op, "alpha", 1.0) as f32;
+            let mask = op.get("mask").and_then(Value::as_array).map(|a| (a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), m));
+            let fx = fxs;
+            // a group layer when it fades or is masked: CSS opacity and mask-image composite the group as one
+            let own = (alpha < 1.0 && fx.is_none()) || mask.is_some();
+            if own { scene.push_layer(Fill::NonZero, Mix::Normal, alpha, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h)); }
+            let fx = fx.map(|f| (f, if mask.is_some() { 1.0 } else { alpha }, inner.len()));
+            if fx.is_some() {
+                let mut sub = Scene::new();
+                for c in &inner { clip_shape(&mut sub, c, m); }
+                scenes.push(sub);
+                bounds.push(Rect::ZERO);
             }
-            "pop" => {
-                let (k, mask) = stack.pop().unwrap_or((0, None));
-                if let Some((x0, x1, m)) = mask {
+            stack.push((clips.len() + own as usize, mask, fx));
+            continue;
+        }
+        if k == "pop" {
+            let (k, mask, fx) = stack.pop().unwrap_or((0, None, None));
+            if let Some((st, alpha, inner)) = fx {
+                let mut sub = scenes.pop().unwrap();
+                for _ in 0..inner { sub.pop_layer(); }
+                let b = bounds.pop().unwrap();
+                let r = b.inflate(reach(&st), reach(&st)).intersect(all).expand();
+                if r.width() >= 1.0 && r.height() >= 1.0 {
+                    // a warp is written in frame px: on the layer's texture both ends are moved by its corner
+                    let (ox, oy) = (r.x0 as f32, r.y0 as f32);
+                    let st: Vec<Step> = st.into_iter().map(|s| match s {
+                        Step::Warp(h) => {
+                            // T(-o) · H · T(o)
+                            let mut g = h;
+                            g[2] = h[0] * ox + h[1] * oy + h[2];
+                            g[5] = h[3] * ox + h[4] * oy + h[5];
+                            g[8] = h[6] * ox + h[7] * oy + h[8];
+                            for j in 0..3 { g[j] -= ox * g[6 + j]; g[3 + j] -= oy * g[6 + j]; }
+                            Step::Warp(g)
+                        }
+                        s => s,
+                    }).collect();
+                    let (img, at) = layer(&sub, &st, r);
+                    grow(&mut bounds, at);
+                    let scene = scenes.last_mut().unwrap();
+                    if alpha < 1.0 { scene.push_layer(Fill::NonZero, Mix::Normal, alpha, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h)); }
+                    scene.draw_image(&img, Affine::translate((at.x0, at.y0)));
+                    if alpha < 1.0 { scene.pop_layer(); }
+                }
+            }
+            let scene = scenes.last_mut().unwrap();
+            if let Some((x0, x1, m)) = mask {
                     // mask-image: linear-gradient(90deg, #000 x0, transparent x1): opaque left of x0, clear right of x1
                     scene.push_luminance_mask_layer(Fill::NonZero, 1.0, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h));
                     let g = vello::peniko::Gradient::new_linear((x0, 0.0), (x1, 0.0)).with_stops([Color::WHITE, Color::BLACK]);
                     scene.fill(Fill::NonZero, m, &g, None, &Rect::new(-w * 4.0, -h * 4.0, w * 5.0, h * 5.0));
                     scene.pop_layer();
-                }
-                for _ in 0..k { scene.pop_layer(); }
             }
+            for _ in 0..k { scene.pop_layer(); }
+            continue;
+        }
+        let scene = scenes.last_mut().unwrap();
+        match k {
             "text" => {
                 let clip = op.get("clip").filter(|c| c.is_object());
                 if let Some(c) = clip {
                     let (cx, cy, cw, ch) = (num(c, "x", 0.0), num(c, "y", 0.0), num(c, "w", 0.0), num(c, "h", 0.0));
                     scene.push_clip_layer(Fill::NonZero, mat(op), &RoundedRect::new(cx - cw / 2.0, cy - ch / 2.0, cx + cw / 2.0, cy + ch / 2.0, num(c, "r", 0.0)));
                 }
-                paint_text(scene, op, tx);
+                let r = paint_text(scene, op, tx);
+                grow(&mut bounds, r);
                 if clip.is_some() { scene.pop_layer(); }
             }
-            "fill" => { if let Some(c) = color(txt(op, "color").unwrap(), 1.0) { scene.fill(Fill::NonZero, Affine::IDENTITY, c, None, &Rect::new(0.0, 0.0, w, h)); } }
+            // a ground fills its group's frame (the clips round it), however far it reaches past the output
+            "fill" => { grow(&mut bounds, all); if let Some(c) = color(txt(op, "color").unwrap(), 1.0) { scene.fill(Fill::NonZero, Affine::IDENTITY, c, None, &Rect::new(-w * 4.0, -h * 4.0, w * 5.0, h * 5.0)); } }
             k @ ("box" | "path") => {
                 let (bw, bh) = (num(op, "w", 0.0), num(op, "h", 0.0));
                 let (o, s) = (num(op, "opacity", 1.0), num(op, "scale", 1.0));
@@ -258,6 +338,11 @@ fn paint(scene: &mut Scene, frame: &Value, w: f64, h: f64, tx: &mut Text) -> usi
                     let (cx, cy, cw, ch) = (num(c, "x", 0.0), num(c, "y", 0.0), num(c, "w", 0.0), num(c, "h", 0.0));
                     scene.push_clip_layer(Fill::NonZero, mat(op), &RoundedRect::new(cx - cw / 2.0, cy - ch / 2.0, cx + cw / 2.0, cy + ch / 2.0, num(c, "r", 0.0)));
                 }
+                // what it covers: its box and stroke, and a shadow's spread below it
+                let shadow = op.get("shadow").and_then(Value::as_bool).unwrap_or(false);
+                let pad = sw + if shadow { 160.0 } else { 0.0 };
+                let local = if k == "path" { BezPath::from_svg(txt(op, "d").unwrap_or("")).map(|p| vello::kurbo::Shape::bounding_box(&p) - vello::kurbo::Vec2::new(bw / 2.0, bh / 2.0)).unwrap_or(Rect::ZERO) } else { Rect::new(-bw / 2.0, -bh / 2.0, bw / 2.0, bh / 2.0) };
+                grow(&mut bounds, tr.transform_rect_bbox(local.inflate(pad, pad)));
                 if group { scene.push_layer(Fill::NonZero, Mix::Normal, o as f32, tr, &Rect::new(-bw, -bh, bw, bh).inflate(sw, sw)); }
                 if k == "box" {
                     let r = num(op, "radius", 0.0).min(bw / 2.0).min(bh / 2.0).max(0.0);
@@ -305,7 +390,11 @@ fn main() {
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })).expect("adapter");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("device");
     let mut renderer = Renderer::new(&device, RendererOptions { antialiasing_support: vello::AaSupport::area_only(), ..Default::default() }).unwrap();
-    let mut scene = Scene::new();
+    let fx = Fx::new(&device);
+    // filtered layers: each frame's k-th one draws through pool[k], an image whose pixels come from a GPU texture
+    let mut pool: std::collections::HashMap<(u32, u32), Vec<(vello::peniko::ImageData, wgpu::Texture)>> = Default::default();
+    let mut scratch: std::collections::HashMap<(u32, u32), wgpu::Texture> = Default::default();
+    let mut scenes = vec![Scene::new()];
     let mut cur: Option<(u32, u32, wgpu::Texture, wgpu::TextureView, wgpu::Buffer)> = None;
     let mut stdout = std::io::BufWriter::with_capacity(1 << 24, std::io::stdout().lock());
     let (mut frames, mut ops, mut t_paint, mut t_parse) = (0u32, 0usize, 0.0, 0.0);
@@ -327,9 +416,36 @@ fn main() {
             cur = Some((w, h, tex, view, buf));
         }
         let (_, _, tex, view, buf) = cur.as_ref().unwrap();
-        scene.reset();
-        ops += paint(&mut scene, &fr, w as f64, h as f64, &mut tx);
-        renderer.render_to_texture(&device, &queue, &scene, view, &RenderParams { base_color: matte, width: w, height: h, antialiasing_method: AaConfig::Area }).unwrap();
+        scenes.truncate(1);
+        scenes[0].reset();
+        // a filtered layer is drawn on a texture as big as what it covers and the filter's reach (a margin round the
+        // frame included, so a blur takes in what lies just off it, as Chrome's layer does)
+        let mut used: std::collections::HashMap<(u32, u32), usize> = Default::default();
+        let mut layer = |sub: &Scene, st: &[Step], r: Rect| {
+            // sizes in steps of 64 px, so a moving layer reuses its textures frame after frame
+            let (lw, lh) = ((r.width() as u32).div_ceil(64) * 64, (r.height() as u32).div_ceil(64) * 64);
+            let r = Rect::new(r.x0, r.y0, r.x0 + lw as f64, r.y0 + lh as f64);
+            let sc = scratch.entry((lw, lh)).or_insert_with(|| fx::target(&device, lw, lh, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::empty()));
+            let mut moved = Scene::new();
+            moved.append(sub, Some(Affine::translate((-r.x0, -r.y0))));
+            renderer.render_to_texture(&device, &queue, &moved, &sc.create_view(&Default::default()), &RenderParams { base_color: Color::TRANSPARENT, width: lw, height: lh, antialiasing_method: AaConfig::Area }).unwrap();
+            let k = used.entry((lw, lh)).or_insert(0);
+            let slot = pool.entry((lw, lh)).or_default();
+            if slot.len() <= *k {
+                let img = vello::peniko::ImageData { data: vello::peniko::Blob::new(Arc::new(vec![0u8; (lw * lh * 4) as usize])), format: vello::peniko::ImageFormat::Rgba8, alpha_type: vello::peniko::ImageAlphaType::AlphaPremultiplied, width: lw, height: lh };
+                slot.push((img, fx::target(&device, lw, lh, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_SRC)));
+            }
+            let (img, out) = &slot[*k];
+            *k += 1;
+            fx.apply(&device, &queue, sc, st, out);
+            renderer.override_image(img, Some(wgpu::TexelCopyTextureInfoBase { texture: out.clone(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }));
+            (img.clone(), r)
+        };
+        ops += paint(&mut scenes, &fr, w as f64, h as f64, &mut tx, &mut layer);
+        drop(layer);
+        pool.retain(|k, _| used.contains_key(k));
+        scratch.retain(|k, _| used.contains_key(k));
+        renderer.render_to_texture(&device, &queue, &scenes[0], view, &RenderParams { base_color: matte, width: w, height: h, antialiasing_method: AaConfig::Area }).unwrap();
         let bpr = (w * 4).div_ceil(256) * 256;
         let mut enc = device.create_command_encoder(&Default::default());
         enc.copy_texture_to_buffer(tex.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) } },
