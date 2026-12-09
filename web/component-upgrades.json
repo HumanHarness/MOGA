@@ -1,7 +1,4 @@
 {
   "//": "Earlier versions of the sample projects' components that published packages still carry, by content key (ops/components.ts contentKey), and the sample component that now draws them: the web version has no old builds, so a project holding an earlier version draws with the current one. See web/vite.config.ts.",
-  "m3e-shape": [
-    "d3c2b3bb4a968282c3f5ef6b1e1fd1b267cb5acbb51e3c21ae8d9a14b1bde056",
-    "1d51d91b39ca5612d06a83c56d97fb9354afa1752ce3877f5db9c9ad84163288"
-  ]
+  "m3e-shape": ["d3c2b3bb4a968282c3f5ef6b1e1fd1b267cb5acbb51e3c21ae8d9a14b1bde056", "1d51d91b39ca5612d06a83c56d97fb9354afa1752ce3877f5db9c9ad84163288"]
 }
