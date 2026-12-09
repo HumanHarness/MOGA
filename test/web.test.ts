@@ -187,3 +187,27 @@ test('MOGA calls that miss the tab are answered at the edge, and a missed analyt
   }
   assert.equal(looked, 0);
 });
+
+test('the Worker runs first only on the paths it answers, so the rest of the tab app is served as free assets', async () => {
+  const { API, SHARED, UNMEASURED } = await import('../web/worker.ts');
+  const conf = fs.readFileSync(path.join(import.meta.dirname, '../web/wrangler.jsonc'), 'utf8');
+  const first = JSON.parse(/"run_worker_first":\s*(\[[^\]]*\])/.exec(conf)![1]!) as string[];
+  const routed = (p: string) => first.some((r) => (r.endsWith('/*') ? p.startsWith(r.slice(0, -1)) : p === r));
+  for (const p of [
+    '/relay/anthropic/messages',
+    '/capture',
+    '/api/ops/track',
+    '/p/p0123456789/api/ops/track',
+    `/s/sh_${'a'.repeat(22)}`,
+    '/stage',
+    '/stage.html',
+    '/engine',
+    '/engine.html',
+  ]) {
+    assert.ok(routed(p), `${p} reaches the Worker`);
+  }
+  for (const p of ['/', '/assets/index-abc.js', '/fonts/a.woff2', '/sw.js']) {
+    assert.ok(!routed(p), `${p} is a free asset`);
+    assert.ok(!API.test(p) && !SHARED.test(p) && !UNMEASURED.test(p));
+  }
+});

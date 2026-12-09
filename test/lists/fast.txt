@@ -24,6 +24,7 @@ test/codebase.test.ts
 test/component-lint.test.ts
 test/components.test.ts
 test/context-usage.test.ts
+test/cost-lint.test.ts
 test/cover-still.test.ts
 test/crop-fit.test.ts
 test/curve-maths.test.ts
@@ -98,6 +99,7 @@ test/import.test.ts
 test/inbox.test.ts
 test/industrial-ui.test.ts
 test/inertia.test.ts
+test/infra-cost.test.ts
 test/isolate.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
