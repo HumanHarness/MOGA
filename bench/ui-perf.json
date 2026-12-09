@@ -37,7 +37,7 @@
     "ipad-desktop": { "serverMB": 3000, "serverGrowthMB": 1000 }
   },
   "heavy": {
-    "$comment": "scripts/ui-heavy.ts: a generated motion poster of about 1,350 animated m3e-shape elements. On a CI runner a frame drawn on the stage takes about 120 ms in Chromium (about 210 ms when m3e-shape rebuilt its SVG every frame) and about 630 ms in Linux WebKit; play is still about 2 fps, so these hold the line while the poster is made faster, and are lowered as it is.",
+    "$comment": "scripts/ui-heavy.ts: a generated motion poster of about 1,350 animated m3e-shape elements. On a CI runner a frame drawn on the stage takes about 120 ms in Chromium (about 210 ms when m3e-shape rebuilt its SVG every frame) and about 630 ms in Linux WebKit; play is still about 2 fps, so these hold the line while the poster is made faster, and are lowered as it is. play.stageFps counts the frames the stage itself painted: about 9 in the cloud before its shapes drew into one canvas while playing (docs/decisions/studio.md#batched-shapes), about 13 after.",
     "chromium": {
       "open": { "ms": { "max": 45000 }, "rssMB": { "max": 1500 } },
       "frame": { "middleMs": { "max": 180 }, "worstMs": { "max": 450 } },

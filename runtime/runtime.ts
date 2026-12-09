@@ -6,25 +6,10 @@
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
 import { bakedPlayer } from './baked.ts';
+import { Runs, paintRun, type Painter } from './batch.ts';
 import { clipPainter } from './clip-video.ts';
 import { LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
-import {
-  compile,
-  layerProps,
-  groupsAt,
-  groupOf,
-  layerLive,
-  layersOf,
-  duration,
-  clamp,
-  resolve,
-  easeAt,
-  easeSpec,
-  mixValue,
-  unitDelays,
-  MOTION_DEFAULTS,
-  nestedTime,
-} from '../core/core.ts';
+import { compile, layerProps, groupsAt, groupOf, layerLive, layersOf, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, served, clipSrc, drawFrame } from './footage.ts';
@@ -36,11 +21,11 @@ import { Sounds } from './sound.ts';
 import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
-import { seeded, settled } from './component-ctx.ts';
+import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
 import { own, componentError, loadComponents, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter, motionLevel } from './depth.ts';
-import { paintTyping, typedText } from './typing.ts';
+import { paintTyping, paintUnits, typedText } from './typing.ts';
 import { unzoomed } from './text-zoom.ts';
 import { groundOf } from '../core/ground.ts';
 import { fitNested } from '../core/fit.ts';
@@ -98,14 +83,6 @@ type Theme = 'light' | 'dark';
     await Promise.all([...f.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
   }
 
-  // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
-  // scale, fontWeight) are evaluated for unit i at lt − its delay (stagger per step, from staggerFrom, bent by staggerEase),
-  // so one preset gives each unit the same move, one after another.
-  function units(text: string, by: string): string[] {
-    if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
-    return Array.from(text);
-  }
-
   const FONTS: Record<string, string> = {
     sans: '',
     serif: "'Noto Serif', 'Noto Sans SC', serif",
@@ -114,16 +91,13 @@ type Theme = 'light' | 'dark';
     flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
   };
 
-  // a prop as its schema types it ("0.5" from attrs is a number), a token reference as its value in the theme shown
-  function propValue(v: unknown, type: string | undefined, C: Compiled): unknown {
-    if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, C.tokens, theme) ?? v;
-    if (type === 'number') return typeof v === 'number' ? v : Number(v);
-    if (type === 'boolean') return v === true || v === 'true';
-    return v;
-  }
-
   let cubes = new Map<string, Cube | null>();
   let pending: Promise<void>[] = [];
+  /** Elements whose nodes the host reads while playing (the followed ones' boxes): their runs stay nodes. */
+  let kept = new Set<string>();
+  /** The preview (a live load), playing, and not an export: runs of components draw into canvases (runtime/batch.ts). */
+  let liveLoad = false;
+  const batching = () => liveLoad && playing && !document.documentElement.classList.contains('flat');
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
     const nodes = new Map<string, LayerEl>(),
       // the marks of texts and shapes not built yet (nodeOf)
@@ -131,6 +105,8 @@ type Theme = 'light' | 'dark';
       sceneEls = new Map<string, HTMLDivElement>(),
       // a group's world, split at each adjustment element (runtime/adjust.ts splitWorlds)
       worldEls = new Map<string, HTMLDivElement[]>(),
+      // runs of consecutive components drawn into one canvas while playing (runtime/batch.ts)
+      runs = new Runs(C.meta.width, C.meta.height),
       grounds = new Map<string, HTMLElement>(),
       passes = new Map<string, Pass>(),
       subs: View[] = [];
@@ -153,23 +129,7 @@ type Theme = 'light' | 'dark';
     function componentCtx() {
       if (ctxFor?.theme === theme) return ctxFor.v;
       const th = theme;
-      // an ease is parsed once (a spring's settle time is worked out on the way), then only evaluated
-      const specs = new Map<unknown, ReturnType<typeof easeSpec>>();
-      const progress = (ease: unknown, s: number, dur?: number) => {
-        const key = typeof ease === 'string' && dur === undefined ? ease : JSON.stringify([ease, dur]);
-        if (!specs.has(key)) specs.set(key, easeSpec({ ease: ease as never, dur }, C.tokens));
-        return easeAt(specs.get(key)!, s);
-      };
-      const v = {
-        theme: th,
-        colors: colorTokens(),
-        /** progress (0 → 1, past 1 where a spring swings) of a move s seconds in, on any ease a keyframe takes */
-        ease: progress,
-        /** a number or colour from a to b along an ease, s seconds into the move */
-        tween: (a: unknown, b: unknown, ease: unknown, s: number, dur?: number) => mixValue(a as never, b as never, progress(ease, s, dur), C.tokens, th),
-        /** a token's value in the theme shown: token('md.sys.color.primary'), token('{md.sys.shape.corner.large}') */
-        token: (name: string) => resolve(name.startsWith('{') ? name : `{${name}}`, C.tokens, th),
-      };
+      const v = { theme: th, colors: colorTokens(), ...motionCtx(C.tokens, th) };
       ctxFor = { theme: th, v };
       return v;
     }
@@ -218,8 +178,10 @@ type Theme = 'light' | 'dark';
     }
     function buildElements(g: CompiledGroup, se: HTMLDivElement, world: HTMLDivElement) {
       const byId = new Map(g.layers.map((l) => [l.id, l]));
+      const run = runs.builder(g.id, world, !!g.shared);
       for (const ch of g.children) {
         if (ch.group !== undefined) {
+          run.end();
           buildGroup(groupOf(C, ch.group)!, world);
           continue;
         }
@@ -231,7 +193,9 @@ type Theme = 'light' | 'dark';
         else se.insertBefore(at, world);
         if (at instanceof HTMLDivElement) nodes.set(l.id, at);
         else later.set(l.id, at as Comment);
+        run.add(l, at);
       }
+      run.end();
       const marks = g.children.flatMap((ch) => (ch.layer !== undefined && byId.get(ch.layer)?.type === 'adjustment' ? [ch.layer] : []));
       if (g.shared) return;
       const ground = splitWorlds(se, worldEls.get(g.id)!, marks, nodes, passes, () => makePass(C.meta.width, C.meta.height, passes.size + depth * 1000));
@@ -305,37 +269,6 @@ type Theme = 'light' | 'dark';
       return e;
     }
 
-    function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number) {
-      const split = String(l.props.split);
-      const key = split + '|' + text;
-      if (e._units !== key) {
-        e.replaceChildren(
-          ...units(text, split).map((u) => {
-            if (/^\s+$/.test(u)) return document.createTextNode(u);
-            const span = document.createElement('span');
-            span.className = 'unit';
-            span.textContent = u;
-            return span;
-          }),
-        );
-        e._units = key;
-      }
-      const spans = e.querySelectorAll<HTMLSpanElement>(':scope > .unit');
-      const delays = unitDelays(l.props, spans.length, C.tokens);
-      let i = 0;
-      for (const span of spans) {
-        const q = layerProps(l, lt - delays[i], C, theme);
-        const v = (k: string) => (q[k] === undefined ? MOTION_DEFAULTS[k] : Number(q[k]));
-        span.style.opacity = String(clamp(v('char:opacity')));
-        span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
-        const b = v('char:blur');
-        span.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : '';
-        // a weight wave: each unit's weight on the same curve, one after another (with font: flex it moves smoothly)
-        span.style.fontWeight = q['char:fontWeight'] === undefined ? '' : String(Number(q['char:fontWeight']));
-        i++;
-      }
-    }
-
     // a focus written "@<element>" follows that element's z (core/depth.ts)
     const cameraAt = (scene: CompiledGroup, lt: number, t: number): Cam | null => (scene.camera ? camOf(cameraProps(scene.camera, lt, t, C, theme)) : null);
 
@@ -376,7 +309,15 @@ type Theme = 'light' | 'dark';
         const caretOn = p.caret && (typing || Math.floor(lt * 2) % 2 === 0);
         // a split line enters unit by unit; typing (typed, caret) writes it out instead
         if (l.typing) paintTyping(e, l, p, full, lt, C.meta.fps);
-        else if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt);
+        else if (p.split && !p.caret && p.typed === undefined)
+          paintUnits(
+            e,
+            l,
+            full,
+            lt,
+            (x) => layerProps(l, x, C, theme),
+            (n) => unitDelays(l.props, n, C.tokens),
+          );
         else if (p.caret || p.typed !== undefined) {
           // a line types out from its alignment (a centred line grows from the centre); "hold": true keeps the untyped
           // rest's space instead, so the typed part never moves
@@ -493,33 +434,35 @@ type Theme = 'light' | 'dark';
         );
       } else if (l.type === 'component' && own.has(String(p.tag))) {
         // renderAt gets every prop typed, defaults filled in and tokens resolved, no attributes
-        const mine = own.get(String(p.tag))!;
         const ce = e._c!;
         if (w) e.style.width = w + 'px';
         if (h) e.style.height = h + 'px';
-        const props: Record<string, unknown> = { ...mine.defaults, ...p.attrs };
-        for (const k in p) if (k.startsWith('attr:')) props[k.slice(5)] = p[k];
-        for (const k in props) props[k] = propValue(props[k], mine.props[k]?.type, C);
-        const fps = C.meta.fps;
         try {
-          const seed = Number(p.seed) || 1;
-          // duration: how long the element is on screen, so a component can time its exit to land at its end
-          ce.renderAt?.(lt, props, {
-            ...componentCtx(),
-            fps,
-            frame: Math.round(lt * fps),
-            width: w,
-            height: h,
-            duration: Math.max(0, l.end - l.start),
-            seed,
-            random: seeded(seed),
-            wait: (w: Promise<unknown>) => void pending.push(settled(w)),
-            src: local,
-          });
+          ce.renderAt?.(lt, componentProps(p), componentCtxOf(l, p, lt));
         } catch (err) {
           componentError(String(p.tag), err);
         }
       }
+    }
+
+    /** What a project component draws from: every prop typed, defaults filled in and tokens resolved, no attributes. */
+    const componentProps = (p: Record<string, any>) => typedProps(own.get(String(p.tag))!, p, C.tokens, theme);
+    function componentCtxOf(l: CompiledLayer, p: Record<string, any>, lt: number) {
+      const fps = C.meta.fps;
+      const seed = Number(p.seed) || 1;
+      // duration: how long the element is on screen, so a component can time its exit to land at its end
+      return {
+        ...componentCtx(),
+        fps,
+        frame: Math.round(lt * fps),
+        width: p.w || 0,
+        height: p.h || 0,
+        duration: Math.max(0, l.end - l.start),
+        seed,
+        random: seeded(seed),
+        wait: (w: Promise<unknown>) => void pending.push(settled(w)),
+        src: local,
+      };
     }
 
     // a video layer shows the still for its clip's frame (stage server /footage): clip time = in + (lt − start) × rate,
@@ -705,6 +648,7 @@ type Theme = 'light' | 'dark';
       });
     }
     function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number, prev: Cam | null = null) {
+      const owed = runs.frame(scene.id, batching());
       for (const l of scene.layers) {
         if (l.type === 'adjustment') {
           // outside its window, or left out by a solo or hide (props.ts ungraded), the pass draws what is under it as it is
@@ -726,14 +670,38 @@ type Theme = 'light' | 'dark';
           else if (e) park(e);
           continue;
         }
-        const e = nodeOf(l);
-        unpark(e);
-        paintLayer(e, l, p, own, cam || NO_CAM);
-        const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
-        if ((l.motionBlur || (prev && !l.fixed && !p.points)) && s) motionBlur(e, l, p, own, cam?.lens && !prev ? { ...cam, zoom: s } : cam || NO_CAM, prev);
+        const r = owed && runs.runOf(l.id);
+        if (r) owed.get(r)!.push({ l, p, own });
+        else paintNode(l, p, own, cam, prev);
       }
+      // as many pixels as a canvas takes on screen: the device's ratio, the host's fit of the stage (host.ts sets it as
+      // the stage's transform) and the camera's zoom; a canvas the compositor scales down loses its smooth edges
+      const fit = Number(/scale\(([\d.e-]+)\)/.exec(stage.style.transform)?.[1]) || 1;
+      if (owed)
+        for (const [r, items] of owed)
+          paintRun(r, items, {
+            width: C.meta.width,
+            height: C.meta.height,
+            nodesOnly: !!(cam?.lens || cam?.aperture || prev),
+            scale: (devicePixelRatio || 1) * fit * Math.max(1, cam?.zoom ?? 1),
+            theme,
+            kept,
+            out: ungraded,
+            component: (l) => (own.has(String(l.props.tag)) ? (nodeOf(l)._c as Painter) : undefined),
+            asNode: (o) => paintNode(o.l, o.p, o.own, cam, prev),
+            park: (l) => park(nodeOf(l)),
+            props: componentProps,
+            ctx: componentCtxOf,
+            error: componentError,
+          });
     }
-
+    function paintNode(l: CompiledLayer, p: Record<string, any>, own: number, cam: Cam | null, prev: Cam | null) {
+      const e = nodeOf(l);
+      unpark(e);
+      paintLayer(e, l, p, own, cam || NO_CAM);
+      const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
+      if ((l.motionBlur || (prev && !l.fixed && !p.points)) && s) motionBlur(e, l, p, own, cam?.lens && !prev ? { ...cam, zoom: s } : cam || NO_CAM, prev);
+    }
     build();
     return {
       C,
@@ -930,6 +898,7 @@ type Theme = 'light' | 'dark';
    * clips: a host that shows the stage (the preview) says it has loaded then, and a clip that arrives late (a browser
    * that defers media in a background tab) paints when it lands. Renders leave it out and wait for every clip. */
   async function load(doc: Doc, tokens: TokenTree, { wait, live, at, progress }: LoadOptions = {}) {
+    liveLoad = !!live;
     // how far the load is, for the Studio's progress line: each step below, of LOAD_STEPS
     const step = (
       (done) => () =>
@@ -1004,6 +973,13 @@ type Theme = 'light' | 'dark';
     load,
     setTheme,
     tune,
+    keep(ids: string[]) {
+      kept = new Set(ids);
+    },
+    /** frames painted, elements painted and those painted as the frame before, since the page loaded (runtime/diag.ts) */
+    get tally() {
+      return { ...diag.tally };
+    },
     ungrade,
     play,
     pause,

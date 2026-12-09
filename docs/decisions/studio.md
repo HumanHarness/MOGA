@@ -343,11 +343,12 @@ A person reviewing a film leaves many notes and wants them read together, as a c
 
 <a id="provider-setup"></a>One module and one table (`studio/features/provider-setup.ts`, `SETUP`): the setup under Settings' model service and the composer's 先接上一个模型 card is `editing`, `checking` (接上 pressed, `set_provider` on its way), `ready`, `missing` (one named piece) or `refused` (the service did not take the key or answer at the address). `set_provider` answers `need` (`key`, `url` or `model`, the first the api engine still lacks, from `active` in `agent/providers.ts`), and the card says that piece: it once said 还差一个 key for anything not ready, so a custom OpenAI-compatible service whose key was kept but which listed no models (its `/models` 404, as some ModelArts MaaS keys answer) said the key was missing. An answer counts only for the last ask while the service it was asked for is still picked; one about a service picked away from never lands on the one picked since. A custom service's model picker offers the id typed in its search (使用模型 …), since such a service may list none. `formal/provider-setup/Setup.tla` (`pnpm verify:provider-setup`) checks that what the card says is true of what is saved (`Truthful`), that every move is in the table (`Moves`), and that a person who fills every step is connected (`Connects`), with a config per guard taken out that must fail (`NoReason`, `NoStamp`, `NoTyped`) and `Before`, the code before.
 
-## 19. Many shapes draw into one canvas, redrawn only when one of them changed
+## 19. Many shapes draw into one canvas while the preview plays, redrawn only when one of them changed
 
 <a id="batched-shapes"></a>
-_Proposed 2026-12-09. Measured in the cloud (headless Chromium, no GPU) on the 1,349-shape poster `pnpm ui:heavy`
-makes, 300 frames one after another (`renderFrameIndex(n)` then two animation frames) and 10 s of play._
+_Decided 2026-12-09. Measured in the cloud (headless Chromium, no GPU) on the 1,349-shape poster `pnpm ui:heavy`
+makes: 300 frames one after another (`renderFrameIndex(n)` then two animation frames), 10 s of play on the stage page
+alone, and 6 s of play in the Studio (`play.stageFps`)._
 
 **Need.** A poster of over a thousand animated shapes plays smoothly in the preview, and a frame of it costs about
 the same whether 50 or 1,200 of its shapes move.
@@ -359,15 +360,16 @@ shapes do change every frame. What costs is each shape that changes: its path re
 quarter), then the browser restyling, repainting and compositing 1,350 SVG nodes, each its own compositing layer
 (about 60 %).
 
-| poster, 1,349 shapes                     | frame median / worst | busy second | frame by frame | play     |
-| ---------------------------------------- | -------------------- | ----------- | -------------- | -------- |
-| as now (an SVG per shape, a layer each)  | 80 / 337 ms          | ~190 ms     | 9.6 fps        | 15.1 fps |
-| skip unchanged elements                  | 77 / 310 ms          | ~190 ms     | 9.7 fps        | —        |
-| no `will-change` (one painted stage)     | 50 / 237 ms          | ~130 ms     | 13.6 fps       | 17.8 fps |
-| shapes drawn into one canvas (prototype) | 63 / 97 ms           | ~67 ms      | 15.9 fps       | 21.7 fps |
+| poster, 1,349 shapes                   | frame median / worst | busy second | frame by frame | play, stage alone | play, Studio  |
+| -------------------------------------- | -------------------- | ----------- | -------------- | ----------------- | ------------- |
+| an SVG node per shape, a layer each    | 80 / 337 ms          | ~190 ms     | 9.6 fps        | 15.1 fps          | 8.8–9 fps     |
+| skip unchanged elements                | 77 / 310 ms          | ~190 ms     | 9.7 fps        |                   |               |
+| no `will-change` (one painted stage)   | 50 / 237 ms          | ~130 ms     | 13.6 fps       | 17.8 fps          |               |
+| one canvas per run, redrawn when dirty | 55 / 92 ms           | ~60 ms      | 18.4 fps       | 21–24 fps         | 12.6–13.9 fps |
 
-The canvas picture matches the SVG one but for antialiased edges. On a GPU, canvas 2D is accelerated; to be measured on
-the Mac.
+The canvas picture matches the SVG one but for antialiased edges: 0.009 % of the frame's pixels differ by more than
+60 of 255. On a GPU, canvas 2D is accelerated; to be measured on the Mac. What is left is the canvas's raster (about
+half) and, in JS, the geometry and the key.
 
 **How After Effects does it.** A layer is rasterized into a buffer and the comp is composited from buffers, never one
 live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (our baked
@@ -376,31 +378,39 @@ frames, [8](#baked-frames)).
 **The decision.**
 
 1. A component may also draw into a canvas the stage hands it: `paint(g, t, props, ctx)`, `g` a
-   `CanvasRenderingContext2D` already placed at the element's box (0,0 to width,height), its opacity set. It answers
-   `false` when it cannot draw these props there (m3e-shape with an icon), and the stage draws it as a node instead.
-   `renderAt` stays the contract every host keeps; `paint` is optional ([motion spec](../motion-spec.md)).
-2. In each group's world, a run of consecutive elements that can all be painted becomes one canvas, in their place, so
-   stacking order holds. An element is paintable when its component has `paint` and it has none of what only the page
-   draws: a clip, a blur, a filter, depth (`z`, tilt, a lens), motion blur, a card. Anything else breaks the run.
-3. The canvas is sized to the composition at the device's pixel ratio times the camera's zoom, so it is as sharp as
-   the SVG was.
-4. Checks that look inside the DOM (render rules, inspect, the Studio's pick) draw the page as now: they load the stage
-   with `flat` and batching off.
+   `CanvasRenderingContext2D` already placed at the element's box (its top left at 0,0, turned and scaled as the
+   element is), its opacity set. It answers `false` when it cannot draw these props there (m3e-shape with an icon or a
+   partly drawn outline). `renderAt` stays the contract every host keeps; `paint` is optional
+   ([motion spec](../motion-spec.md)).
+2. In each group's world, a run of at least 16 consecutive component elements (`RUN_MIN`; a nested group or any other
+   element ends it) gets one canvas, placed where the run starts, so stacking order holds. Element order is the
+   document's; an element in a depth space is ordered by its depth, so a run under a lens is always nodes.
+3. Only while the preview plays (a live load, not an export with `flat`). Paused, scrubbed, rendered or checked, every
+   element is its node, so a pick, the drawn boxes, inspect, the render rules and the frame cache see what they always
+   did, and renders keep their pixels.
+4. A run is drawn into its canvas only when every element of it on screen can be: its component has `paint`, it has
+   a box (`w`, `h`) and none of what only the page draws (a clip, a blur, depth: `z`, tilt or the camera's aperture,
+   motion blur, a card, an idle bob), it is not followed by the Studio (its outline reads its node), and `paint` does
+   not answer `false`. Otherwise the whole run is nodes for that frame.
+5. The canvas has as many pixels as it takes on screen: the device's pixel ratio, the host's fit of the stage and the
+   camera's zoom (at most 8,192 a side). A canvas scaled down by the compositor loses its smooth edges.
+6. An element shown alone or hidden in the Studio is left out of the canvas, as the same set leaves out its grade.
 
-**Each element's state, each frame.** Per element in a run, the stage keeps the key it was last drawn with (its props
-and box, numbers to 1/1000) and its geometry (a `Path2D`):
+**A run's state, each frame.** The stage keeps, per run, the key its canvas was last drawn with: the theme, the
+canvas's scale, and each element on screen with its props (numbers to 1/1000). m3e-shape keeps its outline (a
+`Path2D`) and builds it again only when its shape, size or turn changed.
 
-| state | when                                                        | this frame                                  |
-| ----- | ----------------------------------------------------------- | ------------------------------------------- |
-| off   | outside its time, or opacity or scale 0                     | not drawn; leaving `drawn` dirties its run  |
-| clean | its key is the one it was last drawn with                   | redrawn only if its run is dirty, same path |
-| dirty | its key changed (a prop, its box), or it came on            | geometry rebuilt only if its shape changed  |
-| node  | `paint` answered `false`, or it is not paintable this frame | drawn as a node; its run splits there       |
+| state | when                                                                                          | this frame                                             |
+| ----- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| nodes | not playing, or an element on screen cannot be drawn there                                    | every element its node; the canvas hidden, key cleared |
+| clean | playing, all paintable, the key is the one the canvas holds                                   | nothing drawn; the nodes stay out of the page          |
+| dirty | playing, all paintable, the key changed (a value, an element on or off, the theme, the scale) | cleared and drawn whole; nodes out of the page         |
 
-A run is redrawn whole when any of its elements is dirty, came on or went off; otherwise the canvas is left as it is
-and the frame costs nothing for it. Everything is dirty after a load, a theme change, a tune, a resize or a change of
-the device's pixel ratio. The promise, checked with TLA+ (`formal/batch/`): whatever order frames are asked in (play,
-seek, scrub, a frame drawn twice), the canvas shows exactly what drawing every element of the run from scratch would.
+`formal/batch/Batch.tla` (`pnpm verify:batch`) checks the promise: whatever changes between two frames (a value, an
+element on or off, paintable or not, the theme, play and pause, what is followed), after the frame each element on
+screen is shown once and as it is now, by its node or by the canvas, and one off by neither (`Shown`). A config per
+guard taken out must fail: a key without the theme (`NoTheme`), a key of every element's value whether on or not
+(`NoMembers`), a canvas left up when play stops (`NoHide`).
 
-**Next.** A run redraws only the boxes of its dirty elements (dirty rectangles) when few of them changed; the geometry
-moves from strings to points (rotation as the canvas's turn where the box is square).
+**Next.** A run redraws only the boxes of its dirty elements (dirty rectangles) when few of them changed; the stage
+measured on the Mac's GPU; other components that draw many of themselves (texts, simple boxes) learn `paint`.

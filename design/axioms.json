@@ -197,6 +197,7 @@
       "modules": [
         "runtime/stage.html",
         "runtime/runtime.ts",
+        "runtime/batch.ts",
         "runtime/props.ts",
         "runtime/fonts-load.ts",
         "runtime/window-dom.ts",

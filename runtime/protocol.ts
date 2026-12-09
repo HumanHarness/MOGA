@@ -23,6 +23,11 @@ export type Stage = {
    */
   load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
   setTheme(theme: 'light' | 'dark'): void;
+  /** Elements whose nodes the host reads while playing (the followed ones' boxes): they are never drawn into a run's
+   * canvas (runtime/batch.ts). */
+  keep(ids: string[]): void;
+  /** Frames painted, elements painted and those painted as the frame before, since the page loaded (runtime/diag.ts). */
+  readonly tally: { frames: number; painted: number; still: number };
   /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
   play(t: number, onFrame?: (t: number | null) => void): Promise<void>;
   /** Stops playing and returns the time of the frame on screen. */

@@ -25,6 +25,7 @@ test/render.test.ts
 test/search-sample.test.ts
 test/shape-kinds-render.test.ts
 test/solo-grade.test.ts
+test/stage-batch.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
 test/video-sound-render.test.ts
