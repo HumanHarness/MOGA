@@ -13,6 +13,7 @@ import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
 import { capture, stopCapture } from '../capture-mac.ts';
 import { bakeSeconds, bakeSegmentKeyer } from '../../core/bake-key.ts';
+import { BAKE_SCALES, bakeScaleOf } from '../../core/bake-scale.ts';
 import { S } from './inputs.ts';
 
 let hevc: boolean | null = null;
@@ -214,8 +215,9 @@ export const BAKE_OPERATIONS: Operation[] = [
         },
         scale: {
           type: 'number',
-          enum: [1, 0.5],
-          description: "The size to bake at: 1 (the composition's), or 0.5 for the preview's half resolution. Only 1 bakes without the Mac's WebKit capture.",
+          enum: [...BAKE_SCALES],
+          description:
+            "The size to bake at, a share of the composition's: 1, or smaller for a preview shown smaller or at half resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
         views: {
           type: 'integer',
@@ -238,7 +240,7 @@ export const BAKE_OPERATIONS: Operation[] = [
       const theme = i.theme ?? c.meta.theme ?? 'light';
       const fps = Math.round(c.meta.fps);
       const motion: string = i.motion ?? 'full';
-      const scale: number = i.scale === 0.5 ? 0.5 : 1;
+      const scale = bakeScaleOf(i.scale);
       const segment = bakeSegmentKeyer(c, theme, motion, scale);
       const all = bakeSeconds(c);
       const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);

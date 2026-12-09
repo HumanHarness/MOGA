@@ -82,7 +82,7 @@ type Msg = {
   theme?: 'light' | 'dark';
   /** How the preview draws motion blur: full, fast or off (runtime/depth.ts). */
   motion?: string;
-  /** The size its baked seconds are made at: 1 or 0.5 (runtime/baked.ts). */
+  /** The size its baked seconds are made at: one of BAKE_SCALES (core/bake-scale.ts, runtime/baked.ts). */
   bakeScale?: number;
   /**
    * An export, which pictures frames one at a time instead of playing them: each layer is painted into the stage
