@@ -1,0 +1,17 @@
+<film width="1920" height="1080" fps="60" duration="4s" background="#101418">
+  <repeat id="grid" count="1350">
+    <rect w="30" h="28" radius="8"
+          x="{(i % 50) * 38.4 + 19.2}" y="{floor(i / 50) * 40 + 20}"
+          fill="{'hsl(' + (i * 7) % 360 + ' 70% 55%)'}"
+          rotate="{sin(t * 2 + (i % 50) * 0.15 + floor(i / 50) * 0.2) * 35}"
+          opacity="{0.55 + 0.45 * cos(t * 2 + (i % 50) * 0.15 + floor(i / 50) * 0.2)}" />
+  </repeat>
+  <rect id="card" x="960" y="540" w="900" h="420" radius="48" fill="#E8DEF8"
+        scale="0s 0.6; 0.6s 1 spring; 3.4s 1; 4s 0.9 ease-in"
+        opacity="0s 0; 0.4s 1 ease-out; 3.4s 1; 4s 0 ease-in"
+        rotate="0s -6; 0.8s 0 spring">
+    <text id="title" y="-50" size="96" fill="#21005D" reveal="0.3s 0; 1.3s 1 linear">Code to video</text>
+    <text id="subtitle" y="80" size="44" fill="#4A4458" opacity="0.9s 0; 1.4s 1 ease-out">no WebView · Skia</text>
+  </rect>
+  <ellipse id="dot" rx="22" fill="#FFB4AB" y="840" x="0s 360; 2s 1560 ease-in-out; 4s 360 ease-in-out" />
+</film>

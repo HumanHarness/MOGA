@@ -1,0 +1,2 @@
+{ "name": "native-render-bench", "private": true, "type": "module",
+  "dependencies": { "@napi-rs/canvas": "1.2.1", "@takumi-rs/core": "2.22.1", "playwright": "^1" } }
