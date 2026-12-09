@@ -202,8 +202,8 @@ export function check(src) {
             `\`${name}\` takes a number, found \`${val}\``,
             off,
             val.length,
-            /px$/.test(val) ? `drop the unit: \`${parseFloat(val)}\`` : 'a number, keyframes (`0s 0; 1s 1`) or a formula (`{sin(t)}`)',
-            /px$/.test(val) && { offset: off, len: val.length, text: String(parseFloat(val)) },
+            val.endsWith('px') ? `drop the unit: \`${parseFloat(val)}\`` : 'a number, keyframes (`0s 0; 1s 1`) or a formula (`{sin(t)}`)',
+            val.endsWith('px') && { offset: off, len: val.length, text: String(parseFloat(val)) },
           );
         if (type === 'color' && !COLOR.test(val))
           diag(

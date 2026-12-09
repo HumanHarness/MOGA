@@ -37,7 +37,7 @@ const EASES = {
   'ease-in': (x) => x * x * x,
   'ease-out': (x) => 1 - (1 - x) ** 3,
   'ease-in-out': (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2),
-  spring: (x) => 1 - Math.exp(-6 * x) * Math.cos(9 * x) * (1 - x) - 0 * x, // a light overshoot settling at 1
+  spring: (x) => 1 - Math.exp(-6 * x) * Math.cos(9 * x) * (1 - x), // a light overshoot settling at 1
   back: (x) => 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2,
 };
 const isKeys = (v) => /^\s*-?[\d.]+(s|ms|f)\s+\S/.test(v);
@@ -153,7 +153,10 @@ export class Film {
     const keys = classify(cur) === 'keys' ? parseKeys(cur) : [];
     const at = keys.find((k) => k.t === t);
     if (at) at.v = String(v);
-    else (keys.push({ t, v: String(v), ease: 'ease-in-out' }), keys.sort((a, b) => a.t - b.t));
+    else {
+      keys.push({ t, v: String(v), ease: 'ease-in-out' });
+      keys.sort((a, b) => a.t - b.t);
+    }
     this.set(path, prop, keys.map((k) => `${k.t}s ${k.v} ${k.ease}`).join('; '));
   }
   source() {

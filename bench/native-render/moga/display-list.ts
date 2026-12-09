@@ -59,12 +59,12 @@ export function frameAt(c: Compiled, frame: number, theme = c.meta.theme || 'lig
   if (!none(bg)) ops.push({ k: 'fill', color: String(bg) });
   const live = groupsAt(c, t);
   const byId = new Map(live.map((l) => [l.group.id, l]));
-  const paintGroup = (g: CompiledGroup, lt: number) => {
+  const paintGroup = (g: CompiledGroup) => {
     if (!none(g.background) && g.parent !== null) ops.push({ k: 'fill', color: String(resolve(g.background, c.tokens, theme)) });
     for (const ch of g.children) {
       if (ch.group) {
         const sub = byId.get(ch.group);
-        if (sub) paintGroup(sub.group, sub.lt);
+        if (sub) paintGroup(sub.group);
         continue;
       }
       const l = g.layers.find((x) => x.id === ch.layer) as CompiledLayer | undefined;
@@ -116,7 +116,7 @@ export function frameAt(c: Compiled, frame: number, theme = c.meta.theme || 'lig
     skipped.push({ id: l.id, type: l.type });
   };
   const root = live.find((l) => l.group.parent === null);
-  if (root) paintGroup(root.group, root.lt);
+  if (root) paintGroup(root.group);
   return { frame, width: c.meta.width, height: c.meta.height, ops, skipped };
 }
 
