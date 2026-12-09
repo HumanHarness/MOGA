@@ -169,3 +169,45 @@ test("a public link (/s/<token>) is the Studio's own page, its scripts loaded fr
   await worker.fetch(new Request('https://app.trymoga.app/s/nope'), env as never);
   assert.deepEqual(asked, ['/', '/', '/s/nope']);
 });
+
+test('MOGA calls that miss the tab are answered at the edge, and a missed analytics report counts as sent so it cannot loop', async () => {
+  let looked = 0;
+  const env = { ASSETS: { fetch: async () => (looked++, new Response('not found', { status: 404 })) }, BROWSER: {} as never };
+  const call = (p: string) => worker.fetch(new Request(`https://app.trymoga.app${p}`, { method: 'POST', body: '{}' }), env);
+  for (const p of ['/api/ops/track', '/p/p0123456789/api/ops/track']) {
+    const r = await call(p);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, result: null });
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+  }
+  for (const p of ['/api/ops/compositions', '/p/p0123456789/api/events']) {
+    const r = await call(p);
+    assert.equal(r.status, 503);
+    assert.equal(((await r.json()) as { ok: boolean }).ok, false);
+  }
+  assert.equal(looked, 0);
+});
+
+test('the Worker runs first only on the paths it answers, so the rest of the tab app is served as free assets', async () => {
+  const { API, SHARED, UNMEASURED } = await import('../web/worker.ts');
+  const conf = fs.readFileSync(path.join(import.meta.dirname, '../web/wrangler.jsonc'), 'utf8');
+  const first = JSON.parse(/"run_worker_first":\s*(\[[^\]]*\])/.exec(conf)![1]!) as string[];
+  const routed = (p: string) => first.some((r) => (r.endsWith('/*') ? p.startsWith(r.slice(0, -1)) : p === r));
+  for (const p of [
+    '/relay/anthropic/messages',
+    '/capture',
+    '/api/ops/track',
+    '/p/p0123456789/api/ops/track',
+    `/s/sh_${'a'.repeat(22)}`,
+    '/stage',
+    '/stage.html',
+    '/engine',
+    '/engine.html',
+  ]) {
+    assert.ok(routed(p), `${p} reaches the Worker`);
+  }
+  for (const p of ['/', '/assets/index-abc.js', '/fonts/a.woff2', '/sw.js']) {
+    assert.ok(!routed(p), `${p} is a free asset`);
+    assert.ok(!API.test(p) && !SHARED.test(p) && !UNMEASURED.test(p));
+  }
+});

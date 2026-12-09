@@ -12,10 +12,12 @@
 //   play           MOGA 宣传片 played for 8 s: frames the Studio drew a second, the worst frame
 // Each scenario's numbers go to out/ui-budget/<browser>.json; a number past its ceiling fails the run.
 //   pnpm web:build && node scripts/ui-budget.ts [--browser chromium|ipad] [--drag 10] [--project sample] [--dist web/dist]
+// With --desktop it measures the desktop app's way instead: `moga serve` on a copy of the project (pnpm studio:web
+// first), the Studio its window shows, and MOGA's own memory too (serverMB: the process and the browser it renders in).
 import fs from 'node:fs';
 import path from 'node:path';
 import { boxOf, heldDrag } from './ui-perf/model.ts';
-import { REPO, UI_PERF, frameGaps, launch, openStudio, rssPeak, serve, watchPerf, type Engine } from './ui-perf/studio.ts';
+import { REPO, UI_PERF, frameGaps, launch, openStudio, rssPeak, serve, serveDesktop, serverRss, watchPerf, type Engine } from './ui-perf/studio.ts';
 
 const arg = (k: string, d: string) => {
   const i = process.argv.indexOf(k);
@@ -25,10 +27,22 @@ const CONFIG = UI_PERF;
 const EXPENSIVE = new Set(CONFIG.expensiveOps);
 const expensive = (ops: Record<string, number>) => Object.entries(ops).reduce((n, [k, v]) => n + (EXPENSIVE.has(k) ? v : 0), 0);
 
+/** Samples `read` every 200 ms until the returned function is called, which gives the peak. */
+const peakOf = (read: () => number | null) => {
+  let peak = read();
+  const t = setInterval(() => {
+    const v = read();
+    if (v != null) peak = Math.max(peak ?? 0, v);
+  }, 200);
+  return () => (clearInterval(t), peak);
+};
 const engine = arg('--browser', 'chromium') as Engine;
+// the desktop app's way: MOGA in a process of its own (`moga serve`), the Studio its window shows; ceilings under
+// `scenarios.<browser>-desktop`
+const desktop = process.argv.includes('--desktop');
 const DRAG = Number(arg('--drag', '10'));
 const project = arg('--project', 'sample');
-const limits = CONFIG.scenarios[engine] ?? {};
+const limits = (CONFIG.scenarios as Record<string, (typeof CONFIG.scenarios)[Engine]>)[desktop ? `${engine}-desktop` : engine] ?? {};
 const results: Record<string, Record<string, number | string | null>> = {};
 const failed: string[] = [];
 const report = (scenario: string, m: Record<string, number | string | null>) => {
@@ -47,12 +61,14 @@ const report = (scenario: string, m: Record<string, number | string | null>) => 
   }
 };
 
-const { base, server } = await serve(path.resolve(REPO, arg('--dist', 'web/dist')));
+const { base, close: stop } = desktop
+  ? await serveDesktop(project)
+  : await serve(path.resolve(REPO, arg('--dist', 'web/dist'))).then(({ base, server }) => ({ base, close: () => server.close() }));
 const browser = await launch(engine);
-console.log(`ui-budget: ${engine}, project ${project}`);
+console.log(`ui-budget: ${engine}${desktop ? ', desktop (moga serve)' : ''}, project ${project}`);
 try {
   const t0 = Date.now();
-  const s = await openStudio(browser, base, { engine, project });
+  const s = await openStudio(browser, base, { engine, project, served: desktop });
   const page = s.page;
   const openMs = Date.now() - t0;
   await page.waitForTimeout(3000);
@@ -62,7 +78,15 @@ try {
   const openOps = s.takeOps();
   const background = new Set(CONFIG.backgroundOps);
   const calls = Object.entries(openOps).reduce((n, [k, v]) => (background.has(k) ? n : n + v), 0);
-  report('open', { ms: openMs, heapMB: opened.heapMB, rssMB: opened.rssMB, nodes: opened.nodes, calls, infoCalls: openOps.info ?? 0 });
+  report('open', {
+    ms: openMs,
+    heapMB: opened.heapMB,
+    rssMB: opened.rssMB,
+    nodes: opened.nodes,
+    calls,
+    infoCalls: openOps.info ?? 0,
+    ...(desktop ? { serverMB: opened.serverMB } : {}),
+  });
 
   const read = await watchPerf(s);
   const gaps = await frameGaps(page);
@@ -119,15 +143,20 @@ try {
     const moves = Math.max(4, Math.round((DRAG * 1000) / (pause + 50)));
     const before = await mem();
     s.takeOps();
+    s.takeAsks();
     const mark = await gaps.mark();
     const d0 = Date.now();
     const peak = rssPeak(engine);
+    const serverPeak = peakOf(serverRss);
     await heldDrag(page, at, { moves, dx, pause, back: true });
     const ms = Date.now() - d0;
     const g = await gaps.since(mark);
     const ops = s.takeOps();
+    // which ones, with what they were asked: a failed count names its cause in the report
+    const asked = [...s.takeAsks()].filter(([k]) => EXPENSIVE.has(k.split(' ')[0]!)).map(([k, n]) => `${k.slice(0, 160)} ×${n}`);
     await page.waitForTimeout(1500);
     const peakMB = peak();
+    const serverPeakMB = serverPeak();
     const after = await mem();
     const secs = Math.max(0.001, ms / 1000);
     report(name, {
@@ -141,6 +170,9 @@ try {
       // the most the page processes held during the drag, over what they held before it
       rssPeakGrowthMB: before.rssMB != null && peakMB != null ? peakMB - before.rssMB : null,
       biggestDrawnMP: after.biggestDrawnMP,
+      ...(asked.length ? { expensiveAsked: asked.join('; ') } : {}),
+      // the desktop's MOGA: the most it held while the drag asked it for things (its renderer's stills)
+      ...(desktop ? { serverPeakMB } : {}),
     });
   };
   const from = await boxOf(page, 'toolbar-range-from');
@@ -171,15 +203,16 @@ try {
     worstFrameMs: Math.round(Math.max(0, ...pg)),
     late: pg.filter((x) => x > 50).length,
     rssMB: played.rssMB,
+    ...(desktop ? { serverMB: played.serverMB } : {}),
   });
   if (s.errors.length) failed.push(`page errors: ${s.errors.join(' | ')}`);
   if (s.crashed()) failed.push('the tab crashed');
   await s.close();
 } finally {
   await browser.close();
-  await server.close();
+  await stop();
 }
-const out = path.join(REPO, 'out/ui-budget', `${engine}.json`);
+const out = path.join(REPO, 'out/ui-budget', `${engine}${desktop ? '-desktop' : ''}.json`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, JSON.stringify({ engine, project, drag: DRAG, results, failed }, null, 2));
 console.log(failed.length ? `\nFAIL:\n  ${failed.join('\n  ')}` : '\nok: every scenario within bench/ui-perf.json');

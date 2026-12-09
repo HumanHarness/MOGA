@@ -26,11 +26,15 @@ export type R2 = {
   put(key: string, value: Uint8Array, o?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> }): Promise<unknown>;
   delete(keys: string | string[]): Promise<unknown>;
 };
+/** Workers Analytics Engine: one data point per request (usage.ts) */
+export type Usage = { writeDataPoint(p: { blobs: string[]; doubles: number[]; indexes: string[] }): void };
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 export type Env = {
   DB: D1;
   BLOBS: R2;
   RATE?: Limiter;
+  /** each request counted by surface (usage.ts), in Workers Analytics Engine */
+  USAGE?: Usage;
   /** reads of content-addressed bytes (a chunk, a package blob), limited apart: opening one project fetches a chunk
    * per file, more than RATE allows a minute */
   READS?: Limiter;
@@ -159,7 +163,7 @@ export type Ctx = { waitUntil(p: Promise<unknown>): void };
 export const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers':
-    'authorization, content-type, x-moga-as, x-moga-project, x-moga-space, x-moga-visibility, x-moga-request, range, if-range, x-moga-placeholders, x-moga-placeholder, mcp-protocol-version, mcp-session-id',
+    'authorization, content-type, x-moga-as, x-moga-project, x-moga-space, x-moga-visibility, x-moga-request, range, if-range, x-moga-placeholders, x-moga-placeholder, mcp-protocol-version, mcp-session-id, x-moga-surface',
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag, retry-after, www-authenticate',
 };
