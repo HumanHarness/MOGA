@@ -48,8 +48,15 @@ function prebuiltComponents(): Plugin {
     load(id) {
       if (id !== '\0' + PREBUILT) return null;
       const builds: Record<string, string> = {};
-      for (const name of ['sample', 'sample-en', 'tobs']) {
-        const dir = path.join(repo, 'examples', name);
+      // and every earlier version of them a published package still carries (web/shipped-components/README.md): a
+      // project opened from the Marketplace draws with the build of exactly the folder it holds, so a sample's component
+      // that changes must not leave the projects published with its old one blank
+      const shipped = path.join(repo, 'web/shipped-components');
+      const dirs = [
+        ...['sample', 'sample-en', 'tobs'].map((n) => path.join(repo, 'examples', n)),
+        ...fs.readdirSync(shipped).flatMap((n) => (fs.statSync(path.join(shipped, n)).isDirectory() ? [path.join(shipped, n)] : [])),
+      ];
+      for (const dir of dirs) {
         const comps = path.join(dir, 'components');
         if (!fs.existsSync(comps)) continue;
         for (const tag of fs.readdirSync(comps)) {

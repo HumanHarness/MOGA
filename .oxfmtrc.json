@@ -11,6 +11,7 @@
     "packages/cli/dist/**",
     "packages/player/motion-tokens.json",
     "out/**",
+    "web/shipped-components/**",
     "pnpm-lock.yaml",
     "docs/design.md",
     "vendor/**",
