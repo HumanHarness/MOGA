@@ -297,20 +297,34 @@ export class Renderer extends EventEmitter {
     return true;
   }
   /** The stages a bake paints with, kept from one second to the next while what they show is the same: opening one
-   * cost about 0.6 s of each second's bake. Closed after BAKE_IDLE_MS with no second to bake. */
-  private baking: { key: string; pages: Promise<Stage[]>; idle?: ReturnType<typeof setTimeout> } | null = null;
-  private bakeStages(target: Target, theme: Theme | undefined, motion: string | undefined): Promise<Stage[]> {
+   * cost about 0.6 s of each second's bake in the cloud, 7-10 s on a MacBook Air short of memory. The first one bakes as
+   * soon as it is open; the others are opened one after another behind it (opened together on that Mac, two took 20 s
+   * before the first frame) and join from the next second on. Closed after BAKE_IDLE_MS with no second to bake. */
+  private baking: { key: string; first: Promise<Stage>; ready: Stage[]; dropped: boolean; idle?: ReturnType<typeof setTimeout> } | null = null;
+  private async bakeStages(target: Target, theme: Theme | undefined, motion: string | undefined): Promise<Stage[]> {
     const payload = { ...stagePayload(this.project, target, theme), motion };
     const key = JSON.stringify(payload);
     if (this.baking?.key !== key) {
       this.dropBakeStages();
-      const pages = Promise.all(Array.from({ length: bakeStageCount() }, () => StagePage.show(payload)));
-      pages.catch(() => {});
-      this.baking = { key, pages };
+      const b: NonNullable<Renderer['baking']> = { key, first: StagePage.show(payload), ready: [], dropped: false };
+      b.first.catch(() => {});
+      // the rest, one at a time behind the first; one that fails to open is left out
+      void (async () => {
+        try {
+          b.ready.push(await b.first);
+          for (let k = 1; k < bakeStageCount() && !b.dropped; k++) {
+            const s = await StagePage.show(payload);
+            if (b.dropped) void s.close();
+            else b.ready.push(s);
+          }
+        } catch {}
+      })();
+      this.baking = b;
     }
     clearTimeout(this.baking.idle);
     this.baking.idle = undefined;
-    return this.baking.pages;
+    const first = await this.baking.first;
+    return this.baking.ready.length ? [...this.baking.ready] : [first];
   }
   private idleBakeStages() {
     const b = this.baking;
@@ -322,8 +336,9 @@ export class Renderer extends EventEmitter {
     const b = this.baking;
     this.baking = null;
     if (!b) return;
+    b.dropped = true;
     clearTimeout(b.idle);
-    void b.pages.then((ps) => Promise.all(ps.map((p) => p.close()))).catch(() => {});
+    void b.first.then(() => Promise.all(b.ready.map((p) => p.close()))).catch(() => {});
   }
   private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
   private seq = 0;
