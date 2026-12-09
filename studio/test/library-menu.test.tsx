@@ -23,9 +23,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(3000);
     await app.screenshot(out(`library-menu-grid-${colorScheme}`));
 
-    // a card's own button opens it in its tab
-    await app.press('id:open-asset-botCard');
-    await app.waitFor('id:tab-asset-botCard', { timeout: 5000 });
+    // a shape or a text is seen in its compositions, never opened alone: its card has no open button
+    expect(app.shows('id:open-asset-botCard')).toBe(false);
 
     // a right click on a card: open, quote, export
     await app.rightClick('id:card-open-composition-teaser');
@@ -35,12 +34,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('text:打开');
     await app.waitFor('id:tab-composition-teaser', { timeout: 5000 });
 
-    // rows have the same menu
+    // rows have the same menu: a text's, with no 打开
     await app.press('id:library-view-list');
     await app.waitFor('id:row-asset-title', { timeout: 5000 });
     await app.rightClick('id:item-asset-title');
     await app.wait(400);
-    expect(app.shows('text:打开')).toBe(true);
+    expect(app.shows('text:在对话里引用')).toBe(true);
+    expect(app.shows('text:打开')).toBe(false);
     await app.screenshot(out(`library-menu-row-${colorScheme}`));
     await app.keyboard.press('escape');
     await app.press('id:library-view-grid');

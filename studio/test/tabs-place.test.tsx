@@ -10,7 +10,7 @@ import { expect, open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const A = 'composition-teaser';
-const B = 'asset-ctaButton';
+const B = 'composition-teaser-slash';
 
 type App = Awaited<ReturnType<typeof open>>;
 const launch = (colorScheme: 'light' | 'dark', tabs?: { place: string; chosen?: boolean; names?: boolean }) =>
@@ -27,17 +27,17 @@ const launch = (colorScheme: 'light' | 'dark', tabs?: { place: string; chosen?: 
       ...(tabs ? { 'moga.tabs': JSON.stringify(tabs) } : {}),
     },
   });
-/** The composition open and a second tab beside it, the asset in front. */
+/** The composition open and a second tab beside it, another composition, in front. */
 async function twoTabs(app: App) {
   await app.waitFor('id:stage-ready', { timeout: 30000 });
   // in a headless browser the page's first click only wakes it: spend it on the conversation's switch (it shows, so a
   // press that lands only flashes it)
   await app.drag('id:rail-chat', { x: 0, y: 0 });
   await app.keyboard.press('mod+k');
-  await app.type('id:palette-input', 'ctaButton');
+  await app.type('id:palette-input', 'teaser-slash');
   // the first search of a fresh project waits for its index
-  await app.waitFor('id:palette-row-asset:ctaButton', { timeout: 10000 });
-  await app.press('id:palette-row-asset:ctaButton');
+  await app.waitFor('id:palette-row-composition:teaser-slash', { timeout: 10000 });
+  await app.press('id:palette-row-composition:teaser-slash');
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
   await app.wait(1500);
 }
