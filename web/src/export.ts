@@ -23,7 +23,7 @@ import path from 'node:path';
 import type { Sound } from '../../core/types.ts';
 import { ENCODE_DEFAULTS, scaleCrop, type Crop, type Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
-import { StagePage, type Theme } from './stage.ts';
+import { StagePage, type Stage, type Theme } from './stage.ts';
 import type { Pixels } from './stage-doc.ts';
 import { say } from './words.ts';
 import { hasPage, page } from './page-link.ts';
@@ -48,6 +48,9 @@ export type ExportOptions = {
   silent?: boolean;
   /** How motion blur is drawn (a baked second of the preview: as the preview draws it); full by default. */
   motion?: string;
+  /** Stages already open with this target (a bake's, kept from one second to the next, several painting frames side by
+   * side): used as they are and left open. */
+  pages?: Stage[];
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
@@ -66,7 +69,9 @@ function bitrateOf(e: Encode, pixels: number, fps: number, draft: boolean) {
 const sharedThread = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
 
 export async function exportVideo(project: Project, tg: Target, o: ExportOptions = {}): Promise<ExportResult> {
-  const page = await StagePage.open(project, tg, o.theme, { motion: o.motion });
+  const pages = o.pages?.length ? o.pages : [await StagePage.open(project, tg, o.theme, { motion: o.motion })];
+  const page = pages[0];
+  const K = pages.length;
   const t0 = performance.now();
   try {
     const { width, height, fps, duration } = page.meta;
@@ -107,13 +112,14 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     // crosses the page to this worker, so with one asked for at a time the stage sat idle for each crossing (30 ms of
     // 80 a 1080p frame). Two are asked ahead; the stage paints them one after the other (stage-bridge.ts).
     const ask = (n: number) => {
-      const p = page.pixels(n, scale, o.alpha);
+      // frame by frame across the stages, each painting in its own process
+      const p = pages[(n - first) % K].pixels(n, scale, o.alpha);
       p.catch(() => {}); // awaited below; one asked for ahead and left when the export fails is no unhandled rejection
       return p;
     };
     // where the stage shares the page's thread (WebKit: Safari, an iPad), one at a time: a frame asked ahead is drawn even
     // once the export is stopped, and there each held the UI (a bake stopped by a touch drew two more, about 1 s)
-    const AHEAD = sharedThread ? 1 : 2;
+    const AHEAD = sharedThread ? 1 : 2 * K;
     const coming: ReturnType<typeof ask>[] = [];
     for (let k = 0; k < Math.min(AHEAD, total); k++) coming.push(ask(first + k));
     for (let k = 0; k < total; k++) {
@@ -146,7 +152,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const ext = mp4 ? 'mp4' : 'webm';
     return { blob: new Blob([buf], { type: `video/${ext}` }), ext, width: W, height: H, frames: total, seconds: (performance.now() - t0) / 1000 };
   } finally {
-    await page.close();
+    if (!o.pages?.length) await page.close();
   }
 }
 
