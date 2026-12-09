@@ -75,9 +75,11 @@ export function Messages(props: { pane: Pane }) {
         style={{ paddingBottom: FADE + props.pane.overlay() }}
         onLayout={bind((e) => content.set(e.bounds.size.height))}
       >
-        {(chat()?.messages ?? []).map((m) => (
-          <Bubble m={m} />
-        ))}
+        {/* a row per message, kept by its id: a reply streaming in redraws what changed in its own row, never the rest
+            of the conversation, and what the person opened, picked or typed in a row stays */}
+        <Each of={chat()?.messages ?? []} key={(m) => m.id}>
+          {(m) => <Bubble m={m()} />}
+        </Each>
       </View>
     </Scroll>
   );
