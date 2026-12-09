@@ -1382,7 +1382,7 @@ settings.memory:
   fr: 'Mémoire pour le rendu'
   pt: 'Memória para renderizar'
 settings.memory_body:
-  en: 'Exports and the baked preview draw frames on several pages at once, about 1 GB each. Automatic uses up to half of this computer''s memory; a smaller cap draws on fewer pages, slower but leaving room for other apps.'
+  en: "Exports and the baked preview draw frames on several pages at once, about 1 GB each. Automatic uses up to half of this computer's memory; a smaller cap draws on fewer pages, slower but leaving room for other apps."
   zh: '导出和烘焙预览会同时用几个页面绘制画面，每个约占 1 GB。自动最多用这台电脑一半的内存；设得更小时用更少的页面，慢一些，但给其他 App 留出空间。'
   zh-Hant: '匯出和烘焙預覽會同時用幾個頁面繪製畫面，每個約佔 1 GB。自動最多用這台電腦一半的記憶體；設得更小時用更少的頁面，慢一些，但給其他 App 留出空間。'
   ja: '書き出しと焼き込みプレビューは複数のページで同時にフレームを描き、1 ページあたり約 1 GB を使います。自動ではこのコンピュータのメモリの半分までを使います。小さくするとページ数が減り、遅くなりますが他のアプリに余裕が残ります。'
