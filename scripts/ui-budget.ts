@@ -143,6 +143,7 @@ try {
     const moves = Math.max(4, Math.round((DRAG * 1000) / (pause + 50)));
     const before = await mem();
     s.takeOps();
+    s.takeAsks();
     const mark = await gaps.mark();
     const d0 = Date.now();
     const peak = rssPeak(engine);
@@ -151,6 +152,8 @@ try {
     const ms = Date.now() - d0;
     const g = await gaps.since(mark);
     const ops = s.takeOps();
+    // which ones, with what they were asked: a failed count names its cause in the report
+    const asked = [...s.takeAsks()].filter(([k]) => EXPENSIVE.has(k.split(' ')[0]!)).map(([k, n]) => `${k.slice(0, 160)} ×${n}`);
     await page.waitForTimeout(1500);
     const peakMB = peak();
     const serverPeakMB = serverPeak();
@@ -167,6 +170,7 @@ try {
       // the most the page processes held during the drag, over what they held before it
       rssPeakGrowthMB: before.rssMB != null && peakMB != null ? peakMB - before.rssMB : null,
       biggestDrawnMP: after.biggestDrawnMP,
+      ...(asked.length ? { expensiveAsked: asked.join('; ') } : {}),
       // the desktop's MOGA: the most it held while the drag asked it for things (its renderer's stills)
       ...(desktop ? { serverPeakMB } : {}),
     });
