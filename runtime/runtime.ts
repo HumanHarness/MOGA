@@ -263,11 +263,8 @@ type Theme = 'light' | 'dark';
         const mine = own.get(String(l.props.tag));
         // an unknown tag draws nothing (lint: component/unknown)
         e._c = mine ? componentElement(`${depth}/${l.id}/${mine.name}`, mine.name) : document.createElement('div');
-        // the element fills the layer's box (w × h) when it has one
-        if (mine) {
-          e._c.style.cssText = 'width:100%;height:100%';
-          e.classList.add('own');
-        }
+        // it fills the layer's box (w × h) when it has one (componentElement)
+        if (mine) e.classList.add('own');
         e.appendChild(e._c);
       }
       e.classList.add('layer', l.type);

@@ -75,10 +75,14 @@ export function keepComponents(root: HTMLElement): boolean {
     (spare.get(el.dataset.own!) ?? spare.set(el.dataset.own!, []).get(el.dataset.own!)!).push(el);
   return true;
 }
-/** A kept element for this layer and element name, marked as such, or a new one. */
+/** A kept element for this layer and element name, marked as such, or a new one, filling the layer's box. Only its
+ * size is set: a kept one styled itself when it first drew (a centred line: display flex) and builds only once, so its
+ * whole style written over drew it wrong after every load (a theme, a look such as the preview's half size, an edit). */
 export function componentElement(key: string, name: string): HTMLElement {
   const e = spare?.get(key)?.pop() ?? document.createElement(name);
   e.dataset.own = key;
+  e.style.width = '100%';
+  e.style.height = '100%';
   return e;
 }
 /** The build is done: what was kept and not used again goes. */
