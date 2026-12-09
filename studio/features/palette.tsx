@@ -31,7 +31,7 @@ import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
 import { openElement } from './open-element';
-import { mentionOptions } from './chat-mentions';
+import { feedbackOptions } from './chat-mentions';
 import { iconOfEntry, inkOfEntry, Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
@@ -156,21 +156,19 @@ const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1), 'feedback'];
 /** The chips while picking: only kinds a note can name. */
 const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k === 'composition' || k === 'element' || k === 'asset' || k === 'feedback');
 /** Feedback already given (open comments on the composition in front, good and bad examples), as @ in the chat offers
- * it (chat-mentions.ts mentionOptions), so the palette finds everything @ can name. */
+ * it (chat-mentions.ts feedbackOptions), so the palette finds everything @ can name. */
 function feedbackEntries(): Entry[] {
-  return mentionOptions('')
-    .filter((o) => o.ref && (o.ref.kind === 'note' || o.ref.kind === 'example'))
-    .map((o) => ({
-      key: o.key,
-      chip: 'feedback' as const,
-      title: o.detail || o.label,
-      detail: [o.label, o.file?.name, o.file?.time].filter(Boolean).join(' · '),
-      fields: [o.label, o.detail, o.search ?? ''],
-      ref: o.ref,
-      icon: o.icon,
-      ...(o.verdict ? { ink: o.verdict === 'good' ? ('good' as const) : ('bad' as const) } : {}),
-      ...(o.thumb ? { thumb: o.thumb } : {}),
-    }));
+  return feedbackOptions().map((o) => ({
+    key: o.key,
+    chip: 'feedback' as const,
+    title: o.detail || o.label,
+    detail: [o.label, o.file?.name, o.file?.time].filter(Boolean).join(' · '),
+    fields: [o.label, o.detail, o.search ?? ''],
+    ref: o.ref,
+    icon: o.icon,
+    ...(o.verdict ? { ink: o.verdict === 'good' ? ('good' as const) : ('bad' as const) } : {}),
+    ...(o.thumb ? { thumb: o.thumb } : {}),
+  }));
 }
 const elementKey = (e: El) => `element:${e.composition}#${e.id}`;
 const titleOf = (composition: string) => info()?.compositions.find((c) => c.name === composition)?.title ?? composition;

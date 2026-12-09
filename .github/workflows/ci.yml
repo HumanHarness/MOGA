@@ -47,8 +47,9 @@ jobs:
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
   # The Studio's performance budget and a short UI fuzz (scripts/ui-budget.ts, scripts/ui-fuzz.ts): the web version,
-  # built with the Studio (so NSH is installed), opened on the sample project in Chromium; a scenario past its ceiling in
-  # bench/ui-perf.json, or a fuzz step that breaks one, fails the PR. Fixed seeds, so a red run is the change's, and
+  # built with the Studio (so NSH is installed), opened on the sample project in Chromium, then a generated poster of
+  # about 1,350 animated elements drawn and played (scripts/ui-heavy.ts, ffmpeg makes it); a scenario past its ceiling
+  # in bench/ui-perf.json, or a fuzz step that breaks one, fails the PR. Fixed seeds, so a red run is the change's, and
   # its numbers and the fuzz's repro (node scripts/ui-fuzz.ts --replay …) are uploaded.
   ui-perf:
     runs-on: ubuntu-latest
@@ -77,6 +78,8 @@ jobs:
       - run: pnpm web:build
       - run: pnpm ui:budget
       - run: pnpm ui:fuzz --seed 1 --steps 80 --every 20
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pnpm ui:heavy
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -84,4 +87,5 @@ jobs:
           path: |
             out/ui-budget/
             out/ui-fuzz/
+            out/ui-heavy/
           retention-days: 14
