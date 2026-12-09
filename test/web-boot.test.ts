@@ -192,6 +192,23 @@ test('the start project deleted from another project stays deleted: nothing writ
   await context.close();
 });
 
+test('a script that did not download, as for seconds after a deploy, is asked for again and the Studio starts', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  // the page from the new version, its boot script asked of a machine still on the old one: 404, twice
+  let missed = 0;
+  await context.route(/\/assets\/boot-[^/]+\.js$/, (route) => (missed < 2 ? (missed++, route.fulfill({ status: 404, body: '' })) : route.continue()));
+  const said: string[] = [];
+  page.on('console', (m) => said.push(m.text()));
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true && !!document.querySelector('.nsh-root'), null, {
+    timeout: 90_000,
+  });
+  assert.equal(missed, 2);
+  assert.equal(said.filter((t) => t.includes('did not download, loading the page again')).length, 2, said.join('\n'));
+  await context.close();
+});
+
 test('a start that fails from a link offers the start screen as well as Reload', { timeout: 120_000 }, async () => {
   const context = await browser.newContext();
   const page = await context.newPage();
