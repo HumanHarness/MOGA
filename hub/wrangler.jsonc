@@ -14,6 +14,8 @@
   "rules": [{ "type": "ESModule", "globs": ["engine/dist/engine.mjs"], "fallthrough": false }],
   "d1_databases": [{ "binding": "DB", "database_name": "moga-hub", "database_id": "a5731dc9-7f89-473d-8128-cfefaea18faf", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub" }],
+  // each request counted by surface (usage.ts): web app, desktop, command line, agents (scripts/infra-cost.ts --surfaces)
+  "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "moga_hub_usage" }],
   // live sync: a room per synced project (room.ts), its project kept in the object's own SQLite storage; a space per
   // person (later per organization) counting the storage they keep (space.ts); a tally per package counting its
   // downloads, written to D1 once a minute (tally.ts); a chunk ledger shard per hash prefix, each chunk's size and how

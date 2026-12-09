@@ -23,7 +23,7 @@ import { addLater } from './media-later.ts';
 import type { MediaInfo } from './media-meta.ts';
 
 export { actAsMoga, actingAsMoga, adminAuthed, asMoga, asMogaFor, authed, HUB_AS, hubUrl, session, token, type HubAs, type HubUser } from './hub-session.ts';
-import { authed, hubUrl, saveSession, session, token, type HubUser } from './hub-session.ts';
+import { authed, hubUrl, saveSession, session, surfaceHeader, token, type HubUser } from './hub-session.ts';
 
 export type HubCard = {
   name: string;
@@ -94,7 +94,7 @@ export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 
 export async function call<T>(p: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...init?.headers } });
+    res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...surfaceHeader(), ...init?.headers } });
   } catch (e) {
     throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
   }
