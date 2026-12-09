@@ -67,7 +67,31 @@ fn fonts(dir: &str) -> FontContext {
     FontContext { collection, source_cache: SourceCache::default() }
 }
 
-struct Text { fcx: FontContext, lcx: LayoutContext<u32>, layout: Layout<u32> }
+struct Text { fcx: FontContext, lcx: LayoutContext<u32>, layout: Layout<u32>, shapes: std::collections::HashMap<String, Vec<(f64, f64)>> }
+
+/// A path op's outline: its SVG `d`, or a `morph` between two point tables a frame defined (`defs`), placed in its
+/// w × h box as m3e-shape's pointsPath places it (turned about the centre; "ends" stretches only the middle).
+fn path_of(op: &Value, shapes: &std::collections::HashMap<String, Vec<(f64, f64)>>) -> BezPath {
+    let Some(m) = op.get("morph") else { return BezPath::from_svg(txt(op, "d").unwrap_or("")).unwrap_or_default() };
+    let (Some(a), Some(b)) = (txt(m, "from").and_then(|k| shapes.get(k)), txt(m, "to").and_then(|k| shapes.get(k))) else { return BezPath::new() };
+    let (k, w, h) = (num(m, "k", 0.0), num(op, "w", 0.0), num(op, "h", 0.0));
+    let (sin, cos) = num(m, "rotation", 0.0).to_radians().sin_cos();
+    let r = w.min(h) / 2.0;
+    let ends = txt(m, "stretch") == Some("ends") && w != h;
+    let (gx, gy) = if ends { ((w / 2.0 - r).max(0.0), (h / 2.0 - r).max(0.0)) } else { (0.0, 0.0) };
+    let side = |v: f64| (v / 0.02).clamp(-1.0, 1.0);
+    let mut p = BezPath::new();
+    for (i, (pa, pb)) in a.iter().zip(b).enumerate() {
+        let (x, y) = (pa.0 + (pb.0 - pa.0) * k, pa.1 + (pb.1 - pa.1) * k);
+        let (tx, ty) = (x * cos - y * sin, x * sin + y * cos);
+        let q = if ends { (tx * r + side(tx) * gx + w / 2.0, ty * r + side(ty) * gy + h / 2.0) } else { (tx * (w / 2.0) + w / 2.0, ty * (h / 2.0) + h / 2.0) };
+        // the SVG path rounds to 1/100 px
+        let q = ((q.0 * 100.0).round() / 100.0, (q.1 * 100.0).round() / 100.0);
+        if i == 0 { p.move_to(q) } else { p.line_to(q) }
+    }
+    p.close_path();
+    p
+}
 
 /// A text layer as the stage lays it out: a box centred on (x, y), as wide as its text (or w), lines 1.15em apart,
 /// each span of its line drawn with its own opacity, and a split unit moved and scaled about its own centre.
@@ -239,6 +263,13 @@ fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, 
     let grow = |bounds: &mut Vec<Rect>, r: Rect| { let b = bounds.last_mut().unwrap(); *b = if b.area() == 0.0 { r } else { b.union(r) }; };
     // each open push: how many layers it pushed, its wipe mask (from x, to x, matrix), its filter and alpha
     let mut stack: Vec<(usize, Option<(f64, f64, Affine)>, Option<(Vec<Step>, f32, usize)>)> = Vec::new();
+    // point tables a frame brings for the frames after it too
+    if let Some(d) = frame.get("defs").and_then(Value::as_object) {
+        for (k, v) in d {
+            let xs: Vec<f64> = v.as_array().unwrap().iter().filter_map(Value::as_f64).collect();
+            tx.shapes.insert(k.clone(), xs.chunks(2).map(|c| (c[0], c[1])).collect());
+        }
+    }
     for op in frame["ops"].as_array().unwrap() {
         n += 1;
         let k = txt(op, "k").unwrap();
@@ -341,7 +372,8 @@ fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, 
                 // what it covers: its box and stroke, and a shadow's spread below it
                 let shadow = op.get("shadow").and_then(Value::as_bool).unwrap_or(false);
                 let pad = sw + if shadow { 160.0 } else { 0.0 };
-                let local = if k == "path" { BezPath::from_svg(txt(op, "d").unwrap_or("")).map(|p| vello::kurbo::Shape::bounding_box(&p) - vello::kurbo::Vec2::new(bw / 2.0, bh / 2.0)).unwrap_or(Rect::ZERO) } else { Rect::new(-bw / 2.0, -bh / 2.0, bw / 2.0, bh / 2.0) };
+                let shape = if k == "path" { Some(path_of(op, &tx.shapes)) } else { None };
+                let local = if let Some(p) = &shape { vello::kurbo::Shape::bounding_box(p) - vello::kurbo::Vec2::new(bw / 2.0, bh / 2.0) } else { Rect::new(-bw / 2.0, -bh / 2.0, bw / 2.0, bh / 2.0) };
                 grow(&mut bounds, tr.transform_rect_bbox(local.inflate(pad, pad)));
                 if group { scene.push_layer(Fill::NonZero, Mix::Normal, o as f32, tr, &Rect::new(-bw, -bh, bw, bh).inflate(sw, sw)); }
                 if k == "box" {
@@ -360,9 +392,10 @@ fn paint(scenes: &mut Vec<Scene>, frame: &Value, w: f64, h: f64, tx: &mut Text, 
                         scene.stroke(&Stroke::new(sw), tr, c, None, &RoundedRect::from_rect(inner, (r - sw / 2.0).max(0.0)));
                     }
                 } else {
-                    let p = BezPath::from_svg(txt(op, "d").unwrap()).unwrap_or_default();
+                    let p = shape.unwrap_or_default();
                     let tr = tr * Affine::translate((-bw / 2.0, -bh / 2.0));
-                    if let Some(c) = fill.and_then(|f| color(f, a)) { scene.fill(Fill::NonZero, tr, c, None, &p); }
+                    let fo = num(op, "fillOpacity", 1.0);
+                    if let Some(c) = fill.filter(|_| fo > 0.0).and_then(|f| color(f, a * fo)) { scene.fill(Fill::NonZero, tr, c, None, &p); }
                     let start = num(op, "drawStart", 0.0).clamp(0.0, 1.0);
                     let len = op.get("draw").and_then(Value::as_f64).map(|d| d.clamp(0.0, 1.0 - start)).unwrap_or(1.0);
                     if let Some(c) = stroke.and_then(|f| color(f, a)) {
@@ -385,7 +418,7 @@ fn main() {
     let raw = args.iter().any(|a| a == "--raw");
     let matte = args.iter().position(|a| a == "--matte").and_then(|i| args.get(i + 1)).and_then(|c| color(c, 1.0)).unwrap_or(Color::BLACK);
     let font_dir = args.iter().position(|a| a == "--fonts").and_then(|i| args.get(i + 1)).cloned().unwrap_or("/tmp/moga-fonts".into());
-    let mut tx = Text { fcx: fonts(&font_dir), lcx: LayoutContext::new(), layout: Layout::new() };
+    let mut tx = Text { fcx: fonts(&font_dir), lcx: LayoutContext::new(), layout: Layout::new(), shapes: Default::default() };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })).expect("adapter");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("device");
