@@ -24,7 +24,7 @@ const MACHINE = new Set(
     'render export_html look still preview sheet reference_frame jobs cancel bake ci upload_part clip_height import_media import_url fetch_media ' +
     'add_media replace_media trim_media transcribe describe_media hub_import hub_install cloud_open cloud_save cloud_pull export_project pack_project new_project open_project use_project ' +
     // a frame drawn, or a file made in out/ for this computer
-    'preview_component component_stage market_preview compare check_examples pack_folder folder_bundle pack_component pack_project_package pack_media ' +
+    'preview_component market_preview compare check_examples pack_folder folder_bundle pack_component pack_project_package pack_media ' +
     // this computer: its folders, its Studio, its cloud sync, its downloads; media bytes, which stay in the cloud here
     'import_file import_package link_codebase add_site show_in_studio doctor link downloads cloud_sync cloud_sync_status cloud_projects cloud_delete ' +
     'missing_media relink_media refetch_media relink_reference ' +

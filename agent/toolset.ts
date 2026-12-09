@@ -60,8 +60,6 @@ export const STUDIO_ONLY = new Set(
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
   elements_at: 'timeline',
-  // the Studio's component tab; an agent looks at a component with preview_component
-  component_stage: 'preview_component',
   // the preview's way up a level; list_compositions says what each composition nests
   used_in: 'list_compositions',
   diff: 'history',
@@ -133,7 +131,7 @@ export const AREAS: [string, string[]][] = [
     ],
   ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
-  ['Components', ['new_component', 'put_component', 'preview_component', 'component_stage']],
+  ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
   ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert', 'link']],

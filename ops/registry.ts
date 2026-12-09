@@ -107,7 +107,7 @@ import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { nearIn, withPlace } from './registry/place.ts';
-import { COMPONENT_LOOKS } from './registry/preview-component.ts';
+import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -780,7 +780,7 @@ export const OPERATIONS: Operation[] = [
       return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), usedBy: used, ...schemaReview(i.tag, ctx.project.components()[i.tag]) };
     },
   },
-  ...COMPONENT_LOOKS,
+  PREVIEW_COMPONENT,
   // ------------------------------------------------------------------ write
   ...PACKAGE_OPERATIONS,
   {

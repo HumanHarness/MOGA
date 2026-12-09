@@ -6,10 +6,6 @@ import { LOOK, kindLabel, type Label } from '../ui/labels';
 import { info, references, type Tab } from '../store';
 import { compositionIcon, compositionLabel, elementLook, type ElementLook } from './labels';
 import { layerFocusOf } from './layer-focus';
-import { scoped } from '../scope';
-
-/** The titles of the components whose tabs were opened (component-tab.tsx), by tag: a component's tab is called by it. */
-export const componentTitles = scoped<Record<string, string>>({});
 
 export const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
 const KIND_ICON: Record<Tab['kind'], IconName> = {
@@ -20,8 +16,8 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
   doc: 'file-code',
   market: 'store',
 };
-/** A doc tab's icon, by what it shows: a rule, a skill, a code file, a component, a layer's source. */
-const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', tokens: 'swatch-book', component: 'component' };
+/** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', tokens: 'swatch-book' };
 /** A layer's tab looks as its element does in the list (a component, code, a colour grade, a group…), whichever
  * composition is loaded. */
 function layerLook(name: string): ElementLook {
@@ -82,6 +78,5 @@ export const docTitle = (item: string) => {
   const name = rest.join(':');
   if (kind === 'layer') return name.slice(name.lastIndexOf('#') + 1);
   if (kind === 'tokens') return tr('tokens.own_set');
-  if (kind === 'component') return componentTitles()[name] ?? name;
   return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
 };

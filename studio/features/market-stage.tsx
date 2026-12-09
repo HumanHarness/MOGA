@@ -29,34 +29,20 @@ scopeEffect(() => {
     .catch(() => html.set(''));
 });
 
-/** What a stage plays: its document and tokens as the stage takes them inline, and how long it runs. */
-export type StageDoc = { doc: unknown; tokens: unknown; duration?: number };
-
 /** A component or a composition from the Hub, on a stage of its own, its own clock, under the preview's play bar and
  * gestures (market-player.tsx). */
 export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: boolean }) {
-  return (
-    <OwnStage
-      load={() => op<StageDoc>('market_preview', { name: props.i.package.name, item: `${props.i.kind}:${props.i.name}` })}
-      title={props.i.title}
-      bodyWheel={props.bodyWheel}
-      inline={props.inline}
-      testID="market-preview"
-    />
-  );
-}
-
-/** A document on a stage of its own (a Hub item's, or one of the project's components alone: component-tab.tsx), its
- * own clock, under the preview's play bar and gestures. Nothing of it is in the open project. */
-export function OwnStage(props: { load: () => Promise<StageDoc>; title: string; bodyWheel?: BodyWheel; inline?: boolean; testID: string }) {
   let web: WebViewRef | null = null;
-  const doc = signal<StageDoc | null>(null);
+  const doc = signal<{ doc: unknown; tokens: unknown; duration?: number } | null>(null);
   const failed = signal('');
   const ready = signal(false);
   const own = ownTime();
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const w = here();
-  void props.load().then(
+  void op<{ doc: { meta?: { width?: number; height?: number } }; tokens: unknown; duration?: number }>('market_preview', {
+    name: props.i.package.name,
+    item: `${props.i.kind}:${props.i.name}`,
+  }).then(
     (r) => w.run(() => doc.set(r)),
     (e: Error) => w.run(() => failed.set(e.message)),
   );
@@ -98,8 +84,16 @@ export function OwnStage(props: { load: () => Promise<StageDoc>; title: string; 
           <Empty icon="cloud-alert" title={tr('market.preview.failed')} body={failed()} />
         </View>
       ) : (
-        <Player time={own.time} aspect={aspect()} title={props.title} ready={ready()} inline={props.inline} bodyWheel={props.bodyWheel} testID={props.testID}>
-          <View class="absolute inset-0" testID={`${props.testID}-stage`}>
+        <Player
+          time={own.time}
+          aspect={aspect()}
+          title={props.i.title}
+          ready={ready()}
+          inline={props.inline}
+          bodyWheel={props.bodyWheel}
+          testID="market-preview"
+        >
+          <View class="absolute inset-0" testID="market-preview-stage">
             {html() ? (
               <WebView
                 ref={(r) => (web = r)}
@@ -109,7 +103,7 @@ export function OwnStage(props: { load: () => Promise<StageDoc>; title: string; 
                 scrollable={false}
                 onMessage={bind((e) => message(e.data))}
                 class="absolute inset-0"
-                testID={`${props.testID}-webview`}
+                testID="market-preview-webview"
               />
             ) : null}
             {ready() ? null : (

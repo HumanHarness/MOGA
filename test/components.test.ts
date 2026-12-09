@@ -98,17 +98,6 @@ test('a project component layer is linted against its schema and keyframes its a
   assert.ok((await run('list_strings', { lang: 'en' })).some((x: any) => x.source === 'Go'));
 });
 
-test("a component's own tab plays it alone: the stage doc carries its code and runs its animatable props", async () => {
-  const s = await run('component_stage', { tag: 'progress-ring' });
-  assert.equal(s.kind, 'component');
-  assert.equal(s.doc.elements.length, 1);
-  assert.equal(s.doc.elements[0].props.tag, 'progress-ring');
-  assert.deepEqual(Object.keys(s.doc.components ?? {}), ['progress-ring']);
-  assert.ok(s.doc.elements[0].anim.length > 0, 'its animatable props run');
-  assert.ok(s.duration > 0 && s.tokens);
-  await assert.rejects(run('component_stage', { tag: 'nope' }), /unknown component "nope"/);
-});
-
 test('the stage doc carries the project components it uses, and no others', async () => {
   const doc = ctx.project.stageDoc('teaser');
   assert.deepEqual(Object.keys(doc.components ?? {}).sort(), ['m3e-button', 'progress-ring']); // the teaser's CTA is @m3e/button
