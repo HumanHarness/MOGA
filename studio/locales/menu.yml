@@ -211,6 +211,16 @@ menu.message.copy:
   de: 'Text kopieren'
   fr: 'Copier le texte'
   pt: 'Copiar texto'
+menu.message.copy_selection:
+  en: 'Copy selected text'
+  zh: '复制选中的文字'
+  zh-Hant: '複製選取的文字'
+  ja: '選択したテキストをコピー'
+  ko: '선택한 텍스트 복사'
+  es: 'Copiar el texto seleccionado'
+  de: 'Ausgewählten Text kopieren'
+  fr: 'Copier le texte sélectionné'
+  pt: 'Copiar o texto selecionado'
 menu.message.edit:
   en: 'Edit and send again'
   zh: '再编辑一次'
@@ -221,6 +231,16 @@ menu.message.edit:
   de: 'Bearbeiten und erneut senden'
   fr: 'Modifier et renvoyer'
   pt: 'Editar e enviar de novo'
+menu.message.selection:
+  en: 'the selected text'
+  zh: '选中的文字'
+  zh-Hant: '選取的文字'
+  ja: '選択したテキスト'
+  ko: '선택한 텍스트'
+  es: 'el texto seleccionado'
+  de: 'der ausgewählte Text'
+  fr: 'le texte sélectionné'
+  pt: 'o texto selecionado'
 menu.message.what:
   en: 'the message'
   zh: '这条消息'
