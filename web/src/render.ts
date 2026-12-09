@@ -56,6 +56,13 @@ type VideoItem = {
     crop?: Crop;
   };
 };
+/** How long a bake's stages stay open with no second to bake. */
+const BAKE_IDLE_MS = 15_000;
+/** Stages a bake paints with side by side. In Chrome each is a frame of its own process; WebKit (Safari, an iPad) paints
+ * every stage on the page's own thread (export.ts sharedThread), so there one. */
+const BAKE_STAGES = 1;
+const bakeStageCount = () =>
+  typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent) ? 1 : BAKE_STAGES;
 export class RenderError extends Error {}
 
 // Stills on one stage page, one at a time, kept warm a few seconds for the next: each page is a full-size stage with its
@@ -237,20 +244,60 @@ export class Renderer extends EventEmitter {
       onFrame?: (done: number) => void;
     },
   ): Promise<boolean> {
-    const r = await exportVideo(this.project, target, {
-      theme: o.theme,
-      range: { fromFrame: o.fromFrame, toFrame: o.toFrame },
-      scale: o.scale,
-      silent: true,
-      motion: o.motion,
-      encode: { codec: 'h264', keyframe: 1 },
-      signal: o.signal,
-      onProgress: (d) => o.onFrame?.(d),
-    });
+    const pages = await this.bakeStages(target, o.theme, o.motion);
+    let r: Awaited<ReturnType<typeof exportVideo>>;
+    try {
+      r = await exportVideo(this.project, target, {
+        theme: o.theme,
+        pages,
+        range: { fromFrame: o.fromFrame, toFrame: o.toFrame },
+        scale: o.scale,
+        silent: true,
+        motion: o.motion,
+        encode: { codec: 'h264', keyframe: 1 },
+        signal: o.signal,
+        onProgress: (d) => o.onFrame?.(d),
+      });
+    } catch (e) {
+      // a stage stopped mid-frame, or broken, is not kept
+      this.dropBakeStages();
+      throw e;
+    } finally {
+      this.idleBakeStages();
+    }
     if (r.ext !== 'mp4') return false;
     fs.mkdirSync(path.dirname(o.out), { recursive: true });
     fs.writeFileSync(o.out, Buffer.from(await r.blob.arrayBuffer()));
     return true;
+  }
+  /** The stages a bake paints with, kept from one second to the next while what they show is the same: opening one
+   * cost about 0.6 s of each second's bake. Closed after BAKE_IDLE_MS with no second to bake. */
+  private baking: { key: string; pages: Promise<Stage[]>; idle?: ReturnType<typeof setTimeout> } | null = null;
+  private bakeStages(target: Target, theme: Theme | undefined, motion: string | undefined): Promise<Stage[]> {
+    const payload = { ...stagePayload(this.project, target, theme), motion };
+    const key = JSON.stringify(payload);
+    if (this.baking?.key !== key) {
+      this.dropBakeStages();
+      const pages = Promise.all(Array.from({ length: bakeStageCount() }, () => StagePage.show(payload)));
+      pages.catch(() => {});
+      this.baking = { key, pages };
+    }
+    clearTimeout(this.baking.idle);
+    this.baking.idle = undefined;
+    return this.baking.pages;
+  }
+  private idleBakeStages() {
+    const b = this.baking;
+    if (!b) return;
+    clearTimeout(b.idle);
+    b.idle = setTimeout(() => this.baking === b && this.dropBakeStages(), BAKE_IDLE_MS);
+  }
+  private dropBakeStages() {
+    const b = this.baking;
+    this.baking = null;
+    if (!b) return;
+    clearTimeout(b.idle);
+    void b.pages.then((ps) => Promise.all(ps.map((p) => p.close()))).catch(() => {});
   }
   private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
   private seq = 0;
