@@ -25,3 +25,27 @@ taken out, and prints PSNR and the share of pixels that differ. `NO_BLUR=1` take
 | 3 Groups     | groups as layers of their own (opacity, frame clip, grounds, z order, fixed elements), 2D transitions (fade, push, zoom, slide, cover, uncover, split, clock, iris, wipe mask, zoom-through, settled cube/flip), flat camera, nested compositions (fit, crop, own time, radius clip)                                                                 | transitions slideshow and showcase: 42–55 dB; moga-promo's nested panels 36 dB. Transition blur waits for tracer 5, cube/flip turning and lens cameras for tracer 4 (parity prints them as todo) |
 | 4 Depth      | lens cameras: each element placed by its projection (position, size, roll, near fade), one stacking order by depth with fixed elements, front and shared groups, lines in depth as projected pieces; flat cameras (tracer 3); text and boxes on whole-pixel rows as Chrome paints them                                                               | examples/depth: 42–51 dB with focus blur (tracer 5)                                                                                                                                              |
 | 5 Compositor | a filtered element or group is drawn by Vello on a texture of its own (its content's bounds plus the filter's reach), filtered by GPU passes (Gaussian, motion streak, perspective warp, contrast/brightness) and drawn back as an image: layer blur, focus blur, motion blur, shutter cameras, transition blur, blur swap, ink, cube and flip turns | slideshow transitions 37–51 dB (slide, zoom-through, cube, flip mid-turn), depth 42–51 dB, moga-promo 35–60 dB, motion-blurred type 40–57 dB                                                     |
+
+m3e-shape (the component behind the Hub's motion poster) is drawn natively: its shapes' point tables go to the painter
+once (a frame's `defs`), and each element sends only its morph, turn and size. The 1,340-shape poster matches Chrome at
+43–47 dB.
+
+## Frame times per scene
+
+`moga/perf.ts <project> <composition>` times one composition three ways on a copy stripped of what the painter skips:
+Chrome's stage page played one frame a requestAnimationFrame (preview; `HEADED=1` for a real window), `moga render`
+with 1 and 3 workers (export), and the native pipe (display list, GPU paint and readback, and the same H.264 encode).
+`moga/perf-all.sh` runs it over the scenes below. Mac mini M2 Pro, macOS 27.2.1; preview from a headed window (Metal,
+a display above 60 Hz); headless Chrome there runs on SwiftShader.
+
+| Scene                              | Native frame (list + paint) | Chrome preview play | Native export | Chrome export, 3 / 1 workers |
+| ---------------------------------- | --------------------------- | ------------------- | ------------- | ---------------------------- |
+| transitions slideshow 1920×1080    | 3.7 ms                      | 93 fps              | 7.4 ms        | 16.6 / 27.2 ms               |
+| transitions showcase               | 1.5 ms                      | 144 fps             | 5.6 ms        | 15.5 / 20.6 ms               |
+| depth (focus blur)                 | 39.0 ms                     | 116 fps             | 42.8 ms       | 16.4 / 27.3 ms               |
+| moga-promo                         | 2.0 ms                      | 125 fps             | 6.4 ms        | 17.6 / 38.7 ms               |
+| el-type-name-hold                  | 3.1 ms                      | 97 fps              | 7.0 ms        | 16.3 / 38.0 ms               |
+| el-panel-taste                     | 1.7 ms                      | 142 fps             | 5.9 ms        | 15.8 / 37.4 ms               |
+| M3e poster 1080×1350, 1,340 shapes | 6.6 ms                      | 30 fps              | 11.5 ms       | 33.4 / 64.6 ms               |
+
+Depth is slow natively because its focus blur runs full-resolution Gaussian passes; a downsampled blur is next.
