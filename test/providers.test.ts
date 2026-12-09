@@ -116,3 +116,17 @@ test('list_agent_models: every service with a key and its models, on a key; a co
     delete process.env.OPENCODE_GO_API_KEY;
   }
 });
+
+test('a custom service that lists no models keeps its key and says it needs a model, then is ready with one typed', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, 'https://maas.example/openai/v1/models');
+    return new Response('{}', { status: 404 });
+  });
+  const r = await run('set_provider', { provider: 'custom', url: 'https://maas.example/openai/v1', key: 'sk-custom' });
+  assert.deepEqual([r.ready, r.need, r.model], [false, 'model', null]);
+  assert.equal((await run('list_providers', {})).providers.find((p: { id: string }) => p.id === 'custom').hasKey, true);
+  const ok = await run('set_provider', { provider: 'custom', url: 'https://maas.example/openai/v1', model: 'deepseek-v4.1' });
+  assert.deepEqual([ok.ready, ok.need, ok.model], [true, undefined, 'deepseek-v4.1']);
+  const none = await run('set_provider', { provider: 'custom', url: '' });
+  assert.deepEqual([none.ready, none.need], [false, 'url']);
+});
