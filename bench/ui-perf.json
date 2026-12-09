@@ -32,7 +32,9 @@
       "drawnMP": 16,
       "biggestDrawnMP": 10,
       "canvasMP": 60
-    }
+    },
+    "chromium-desktop": { "serverMB": 3000, "serverGrowthMB": 1000 },
+    "ipad-desktop": { "serverMB": 3000, "serverGrowthMB": 1000 }
   },
   "scenarios": {
     "chromium": {
@@ -56,6 +58,18 @@
         "rssPeakGrowthMB": { "max": 1200 }
       },
       "play": { "framesPerSecond": { "min": 30 }, "worstFrameMs": { "max": 500 } }
+    },
+    "chromium-desktop": {
+      "open": { "serverMB": { "max": 1000 } },
+      "drag-start": { "expensiveOps": { "max": 2 }, "framesPerSecond": { "min": 30 }, "serverPeakMB": { "max": 3000 } },
+      "scrub": { "expensiveOps": { "max": 0 }, "framesPerSecond": { "min": 25 }, "serverPeakMB": { "max": 3000 } },
+      "play": { "serverMB": { "max": 2500 } }
+    },
+    "ipad-desktop": {
+      "open": { "serverMB": { "max": 1000 } },
+      "drag-start": { "expensiveOps": { "max": 2 }, "serverPeakMB": { "max": 3000 } },
+      "scrub": { "expensiveOps": { "max": 0 }, "serverPeakMB": { "max": 3000 } },
+      "play": { "serverMB": { "max": 2500 } }
     },
     "ipad": {
       "open": { "ms": { "max": 60000 }, "rssMB": { "max": 2000 }, "calls": { "max": 100 }, "infoCalls": { "max": 8 } },

@@ -10,7 +10,8 @@
 //                most `idleDomPerSecond` times a second, runs at most `idleLongMs` of long work and asks for no
 //                expensive operation (nothing redraws in a loop); memory (the JS heap after a collection, the page
 //                processes' RSS) stays at most `heapGrowthMB` / `rssGrowthMB` above the first checkpoints over the
-//                last three, and the page processes never hold more than `rssMB`
+//                last three, and the page processes never hold more than `rssMB`; with --desktop, the same for the
+//                desktop app's MOGA (`serverMB`, `serverGrowthMB`: `moga serve` and the browser it renders in)
 // A failure keeps the run: out/ui-fuzz/<browser>-<seed>/repro.json (the steps taken, which `--replay` runs again
 // exactly), report.json (every step's cost) and failure.png; it then tries the last `--tail` steps alone from a fresh
 // Studio and, when they fail the same way, keeps them as repro.min.json.
@@ -20,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ACTION, nextStep, rng, type Step } from './ui-perf/model.ts';
-import { REPO, UI_PERF, frameGaps, launch, openStudio, serve, watchPerf, type Engine, type Sample } from './ui-perf/studio.ts';
+import { REPO, UI_PERF, frameGaps, launch, openStudio, serve, serveDesktop, watchPerf, type Engine, type Sample } from './ui-perf/studio.ts';
 
 const arg = (k: string, d: string) => {
   const i = process.argv.indexOf(k);
@@ -35,6 +36,9 @@ type Limits = {
   heapGrowthMB: number | null;
   rssGrowthMB: number | null;
   rssMB: number | null;
+  /** the desktop app's MOGA (`--desktop`): its process and the browser it renders in */
+  serverMB?: number | null;
+  serverGrowthMB?: number | null;
   drawnMP: number;
   biggestDrawnMP: number;
   canvasMP: number;
@@ -63,12 +67,15 @@ export async function fuzz(opts: {
   /** actions never drawn (a known failure set aside while the rest is explored) */
   without?: ReadonlySet<string>;
   limits?: Limits;
+  /** `base` is the desktop app's MOGA (serveDesktop) */
+  served?: boolean;
   log?: (s: string) => void;
 }): Promise<{ steps: StepCost[]; checkpoints: Checkpoint[]; failure: Failure | null; failures: Failure[]; shot?: Buffer }> {
-  const L = (opts.limits ?? CONFIG.fuzz[opts.engine]) as Limits;
+  const L = (opts.limits ??
+    (opts.served ? { ...CONFIG.fuzz[opts.engine], ...(CONFIG.fuzz as Record<string, object>)[`${opts.engine}-desktop`] } : CONFIG.fuzz[opts.engine])) as Limits;
   const log = opts.log ?? (() => {});
   const browser = await launch(opts.engine);
-  const s = await openStudio(browser, opts.base, { engine: opts.engine, project: opts.project });
+  const s = await openStudio(browser, opts.base, { engine: opts.engine, project: opts.project, served: opts.served });
   const page = s.page;
   const r = rng(opts.seed);
   const done: StepCost[] = [];
@@ -117,7 +124,7 @@ export async function fuzz(opts: {
       const sample = await s.sample();
       checkpoints.push({ step, sample, idle });
       log(
-        `  checkpoint @${step}: heap ${sample.heapMB ?? '-'} MB, rss ${sample.rssMB ?? '-'} MB, idle ${idle.domPerSecond} DOM changes/s, ${idle.longMs} ms long work`,
+        `  checkpoint @${step}: heap ${sample.heapMB ?? '-'} MB, rss ${sample.rssMB ?? '-'} MB${sample.serverMB != null ? `, MOGA ${sample.serverMB} MB` : ''}, idle ${idle.domPerSecond} DOM changes/s, ${idle.longMs} ms long work`,
       );
       if (idle.domPerSecond > L.idleDomPerSecond)
         fail(step, 'idle-redraws', `left alone, the page changed its DOM ${idle.domPerSecond} times a second (most in ${idle.busiest})`);
@@ -127,6 +134,8 @@ export async function fuzz(opts: {
       // (the first steps load what a session holds anyway: the compositions opened, the stage's pages, frames baked),
       // so memory taken while baking and given back is not one
       if (L.rssMB != null && sample.rssMB != null && sample.rssMB > L.rssMB) fail(step, 'memory', `the page processes hold ${sample.rssMB} MB`);
+      if (L.serverMB != null && sample.serverMB != null && sample.serverMB > L.serverMB)
+        fail(step, 'memory', `the desktop's MOGA and its renderer hold ${sample.serverMB} MB`);
       if (checkpoints.length >= 5) {
         const warm = checkpoints.slice(0, 2).map((c) => c.sample);
         const last = checkpoints.slice(-3).map((c) => c.sample);
@@ -141,6 +150,9 @@ export async function fuzz(opts: {
         const m = grew((x) => x.rssMB);
         if (L.rssGrowthMB != null && m.by > L.rssGrowthMB)
           fail(step, 'memory-growth', `the page's memory stayed ${m.by} MB up over the last three checkpoints (${m.base} → at least ${m.now} MB)`);
+        const sv = grew((x) => x.serverMB);
+        if (L.serverGrowthMB != null && sv.by > L.serverGrowthMB)
+          fail(step, 'memory-growth', `the desktop's MOGA stayed ${sv.by} MB up over the last three checkpoints (${sv.base} → at least ${sv.now} MB)`);
       }
       checkSample(step, sample);
     };
@@ -208,14 +220,18 @@ if (import.meta.main) {
   const keepGoing = process.argv.includes('--keep-going');
   const without = new Set(arg('--without', '').split(',').filter(Boolean));
   const browserName = kept?.engine ?? engine;
-  const outDir = path.join(REPO, 'out/ui-fuzz', `${browserName}-${seed}${replay ? '-replay' : ''}`);
-  const { base, server } = await serve(path.resolve(REPO, arg('--dist', 'web/dist')));
+  const outDir = path.join(REPO, 'out/ui-fuzz', `${browserName}${process.argv.includes('--desktop') ? '-desktop' : ''}-${seed}${replay ? '-replay' : ''}`);
+  // the desktop app's way: MOGA in a process of its own (`moga serve` on a copy of the project), its Studio
+  const desktop = process.argv.includes('--desktop');
+  const { base, close: stop } = desktop
+    ? await serveDesktop(project)
+    : await serve(path.resolve(REPO, arg('--dist', 'web/dist'))).then(({ base, server }) => ({ base, close: () => server.close() }));
   const log = (m: string) => console.log(m);
   console.log(`ui-fuzz: ${browserName}, project ${project}, seed ${seed}, ${kept ? `${kept.steps.length} steps replayed` : `${count} steps`}`);
   let code = 0;
   try {
     const t0 = Date.now();
-    const run = await fuzz({ engine: browserName, base, project, seed, count, every, steps: kept?.steps, without, keepGoing, log });
+    const run = await fuzz({ engine: browserName, base, project, seed, count, every, steps: kept?.steps, without, keepGoing, served: desktop, log });
     fs.mkdirSync(outDir, { recursive: true });
     const steps: Step[] = run.steps.map(({ action, params }) => ({ action, params }));
     fs.writeFileSync(
@@ -246,7 +262,7 @@ if (import.meta.main) {
       // the last steps alone, from a fresh Studio: most failures need only the few steps before them
       if (!kept && f.step > tail) {
         const last = steps.slice(Math.max(0, f.step - tail), f.step);
-        const again = await fuzz({ engine: browserName, base, project, seed, count: last.length, every: 1e9, steps: last });
+        const again = await fuzz({ engine: browserName, base, project, seed, count: last.length, every: 1e9, steps: last, served: desktop });
         if (again.failure?.check === f.check) {
           fs.writeFileSync(
             path.join(outDir, 'repro.min.json'),
@@ -258,7 +274,7 @@ if (import.meta.main) {
     } else console.log('\nok: every step and checkpoint within bench/ui-perf.json');
     console.log(`report: ${path.relative(REPO, path.join(outDir, 'report.json'))}`);
   } finally {
-    await server.close();
+    await stop();
   }
   process.exit(code);
 }
