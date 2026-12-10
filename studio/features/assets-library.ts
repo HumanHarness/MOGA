@@ -193,15 +193,23 @@ export const items = () => {
 export const picked = scoped<string[]>([]);
 /** What the library lists: everything, narrowed to the kinds of 素材 picked (the server lists every 素材). */
 export const shown = () => items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)));
-/** The row a Shift click ranges from: the last one clicked without Shift. */
+/** The start of the next Shift-click range in the displayed order. */
 const anchor = scoped('');
+/** A new rectangle starts a range at its first selected row. Extending a selection keeps its anchor while it is still selected. */
+export function pickRectangle(keys: Set<string>, extend: boolean) {
+  if (!extend || !keys.has(anchor())) {
+    const first = shown().find((r) => keys.has(keyOf(r)));
+    anchor.set(first ? keyOf(first) : '');
+  }
+  picked.set([...keys]);
+}
 /** A press on a row or card with these keys held: picks it alone, adds or takes it out (⌘/Ctrl), or picks the range
  * from the anchor to it (Shift; the anchor stays, so a second Shift click redraws the range from the same row). */
 export function pressPick(r: Row, held: Held) {
   const k = keyOf(r);
   const cur = untracked(picked);
   const from = untracked(anchor);
-  if (held?.shift && from) {
+  if (held?.shift && cur.length && from) {
     const order = untracked(shown)
       .filter((x) => x.kind !== 'example')
       .map(keyOf);
@@ -214,7 +222,7 @@ export function pressPick(r: Row, held: Held) {
     }
   }
   anchor.set(k);
-  if (held?.shift || togglesOne(held)) return picked.set(cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]);
+  if (togglesOne(held)) return picked.set(cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]);
   picked.set([k]);
 }
 /** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
