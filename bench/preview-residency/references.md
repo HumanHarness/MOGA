@@ -148,3 +148,38 @@ Most distant jumps still miss eight retained pictures. These runs support a loca
 1080p. They do not establish a consistent tail-latency benefit for a large random working set.
 After two seconds idle, the Stage releases the references. The timeline's grey coverage continues
 to derive from the published segment index.
+
+## Check on the current main branch
+
+The product commit `0bf8c574` was applied to `9404b9cc`, which includes #918 and the newer bake-key epoch in #929. Six segments were baked afresh from the same sources. The checks below compare each mode against those same new segment bytes. Each number is the median of five trials and its range.
+
+| Stage operation                           | Baked size  |      Segments |    References |
+| ----------------------------------------- | ----------- | ------------: | ------------: |
+| Fresh load, ms                            | 480 × 270   | 309 (304–339) | 314 (299–319) |
+| Fresh load, ms                            | 1920 × 1080 | 313 (307–321) | 319 (303–327) |
+| First 60 Hz drag, exact moves / 40        | 480 × 270   |    33 (32–33) |    31 (30–35) |
+| First 60 Hz drag, exact moves / 40        | 1920 × 1080 |    31 (30–35) |    31 (30–34) |
+| Reverse, exact moves / 40                 | 480 × 270   |       3 (2–3) |    33 (30–34) |
+| Reverse, exact moves / 40                 | 1920 × 1080 |       3 (2–4) |      8 (8–11) |
+| Trim, exact moves / 60                    | 480 × 270   |    11 (11–15) |    56 (50–59) |
+| Trim, exact moves / 60                    | 1920 × 1080 |     11 (9–17) |    52 (50–53) |
+| Trim landing, ms                          | 480 × 270   |    52 (46–67) |     11 (0–13) |
+| Trim landing, ms                          | 1920 × 1080 |   69 (59–114) |     11 (0–13) |
+| Four held marks, request-to-exact P95, ms | 480 × 270   |  100 (96–103) |       5 (5–5) |
+| Four held marks, request-to-exact P95, ms | 1920 × 1080 | 102 (101–112) |       5 (5–6) |
+| Wide stress landing, ms                   | 480 × 270   |  186 (41–200) |   95 (84–112) |
+| Wide stress landing, ms                   | 1920 × 1080 | 183 (118–194) |  181 (11–197) |
+| Selected trim acknowledgement P95, ms     | 480 × 270   |    15 (15–16) |    15 (15–16) |
+| Selected trim acknowledgement P95, ms     | 1920 × 1080 |    16 (15–17) |    16 (16–17) |
+| Start playing from released frame, ms     | 480 × 270   |    25 (24–26) |    26 (21–34) |
+| Start playing from released frame, ms     | 1920 × 1080 |    39 (21–40) |    22 (21–30) |
+| Peak browser RSS, MiB                     | 480 × 270   | 867 (838–879) | 832 (814–858) |
+| Peak browser RSS, MiB                     | 1920 × 1080 | 877 (866–882) | 814 (812–836) |
+
+The fixed wide jump had a large spread in both modes. The full-resolution local trim and the four-marker revisit reproduced on this base. All 40 fresh-browser trials passed pixel comparison within their resolution. Both pointer and from-playhead playback had zero skipped film timestamps in these windows.
+
+The production patch was then rebased to `195ac436` (the desktop producer integration in #930) as
+`de2beebd`. The Stage runtime and the mixed-media consumption test are byte-identical to the timed
+product commit. The new base consumed the previously published version-2 segments and passed the
+edit, detail, withdrawal, failed-read and resource-release checks again. The three NSH web tests
+covered the grey count and track in light and dark and switching back to a partially published detail.
