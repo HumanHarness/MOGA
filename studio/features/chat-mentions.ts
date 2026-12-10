@@ -6,7 +6,8 @@ import { composition, info, tabs, playhead, examples, references, media, timelin
 import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
 import { quoteSelection } from './feedback';
-import { elementLook } from './labels';
+import { iconOfComposition } from '../ui/labels';
+import { compositionIcon, elementLook } from './labels';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 
@@ -85,7 +86,7 @@ export function fileOf(e: Example): { name: string; icon: IconName; time?: strin
   const time = span(e.from ?? e.t, e.to);
   if (e.reference) return { name: e.reference.split('/').pop() ?? e.reference, icon: 'video', time };
   if (e.asset && !e.composition) return { name: e.asset, icon: 'shapes', time };
-  return { name: e.composition ?? e.asset ?? e.id, icon: 'clapperboard', time };
+  return { name: e.composition ?? e.asset ?? e.id, icon: compositionIcon(e.composition), time };
 }
 /** Where a piece of feedback sits, as a path: project › scene › element (the file and its time are in the chip). */
 export const whereOf = (scene?: string, element?: string) => [info()?.name, scene, element].filter(Boolean).join(' › ');
@@ -100,7 +101,7 @@ export function feedbackOptions(): Option[] {
       key: 'note:' + n.id,
       label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
       detail: n.text,
-      file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
+      file: { name: tl?.composition ?? '', icon: compositionIcon(tl?.composition), time: span(n.t, n.to) },
       search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
       group: tr('chat.g.feedback'),
       icon: 'message-square',
@@ -155,7 +156,7 @@ export function mentionOptions(query: string): Option[] {
         label: sc.id,
         detail: tr('chat.scene_detail', { span: `${sc.start.toFixed(1)}–${sc.end.toFixed(1)} s` }),
         group: tr('chat.g.now'),
-        icon: 'film',
+        icon: iconOfComposition(sc.icon),
         search: '合成 composition',
         ref: { kind: 'scene', id: sc.id, label: sc.id },
       });
@@ -194,7 +195,7 @@ export function mentionOptions(query: string): Option[] {
       detail: t.kind === 'composition' ? tr('chat.composition') : tr('chat.asset'),
       search: t.name,
       group: tr('chat.g.tabs'),
-      icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
+      icon: t.kind === 'composition' ? compositionIcon(t.name) : 'shapes',
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
     });
   }
@@ -242,7 +243,7 @@ export function mentionOptions(query: string): Option[] {
       label: s.id,
       detail: tr('chat.scene_detail', { span: `${s.start.toFixed(1)}–${s.end.toFixed(1)} s` }),
       group: tr('chat.g.in_frame'),
-      icon: 'film',
+      icon: iconOfComposition(s.icon),
       ref: { kind: 'scene', id: s.id, label: s.id },
     });
   for (const t of tl?.tracks ?? [])
