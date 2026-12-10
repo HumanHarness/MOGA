@@ -2,29 +2,44 @@
 // frame's key names everything that decides its pixels, so a frame whose key is kept is the frame that would render now.
 // Pure: the caller brings the hash, the key of everything every frame shares (head) and what a group's files stamp.
 import * as MG from './core.ts';
-import { focusRefs, hiddenByProps, onCard } from './depth.ts';
+import { focusRefs, hiddenByProps, onCard, spaceOf } from './depth.ts';
 import { placementKey } from './placement.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from './types.ts';
 
-const isAnchor = (prop: string) => prop === 'anchorX' || prop === 'anchorY';
-const hasAnchor = (l: CompiledLayer) => l.props.anchorX !== undefined || l.props.anchorY !== undefined || l.anim.some((s) => isAnchor(s.prop));
+// The stage reads these properties from layerProps for placement. Keep the static document and
+// the evaluated values separate so a long track (or a Code page) is never serialized per frame.
+const poseProps = new Set(['x', 'y', 'scale', 'anchorX', 'anchorY']);
+const poseOf = (p: CompiledLayer['props']) => [p.x, p.y, p.scale, p.anchorX, p.anchorY];
 
-// what a group paints, whatever time it is placed at: its elements with their windows counted from its start
-export const sceneKey = (s: CompiledGroup) => {
-  const { start: _a, end: _b, startFrame: _c, endFrame: _d, index: _e, children: _f, transform: _transform, layers, ...paint } = s;
-  return {
-    ...paint,
-    layers: layers.map((layer) => {
-      const { start: _s, end: _n, startFrame, endFrame, ...l } = layer;
-      if (hasAnchor(layer)) {
-        const { anchorX: _x, anchorY: _y, ...props } = l.props;
-        l.props = props;
-        l.anim = l.anim.filter((s) => !isAnchor(s.prop));
-      }
-      return { ...l, from: startFrame - s.startFrame, to: endFrame - s.startFrame };
-    }),
+function layerKey(l: CompiledLayer, g: CompiledGroup, k: Compiled, theme: string, sample: boolean) {
+  const { start, end: _end, startFrame, endFrame, ...doc } = l;
+  const from = startFrame - g.startFrame;
+  if (!sample) return { doc: { ...doc, from, to: endFrame - g.startFrame } };
+
+  const { x: _x, y: _y, scale: _scale, anchorX: _ax, anchorY: _ay, ...props } = l.props;
+  const anim = l.anim.filter((s) => !poseProps.has(s.prop));
+  const { path, anim: _anim, props: _props, ...rest } = doc;
+  // Plain shapes and pictures only read their local time through their pose. A move or trim
+  // is already identified by membership in the visible window and the pose at this time.
+  // Other tracks and clocks (Code seeks, nestedTime, text carets, idle bob) still need their origin.
+  const clock = anim.length || l.idle || l.type === 'code' || l.type === 'composition' || (l.type === 'text' && (l.typing || props.caret || props.split));
+  // runtime.motionBlur measures the layer's displacement since the shutter opened, including
+  // fractions of a frame. Include this sample even for reduced-motion previews (safe extra misses).
+  const angle = l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
+  const at = (t: number) => {
+    const lt = t - start;
+    const pose = poseOf(MG.layerProps(l, lt, k, theme));
+    if (angle) {
+      const previous = MG.layerProps(l, lt - angle / 360 / k.meta.fps, k, theme);
+      pose.push(previous.x, previous.y);
+    }
+    return pose;
   };
-};
+  return {
+    doc: { ...rest, props, anim, ...(clock ? { from } : {}) },
+    pose: path?.length || anim.length !== l.anim.length ? at : at(start),
+  };
+}
 
 export type Keying = {
   hash: (v: unknown) => string;
@@ -41,9 +56,21 @@ export type Keying = {
 
 /** A group's visible elements change at their start and end frames. Hash their documents and file stamps once per
  * such window, even when the playhead visits its frames out of order. */
-function groupKeys(k: Compiled, g: CompiledGroup, o: Keying) {
+function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
   const edges = [...new Set(g.layers.flatMap((l) => (l.endFrame < g.endFrame ? [l.startFrame, l.endFrame] : [l.startFrame])))].sort((a, b) => a - b);
-  const windows = new Map<number, { hash: string; anchored: CompiledLayer[] }>();
+  const windows = new Map<number, (t: number) => string>();
+  const cardIds = new Set(g.layers.flatMap((l) => (l.card ? [l.card] : [])));
+  const camera = spaceOf(k, g).camera;
+  const shutter = camera?.props.motionBlur || camera?.anim.some((s) => s.prop === 'motionBlur');
+  const layers = new Map(
+    g.layers.map((l) => {
+      // A camera shutter samples another camera and projects a second pose. Cards read the resting pose as well as
+      // the current pose. Keep the entire source for these and any unaudited kinds of element.
+      const simple = ['shape', 'text', 'image', 'composition', 'code'].includes(l.type) && !shutter && !l.card && !cardIds.has(l.id);
+      return [l, layerKey(l, g, k, theme, simple)];
+    }),
+  );
+  const { start: _a, end: _b, startFrame: _c, endFrame: _d, index: _e, children: _f, transform: _transform, layers: _layers, ...paint } = g;
   const byId = new Map(g.layers.map((l) => [l.id, l]));
   // A fixed element's stacking, an adjustment's world and a run of components depend on DOM positions even when a
   // neighbour is hidden. Inline groups also sit among the elements in this order.
@@ -80,13 +107,25 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying) {
       const selected = cards.size ? g.layers.filter((l) => cards.has(l.id) || MG.layerLive(l, g, frame / k.meta.fps)) : live;
       const partial = selected.length < g.layers.length;
       const group = partial ? { ...g, layers: selected } : g;
-      const parts = [sceneKey(group), ...(o.extra?.(group) ?? [])];
+      const plans = selected.map((l) => layers.get(l)!);
+      const parts = [paint, plans.map((p) => p.doc), ...(o.extra?.(group) ?? [])];
       if (placed || (partial && structural)) parts.push(order);
       if (focus) parts.push(focus);
-      key = { hash: o.hash(parts), anchored: selected.filter(hasAnchor) };
+      const base = o.hash(parts);
+      const poses = plans.map((p) => p.pose);
+      const moving = poses.flatMap((p, i) => (typeof p === 'function' ? [{ i, at: p }] : []));
+      if (moving.length) {
+        key = (t) => {
+          for (const { i, at } of moving) poses[i] = at(t);
+          return o.hash([base, poses]);
+        };
+      } else {
+        const fixed = o.hash([base, poses]);
+        key = () => fixed;
+      }
       windows.set(lo, key);
     }
-    return key;
+    return key(frame / k.meta.fps);
   };
 }
 
@@ -99,17 +138,9 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
     const known = keyers.get(k);
     if (known) return known;
     const kfps = k.meta.fps;
-    const hashes = new Map(k.groups.map((s) => [s.id, groupKeys(k, s, o)]));
+    const hashes = new Map(k.groups.map((s) => [s.id, groupKeys(k, s, o, theme)]));
     const head = k === (c.presentation ?? c) ? o.head : o.nestedHead(k);
     const memo = new Map<number, string>();
-    const cards = new Set(k.groups.flatMap((s) => s.layers.flatMap((l) => (l.card ? [l.card] : []))));
-    const anchorsOn = (anchored: CompiledLayer[], t: number) =>
-      anchored.map((l) => {
-        // A card can still position attached elements outside its own window. They move relative to its resting pose.
-        const card = cards.has(l.id);
-        const p = MG.layerProps(l, t - l.start, k, theme);
-        return [l.id, p.anchorX, p.anchorY, ...(card ? [l.props.anchorX, l.props.anchorY] : [])];
-      });
     // An inline composition's placement is sampled on its own clock. Its first keyframe can leave an initial
     // stretch at the identity: those frames still match a bake made before the transform existed.
     const placement = (g: CompiledGroup, lt: number) =>
@@ -135,9 +166,8 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         v = o.hash([
           head,
           MG.groupsAt(k, t).map((x) => {
-            const { hash, anchored } = hashes.get(x.group.id)!(n);
             return [
-              hash,
+              hashes.get(x.group.id)!(n),
               layerKeys(x.group, t),
               x.group.index,
               Math.round(x.lt * kfps),
@@ -146,7 +176,6 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
               x.pout,
               x.outType,
               ...placement(x.group, x.lt),
-              ...anchorsOn(anchored, t),
             ];
           }),
         ]);
