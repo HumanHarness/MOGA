@@ -68,6 +68,7 @@ import { togglesOne } from '../ui/held';
 import { CARD_IDLE, CARD_MIN, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow, type Tap } from './library-tile';
 import { CoverContent } from './library-cover';
 import { CardList } from './card-list';
+import { LibraryCell, libraryItemSelected, LibrarySelection } from './library-selection';
 
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
@@ -142,11 +143,12 @@ function WithMenu(props: { r: Row; children: JSX.Element }) {
 
 function ItemRow(props: { r: Row }) {
   const r = props.r;
-  const here = () => picked().includes(keyOf(r));
+  const selected = libraryItemSelected(keyOf(r));
   return (
     <WithMenu r={r}>
       <TileRow
-        fill={carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : ROW_IDLE}
+        fill={carried(r) ? 'bg-primary/25' : selected() ? 'bg-secondary-container' : ROW_IDLE}
+        selected={selected()}
         hold={dragProps(r)}
         testID={`row-${r.kind}-${r.name}`}
         onPress={(e) => {
@@ -163,7 +165,7 @@ function ItemRow(props: { r: Row }) {
         })}
         pressTestID={`item-${r.kind}-${r.name}`}
         icon={iconOf(r)}
-        tone={here() ? 'on-secondary-container' : inkOf(r)}
+        tone={selected() ? 'on-secondary-container' : inkOf(r)}
         title={r.title}
         detail={sortedDetail(r, query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail))}
         sub={taggable(r) && r.tags.length ? tagLine(r) : undefined}
@@ -181,7 +183,7 @@ function ItemRow(props: { r: Row }) {
         <If when={r.bad}>
           <Chip label={`${tr('common.bad')} ${r.bad}`} icon="thumbs-down" tone="bad" />
         </If>
-        <If when={here() && picked().length === 1 && !r.project}>
+        <If when={picked().length === 1 && picked().includes(keyOf(r)) && !r.project}>
           <Picker
             icon="folder-input"
             label={tr('library.move_one', { title: r.title })}
@@ -247,7 +249,7 @@ function ItemRow(props: { r: Row }) {
 
 function ItemCard(props: { r: Row; width: number }) {
   const r = props.r;
-  const here = () => picked().includes(keyOf(r));
+  const selected = libraryItemSelected(keyOf(r));
   const sound = r.kind === 'media' && r.media === 'audio' && !r.missing;
   const plays = sound || (r.kind === 'reference' && !r.missing);
   const on = () => sound && sounding() === r.name;
@@ -267,14 +269,15 @@ function ItemCard(props: { r: Row; width: number }) {
   return (
     <WithMenu r={r}>
       <TileCard
-        fill={carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : CARD_IDLE}
+        fill={carried(r) ? 'bg-primary/25' : selected() ? 'bg-secondary-container' : CARD_IDLE}
         width={props.width}
+        selected={selected()}
         hold={dragProps(r)}
         testID={`card-${r.kind}-${r.name}`}
         onPress={(e) => press(e, false)}
         label={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
         icon={iconOf(r)}
-        tone={here() ? 'on-secondary-container' : inkOf(r)}
+        tone={selected() ? 'on-secondary-container' : inkOf(r)}
         title={r.title}
         detail={sortedDetail(r, localDetail(r.detail).replace(/^[^·]+ · /, ''))}
         sub={taggable(r) && r.tags.length ? tagLine(r) : undefined}
@@ -395,12 +398,25 @@ function Grid(props: { rows: Row[]; folders: Folder[]; coming: Job[] }) {
       testID="library-grid"
       card={(t, w) => {
         const now = t();
-        if ('folder' in now) return <FolderTile f={now.folder} grid width={w()} />;
+        if ('folder' in now)
+          return (
+            <LibraryCell width={w()}>
+              <FolderTile f={now.folder} grid width={w()} />
+            </LibraryCell>
+          );
         if ('job' in now) {
           const j = () => (t() as { job: Job }).job;
-          return <ImportPlaceholder j={j()} width={w()} radius={PICTURE_RADIUS} onPress={j().path ? () => openComing(j()) : undefined} />;
+          return (
+            <LibraryCell width={w()}>
+              <ImportPlaceholder j={j()} width={w()} radius={PICTURE_RADIUS} onPress={j().path ? () => openComing(j()) : undefined} />
+            </LibraryCell>
+          );
         }
-        return <ItemCard r={now.row} width={w()} />;
+        return (
+          <LibraryCell item={keyOf(now.row)} width={w()}>
+            <ItemCard r={now.row} width={w()} />
+          </LibraryCell>
+        );
       }}
     />
   );
@@ -408,7 +424,21 @@ function Grid(props: { rows: Row[]; folders: Folder[]; coming: Job[] }) {
 
 /** The items as rows, under the folders and the files coming in: only those near the screen are made. */
 function Rows(props: { rows: Row[] }) {
-  return <CardList items={props.rows} keyOf={keyOf} min={0} gap={2} height={() => 56} testID="library-rows" card={(r) => <ItemRow r={r()} />} />;
+  return (
+    <CardList
+      items={props.rows}
+      keyOf={keyOf}
+      min={0}
+      gap={2}
+      height={() => 56}
+      testID="library-rows"
+      card={(r) => (
+        <LibraryCell item={keyOf(r())}>
+          <ItemRow r={r()} />
+        </LibraryCell>
+      )}
+    />
+  );
 }
 
 /** Several rows picked: cite them all in the conversation, or move them into a folder together. */
@@ -502,6 +532,8 @@ export function AssetsPane() {
   let box: ScrollRef | undefined;
   // Keep the last row reachable above the actions and in place when a selection at the bottom is cleared.
   const pickedHeight = signal(0);
+  const marquee: { cancel?: () => void } = {};
+  let scrollY = 0;
   effect(() => {
     query();
     kinds();
@@ -641,8 +673,12 @@ export function AssetsPane() {
       <ClashDialog />
       <Scroll
         ref={(r) => (box = r)}
+        onScroll={(e) => {
+          if (scrollY !== e.offset.y) marquee.cancel?.();
+          scrollY = e.offset.y;
+        }}
         class="flex-1"
-        contentClass="gap-(--space-1) px-(--space-2)"
+        contentClass="grow gap-(--space-1) px-(--space-2)"
         contentStyle={{ paddingBottom: space('space-4') + pickedHeight() }}
         testID="browser"
       >
@@ -670,8 +706,8 @@ export function AssetsPane() {
         <If when={scope() === 'cloud'}>
           <OnlinePane q={online} limit={60} mine />
         </If>
-        <If when={!!listing() && !onHub()}>
-          <Enter class="gap-(--space-1)">
+        <If when={!!listing() && !onHub() && !!(shown().length || folders().length || coming().length)}>
+          <Enter class="grow gap-(--space-1)">
             {marks().map((e) => (
               <ExampleCard e={e} />
             ))}
@@ -682,11 +718,15 @@ export function AssetsPane() {
                   <Each of={coming()} key={(j: Job) => j.id}>
                     {(j: () => Job) => <ImportingRow j={j()} onPress={j().path ? () => openComing(j()) : undefined} />}
                   </Each>
-                  <Rows rows={rest()} />
+                  <LibrarySelection viewport={() => box} scroll={marquee}>
+                    <Rows rows={rest()} />
+                  </LibrarySelection>
                 </>
               }
             >
-              <Grid rows={rest()} folders={folders()} coming={coming()} />
+              <LibrarySelection viewport={() => box} scroll={marquee}>
+                <Grid rows={rest()} folders={folders()} coming={coming()} />
+              </LibrarySelection>
             </If>
           </Enter>
         </If>
