@@ -63,8 +63,8 @@ timeline.follow_up_placeholder:
   pt: 'Continue'
 timeline.position:
   en: 'Time position'
-  zh: '位置'
-  zh-Hant: '位置'
+  zh: '时间位置'
+  zh-Hant: '時間位置'
   ja: '時間位置'
   ko: '시간 위치'
   es: 'Posición temporal'
