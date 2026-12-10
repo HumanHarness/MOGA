@@ -9,8 +9,8 @@ import { groundOf, isClear } from './ground.ts';
 import { frameKeyer } from './frame-keyer.ts';
 import { previewScaleOf } from './bake-scale.ts';
 
-// 1: per-frame keys (the frames of a segment are keyed one by one, then together: bakeSegmentKeyer)
-const BAKE_VERSION = 1;
+// 2: evaluated layer placement, including the previous sample for motion blur.
+const BAKE_VERSION = 2;
 
 export function fingerprint(v: unknown): string {
   const s = JSON.stringify(v) ?? '';
