@@ -9,9 +9,20 @@ import type { Compiled, CompiledGroup } from '../core/types.ts';
 
 // 7: a nested composition counts only where it can be seen (its keyframed opacity above 0), at its keyframed timing
 const CACHE_VERSION = 7;
-const STAGE_FILES = ['stage.html', 'runtime.ts', 'protocol.ts', 'adjust.ts', 'm3e.css', '../core/core.ts', '../core/relative.ts', '../core/grade.ts'].map(
-  (f) => `runtime/${f}`,
-);
+const STAGE_FILES = [
+  'stage.html',
+  'runtime.ts',
+  'protocol.ts',
+  'adjust.ts',
+  'batch.ts',
+  'depth.ts',
+  'props.ts',
+  'm3e.css',
+  '../core/core.ts',
+  '../core/placement.ts',
+  '../core/relative.ts',
+  '../core/grade.ts',
+].map((f) => `runtime/${f}`);
 let stageHash: string | undefined;
 const stageCodeHash = () =>
   (stageHash ??= crypto

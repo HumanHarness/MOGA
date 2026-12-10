@@ -44,7 +44,7 @@ export const valueFocus = scopedComputed(
     const group = openGroup();
     if (group === null) return layerFocus();
     const element = adjusted();
-    if (element) return tl.compositions?.some((g) => g.id === element.layer) ? null : element;
+    if (element) return tl.compositions?.some((g) => g.id === element.layer && g.shared) ? null : element;
     if (elementsOf(selection()).length) return null;
     const hasCamera = group ? tl.compositions?.find((g) => g.id === group)?.camera : tl.camera;
     return hasCamera ? { composition: c, scene: group, layer: group + '@camera' } : null;

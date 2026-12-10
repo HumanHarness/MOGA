@@ -9,18 +9,19 @@ import { Runs, paintRun, type Painter } from './batch.ts';
 import { clipPainter } from './clip-video.ts';
 import { LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
 import { compile, layerProps, groupsAt, groupOf, layerLive, layersOf, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
+import { groupTransform } from '../core/compiled-layers.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { previewScaleOf } from '../core/bake-scale.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, served, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { FONTS, finishStage, onlyPaintValues, prepareStage, StageLoads, within } from './stage-load.ts';
-import { drawsPath, params, pathOf, propsOf, tune, ungrade, ungraded } from './props.ts';
+import { anchorOffset, drawsPath, hasTune, params, pathOf, propsOf, tune, ungrade, ungraded } from './props.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
-import { groupLook, sceneBlur, stageFilter } from './transitions.ts';
+import { applyGroupLook, groupLook, outDuration, stageFilter } from './transitions.ts';
 import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
 import { own, componentError, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
@@ -69,6 +70,8 @@ type Theme = 'light' | 'dark';
   let scale = 1;
   const batching = () => liveLoad && playing && !document.documentElement.classList.contains('flat');
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
+    // A tune addresses an id in the open composition. A referenced composition can use the same id.
+    const viewProps = depth ? layerProps : propsOf;
     const nodes = new Map<string, LayerEl>(),
       // the marks of texts and shapes not built yet (nodeOf)
       later = new Map<string, Comment>(),
@@ -246,14 +249,14 @@ type Theme = 'light' | 'dark';
       const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
       const w = p.w || 0,
         h = p.h || 0;
-      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})`;
+      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})${anchorOffset(p)}`;
       e.style.opacity = String(clamp(p.opacity));
       // clip: the layer shows only inside a rounded box (clipX, clipY: its centre, clipW, clipH, clipR; world px), as a
       // ripple stays inside the button it spreads across. The box stays put while the layer itself moves or scales.
       if (p.clipW && p.clipH) {
         const s = p.scale || 1,
-          lx = p.x - w / 2,
-          ly = p.y - h / 2;
+          lx = p.x - (p.anchorX ?? w / 2),
+          ly = p.y - (p.anchorY ?? h / 2);
         const at = (v: number, c: number) => c + (v - c) / s;
         const top = at(p.clipY - p.clipH / 2, p.y) - ly,
           left = at(p.clipX - p.clipW / 2, p.x) - lx,
@@ -541,17 +544,6 @@ type Theme = 'light' | 'dark';
       else park(se);
     }
 
-    // the group after this one, whose transition in is this one's way out
-    const next = (g: CompiledGroup): CompiledGroup | undefined => {
-      if (g.parent === null) return undefined;
-      const sibs = C.groups
-        .find((x) => x.id === g.parent)!
-        .children.filter((x) => x.group !== undefined)
-        .map((x) => x.group!);
-      const id = sibs[sibs.indexOf(g.id) + 1];
-      return id === undefined ? undefined : C.groups.find((x) => x.id === id);
-    };
-
     function paint(t: number) {
       const live = groupsAt(C, t);
       const ids = new Set(live.map((x) => x.group.id));
@@ -580,19 +572,11 @@ type Theme = 'light' | 'dark';
           H: C.meta.height,
           fps: C.meta.fps,
           inDur: scene.transition?.dur || 0.001,
-          outDur: next(scene)?.transition?.dur || 0.001,
+          outDur: outDuration(C, scene) || 0.001,
         });
-        se.style.filter = look.filter;
-        for (const w of worldEls.get(scene.id)!) w.style.filter = look.worldFilter;
-        se.style.clipPath = look.clip;
-        se.style.webkitMaskImage = look.mask;
-        se.style.maskImage = look.mask;
-        se.style.zIndex = look.z;
-        se.style.transformOrigin = look.origin;
-        se.style.backfaceVisibility = look.hide;
-        sceneBlur(se, scene.id, look.sx, look.round);
-        se.style.transform = look.tr;
-        se.style.opacity = String(look.op);
+        const placement = scene.transform ?? (!depth && hasTune(scene.id) ? groupTransform(C, scene) : undefined);
+        const p = placement && viewProps(placement, lt, C, theme);
+        applyGroupLook(se, worldEls.get(scene.id)!, scene.id, look, p, C);
         // the composition paints its ground ("transparent" paints none); a group only the one it names
         const ground = scene.background || (scene.parent === null ? groundOf(C.meta.background) : '');
         (grounds.get(scene.id) ?? se).style.background = ground && resolve(ground, C.tokens, theme);
@@ -610,12 +594,31 @@ type Theme = 'light' | 'dark';
     }
     function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number, prev: Cam | null = null) {
       const owed = runs.frame(scene.id, batching());
+      let measured: Map<string, Record<string, any>> | undefined;
+      function cardProps(card: CompiledLayer) {
+        const cached = measured?.get(card.id);
+        if (cached) return cached;
+        const own = t - card.start;
+        const p = viewProps(card, own, C, theme);
+        const intrinsic = card.type === 'text' || card.type === 'html' || card.type === 'component';
+        if (intrinsic && ((!p.w && p.anchorX != null) || ((!p.h || card.type === 'text') && p.anchorY != null))) {
+          // A text or component can size itself. Read its local box at this frame even if its follower is listed first.
+          paintNode(card, p, own, cam, prev);
+          const e = nodeOf(card);
+          const css = getComputedStyle(e);
+          p.w = parseFloat(css.width) || 0;
+          p.h = parseFloat(css.height) || 0;
+          if (!layerLive(card, scene, t)) park(e);
+          (measured ??= new Map()).set(card.id, p);
+        }
+        return p;
+      }
       for (const l of scene.layers) {
         if (l.type === 'adjustment') {
           // outside its window, or left out by a solo or hide (props.ts ungraded), the pass draws what is under it as it is
           nodes.get(l.id)!.style.display = 'none';
           const live = layerLive(l, scene, t) && !ungraded(l.id);
-          const p = live ? propsOf(l, t - l.start, C, theme) : {};
+          const p = live ? viewProps(l, t - l.start, C, theme) : {};
           passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
           continue;
         }
@@ -623,7 +626,7 @@ type Theme = 'light' | 'dark';
         // hideScene): out of the page, and a text or a shape not even built (runtime/window-dom.ts)
         const own = t - l.start;
         const live = layerLive(l, scene, t);
-        const p = live ? onCard(l, propsOf(l, own, C, theme), scene.layers, (m) => propsOf(m, t - m.start, C, theme)) : null;
+        const p = live ? onCard(l, viewProps(l, own, C, theme), scene.layers, cardProps) : null;
         if (!p || (l.type !== 'code' && (p.opacity <= 0.001 || p.scale <= 0.001))) {
           const e = nodes.get(l.id);
           if (l.type === 'code') e!.style.visibility = 'hidden';

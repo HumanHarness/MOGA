@@ -32,7 +32,7 @@ import { RightMenu } from '../ui/menu';
 import { type Held, togglesOne } from '../ui/held';
 import { elementIndex, openGroup } from './layer-focus';
 import { ElementTiming } from './element-timing';
-import { adjusted, toggleValues } from './adjusted';
+import { adjusted, toggleValues, valueFocus } from './adjusted';
 import { ElementValues } from './param-rows';
 import { LookButton } from './visibility';
 import { missingOf, openMissing } from './missing';
@@ -367,7 +367,7 @@ export function ElementList() {
                       <If when={!read().removed && !iconsOnly() && adjusted()?.layer === read().id}>
                         <View class="ml-(--space-4) gap-(--space-1)" testID={`element-details-${read().id}`}>
                           <ElementTiming element={read().id} start={read().start} end={read().end} sound={read().sound} />
-                          <If when={!read().inline}>
+                          <If when={valueFocus()?.layer === read().id}>
                             <ElementValues id={read().id} />
                           </If>
                         </View>

@@ -4,11 +4,13 @@
 // the numbers come out exact. The script sees each element with its geometry and its times on the composition's own
 // clock, changes them through plain assignments, and the result is saved as one change like any other edit.
 import vm from 'node:vm';
+import { groupTransform } from '../core/compiled-layers.ts';
+import { anchorValue } from '../core/placement.ts';
 import { MG } from './project.ts';
 import type { Compiled, Doc, Layer } from '../core/types.ts';
 
-/** What the script reads and writes for one element. Positions are the centre (x, y) in composition pixels, as props
- * are; left/right/top/bottom are its edges; start and end are seconds on the top composition's clock. */
+/** Position places the element's local anchor in its parent. Edges describe the resting, unrotated box before
+ * scale. start and end are seconds on the top composition's clock. */
 type View = Record<string, unknown>;
 
 export type ScriptResult = {
@@ -40,14 +42,15 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
       // an element's own start and end count from the start of the composition it is in
       const parent = MG.groupOf(c, (k ? k.group : g?.parent) ?? '')?.start ?? 0;
       const own = (p: string) => NUM(raw.props?.[p]);
-      const got = (p: string) => own(p) ?? (k ? NUM(MG.resolve(k.props[p] as never, c.tokens)) : null);
+      const placement = k ?? (g && groupTransform(c, g));
+      const got = (p: string) => own(p) ?? (placement ? NUM(MG.resolve(placement.props[p] as never, c.tokens)) : null);
+      const anchor = (p: 'anchorX' | 'anchorY') => anchorValue(p, { [p]: got(p), w: got('w'), h: got('h') });
       const setProp = (p: string, v: unknown) => {
         raw.props = {
           ...raw.props,
           [p]: typeof v === 'number' ? round(v) : v,
         } as Layer['props'];
       };
-      const size = (p: 'w' | 'h') => got(p) ?? 0;
       const frame = (t: number) => Math.round(t * fps) / fps;
       // its times as the script has left them so far, on the top composition's clock
       const at = { s: span.start, e: span.end };
@@ -102,27 +105,29 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
           return v;
         },
       };
-      for (const p of ['x', 'y', 'w', 'h', 'opacity', 'scale', 'rotate', 'fontSize']) {
+      for (const p of ['anchorX', 'anchorY', 'x', 'y', 'w', 'h', 'opacity', 'scale', 'rotate', 'fontSize']) {
         Object.defineProperty(v, p, {
           enumerable: true,
-          get: () => got(p),
+          get: () => (p === 'anchorX' || p === 'anchorY' ? anchor(p) : got(p)),
           set: (x: number) => {
             setProp(p, x);
           },
         });
       }
-      const edge = (name: string, axis: 'x' | 'y', dim: 'w' | 'h', sign: number) =>
+      const edge = (name: string, axis: 'x' | 'y', far: boolean) => {
+        const offset = () => (far ? (got(axis === 'x' ? 'w' : 'h') ?? 0) : 0) - (anchor(axis === 'x' ? 'anchorX' : 'anchorY') ?? 0);
         Object.defineProperty(v, name, {
           enumerable: true,
-          get: () => (got(axis) ?? 0) + (sign * size(dim)) / 2,
+          get: () => (got(axis) ?? 0) + offset(),
           set: (x: number) => {
-            setProp(axis, x - (sign * size(dim)) / 2);
+            setProp(axis, x - offset());
           },
         });
-      edge('left', 'x', 'w', -1);
-      edge('right', 'x', 'w', 1);
-      edge('top', 'y', 'h', -1);
-      edge('bottom', 'y', 'h', 1);
+      };
+      edge('left', 'x', false);
+      edge('right', 'x', true);
+      edge('top', 'y', false);
+      edge('bottom', 'y', true);
       views.push(v);
       byId.set(raw.id, v);
       if (raw.elements) walk(raw.elements);
@@ -150,7 +155,7 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
     return views.filter((e) => !e.isComposition && re.test(e.id as string));
   };
   const sandbox = {
-    // the elements themselves; the nested compositions apart (they have times but no props or presets of their own)
+    // `comps` addresses inline compositions separately from their contents.
     els: views.filter((e) => !e.isComposition),
     comps: views.filter((e) => e.isComposition),
     inside: (id: string) => views.filter((e) => !e.isComposition && (e.in === id || isUnder(e.id as string, id))),

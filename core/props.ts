@@ -3,13 +3,16 @@
 // silently ignored there, so the editing ops refuse it instead, with the prop the type has for it.
 import type { LayerType } from './types.ts';
 import { ADJUSTMENT_PROPS } from './grade.ts';
+import { PLACEMENT_PROPS } from './placement.ts';
 
 export type PropType = Exclude<LayerType, 'rect'> | 'group';
 
-/** Props every element has. x and y are its centre. */
+/** x and y locate the anchor in the parent; the anchor defaults to the centre of the local box. */
 export const COMMON_PROPS = [
   'x',
   'y',
+  'anchorX',
+  'anchorY',
   'w',
   'h',
   'scale',
@@ -52,7 +55,7 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
   video: ['src', 'in', 'start', 'rate', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow', 'volume', 'muted', 'fadeIn', 'fadeOut'],
   audio: ['src', 'in', 'volume', 'fadeIn', 'fadeOut'],
   composition: ['composition', 'in', 'start', 'rate', 'loop', 'hold', 'fit', 'crop', 'radius', 'shadow'],
-  group: [],
+  group: PLACEMENT_PROPS,
   code: ['html', 'drive', 'seed', 'start', 'radius', 'params'],
   html: ['src', 'html', 'build', 'buildGap', 'radius'],
   component: ['tag', 'attrs', 'seed'],
@@ -127,7 +130,6 @@ export function unknownProp(t: PropType, prop: string, attrs?: string[]): string
   const label = t === 'group' ? 'a group' : t;
   // fields of the element itself, not props: allow, motion, start, end, name
   if (FIELDS[prop]) return `${prop} is not a prop but the element's own field: ${FIELDS[prop]}`;
-  if (t === 'group') return `a group has no props of its own (${prop}): change its elements`;
   if (t === 'component' && attrs?.includes(prop)) return `${label} has no ${prop}; it is an attr: attrs: { ${prop}: … } (or "attr:${prop}" to keyframe it)`;
   const swap = /colou?r|fill/i.test(prop) && COLOUR[t] ? COLOUR[t] : HINTS[prop];
   const use = swap && have.includes(swap) ? swap : undefined;
@@ -146,14 +148,14 @@ export function unknownProp(t: PropType, prop: string, attrs?: string[]): string
 export function propsGuide(): string {
   const own = (t: PropType) => TYPE_PROPS[t].join(', ');
   return [
-    `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre; tiltX, tiltY: degrees it turns about its horizontal or vertical axis, in perspective, for a flip; z: stacking, or with a camera lens its depth in px, higher nearer; front: 1 draws it over everything in a depth space wherever its z is, a carrier that never goes behind a card it flies past)`,
+    `every element: ${COMMON_PROPS.join(', ')} (x, y: where the anchor is in the parent; a shape with 3D points instead has its own x/y/z origin and no local box; anchorX, anchorY: pixels from the local box's top left (default: half its width and height); scale and rotate about this point; tiltX, tiltY: degrees it turns about its horizontal or vertical axis, in perspective, for a flip; z: stacking, or with a camera lens its depth in px, higher nearer; front: 1 draws it over everything in a depth space wherever its z is, a carrier that never goes behind a card it flies past)`,
     ...(['text', 'shape', 'image', 'video', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
     `composition: ${own('composition')}; crop { x, y, w, h } (its own px) shows only that region, fitted into the box`,
     `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads), each declared in params { <name>: { type, label, min, max, step, unit, options, default } } so a person can tune it`,
     `audio (no picture, none of the above): ${own('audio')}; keyframes on volume make its level curve (a duck under a voice, a swell), eased like any keyframe`,
     `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
     `adjustment (grades everything under it; no box): opacity (how much of the grade), ${own('adjustment')}`,
-    'a group (a composition with elements): none of its own; space "shared" puts its elements into the depth space it is in',
+    `inline composition (elements in the document): ${own('group')}, keyframed on the composition element in its parent; its box is the full composition frame. A shared composition puts its elements into the parent depth space, with no flat transform`,
     'the camera ("@camera", "<group>@camera"): x, y (the point at the frame centre), zoom, z (lower pushes in), lens (px; above 0 every element is drawn in perspective at its z, nearer over farther), focus (a z, or "@<element>" to follow that element: keyframe it from one element to another for a focus pull), aperture (depth-of-field blur); lens and aperture change every element, so keep them unless asked',
   ].join('; ');
 }

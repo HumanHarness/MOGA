@@ -5,68 +5,42 @@
 // A, B, C. A value set lands where it rests, or, for one that has keyframes, on its keyframe at the playhead (a new one
 // where there is none; set_param), so the agent and the person edit the same keyframes.
 import { signal, Storage, untracked } from 'nsh';
-import { op } from '../api';
+import { base, op } from '../api';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { playhead, playing, revision, tell } from '../store';
+import { playhead, playing, tell, timeline } from '../store';
+import { paramWrites, paramsVersion } from '../timeline-read';
 import { LABELS, type Label } from '../ui/labels';
-import type { Tokens } from '../../core/types.ts';
 import { valueFocus } from './adjusted';
 import { nowOf } from './param-now';
 import { paramLooks, rowFollows, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 
-export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
-export type Stop = { t: number; v: unknown; ease?: unknown };
-export type Param = {
-  name: string;
-  prop: string;
-  label: string;
-  type: ParamType;
-  min?: number;
-  max?: number;
-  step?: number;
-  unit?: string;
-  options?: string[];
-  description?: string;
-  value: unknown;
-  keyable: boolean;
-  stops?: Stop[];
-};
-/** element_params' answer: the element's place on its composition's clock, its values and the keyframes they make. */
-export type Params = {
-  element: string;
-  type: string;
-  tag?: string;
-  start: number;
-  end: number;
-  fps: number;
-  params: Param[];
-  keys: { t: number; values: Record<string, unknown> }[];
-  now?: Record<string, unknown>;
-  /** The composition's theme and the tokens the stops name: what the values between keyframes are worked out in. */
-  theme?: string;
-  tokens?: Tokens;
-  /** The adjustment elements that grade it on screen, nearest first (core/params.ts gradersOf). */
-  graded?: { id: string; name?: string; lut?: string; start: number; end: number }[];
-};
-
-/** Counts the values set here: what was asked for before one is asked for again (the file's change follows). */
-const mine = signal(0);
+import type { Params, Param, Stop } from '../param-data';
+export type { Param, Params, ParamType, Stop } from '../param-data';
 
 /** The element in front, at the document's version: what the sync is aimed at (params-sync.ts). */
 const wanted = scopedComputed<Want | null>(
   () => {
     const f = valueFocus();
-    return f ? { composition: f.composition, element: f.layer, version: `${revision()}#${mine()}` } : null;
+    return f ? { project: base(), composition: f.composition, element: f.layer, version: JSON.stringify([paramsVersion(), timeline()?.paramsRequest]) } : null;
   },
-  { equals: (a, b) => a === b || (!!a && !!b && a.composition === b.composition && a.element === b.element && a.version === b.version) },
+  {
+    equals: (a, b) =>
+      a === b || (!!a && !!b && a.project === b.project && a.composition === b.composition && a.element === b.element && a.version === b.version),
+  },
 );
 
 /** One window's sync of its element's values: the state (params-sync.ts), the number the next request carries, and
  * who waits for the answer in flight. */
-type Holder = { st: ParamsSync<Params>; seq: number; waiting: (() => void)[] };
-const holder = perScope((): Holder => ({ st: IDLE, seq: 0, waiting: [] }));
+type Holder = {
+  st: ParamsSync<Params>;
+  seq: number;
+  waiting: (() => void)[];
+  version?: string;
+  reads: Map<string, { data?: Params; pending?: Promise<Params> }>;
+};
+const holder = perScope((): Holder => ({ st: IDLE, seq: 0, waiting: [], reads: new Map() }));
 /** Counts what the sync heard (an answer or a failure that moved it), so what reads it reads it again. */
 const heard = scoped(0);
 
@@ -81,15 +55,41 @@ function settle(h: Holder, st: ParamsSync<Params>) {
  * no moment: the values at the playhead are worked out here). */
 function drive(w: Want | null): ParamsSync<Params> {
   const h = holder();
-  const next = aim(h.st, w, h.seq + 1);
+  let next = aim(h.st, w, h.seq + 1);
   if (sends(h.st, next) && (next.s === 'loading' || next.s === 'refreshing')) {
     const { seq, want } = next;
     h.seq = seq;
-    const win = here();
-    void op<Params>('element_params', { composition: want.composition, element: want.element }, win).then(
-      (a) => win.run(() => settle(h, answer(h.st, seq, a))),
-      (e: Error) => win.run(() => settle(h, fail(h.st, seq, e?.message ?? String(e)))),
-    );
+    if (h.version !== paramsVersion()) {
+      h.version = paramsVersion();
+      h.reads.clear();
+    }
+    const key = JSON.stringify([want.composition, want.element]);
+    const tl = timeline();
+    const row = tl?.composition === want.composition && tl.paramsVersion === paramsVersion() ? tl.rowParams?.[want.element] : undefined;
+    const read = h.reads.get(key);
+    const data = row?.element === want.element ? row : read?.data;
+    if (data) {
+      next = answer(next, seq, data);
+    } else {
+      const win = here();
+      const entry = read ?? {};
+      h.reads.set(key, entry);
+      const pending = (entry.pending ??= op<Params>('element_params', { composition: want.composition, element: want.element }, win).then(
+        (p) => {
+          entry.data = p;
+          entry.pending = undefined;
+          return p;
+        },
+        (e: Error) => {
+          entry.pending = undefined;
+          throw e;
+        },
+      ));
+      void pending.then(
+        (a) => win.run(() => settle(h, answer(h.st, seq, a))),
+        (e: Error) => win.run(() => settle(h, fail(h.st, seq, e?.message ?? String(e)))),
+      );
+    }
   }
   if (seqOf(next) === undefined) for (const go of h.waiting.splice(0)) go();
   h.st = next;
@@ -289,7 +289,7 @@ function change(input: Record<string, unknown>, name: string, v?: unknown, f: Ta
   return op('set_param', { ...at, ...input }, w)
     .then(() =>
       w.run(() => {
-        mine.set(mine() + 1);
+        paramWrites.update((n) => n + 1);
         return settled();
       }),
     )

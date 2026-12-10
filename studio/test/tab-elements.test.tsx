@@ -83,6 +83,32 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:element-row-demo-inner');
       await app.waitFor('id:selection-toolbar', { timeout: 3000 });
       expect(app.shows('id:tab-doc-layer:list-demo##demo-inner')).toBe(false);
+      await app.press('id:element-adjust-demo-inner');
+      await app.waitFor('id:param-row-anchorX', { timeout: 5000 });
+      const transforms = ['anchorX', 'anchorY', 'x', 'y', 'scale', 'rotate', 'opacity'];
+      const transformRows = () => transforms.map((name) => app.layout(`id:param-row-${name}`)!.y);
+      expect(transformRows()).toEqual([...transformRows()].sort((a, b) => a - b));
+      expect(Number(app.accessibility('id:param-anchorX-field')?.value)).toBe(960);
+      expect(Number(app.accessibility('id:param-anchorY-field')?.value)).toBe(540);
+      expect(app.shows('id:element-row-demo-inner-card')).toBe(false);
+      await app.press('id:param-key-toggle-anchorX');
+      await app.waitFor('id:param-stops-anchorX', { timeout: 5000 });
+      await app.waitUntil(() => !app.shows('id:param-row-y'), { timeout: 5000 });
+      await app.press('id:element-values-toggle-demo-inner');
+      await app.waitFor('id:param-row-opacity', { timeout: 5000 });
+      expect(transformRows()).toEqual([...transformRows()].sort((a, b) => a - b));
+      await app.press('id:element-adjust-demo-inner');
+
+      // A text element with intrinsic height keeps its automatic centre until a pixel position is entered.
+      await app.press('id:element-adjust-demo-caption');
+      await app.waitFor('id:param-anchorY-auto', { timeout: 5000 });
+      await app.type('id:param-anchorY-auto', '17');
+      await app.submit('id:param-anchorY-auto');
+      await app.waitFor('id:param-anchorY-field', { timeout: 5000 });
+      expect(Number(app.accessibility('id:param-anchorY-field')?.value)).toBe(17);
+      await app.press('id:param-key-toggle-anchorY');
+      await app.waitFor('id:param-stops-anchorY', { timeout: 5000 });
+      await app.press('id:element-adjust-demo-caption');
       await app.keyboard.press('escape');
       await app.wait(600);
       await app.press('id:element-row-demo-inner');

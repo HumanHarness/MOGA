@@ -27,6 +27,7 @@ export function collapseShared(doc: Doc): Doc {
   const pre = doc.precomps;
   if (!pre) return doc;
   const fps = doc.meta?.fps || 30;
+  const groupCenter = { x: (doc.meta?.width ?? 1920) / 2, y: (doc.meta?.height ?? 1080) / 2, z: 0 };
   const sec = (t: unknown): number => (typeof t === 'number' ? t : /^\d+(\.\d+)?f$/.test(String(t)) ? parseFloat(String(t)) / fps : Number(t) || 0);
   const walk = (els: Layer[] | undefined): Layer[] | undefined =>
     els?.map((l): Layer => {
@@ -53,7 +54,7 @@ export function collapseShared(doc: Doc): Doc {
         space: 'shared',
         start: Math.max(0, start),
         ...(end !== undefined ? { end } : {}),
-        elements: walk((child.elements ?? []).map((e) => moveBy(rename(e), at))),
+        elements: walk((child.elements ?? []).map((e) => moveBy(rename(e), at, groupCenter))),
       } as Layer;
     });
   return { ...doc, elements: walk(doc.elements) };
@@ -75,13 +76,13 @@ function placeOf(p: Record<string, unknown>, child: Doc): Offset {
 
 /** An element moved by an offset: its resting x, y, z, its keyframes on them and a pointer's stops. A shared group
  * inside is moved element by element; a flat one moves as one card. Relative values ("+40") keep their meaning. */
-function moveBy(e: Layer, at: Offset): Layer {
+function moveBy(e: Layer, at: Offset, groupCenter: Offset): Layer {
   if (!at.x && !at.y && !at.z) return e;
-  if (e.elements && e.space === 'shared') return { ...e, elements: e.elements.map((c) => moveBy(c, at)) };
+  if (e.elements && e.space === 'shared') return { ...e, elements: e.elements.map((c) => moveBy(c, at, groupCenter)) };
   if (e.type === 'audio' || e.type === 'adjustment') return e;
   const props = { ...e.props } as Record<string, unknown>;
-  // an unset x, y or z is 0 in a depth space (runtime/depth.ts), so it moves from there
-  for (const k of AXES) if (at[k]) props[k] = (num(props[k]) ?? 0) + at[k];
+  // A flat inline composition places the whole frame. Moving it by dx/dy starts at the frame centre.
+  for (const k of AXES) if (at[k]) props[k] = (num(props[k]) ?? (e.elements ? groupCenter[k] : 0)) + at[k];
   const shift = (prop: string, v: unknown): unknown => {
     const n = num(v);
     return n !== null && (AXES as readonly string[]).includes(prop) ? n + at[prop as 'x' | 'y' | 'z'] : v;

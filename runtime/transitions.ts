@@ -2,7 +2,8 @@
 // transform, opacity, filters, clip and mask for each transition type (core/types.ts TRANSITIONS says what each does
 // on the frame). Pure: the same phase always gives the same look.
 import { clamp } from '../core/core.ts';
-import type { TransitionType } from '../core/types.ts';
+import type { Compiled, CompiledGroup, TransitionType } from '../core/types.ts';
+import { anchorOffset } from './props.ts';
 
 export const eIO = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 // how fast eIO moves at k (its slope), for motion blur on the moving transitions
@@ -39,6 +40,35 @@ export type GroupLook = {
   sx: number;
   round: number;
 };
+
+/** The next sibling's transition in is this group's transition out. */
+export function outDuration(c: Compiled, g: CompiledGroup): number {
+  if (g.parent === null) return 0;
+  const siblings = c.groups.find((p) => p.id === g.parent)!.children.flatMap((ch) => (ch.group === undefined ? [] : [ch.group]));
+  const next = siblings[siblings.indexOf(g.id) + 1];
+  return next === undefined ? 0 : (c.groups.find((p) => p.id === next)?.transition?.dur ?? 0);
+}
+
+/** The transition draws the contents of the frame. Its placement moves that whole result in the parent. */
+export function applyGroupLook(se: HTMLDivElement, worlds: HTMLDivElement[], id: string, look: GroupLook, p: Record<string, any> | undefined, c: Compiled) {
+  se.style.filter = look.filter;
+  for (const world of worlds) world.style.filter = look.worldFilter;
+  se.style.clipPath = look.clip;
+  se.style.webkitMaskImage = look.mask;
+  se.style.maskImage = look.mask;
+  se.style.zIndex = look.z;
+  se.style.transformOrigin = look.origin;
+  se.style.backfaceVisibility = look.hide;
+  sceneBlur(se, id, look.sx, look.round);
+  const dx = p ? p.x - c.meta.width / 2 : 0;
+  const dy = p ? p.y - c.meta.height / 2 : 0;
+  const transform =
+    p && (dx || dy || p.rotate || p.scale !== 1 || p.anchorX != null || p.anchorY != null)
+      ? `translate(${dx}px,${dy}px) rotate(${p.rotate}deg) scale(${p.scale})${anchorOffset(p)} `
+      : '';
+  se.style.transform = transform + look.tr;
+  se.style.opacity = String(look.op * clamp(p?.opacity ?? 1));
+}
 
 /** The look of a group at phase pin (its transition in, 0 → 1) and pout (the next one's, over it). */
 export function groupLook(a: {

@@ -46,6 +46,8 @@ export class StageLoads {
 const paintedProps = new Set([
   'x',
   'y',
+  'anchorX',
+  'anchorY',
   'z',
   'tiltX',
   'tiltY',

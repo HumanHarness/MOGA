@@ -4,7 +4,9 @@
 import { idOf } from '../media-ids.ts';
 import { MG, Project } from '../project.ts';
 import type { Context } from '../context.ts';
-import type { Doc, Layer, LayerType } from '../../core/types.ts';
+import { paramLayerOf } from '../../core/compiled-layers.ts';
+import { PLACEMENT_PROPS } from '../../core/placement.ts';
+import type { Compiled, Doc, Layer, LayerType } from '../../core/types.ts';
 import { propType, unknownProp } from '../../core/props.ts';
 
 /** How a layer names a file: "media:<id>", or its path while it is not on disk. */
@@ -43,7 +45,7 @@ export function propsById(d: Doc): Map<string, { l: Layer; group: boolean; keys:
 // prop the type has for it. Props an element had before the edit are left alone.
 export function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
   const before = propsById(was);
-  const assets = ctx.project.assets() as Record<string, { type?: LayerType }>;
+  const assets = ctx.project.assets() as Record<string, { type?: LayerType; props?: Layer['props'] }>;
   let schemas: ReturnType<Project['components']> | undefined;
   const bad: string[] = [];
   for (const [id, { l, group, keys }] of propsById(next)) {
@@ -57,12 +59,26 @@ export function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
       for (const g of l.anim ?? [])
         if (g.prop && g.prop !== 'volume' && !before.get(id)?.l.anim?.some((h) => h.prop === g.prop))
           bad.push(`${id}: of a sound's props only volume is keyframed (not ${g.prop}): key volume for its curve, or fadeIn and fadeOut (seconds)`);
+    if (l.space === 'shared') {
+      const previous = before.get(id)?.l;
+      for (const prop of PLACEMENT_PROPS) {
+        const position = !group && (prop === 'x' || prop === 'y');
+        const changedRest = !position && l.props?.[prop] != null && l.props[prop] !== previous?.props?.[prop];
+        const track = (l.anim ?? []).filter((s) => s.prop === prop);
+        if (changedRest || (track.length && JSON.stringify(track) !== JSON.stringify(previous?.anim?.filter((s) => s.prop === prop) ?? [])))
+          bad.push(`${id}: a shared composition has no flat ${prop} transform; use flat space to transform its picture`);
+      }
+    }
     if (!added.length && !addedAttrs.length) continue;
     const t = propType(l.type ?? (l.use ? assets[l.use]?.type : undefined), group);
     const tag = t === 'component' ? String(l.props?.tag ?? '') : '';
     const attrs = tag ? Object.keys(((schemas ??= ctx.project.components())[tag]?.properties as object) ?? {}) : undefined;
     const known = attrs?.length ? attrs : undefined;
     for (const k of added) {
+      if ((k === 'anchorX' || k === 'anchorY') && t === 'shape' && Array.isArray(l.props?.points ?? (l.use ? assets[l.use]?.props?.points : undefined))) {
+        bad.push(`${id}: a shape with 3D points has its origin at x, y, z and no local box for ${k}`);
+        continue;
+      }
       const why = unknownProp(t, k, known);
       if (why) bad.push(`${id}: ${why}`);
     }
@@ -79,6 +95,8 @@ const PROPS_NOT_FIELDS = [
   'text',
   'x',
   'y',
+  'anchorX',
+  'anchorY',
   'w',
   'h',
   'z',
@@ -189,6 +207,14 @@ export function cameraEdit(x: { [k: string]: any }, d: Doc): void {
   for (const v of focus)
     if (typeof v === 'string' && v.startsWith('@') && !MG.findElement(d, v.slice(1)))
       throw new Error(`${x.element}: focus "${v}" names no element (elements: ${MG.elementIds(d).slice(0, 30).join(', ')}); give a z or "@<element id>"`);
+}
+
+export function paramTarget(c: Compiled, id: string, doc: Doc) {
+  const layer = paramLayerOf(c, id);
+  if (layer) return layer;
+  if (c.groups.some((g) => g.id === id && g.shared))
+    throw new Error(`"${id}" shares the parent depth space; edit its elements or use flat space to transform its picture`);
+  throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
 }
 
 /** An element of a document by its id (unique in a composition), to edit in place. */

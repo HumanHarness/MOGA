@@ -29,6 +29,7 @@
       "modules": [
         "core/core.ts",
         "core/compiled-layers.ts",
+        "core/placement.ts",
         "core/sound-track.ts",
         "core/pointer-path.ts",
         "core/bake-key.ts",

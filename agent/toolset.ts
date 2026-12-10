@@ -17,7 +17,7 @@ const ASK_TOOL = 'ask_person';
 const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe', 'inbox'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', 'edit_elements', 'patch_composition', 'look', 'search', 'describe', 'inbox'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -77,7 +77,6 @@ export const REPLACED: Record<string, string> = {
   set_motion: 'edit_elements',
   set_keyframe: 'edit_elements',
   set_param: 'edit_elements',
-  element_params: 'lookup',
   move_element: 'edit_elements',
   stagger_layers: 'edit_elements',
   still: 'look',

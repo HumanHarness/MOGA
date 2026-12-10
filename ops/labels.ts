@@ -22,6 +22,7 @@ export function nestedOf(c: Compiled) {
       id: g.id,
       parent: g.parent,
       ...(g.camera ? { camera: true } : {}),
+      ...(g.shared ? { shared: true } : {}),
       start: +g.start.toFixed(3),
       end: +g.end.toFixed(3),
       transition: g.transition?.type ?? 'cut',

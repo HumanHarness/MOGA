@@ -143,7 +143,7 @@ export type Asset = {
   preview?: { props?: Props; background?: string };
 };
 /**
- * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
+ * A layer. x/y place its local anchorX/anchorY (px from the top left, defaults to box centre) in its parent. Besides w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
  * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono | flex: Google Sans Flex, variable, so fontWeight animates smoothly),
  * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
  * fixed: the layer stays put when the camera moves (a frame-locked overlay).
@@ -528,6 +528,8 @@ export type CompiledGroup = {
   background?: string;
   /** Its camera as a layer with id "@camera" (type rect, never painted); absent when it has none. */
   camera?: CompiledLayer;
+  /** The flat composition's placement in its parent, when authored. */
+  transform?: CompiledLayer;
   /** Its elements share the space of the group it is in (Layer.space). */
   shared?: boolean;
   layers: CompiledLayer[];

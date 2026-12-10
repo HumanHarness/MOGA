@@ -3,6 +3,7 @@ import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
+import { readTimeline, revision } from './timeline-read';
 import { heardVersions } from './landed';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
@@ -30,8 +31,6 @@ import {
   type Skill,
   type Template,
   type Timeline,
-  type TimelineAnswer,
-  timelineOf,
 } from './api';
 import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
@@ -113,8 +112,7 @@ export const media = scoped<Media[]>([]); // the pictures, sounds and subtitles 
 export const lint = scoped<Lint | null>(null);
 /** The version history, newest first. */
 export const versions = scoped<Commit[]>([]);
-/** Bumped when the files change under the open tab (a restore): the stage loads it again. */
-export const revision = scoped(0);
+export { revision } from './timeline-read';
 export async function loadVersions() {
   const s = here();
   const v = await op<Commit[]>('history', { limit: 200 }, s).catch(() => [] as Commit[]);
@@ -299,9 +297,10 @@ export async function refresh() {
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
   // a picture or a text has no timeline: its comments come on their own
+  const read = readTimeline(target, docItem());
   const still = !target && noteOn() ? noteOn() : '';
   const [tl, ex, tp, rf, md, own] = await Promise.all([
-    target ? op<TimelineAnswer>('timeline', target, s).then(timelineOf) : Promise.resolve(null),
+    read.result,
     op<Example[]>('list_examples', {}, s),
     op<Template[]>('list_templates', {}, s),
     op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),
@@ -309,6 +308,7 @@ export async function refresh() {
     still ? op<Note[]>('list_notes', { on: still }, s).catch(() => [] as Note[]) : Promise.resolve([] as Note[]),
   ]);
   s.run(() => {
+    if (!read.current()) return;
     itemNotes.set(own);
     afterRefresh(target, tl, ex, tp, rf, md);
   });

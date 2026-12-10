@@ -220,8 +220,7 @@ function groupTargets(k: number) {
 let hidden: string[] = [];
 /** Values tuned in the Studio, not yet written (runtime tune): kept over loads until the Studio takes them back. */
 let tuned: Record<string, Record<string, unknown>> | null = null;
-/** Loads under way: a tune then waits for the load's own first paint (the document it replaces is not drawn again). */
-// Keep the current load ticket, not a count of stale preparation that may never finish.
+/** A tune during the current load waits for its first paint. */
 let loadGen = 0,
   loading = -1;
 let referenceLoad: AbortController | undefined;
@@ -379,8 +378,6 @@ function drawnBox(l: HTMLElement, k: number): Box | null {
   if (R - L < 0.5 || B - T < 0.5) return null;
   return { x: (L - view.x) / k, y: (T - view.y) / k, w: (R - L) / k, h: (B - T) / k };
 }
-/** Whether a layer is left out of what is drawn (a layer's tab draws only its element; the eye hides one): picking
- * never finds it, whatever the frame's own styles say just now. */
 /** What a card names an element by besides its name (the selection toolbar's): the words a text draws, and the size
  * of the picture an image shows. */
 function aboutOf(l: HTMLElement): { text?: string; size?: [number, number] } {
@@ -739,7 +736,8 @@ async function handle(m: Msg) {
     // the layers under a point, topmost first, each with its box in composition pixels
     const k = scale();
     const found: { layer: string; box: Box; scene: string; el: HTMLElement }[] = [];
-    for (const el of document.elementsFromPoint(view.x + m.x * k, view.y + m.y * k)) {
+    const under = document.elementsFromPoint(view.x + m.x * k, view.y + m.y * k);
+    for (const el of under) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
       if (!l?.dataset.layer || !selectableHere(l.dataset.layer) || found.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l))
         continue;
@@ -750,6 +748,8 @@ async function handle(m: Msg) {
     }
     for (const g of groupTargets(k).reverse()) {
       const b = g.box;
+      // The bounding box includes empty corners when a composition turns. Hit its actual frame.
+      if (g.el.dataset.group === g.layer && !under.includes(g.el)) continue;
       if (m.x >= b.x && m.x <= b.x + b.w && m.y >= b.y && m.y <= b.y + b.h) found.push(g);
     }
     // what covers the whole frame (a grain, a vignette) comes after what is drawn at this point (core/near.ts)

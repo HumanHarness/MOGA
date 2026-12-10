@@ -16,7 +16,7 @@ import { HOME_OPERATIONS } from './registry/home.ts';
 import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
-import { ELEMENT_OPERATIONS } from './registry/elements.ts';
+import { ELEMENT_OPERATIONS, rowParams } from './registry/elements.ts';
 import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
@@ -36,14 +36,14 @@ import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
-import { soundTracks } from './sound-tracks.ts';
-import { groupOf, searchElements, type Track } from './element-search.ts';
+import { timelineTracks } from './registry/timeline-tracks.ts';
+import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
-import { Library, applyTemplate, trackOf, type Example } from './library.ts';
+import { Library, applyTemplate, type Example } from './library.ts';
 import {
   codebases,
   checkCodebaseName,
@@ -1146,6 +1146,7 @@ export const OPERATIONS: Operation[] = [
         t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }], description: 'A time, or a list of times: what is on screen then' },
         to: { ...S.time, description: 'End of a stretch from t' },
         element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
+        paramsFor: { type: 'string', description: 'Include editable values for the first direct elements of this inline composition (empty string: top level). Read an omitted element with element_params.' },
         region: {
           type: 'object',
           required: ['x', 'y', 'w', 'h'],
@@ -1188,27 +1189,6 @@ export const OPERATIONS: Operation[] = [
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
-      const tracks = new Map<string, Track>();
-      // a component element drawing one of the project's own components says which: it can be packed (pack_component)
-      const own = new Set(readProjectComponents(ctx.project.dir).components.map((x) => x.tag));
-      for (const g of c.groups)
-        for (const l of g.layers) {
-          const rawLayer = raw ? MG.findElement(raw, l.id)?.el : undefined;
-          const key = rawLayer ? trackOf(rawLayer) : l.id;
-          const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
-          const tag = l.type === 'component' && typeof l.props.tag === 'string' && own.has(l.props.tag) ? l.props.tag : undefined;
-          const t = tracks.get(key) || {
-            track: key,
-            asset: l.use ?? null,
-            composition: nested,
-            type: l.type,
-            ...(tag ? { component: tag } : {}),
-            ...groupOf(rawLayer),
-            parts: [],
-          };
-          t.parts.push({ in: g.id, element: l.id, ...(l.name !== undefined ? { name: l.name } : {}), start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
-          tracks.set(key, t);
-        }
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
       return {
         composition: i.composition ?? null,
@@ -1218,11 +1198,12 @@ export const OPERATIONS: Operation[] = [
         fps: c.meta.fps,
         width: c.meta.width,
         height: c.meta.height,
+        ...(raw && typeof i.paramsFor === 'string' ? { rowParams: rowParams(ctx.project, c, raw, i.paramsFor) } : {}),
         compositions: nestedOf(c),
         ...(raw ? elementLayout(raw) : {}),
         ...(c.groups.find((g) => g.parent === null)?.camera ? { camera: true } : {}),
         // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
-        tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
+        tracks: timelineTracks(ctx.project.dir, c, raw),
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
         notes: i.composition

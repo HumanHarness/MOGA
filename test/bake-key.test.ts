@@ -39,6 +39,32 @@ test('a baked second is named by its frames: an edit re-bakes only the seconds i
   assert.notEqual(b[1], a[1]);
 });
 
+test("editing a shape's anchor stop retains the baked seconds before it moves and after the shape leaves", () => {
+  const segments = (x: number) => {
+    const d: Doc = {
+      version: 2,
+      meta: { width: 64, height: 48, fps: 4, duration: 4 },
+      elements: [
+        {
+          id: 'card',
+          type: 'shape',
+          start: 1,
+          end: 3,
+          props: { w: 32, h: 24, rotate: 45 },
+          anim: [{ prop: 'anchorX', at: 1, from: 16, to: x, ease: 'linear', dur: 0.5 }],
+        },
+      ],
+    };
+    const key = bakeSegmentKeyer(compile(d, {}), 'light');
+    return [0, 1, 2, 3].map(key);
+  };
+  const before = segments(4);
+  assert.deepEqual(
+    segments(8).flatMap((key, second) => (key === before[second] ? [] : [second])),
+    [2],
+  );
+});
+
 test('a second baked with less motion blur or at half size has a name of its own; full keeps the old name', () => {
   const c = compile(doc(100), {});
   const [full, fast, off] = ['full', 'fast', 'off'].map((m) => bakeSegmentKeyer(c, 'light', m)(0));

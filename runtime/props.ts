@@ -9,6 +9,15 @@ let tuned: Record<string, Record<string, unknown>> = {};
 export function tune(over: Record<string, Record<string, unknown>> | null) {
   tuned = over ?? {};
 }
+export const hasTune = (id: string) => Object.hasOwn(tuned, id);
+
+/** With CSS's centre origin, shift local coordinates by (centre − anchor) before scaling and turning.
+ * Percentages use the actual painted box, including the intrinsic size of a line of text. */
+export function anchorOffset(p: Record<string, unknown>): string {
+  if (p.anchorX == null && p.anchorY == null) return '';
+  const offset = (v: unknown) => (v == null ? '0px' : `calc(50% - ${Number(v)}px)`);
+  return ` translate(${offset(p.anchorX)},${offset(p.anchorY)})`;
+}
 
 /** The adjustment elements the Studio's solo or hide leaves out: they grade nothing (window.MOGA.ungrade). */
 let off: ((id: string) => boolean) | null = null;

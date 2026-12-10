@@ -1561,6 +1561,16 @@ preview.values_keyed:
   de: 'Nur Werte mit Keyframes'
   fr: 'Seulement les valeurs avec images clés'
   pt: 'Só valores com quadros-chave'
+preview.params_auto_center:
+  en: 'Auto (center)'
+  zh: '自动（居中）'
+  zh-Hant: '自動（置中）'
+  ja: '自動（中央）'
+  ko: '자동(가운데)'
+  es: 'Automático (centro)'
+  de: 'Automatisch (Mitte)'
+  fr: 'Automatique (centre)'
+  pt: 'Automático (centro)'
 preview.params_none:
   en: 'None'
   zh: '无'

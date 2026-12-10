@@ -5,7 +5,7 @@
 // changed, nothing moving), or its diamond starts keyframes at the playhead. Over them, a chip for all and one per value
 // with keyframes, in its colour: the play bar shows every keyframe, or that value's alone, and a press on one there
 // takes the playhead to it.
-import { List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
+import { computed, List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { playhead, stamp } from '../store';
@@ -68,6 +68,30 @@ const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === fl
 /** A choice as a person reads it: a colour look by its file's name, none as none. */
 const choiceTitle = (o: string) => (o === '' ? tr('preview.params_none') : /\.cube$/i.test(o) ? o.slice(o.lastIndexOf('/') + 1, -5) : o);
 
+const automaticAnchor = (p: Params, x: Param) => (x.prop === 'anchorX' || x.prop === 'anchorY') && shown(p, x) === null;
+
+/** An intrinsically sized element's centre is known only when drawn. Entering a local pixel position makes it explicit. */
+function AutoAnchorField(props: { label: string; id: string; set: (v: number) => void }) {
+  const input = signal('');
+  const commit = () => {
+    const s = input().trim();
+    input.set('');
+    if (s && Number.isFinite(Number(s))) props.set(Number(s));
+  };
+  return (
+    <TextField
+      value={input()}
+      onChange={(v) => input.set(v)}
+      onBlur={commit}
+      onSubmit={commit}
+      onEscape={() => input.set('')}
+      placeholder={tr('preview.params_auto_center')}
+      label={props.label}
+      testID={props.id}
+    />
+  );
+}
+
 /** One value's control, as its kind has it. `id`: its test ids' start (param-<name>). `onValue`: hears every change as
  * it is made (a slider dragged, a key typed, a colour picked) and nothing is set here (a keyframe's open value,
  * key-edit.ts, writes it as it closes). */
@@ -97,7 +121,12 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
         <If when={ranged()}>
           <Slider value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} size="sm" label={label()} testID={`${id()}-range`} />
         </If>
-        <NumberField value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} label={label()} testID={`${id()}-field`} />
+        <If
+          when={automaticAnchor(props.p, x())}
+          else={<NumberField value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} label={label()} testID={`${id()}-field`} />}
+        >
+          <AutoAnchorField label={label()} id={`${id()}-auto`} set={set} />
+        </If>
       </View>
     );
   }
@@ -191,12 +220,14 @@ function ShortStops(props: { p: Params; x: Param }) {
   );
 }
 
-/** Past this many keyframes (a baked path), a value's list makes only the rows near its window. */
-export const LONG = 200;
 /** A keyframe row's height (h-8) and the gap under it, for the rows not laid out yet. */
 const STOP_ROW = 34;
 /** How tall a long list's window is: about nine rows. */
-const LONG_HEIGHT = 9 * STOP_ROW;
+const STOP_WINDOW = 9;
+const LONG_HEIGHT = STOP_WINDOW * STOP_ROW;
+/** A short animation opens its stops inline. With more than two windows of moments, keep the counts and the play
+ * bar visible and mount each property’s stop editors when the person opens it. */
+const INLINE_STOPS = 2 * STOP_WINDOW;
 
 /** The keyframe the playhead is on, or the last one before it (the first before them all). */
 export function stopAtPlayhead(stops: readonly Stop[], frame: number, fps: number) {
@@ -294,6 +325,7 @@ function ParamRow(props: { p: Params; x: Param; composition: string; showStops?:
             size="sm"
             tone={n() ? look().ink : 'muted-foreground'}
             label={atKey() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
+            disabled={automaticAnchor(props.p, x())}
             onPress={() => (atKey() ? setParam(x(), undefined, { remove: true }) : setParam(x(), shown(props.p, x()), { key: true }))}
             testID={`param-key-toggle-${x().name}`}
           />
@@ -304,7 +336,7 @@ function ParamRow(props: { p: Params; x: Param; composition: string; showStops?:
         <GradedNote p={props.p} name={x().name} />
       </If>
       <If when={open() && n() > 0}>
-        <If when={n() > LONG} else={<ShortStops p={props.p} x={x()} />}>
+        <If when={n() > INLINE_STOPS} else={<ShortStops p={props.p} x={x()} />}>
           <LongStops p={props.p} x={x()} />
         </If>
       </If>
@@ -390,6 +422,7 @@ function Rows(props: { heading: JSX.Element }) {
  * keyframes, while it has any). */
 function Values(props: { keyedOnly?: boolean }) {
   const p = () => params()!;
+  const openStops = computed(() => p().params.reduce((n, x) => n + (x.stops?.length ?? 0), 0) <= INLINE_STOPS);
   const comp = () => valueFocus()?.composition ?? '';
   // the colours a value offers are the composition's: asked for once
   tokenList(comp());
@@ -404,7 +437,7 @@ function Values(props: { keyedOnly?: boolean }) {
         of={p().params.filter((x) => !props.keyedOnly || !p().keys.length || x.stops?.length)}
         key={(x: Param) => JSON.stringify([p().element, x.name, x.type])}
       >
-        {(x: () => Param) => <ParamRow p={p()} x={x()} composition={comp()} showStops={props.keyedOnly !== undefined} />}
+        {(x: () => Param) => <ParamRow p={p()} x={x()} composition={comp()} showStops={props.keyedOnly !== undefined && openStops()} />}
       </Each>
     </>
   );
