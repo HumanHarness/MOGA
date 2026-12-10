@@ -291,14 +291,14 @@ export function deleteProject(id: string, trash: boolean, toTrash: (dir: string)
 
 /** A project as one file: its folder zipped, all but out/ (renders and caches are made again where it is opened). The
  * same file opens on the desktop and on trymoga.app (openPack), so a project moves between them either way. */
-export function packProject(dir: string): Uint8Array {
+export function packProject(dir: string, destination?: string): Uint8Array {
   checkDownload(dir);
   const files: Record<string, Uint8Array> = {};
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, e.name);
       const rel = path.relative(dir, f).split(path.sep).join('/');
-      if (rel === 'out') continue;
+      if (rel === 'out' || (destination && !path.relative(destination, f))) continue;
       if (e.isDirectory()) walk(f);
       else if (e.isFile()) files[rel] = new Uint8Array(fs.readFileSync(f));
     }

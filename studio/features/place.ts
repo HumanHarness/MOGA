@@ -133,6 +133,7 @@ export function followLinks() {
   UrlScheme.on('open', (e: { url: string }) => {
     const p = parsePlace(e.url);
     if (!p.local && !p.project) return;
-    void w.run(() => goToPlace(p));
+    const window = w.closed ? here() : w;
+    void window.run(() => goToPlace(p));
   });
 }

@@ -48,6 +48,7 @@ export const splashDone = signal(false);
 type Phase = 'loading' | 'settling' | 'glide' | 'zoom' | 'done';
 
 export function Splash() {
+  if (untracked(splashDone)) return null;
   const now = signal<Phase>(reduceMotion() ? 'done' : 'loading');
   const phase = Object.assign(() => now(), {
     // the launch is over once it is done: what opens over the app waits for that
@@ -75,7 +76,10 @@ export function Splash() {
   const following = computed(() => (phase() === 'glide' ? scrolledFrom - homeScroll() : 0));
   void word.play({ keyframes: { opacity: [0, 1], translateY: [10, 0] }, spring: SPRING.spatial, delay: 250 });
   const timers: ReturnType<typeof setTimeout>[] = [];
-  cleanup(() => timers.forEach(clearTimeout));
+  cleanup(() => {
+    timers.forEach(clearTimeout);
+    phase.set('done');
+  });
   timers.push(setTimeout(() => shown.set(true), MIN));
   effect(() => {
     if (phase() !== 'loading' || !loaded() || !shown()) return;
@@ -90,6 +94,7 @@ export function Splash() {
    * the ground fading as it goes so the start screen is there when it lands. Whatever cannot be measured zooms. */
   async function glide(from: ViewRef, to: ViewRef) {
     const [a, b] = await Promise.all([from.measure().catch(() => null), to.measure().catch(() => null)]);
+    if (phase() !== 'settling') return;
     if (!a || !b || !b.bounds.size.width) return phase.set('zoom');
     const center = (m: NonNullable<typeof a>) => ({ x: m.pagePosition.x + m.bounds.size.width / 2, y: m.pagePosition.y + m.bounds.size.height / 2 });
     const [p, q] = [center(a), center(b)];
@@ -121,6 +126,7 @@ export function Splash() {
     if (phase() !== 'zoom') return;
     let start = -1;
     const step = (now: number) => {
+      if (phase() !== 'zoom') return;
       if (start < 0) start = now;
       const t = Math.min(1, (now - start) / ZOOM);
       // accelerating in, as a camera pushing through

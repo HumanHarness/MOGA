@@ -4,6 +4,9 @@
 
 use nsh_core::prelude::*;
 
+#[cfg(target_os = "windows")]
+mod taskbar;
+
 #[native_module("moga-native")]
 fn native(registry: &mut Registry) {
     registry.module::<AppIcon>();
@@ -31,6 +34,7 @@ mod icons {
             pub fn get(id: &str) -> Option<super::platform::Icon> {
                 match id {
                     $($id => Some(super::platform::icon(
+                        $id,
                         include_bytes!(concat!("../icons/mac/", $id, ".png")),
                         include_bytes!(concat!("../icons/win/", $id, ".png")),
                         include_bytes!(concat!("../icons/win/", $id, "-32.png")),
@@ -69,7 +73,12 @@ mod platform {
     use objc2_foundation::NSData;
 
     pub type Icon = &'static [u8];
-    pub fn icon(mac: &'static [u8], _win: &'static [u8], _small: &'static [u8]) -> Icon {
+    pub fn icon(
+        _id: &'static str,
+        mac: &'static [u8],
+        _win: &'static [u8],
+        _small: &'static [u8],
+    ) -> Icon {
         mac
     }
 
@@ -103,14 +112,19 @@ mod platform {
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateIconFromResourceEx, DestroyIcon, EnumWindows, GCLP_HICON, GCLP_HICONSM,
-        GetClassLongPtrW, GetWindowThreadProcessId, HICON, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR,
-        SendMessageW, SetClassLongPtrW, WM_SETICON,
+        GetClassLongPtrW, GetClassNameW, GetWindowThreadProcessId, HICON, ICON_BIG, ICON_SMALL,
+        LR_DEFAULTCOLOR, SendMessageW, SetClassLongPtrW, WM_SETICON,
     };
     use windows_sys::core::BOOL;
 
-    pub type Icon = (&'static [u8], &'static [u8]);
-    pub fn icon(_mac: &'static [u8], win: &'static [u8], small: &'static [u8]) -> Icon {
-        (win, small)
+    pub type Icon = (&'static str, &'static [u8], &'static [u8]);
+    pub fn icon(
+        id: &'static str,
+        _mac: &'static [u8],
+        win: &'static [u8],
+        small: &'static [u8],
+    ) -> Icon {
+        (id, win, small)
     }
 
     /// The icons the windows had at first (the packaged one), and the ones made from our pictures, freed when replaced.
@@ -124,11 +138,18 @@ mod platform {
         made: None,
     });
 
-    fn this_process_windows() -> Vec<HWND> {
+    pub(super) fn this_process_windows() -> Vec<HWND> {
         unsafe extern "system" fn each(hwnd: HWND, out: LPARAM) -> BOOL {
             let mut pid = 0u32;
             unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-            if pid == unsafe { GetCurrentProcessId() } {
+            let mut name = [0u16; 32];
+            let len = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };
+            if pid == unsafe { GetCurrentProcessId() }
+                && name[..len as usize]
+                    .iter()
+                    .copied()
+                    .eq("NshWindow".encode_utf16())
+            {
                 unsafe { (*(out as *mut Vec<HWND>)).push(hwnd) };
             }
             TRUE
@@ -169,7 +190,7 @@ mod platform {
         });
         let (big, small) = match icon {
             None => (original.0 as HICON, original.1 as HICON),
-            Some((png, png_small)) => {
+            Some((_, png, png_small)) => {
                 let big = from_png(png, 256);
                 let small = from_png(png_small, 32);
                 if big.is_null() || small.is_null() {
@@ -201,6 +222,8 @@ mod platform {
                 DestroyIcon(s);
             }
         }
+        drop(state);
+        super::taskbar::update(&windows, icon.map(|(id, png, _)| (id, png)));
         true
     }
 }
@@ -208,7 +231,13 @@ mod platform {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod platform {
     pub type Icon = ();
-    pub fn icon(_mac: &'static [u8], _win: &'static [u8], _small: &'static [u8]) {}
+    pub fn icon(
+        _id: &'static str,
+        _mac: &'static [u8],
+        _win: &'static [u8],
+        _small: &'static [u8],
+    ) {
+    }
     pub fn set(_icon: Option<Icon>) -> bool {
         false
     }

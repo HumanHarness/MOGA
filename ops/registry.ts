@@ -3070,12 +3070,12 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Write this project as one .moga file (its folder zipped, all but out/) to out/<name>.moga, to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => {
-      const bytes = projects.packProject(ctx.project.dir);
-      const file = path.join(ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
-      fs.mkdirSync(ctx.outDir, { recursive: true });
+      'Write this project as one .moga file (its folder zipped, all but out/) to <to>/<name>.moga (to defaults to out/), to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
+    input: { type: 'object', properties: { to: { type: 'string', minLength: 1, description: 'Destination folder (default: out/)' } } },
+    run: (ctx, i) => {
+      const file = path.resolve(ctx.project.dir, i.to || ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
+      const bytes = projects.packProject(ctx.project.dir, file);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, bytes);
       return { file, bytes: bytes.length };
     },
@@ -3095,9 +3095,9 @@ export const OPERATIONS: Operation[] = [
         process.platform === 'darwin'
           ? ['open', ['-R', f]]
           : process.platform === 'win32'
-            ? ['explorer.exe', [`/select,${f}`]]
+            ? ['explorer.exe', [`/select,"${f}"`]]
             : ['xdg-open', [path.dirname(f)]];
-      spawn(cmd, args, { detached: true, stdio: 'ignore' })
+      spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: process.platform === 'win32' })
         .on('error', () => {})
         .unref();
       return { path: f };

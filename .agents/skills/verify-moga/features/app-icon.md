@@ -5,6 +5,7 @@ The icon the Dock (macOS) or the windows and taskbar button (Windows) show while
 ## Sub-features
 
 - **Follow the theme** (default): the theme colour's icon, its dark one while the Studio shows dark.
+- **Windows notification area**: the tray icon follows the same choice. Click it to bring the last active project window forward. Its context menu also offers Quit.
 - **Vivid**: the theme colour's vibrant primary as the tile, in light and dark.
 - **Fixed looks**: graphite, onyx, porcelain, aluminium (`chrome`), paper, smoked glass.
 - The pictures come from `scripts/app-icons.ts` (previews in `studio/art/icons/`, native sizes in `studio/ext/moga-native/icons/`); the switch is the Studio's own Rust (`studio/ext/moga-native`, `AppIcon.set`), linked on macOS and Windows only.
@@ -20,6 +21,6 @@ Needs the desktop app on a Mac or a Windows PC (`pnpm studio`, or `nsh test --ta
 ## Gotchas
 
 - macOS: the Dock shows the picked icon only while MOGA runs; quit, the Dock and Finder show the packaged one (changing the bundle would break its signature and updates).
-- Windows: a pinned shortcut keeps the icon it was installed with; the running windows' button shows the picked one.
+- On Windows, open two projects in the per-user installation. Pick vivid, then onyx, then vivid again. Check the tray and the artwork in the single running taskbar group. Allow eight seconds after the last choice for Explorer to index the updated Start menu shortcut and refresh the group.
 - The Studio shows no export progress on the Dock or the taskbar: on macOS, NSH's progress replaced the picked icon.
 - Redraw the icons with `node scripts/app-icons.ts` after the tile, the mark or the theme colours change, and commit the PNGs.

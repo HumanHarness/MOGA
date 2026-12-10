@@ -39,3 +39,9 @@ Transparent ground: `new_composition clear`, add an element, then `still clear 1
 - Frames are numbered from 0 at the composition's fps: t = 1 at 30 fps is `f00030`.
 - `still` takes its times positionally (`still teaser 1 2.5`); `--times` is not a flag.
 - The document model is changing from scenes to nested compositions (see `docs/decisions/document-model.md` once it lands): `--scene` flags go away. Update this file when it does.
+
+## Studio export destination
+
+In the local Windows or macOS Studio, export one composition and choose a folder outside the project. The queue details and green completion notice show the resulting file's absolute path. **Show in folder** selects that file. The notice stays until closed or another export completes. Queuing several videos asks for one folder. Cancel the picker and verify no new job or file appears.
+
+Repeat with **Project → Pack project** and an item in the **Exports** panel. On the web, the same actions download files through the browser. The CLI still returns project-relative render paths by default.

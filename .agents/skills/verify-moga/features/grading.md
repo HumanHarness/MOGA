@@ -19,6 +19,8 @@ node cli/moga.ts still teaser 1 --project $RUN/project   # graded frame
 
 Proof: look at the still beside one without the element (or with `opacity` 0); the elements after the adjustment element are unchanged. `test/grade-render.test.ts` compares a painted frame with `gradePixel` and checks a keyed change lands on its frame.
 
+For a motion-blur check, open the Marketplace project `kiko-promo-film` and seek to frame 145 of `promo`. The moving image columns show vertical streaks in Full and Fast and sharp edges in Off, both paused and playing. The stationary headline stays sharp.
+
 ## Gotchas
 
 - Needs Chromium 157+ (HTML-in-Canvas). A WKWebView preview (the Mac app) shows an approximation without the LUT; renders are exact.
