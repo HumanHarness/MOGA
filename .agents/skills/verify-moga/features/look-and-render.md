@@ -36,6 +36,8 @@ Proof: the answer names the file, the file exists under `$RUN/project/out/`, and
 
 Browser export: run `node scripts/tests.ts web test/web-stage-isolation.test.ts`. The same three-second film is exported cold, again unchanged, then with its middle second edited. Count the stage’s actual captures and compare all decoded pixels and PTS against a fresh browser context. Changing the scale or replacing the source clip at the same path must repaint the affected frames. Set `MOGA_EXPORT_EVIDENCE` to a directory to keep the movies and per-frame hashes. The tab keeps up to 64 MiB or 8,192 losslessly compressed pictures in its current engine. Export rebuilds the sound track and encodes the movie each time. Animated images and image formats outside still JPEG, PNG and WebP are painted each time. Code, HTML, project components and visual inputs whose bytes cannot be identified use the regular paint path.
 
+Animated preview keys: run `node scripts/tests.ts render test/frame-key-render.test.ts`. On a three-second, 30 fps composition with overlapping layers, change X on frame 45. Compare each pre-encode RGBA frame with a cold render. Only frame 45 and the middle baked second should change. A half-frame layer shutter also changes frame 46. Undo restores all 90 cached frames.
+
 Baked preview: run `node scripts/tests.ts render test/bake-resolution.test.ts`. A parent composition can keyframe its nested element’s source time. Editing the sampled second of the child must rebake the parent second that shows it. Decode the edited parent segment and compare every frame with a bake from an empty segment and render-frame cache.
 
 Preview playback and seek: run `node scripts/tests.ts render test/bake-consumption.test.ts`. The fixture combines

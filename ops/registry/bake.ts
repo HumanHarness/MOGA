@@ -150,7 +150,16 @@ async function bakeCaptured(
 /** The web version's renderer bakes a second itself (web/src/render.ts). */
 type BakeSecond = (
   target: BakeTarget,
-  o: BakeLook & { theme: string; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
+  o: BakeLook & {
+    theme: string;
+    expectedKey: string;
+    fresh?: boolean;
+    fromFrame: number;
+    toFrame: number;
+    out: string;
+    signal?: AbortSignal;
+    onFrame?: (done: number) => void;
+  },
 ) => Promise<boolean>;
 
 /** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
@@ -367,7 +376,20 @@ export const BAKE_OPERATIONS: Operation[] = [
             // blur as the preview draws it (full, fast or off), so a preview with less of it bakes too
             const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
             if (inTab) {
-              if (!(await inTab(target, { theme, ...look, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told }))) {
+              if (
+                !(await inTab(target, {
+                  theme,
+                  ...look,
+                  scale,
+                  expectedKey: key,
+                  fresh: i.fresh,
+                  fromFrame: from,
+                  toFrame: to,
+                  out: tmp,
+                  signal: ctx.signal,
+                  onFrame: told,
+                }))
+              ) {
                 skipped++;
                 continue;
               }

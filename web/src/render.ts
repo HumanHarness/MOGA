@@ -11,6 +11,8 @@ import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, type Stage, canvasPng, inlineCode, stagePayload, type Theme } from './stage.ts';
 import { docPayload, type StagePayload } from './stage-doc.ts';
+import { bakeSegmentKeyer } from '../../core/bake-key.ts';
+import { bakePictures } from './export-frames.ts';
 import { encodeInStages, exportVideo } from './export.ts';
 import { mediaStill, probe } from './media.ts';
 import { pagesFor } from '../../ops/memory.ts';
@@ -250,6 +252,8 @@ export class Renderer extends EventEmitter {
       scale: number;
       previewScale?: number;
       group?: string;
+      expectedKey: string;
+      fresh?: boolean;
       fromFrame: number;
       toFrame: number;
       out: string;
@@ -259,6 +263,10 @@ export class Renderer extends EventEmitter {
   ): Promise<boolean> {
     // a stage page that never paints (a web view WebKit holds still: the phone app's engine, out of sight) would hold
     // the bake for ever, and every bake queued after it: a second with no frame drawn for STALL_MS fails instead
+    o.signal?.throwIfAborted();
+    const compiled = this.project.compiled(target);
+    const key = bakeSegmentKeyer(compiled, o.theme ?? compiled.meta.theme ?? 'light', o.motion, o.scale, o.previewScale, o.group);
+    if (key(Math.floor(o.fromFrame / Math.round(compiled.meta.fps))) !== o.expectedKey) return false;
     const stop = new AbortController();
     o.signal?.addEventListener('abort', () => stop.abort(o.signal!.reason), { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -284,7 +292,15 @@ export class Renderer extends EventEmitter {
       const range = { fromFrame: o.fromFrame, toFrame: o.toFrame };
       // painted and encoded in the stages, where they can (Chromium): no picture read back; else as an export
       const inStage =
-        this.stageEncodes && pages.every((p) => p.encode) ? encodeInStages(pages, { range, scale: o.scale, signal: stop.signal, onProgress: progress }) : null;
+        this.stageEncodes && pages.every((p) => p.encode)
+          ? encodeInStages(pages, {
+              cache: bakePictures(compiled, this.project.dir, o, 'stage'),
+              range,
+              scale: o.scale,
+              signal: stop.signal,
+              onProgress: progress,
+            })
+          : null;
       const encoded = inStage
         ? await Promise.race([
             inStage.catch((e: Error) => {
@@ -305,6 +321,7 @@ export class Renderer extends EventEmitter {
             range,
             scale: o.scale,
             silent: true,
+            bakePictures: bakePictures(compiled, this.project.dir, o, 'host'),
             motion: o.motion,
             encode: { codec: 'h264', keyframe: 1 },
             signal: stop.signal,
@@ -324,6 +341,7 @@ export class Renderer extends EventEmitter {
         () => {},
       );
     }
+    stop.signal.throwIfAborted();
     if (r.ext !== 'mp4') return false;
     fs.mkdirSync(path.dirname(o.out), { recursive: true });
     fs.writeFileSync(o.out, Buffer.from(await r.blob.arrayBuffer()));

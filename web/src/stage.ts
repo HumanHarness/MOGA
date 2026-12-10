@@ -194,7 +194,7 @@ export class StagePage implements Stage {
         this.waiting.set(seq, { ok, fail });
         this.frame.contentWindow!.postMessage({ moga: 'encode', ...job, seq }, '*');
       });
-      return { packets: r.packets!, description: r.description };
+      return { packets: r.packets!, description: r.description, pictures: r.pictures };
     } finally {
       signal?.removeEventListener('abort', stop);
     }
@@ -290,6 +290,7 @@ type Reply = {
   pixels?: ArrayBuffer;
   /** frames encoded */
   packets?: EncodedPacket[];
+  pictures?: Encoded['pictures'];
   description?: ArrayBuffer;
 };
 
