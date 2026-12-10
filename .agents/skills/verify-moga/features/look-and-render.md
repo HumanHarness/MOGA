@@ -34,6 +34,8 @@ Preview resolution: `node scripts/tests.ts render test/stage-load.test.ts` exerc
 
 Proof: the answer names the file, the file exists under `$RUN/project/out/`, and you looked at it. For a render, run the same preview twice and check `cached` > 0 the second time.
 
+Baked preview: run `node scripts/tests.ts render test/bake-resolution.test.ts`. A parent composition can keyframe its nested element’s source time. Editing the sampled second of the child must rebake the parent second that shows it. Decode the edited parent segment and compare every frame with a bake from an empty segment and render-frame cache.
+
 Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.
 
 ## Gotchas

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../core/core.ts';
 import { bakeFrameKeyer, bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
-import type { Doc } from '../core/types.ts';
+import type { Doc, Layer } from '../core/types.ts';
 
 const doc = (x: number) =>
   ({
@@ -153,6 +153,52 @@ test('code detail distinguishes the seconds that draw code, also when nested, at
     assert.equal(new Set([full(1), half(1), quarter(1)]).size, 3);
     assert.equal(full(1), bakeSegmentKeyer(c, 'light', 'full', 0.25, 1)(1));
   }
+});
+
+test('a nested edit changes the parent frames sampling it at their evaluated time and visibility', () => {
+  const meta = { width: 80, height: 80, fps: 4, duration: 3 };
+  const child = (fill: string, editedSecond: number): Doc => ({
+    version: 2,
+    meta: { ...meta, fps: 8 },
+    elements: ['red', 'green', 'blue'].map((color, i) => ({
+      id: 's' + i,
+      type: 'shape',
+      start: i,
+      end: i + 1,
+      props: { fill: i === editedSecond ? fill : color },
+    })),
+  });
+  const changed = (props: Layer['props'], anim: Layer['anim'], cardOpacity = 1, editedSecond = 1) => {
+    const frames = (fill: string) => {
+      const c = compile(
+        {
+          version: 2,
+          meta,
+          elements: [
+            { id: 'card', type: 'shape', end: 0.5, props: { opacity: cardOpacity } },
+            { id: 'nest', type: 'composition', card: 'card', props: { composition: 'child', ...props }, anim },
+          ],
+          precomps: { child: child(fill, editedSecond) },
+        },
+        {},
+      );
+      const key = bakeFrameKeyer(c, 'light');
+      return Array.from({ length: c.frames }, (_, n) => key(n));
+    };
+    const before = frames('green');
+    return frames('yellow').flatMap((key, n) => (key === before[n] ? [] : [n]));
+  };
+  const keyed = (prop: string, to: number | boolean) => [{ prop, from: to, to, at: 0, dur: 0.25 }];
+  assert.deepEqual(changed({}, keyed('in', 1)), [0, 1, 2, 3]);
+  assert.deepEqual(changed({}, keyed('rate', 2)), [2, 3]);
+  assert.deepEqual(changed({}, keyed('start', 1)), [8, 9, 10, 11]);
+  assert.deepEqual(changed({ in: 3 }, keyed('loop', true)), [4, 5, 6, 7]);
+  assert.deepEqual(
+    changed({ in: 3 }, keyed('hold', true), 1, 2),
+    Array.from({ length: 12 }, (_, n) => n),
+  );
+  assert.deepEqual(changed({ in: 1 }, keyed('scale', 0.001)), []);
+  assert.deepEqual(changed({ in: 1 }, [], 0), []);
 });
 
 test('a preview shown smaller bakes at the next size up from it, half halving that; never a size the stage would not know', async () => {

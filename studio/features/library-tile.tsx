@@ -34,6 +34,7 @@ const DETAIL = 'tabular-nums truncate text-(length:--type-body-small) leading-(-
  * thumbnail) at its end. */
 export function TileRow(props: {
   fill: string;
+  selected?: boolean;
   onContextMenu?: ReturnType<typeof popMenu>;
   /** Drag or drop handlers for the whole row. */
   hold?: object;
@@ -74,6 +75,7 @@ export function TileRow(props: {
           role="button"
           ref={props.pressRef}
           class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
+          accessibilityState={{ selected: props.selected }}
           accessibilityLabel={props.label}
           testID={props.pressTestID}
         >
@@ -98,6 +100,7 @@ export function TileRow(props: {
  * given `onPress` is pressed whole; otherwise its cover is the press. */
 export function TileCard(props: {
   fill: string;
+  selected?: boolean;
   onContextMenu?: ReturnType<typeof popMenu>;
   /** A held finger (or press) on a card pressed whole: its menu (ui/menu's menuOpener). */
   onLongPress?: MenuOpener['hold'];
@@ -127,6 +130,7 @@ export function TileCard(props: {
       onPress={props.onPress ? (e) => props.onPress!(e) : undefined}
       onLongPress={props.onLongPress}
       role={props.onPress ? 'button' : undefined}
+      accessibilityState={{ selected: props.selected }}
       accessibilityLabel={props.onPress ? props.label : undefined}
       testID={props.testID}
     >

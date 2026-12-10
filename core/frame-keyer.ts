@@ -2,7 +2,7 @@
 // frame's key names everything that decides its pixels, so a frame whose key is kept is the frame that would render now.
 // Pure: the caller brings the hash, the key of everything every frame shares (head) and what a group's files stamp.
 import * as MG from './core.ts';
-import { focusRefs } from './depth.ts';
+import { focusRefs, hiddenByProps, onCard } from './depth.ts';
 import { placementKey } from './placement.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from './types.ts';
 
@@ -113,23 +113,18 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
     // stretch at the identity: those frames still match a bake made before the transform existed.
     const placement = (g: CompiledGroup, lt: number) =>
       g.transform ? placementKey(MG.layerProps(g.transform, lt, k, theme), k.meta.width, k.meta.height) : [];
-    const fades = new Map<CompiledGroup['layers'][number], CompiledGroup['layers'][number]>();
-    // a nested composition counts on a frame where it can be seen: its opacity, keyframes included, above 0 there or a
-    // frame either side (a camera's motion blur averages the element over its shutter, up to a frame either way)
     const layerKeys = (g: CompiledGroup, t: number) =>
       g.layers.flatMap((l) => {
         if (o.codeScale && l.type === 'code' && MG.layerLive(l, g, t)) return [[l.id, 'codeScale', o.codeScale]];
-        const child = typeof l.props.composition === 'string' ? c.nested?.[l.props.composition] : undefined;
+        const child = l.type === 'composition' ? k.nested?.[String(l.props.composition)] : undefined;
         if (!child || !MG.layerLive(l, g, t)) return [];
-        // the element with its opacity alone, so only that prop is worked out at each time
-        let fade = fades.get(l);
-        if (!fade) fades.set(l, (fade = { ...l, props: { opacity: l.props.opacity }, anim: l.anim.filter((s) => s.prop === 'opacity'), path: undefined }));
-        const seen = [t, t - 1 / kfps, t + 1 / kfps].some((x) => Number(MG.layerProps(fade, x - l.start, k, theme).opacity ?? 1) > 0);
-        if (!seen) return [];
-        const lt = t - l.start;
-        const ct = MG.nestedTime(MG.layerProps(l, lt, k, theme), lt, child);
-        const at = ct === null ? null : Math.round(ct * child.meta.fps);
-        return [[l.id, at === null ? null : open.has(child) ? l.props.composition : keyer(child)(at)]];
+        const own = t - l.start;
+        const p = onCard(l, MG.layerProps(l, own, k, theme), g.layers, (m) => MG.layerProps(m, t - m.start, k, theme));
+        if (hiddenByProps(p)) return [];
+        const ct = MG.nestedTime(p, own, child);
+        if (ct === null) return [];
+        // Older keys looked up the child's frame using the element's resting time controls.
+        return [[l.id, 'nested-frame-v2', open.has(child) ? l.props.composition : keyer(child)(Math.round(ct * child.meta.fps))]];
       });
     const key = (n: number) => {
       let v = memo.get(n);

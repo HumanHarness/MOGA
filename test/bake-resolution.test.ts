@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from './slow-test.ts';
+import { tmpProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { bakeSegmentKeyer } from '../core/bake-key.ts';
@@ -82,4 +83,62 @@ test('the render pages bake each preview resolution at its own detail and reuse 
   inspect(0.5, 0.5, 162, 92);
   assert.equal(fs.readdirSync(dir).filter((f) => f.endsWith('.part')).length, 0);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).segments.length, 3);
+});
+
+test('the cached bake of a retimed child matches a clean bake after editing the sampled second', async (t) => {
+  process.env.MOGA_CAPTURE = 'off';
+  const ctx = createContext(tmpProject('code'));
+  t.after(() => ctx.renderer.close());
+  const meta = { width: 120, height: 80, fps: 4, theme: 'light' };
+  await registry.run(
+    'put_composition',
+    {
+      name: 'child',
+      composition: {
+        version: 2,
+        meta: { ...meta, duration: 3 },
+        elements: ['red', 'green', 'blue'].map((fill, s) => ({
+          id: 's' + s,
+          type: 'shape',
+          start: s,
+          end: s + 1,
+          props: { x: 60, y: 40, w: 120, h: 80, fill },
+        })),
+      },
+    },
+    ctx,
+  );
+  const composition = 'retimed';
+  await registry.run(
+    'put_composition',
+    {
+      name: composition,
+      composition: {
+        version: 2,
+        meta: { ...meta, duration: 1 },
+        elements: [
+          {
+            id: 'nested',
+            type: 'composition',
+            props: { composition: 'child', x: 60, y: 40 },
+            anim: [{ prop: 'in', at: 0, dur: 0.25, from: 1, to: 1 }],
+          },
+        ],
+      },
+    },
+    ctx,
+  );
+  const bake = async () => {
+    const r = (await registry.run('bake', { composition, scale: 0.5 }, ctx)) as { baked: number };
+    assert.equal(r.baked, 1);
+    const key = bakeSegmentKeyer(ctx.project.compiled({ composition }), 'light', 'full', 0.5)(0);
+    return execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(ctx.outDir, 'baked', key + '.mp4'), '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+  };
+  const before = await bake();
+  await registry.run('set_props', { composition: 'child', element: 's1', props: { fill: 'magenta' } }, ctx);
+  const edited = await bake();
+  assert.notDeepEqual(edited, before);
+  fs.rmSync(path.join(ctx.outDir, 'baked'), { recursive: true });
+  fs.rmSync(ctx.renderer.cacheDir(), { recursive: true });
+  assert.deepEqual(await bake(), edited);
 });
