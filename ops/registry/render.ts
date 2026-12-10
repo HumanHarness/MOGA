@@ -76,7 +76,7 @@ export const RENDER_OPERATIONS: Operation[] = [
           enum: ['page', 'native'],
           default: 'page',
           description:
-            'Experimental. page: each frame painted by the stage page (Chromium), as always. native: drawn on the GPU by the native engine (bench/native-render), several times faster; whole frames at full size only, no code layers',
+            'Experimental. page: each frame painted by the stage page (Chromium), as always. native: drawn on the GPU by the native engine (bench/native-render), several times faster; its code layers run in Chromium, alone, and are composited',
         },
         out: { type: 'string' },
         background: S.background,

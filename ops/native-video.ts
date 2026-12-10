@@ -2,7 +2,7 @@
 // (bench/native-render/moga/display-list.ts) painted on the GPU by mogapaint (bench/native-render/vello, built with
 // `cargo build --release`) and streamed as raw RGBA into the same encoder and sound mix as a render through the stage.
 // No Chromium; about 5 times faster than the stage's export (bench/native-render/README.md). Scale, crop (an element
-// alone) and transparency as the stage's export does them. Code layers it does not draw (the stage's export does).
+// alone) and transparency as the stage's export does them. Code layers' pages run in Chromium, alone (ops/native-code.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -41,8 +41,6 @@ export function nativeVideosE(project: Project, items: { target: Target; options
 async function nativeVideo(project: Project, target: Target, o: VideoOptions): Promise<VideoResult> {
   if (!fs.existsSync(painter())) throw new Error(`no painter at ${painter()}: cargo build --release in bench/native-render/vello`);
   const c = project.compiled(target);
-  if ([c, ...Object.values(c.nested ?? {})].some((x) => x.groups.some((g) => g.layers.some((l) => l.type === 'code'))))
-    throw new Error('it does not draw code layers yet: render with engine "page"');
   const { frameAt, loadNatives } = await import('../bench/native-render/moga/display-list.ts');
   await loadNatives(project.dir);
   const range = o.range ?? MG.frameRange(c);
@@ -99,10 +97,27 @@ async function nativeVideo(project: Project, target: Target, o: VideoOptions): P
       o.onFrame?.(Math.min(total, Math.floor(bytes / (w * h * 4))), total);
     });
     paint.stdin.on('error', () => {});
-    for (let f = range.fromFrame; f < range.toFrame; f++) {
-      if (!paint.stdin.write(JSON.stringify(frameAt(c, f, o.theme)) + '\n')) await new Promise((r) => paint.stdin.once('drain', r));
+    // code layers: their pages drawn in Chromium, alone (ops/native-code.ts)
+    const nc = await import('./native-code.ts');
+    const code = nc.hasCode(c) ? await nc.codePass(project, c, o.theme ?? 'light', work, o.workers ?? 3) : null;
+    const write = async (fr: unknown) => {
+      if (!paint.stdin.write(JSON.stringify(fr) + '\n')) await new Promise((r) => paint.stdin.once('drain', r));
+    };
+    try {
+      // a few frames ahead, so code layers' pages draw several at once; written to the painter in order
+      const ahead: Promise<unknown>[] = [];
+      for (let f = range.fromFrame; f < range.toFrame; f++) {
+        const fr = frameAt(c, f, o.theme);
+        const job = code ? code.frame(fr.ops, f).then(() => fr) : Promise.resolve(fr);
+        job.catch(() => {});
+        ahead.push(job);
+        if (ahead.length > 2 * (o.workers ?? 3)) await write(await ahead.shift());
+      }
+      for (const job of ahead) await write(await job);
+    } finally {
+      paint.stdin.end();
+      await code?.close();
     }
-    paint.stdin.end();
     const [pc, ec] = await Promise.all([painted, encoded]);
     fs.rmSync(work, { recursive: true, force: true });
     if (pc || ec) throw new Error(errs.trim().split('\n').slice(-3).join(' ') || `painter ${pc}, encoder ${ec}`);

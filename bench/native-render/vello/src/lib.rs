@@ -792,9 +792,14 @@ fn paint(
                     let (kx, ky) = scale((iw as f64, ih as f64));
                     (iw as f64 * kx * ks, ih as f64 * ky * ks)
                 };
-                let img = match op.get("frame").and_then(Value::as_i64) {
-                    Some(n) => tx.media.frame(src, num(op, "fps", 30.0), n, want),
-                    None => tx.media.picture(src, want),
+                let raw = op.get("raw").and_then(Value::as_array).map(|r| {
+                    let n = |i: usize| r.get(i).and_then(Value::as_u64).unwrap_or(0) as u32;
+                    (n(0), n(1))
+                });
+                let img = match (raw, op.get("frame").and_then(Value::as_i64)) {
+                    (Some((rw, rh)), _) => tx.media.raw(src, rw, rh),
+                    (None, Some(n)) => tx.media.frame(src, num(op, "fps", 30.0), n, want),
+                    (None, None) => tx.media.picture(src, want),
                 };
                 let Some(img) = img else { continue };
                 let (iw, ih) = (img.width as f64, img.height as f64);

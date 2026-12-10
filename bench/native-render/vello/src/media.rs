@@ -16,6 +16,7 @@ pub struct Media {
     /// a clip's frame for the next render, handed in already on the GPU (the web build: a decoded VideoFrame copied
     /// to a texture); taken in place of decoding it here
     shown: HashMap<String, ImageData>,
+    raws: Vec<(String, ImageData)>,
 }
 
 struct Clip {
@@ -74,6 +75,34 @@ impl Media {
     pub fn add_picture(&mut self, src: &str, img: image::RgbaImage) {
         self.pictures.insert(src.to_string(), Some(img));
         self.sized.retain(|k, _| k.0 != src);
+    }
+
+    /// A picture handed over as a file, a PNG or raw straight RGBA w × h: a code layer's canvases at one frame, which the
+    /// host writes for each frame (ops/native-code.ts). Read once and removed; the latest few are kept for a frame that
+    /// draws the layer more than once (motion blur's sub-frames).
+    pub fn raw(&mut self, file: &str, w: u32, h: u32) -> Option<ImageData> {
+        if let Some((_, d)) = self.raws.iter().find(|r| r.0 == file) {
+            return Some(d.clone());
+        }
+        let bytes = std::fs::read(file).ok()?;
+        let _ = std::fs::remove_file(file);
+        // a PNG (a screenshot of the layer's page), else the pixels themselves
+        let (px, w, h) = if file.ends_with(".png") {
+            let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+            let (w, h) = img.dimensions();
+            (img.into_raw(), w, h)
+        } else {
+            (bytes, w, h)
+        };
+        if px.len() != (w as usize) * (h as usize) * 4 {
+            return None;
+        }
+        let d = data(px, w, h);
+        if self.raws.len() >= 16 {
+            self.raws.remove(0);
+        }
+        self.raws.push((file.to_string(), d.clone()));
+        Some(d)
     }
 
     /// A picture, at the size `want` gives for its own (px on the output) when that is smaller.
