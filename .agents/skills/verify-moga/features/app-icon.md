@@ -5,6 +5,7 @@ The icon the Dock (macOS) or the windows and taskbar button (Windows) show while
 ## Sub-features
 
 - **Follow the theme** (default): the theme colour's icon, its dark one while the Studio shows dark.
+- **Windows notification area**: the tray icon follows the same choice. Click it to bring the last active project window forward. Its context menu also offers Quit.
 - **Vivid**: the theme colour's vibrant primary as the tile, in light and dark.
 - **Fixed looks**: graphite, onyx, porcelain, aluminium (`chrome`), paper, smoked glass.
 - The pictures come from `scripts/app-icons.ts` (previews in `studio/art/icons/`, native sizes in `studio/ext/moga-native/icons/`); the switch is the Studio's own Rust (`studio/ext/moga-native`, `AppIcon.set`), linked on macOS and Windows only.

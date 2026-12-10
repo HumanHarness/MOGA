@@ -24,6 +24,7 @@ import { ProjectMenu } from './features/cloud';
 import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import { PreviewPane } from './features/preview';
+import { installTray } from './features/app-icon';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { watchForNewBuild } from './features/web-update';
@@ -673,4 +674,7 @@ benchFromLink();
 // while files come in, the probe watches frames and the UI's redraws (the rail's ring among them)
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));
-mount(() => <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>);
+mount(() => {
+  installTray();
+  return <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>;
+});

@@ -2,7 +2,9 @@
 // theme colour and the appearance (light or dark); vivid follows the theme colour only; the rest are fixed looks.
 // The pictures are drawn by scripts/app-icons.ts; the Studio's own Rust (ext/moga-native, linked on macOS and Windows)
 // puts one on the Dock or the windows while MOGA runs. Elsewhere the setting is not offered.
-import { effect, Image, signal, Storage, Text, View, type ImageAsset } from 'nsh';
+import { cleanup, effect, Image, platform, signal, Storage, Text, View, type ImageAsset } from 'nsh';
+import { Tray, Window } from 'nsh/desktop';
+import { here } from '../scope';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { mode, scheme } from '../store';
@@ -62,6 +64,21 @@ export function iconFor(choice: AppIconChoice): string {
   if (choice === 'theme') return mode() === 'dark' ? `${seed}-dark` : seed;
   if (choice === 'vivid') return `${seed}-vivid`;
   return choice;
+}
+
+/** The Windows notification area has one icon for all project windows. */
+export function installTray() {
+  if (platform.os !== 'windows') return;
+  const focus = () => Window.get(here().win)?.focus();
+  effect(() => {
+    Tray.set({
+      icon: PICTURES[iconFor(appIcon())],
+      tooltip: 'MOGA',
+      onClick: focus,
+      menu: [{ label: 'MOGA', onSelect: focus }, { role: 'quit' }],
+    });
+  });
+  cleanup(() => Tray.set(null));
 }
 
 export function setAppIcon(choice: AppIconChoice) {
