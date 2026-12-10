@@ -8,6 +8,7 @@ import { TextField } from '../ui/field';
 import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
 import { Icon } from '../ui/icon';
+import { space } from '../ui/shape';
 import { Picker, SplitButton } from '../ui/select';
 import { fileUrl, type Example } from '../api';
 import { examples, playing, tellError } from '../store';
@@ -411,7 +412,7 @@ function Rows(props: { rows: Row[] }) {
 }
 
 /** Several rows picked: cite them all in the conversation, or move them into a folder together. */
-function Picked() {
+function Picked(props: { onHeight: (height: number) => void }) {
   const rows = () => pickedRows().filter((r) => !r.project);
   // another project's tokens picked together come in together, asked once about the ones that clash
   const theirs = () => {
@@ -419,10 +420,14 @@ function Picked() {
     return ts.filter((r) => r.project!.id === ts[0]?.project!.id);
   };
   return (
-    <>
+    <View
+      class="absolute right-(--space-3) bottom-(--space-3) left-(--space-3) gap-(--space-2)"
+      style={{ pointerEvents: 'box-none' }}
+      onLayout={(e) => props.onHeight(e.bounds.size.height)}
+    >
       <If when={theirs().length > 1}>
         <View
-          class="mx-(--space-2) mb-(--space-2) flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-secondary-container py-(--space-1) pr-(--space-1) pl-(--space-4)"
+          class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-secondary-container py-(--space-1) pr-(--space-1) pl-(--space-4) shadow-md"
           testID="picked-theirs"
         >
           <Text class="flex-1 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-secondary-container">
@@ -442,7 +447,7 @@ function Picked() {
       </If>
       <If when={rows().length > 1}>
         <View
-          class="mx-(--space-2) mb-(--space-2) flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-secondary-container py-(--space-1) pr-(--space-1) pl-(--space-4)"
+          class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-secondary-container py-(--space-1) pr-(--space-1) pl-(--space-4) shadow-md"
           testID="picked-bar"
         >
           <Text class="flex-1 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-secondary-container">
@@ -463,7 +468,7 @@ function Picked() {
           <IconButton icon="x" label={tr('library.unpick')} size="sm" onPress={() => picked.set([])} testID="picked-clear" />
         </View>
       </If>
-    </>
+    </View>
   );
 }
 
@@ -495,6 +500,8 @@ export function AssetsPane() {
   const rest = computed(() => shown().filter((r) => r.kind !== 'example'));
   // a new search, filter, order or folder starts at the top, where the best matches and the first items are
   let box: ScrollRef | undefined;
+  // Keep the last row reachable above the actions and in place when a selection at the bottom is cleared.
+  const pickedHeight = signal(0);
   effect(() => {
     query();
     kinds();
@@ -612,7 +619,6 @@ export function AssetsPane() {
           <Button label={tr('library.add')} icon="plus" size="sm" onPress={linkCodebase} testID="codebase-link" />
         </View>
       </If>
-      <Picked />
     </>
   );
   return (
@@ -633,7 +639,13 @@ export function AssetsPane() {
     >
       <If when={!phone()}>{top()}</If>
       <ClashDialog />
-      <Scroll ref={(r) => (box = r)} class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
+      <Scroll
+        ref={(r) => (box = r)}
+        class="flex-1"
+        contentClass="gap-(--space-1) px-(--space-2)"
+        contentStyle={{ paddingBottom: space('space-4') + pickedHeight() }}
+        testID="browser"
+      >
         <If when={phone()}>
           <View class="-mx-(--space-2) pt-(--space-3)">{top()}</View>
         </If>
@@ -702,6 +714,11 @@ export function AssetsPane() {
           />
         </If>
       </Scroll>
+      <Picked
+        onHeight={(height) => {
+          if (height > pickedHeight()) pickedHeight.set(height);
+        }}
+      />
       {/* files or a folder dragged over: it says what letting go does */}
       <If when={over()}>
         <View
