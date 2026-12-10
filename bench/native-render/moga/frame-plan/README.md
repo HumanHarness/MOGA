@@ -18,6 +18,14 @@ On the shared Mac mini, run the last two Node commands through `~/.local/bin/hea
 
 To reconstruct the source tags, run `node "$tracer/make-media.ts"` in a disposable checkout. The muxer and encoder version can change movie bytes. Use the checked-in inputs to reproduce the recorded revision.
 
+## Check request order and edit boundaries with TLC
+
+Run `pnpm verify:frame-plan` from the repository root with Node 26+ and Java available. The existing [TLC runner](../../../../formal/tlc.mjs) downloads and verifies the pinned tools jar. On the shared mini use `JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=2 -Xmx512m" heavy pnpm verify:frame-plan`.
+
+The [model](../../../../formal/frame-plan/FramePlan.tla) checks the eight-frame SDR fixture with a cut at each of the seven interior boundaries and three fast-clip trims (0, 1 or 3 output-frame intervals). It uses the retained source indices and reads observations from the real TypeScript planner. The harness compares full plans across all 44,100 ordered pairs of revision and frame requests, including negative and one-past-end indices, and checks rejection of fractional, nonfinite and unsafe indices separately. The unchanged fixture must also reproduce its retained plans.
+
+TLC explores arbitrary sequences over those 210 requests. Independently specified invariants check revision, frame, PTS and source time base, last-index clamping, layer order, keyed opacity and position, and the delayed Code clock and parameter. Two negative controls must yield counterexamples: reuse the last answer when an edit keeps the same frame number, or keep the preceding clip's source at a cut. Pixel rendering, media decoding and asynchronous playback are covered separately by the stage verifier above.
+
 ## Interface
 
 | File or function                                                 | Contract                                                                                                                                                                                                                                                                                                                                                                                                                             |
