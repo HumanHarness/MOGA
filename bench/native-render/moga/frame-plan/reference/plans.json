@@ -1,0 +1,462 @@
+{
+  "version": 1,
+  "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+  "sources": {
+    "media/slow.mov": {
+      "timeBase": "1/1024",
+      "pts": [0, 256, 512, 768],
+      "frames": [0, 0, 1, 1, 2, 2, 3, 3],
+      "sha256": "3cdbe5bdfaac9b44b2c21faf3e7ebd57c16abde585be3ff85d1856ffb1ca44cf"
+    },
+    "media/fast.mov": {
+      "timeBase": "1/16000",
+      "pts": [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000],
+      "frames": [0, 2, 4, 6, 8, 10],
+      "sha256": "5c46a7d5855f73c4c1fc763382505eeb81f3371523805199e2e11b1a163c04ec"
+    }
+  },
+  "frames": [
+    {
+      "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+      "frameIndex": 0,
+      "fps": 8,
+      "width": 96,
+      "height": 64,
+      "background": "#000000",
+      "elements": [
+        {
+          "id": "slow",
+          "x": 48,
+          "y": 32,
+          "w": 96,
+          "h": 64,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "video",
+          "src": "media/slow.mov",
+          "sample": 1,
+          "pts": 256,
+          "timeBase": "1/1024"
+        },
+        {
+          "id": "key",
+          "x": 24,
+          "y": 36,
+          "w": 16,
+          "h": 16,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 0.5,
+          "type": "shape",
+          "fill": "#e4e4e4"
+        },
+        {
+          "id": "inactive",
+          "x": 88,
+          "y": 56,
+          "w": 8,
+          "h": 8,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "shape",
+          "fill": "#ff0000"
+        }
+      ]
+    },
+    {
+      "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+      "frameIndex": 1,
+      "fps": 8,
+      "width": 96,
+      "height": 64,
+      "background": "#000000",
+      "elements": [
+        {
+          "id": "slow",
+          "x": 48,
+          "y": 32,
+          "w": 96,
+          "h": 64,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "video",
+          "src": "media/slow.mov",
+          "sample": 1,
+          "pts": 256,
+          "timeBase": "1/1024"
+        },
+        {
+          "id": "key",
+          "x": 28,
+          "y": 36,
+          "w": 16,
+          "h": 16,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 0.5625,
+          "type": "shape",
+          "fill": "#e4e4e4"
+        }
+      ]
+    },
+    {
+      "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+      "frameIndex": 2,
+      "fps": 8,
+      "width": 96,
+      "height": 64,
+      "background": "#000000",
+      "elements": [
+        {
+          "id": "slow",
+          "x": 48,
+          "y": 32,
+          "w": 96,
+          "h": 64,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "video",
+          "src": "media/slow.mov",
+          "sample": 2,
+          "pts": 512,
+          "timeBase": "1/1024"
+        },
+        {
+          "id": "key",
+          "x": 32,
+          "y": 36,
+          "w": 16,
+          "h": 16,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 0.625,
+          "type": "shape",
+          "fill": "#e4e4e4"
+        },
+        {
+          "id": "glass",
+          "x": 48,
+          "y": 36,
+          "w": 64,
+          "h": 32,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "code",
+          "html": "<div id='mark' style='position:absolute;top:12px;width:16px;height:12px'></div><script>window.seek = (t, p) => { const m = document.getElementById('mark'); m.style.left = (8 + 4 * Math.round(t * MOGA_CODE.fps)) + 'px'; m.style.backgroundColor = 'rgba(32,' + p.green + ',224,0.5)'; };</script>",
+          "seed": 1,
+          "localFrame": 0,
+          "params": {
+            "green": 80
+          }
+        }
+      ]
+    },
+    {
+      "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+      "frameIndex": 3,
+      "fps": 8,
+      "width": 96,
+      "height": 64,
+      "background": "#000000",
+      "elements": [
+        {
+          "id": "slow",
+          "x": 48,
+          "y": 32,
+          "w": 96,
+          "h": 64,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "video",
+          "src": "media/slow.mov",
+          "sample": 2,
+          "pts": 512,
+          "timeBase": "1/1024"
+        },
+        {
+          "id": "key",
+          "x": 36,
+          "y": 36,
+          "w": 16,
+          "h": 16,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 0.6875,
+          "type": "shape",
+          "fill": "#e4e4e4"
+        },
+        {
+          "id": "glass",
+          "x": 48,
+          "y": 36,
+          "w": 64,
+          "h": 32,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "code",
+          "html": "<div id='mark' style='position:absolute;top:12px;width:16px;height:12px'></div><script>window.seek = (t, p) => { const m = document.getElementById('mark'); m.style.left = (8 + 4 * Math.round(t * MOGA_CODE.fps)) + 'px'; m.style.backgroundColor = 'rgba(32,' + p.green + ',224,0.5)'; };</script>",
+          "seed": 1,
+          "localFrame": 0,
+          "params": {
+            "green": 96
+          }
+        }
+      ]
+    },
+    {
+      "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+      "frameIndex": 4,
+      "fps": 8,
+      "width": 96,
+      "height": 64,
+      "background": "#000000",
+      "elements": [
+        {
+          "id": "fast",
+          "x": 48,
+          "y": 32,
+          "w": 96,
+          "h": 64,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "video",
+          "src": "media/fast.mov",
+          "sample": 2,
+          "pts": 2000,
+          "timeBase": "1/16000"
+        },
+        {
+          "id": "key",
+          "x": 40,
+          "y": 36,
+          "w": 16,
+          "h": 16,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 0.75,
+          "type": "shape",
+          "fill": "#e4e4e4"
+        },
+        {
+          "id": "glass",
+          "x": 48,
+          "y": 36,
+          "w": 64,
+          "h": 32,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "code",
+          "html": "<div id='mark' style='position:absolute;top:12px;width:16px;height:12px'></div><script>window.seek = (t, p) => { const m = document.getElementById('mark'); m.style.left = (8 + 4 * Math.round(t * MOGA_CODE.fps)) + 'px'; m.style.backgroundColor = 'rgba(32,' + p.green + ',224,0.5)'; };</script>",
+          "seed": 1,
+          "localFrame": 1,
+          "params": {
+            "green": 112
+          }
+        }
+      ]
+    },
+    {
+      "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+      "frameIndex": 5,
+      "fps": 8,
+      "width": 96,
+      "height": 64,
+      "background": "#000000",
+      "elements": [
+        {
+          "id": "fast",
+          "x": 48,
+          "y": 32,
+          "w": 96,
+          "h": 64,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "video",
+          "src": "media/fast.mov",
+          "sample": 4,
+          "pts": 4000,
+          "timeBase": "1/16000"
+        },
+        {
+          "id": "key",
+          "x": 44,
+          "y": 36,
+          "w": 16,
+          "h": 16,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 0.8125,
+          "type": "shape",
+          "fill": "#e4e4e4"
+        },
+        {
+          "id": "glass",
+          "x": 48,
+          "y": 36,
+          "w": 64,
+          "h": 32,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "code",
+          "html": "<div id='mark' style='position:absolute;top:12px;width:16px;height:12px'></div><script>window.seek = (t, p) => { const m = document.getElementById('mark'); m.style.left = (8 + 4 * Math.round(t * MOGA_CODE.fps)) + 'px'; m.style.backgroundColor = 'rgba(32,' + p.green + ',224,0.5)'; };</script>",
+          "seed": 1,
+          "localFrame": 2,
+          "params": {
+            "green": 128
+          }
+        }
+      ]
+    },
+    {
+      "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+      "frameIndex": 6,
+      "fps": 8,
+      "width": 96,
+      "height": 64,
+      "background": "#000000",
+      "elements": [
+        {
+          "id": "fast",
+          "x": 48,
+          "y": 32,
+          "w": 96,
+          "h": 64,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "video",
+          "src": "media/fast.mov",
+          "sample": 6,
+          "pts": 6000,
+          "timeBase": "1/16000"
+        },
+        {
+          "id": "key",
+          "x": 48,
+          "y": 36,
+          "w": 16,
+          "h": 16,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 0.875,
+          "type": "shape",
+          "fill": "#e4e4e4"
+        },
+        {
+          "id": "glass",
+          "x": 48,
+          "y": 36,
+          "w": 64,
+          "h": 32,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "code",
+          "html": "<div id='mark' style='position:absolute;top:12px;width:16px;height:12px'></div><script>window.seek = (t, p) => { const m = document.getElementById('mark'); m.style.left = (8 + 4 * Math.round(t * MOGA_CODE.fps)) + 'px'; m.style.backgroundColor = 'rgba(32,' + p.green + ',224,0.5)'; };</script>",
+          "seed": 1,
+          "localFrame": 3,
+          "params": {
+            "green": 144
+          }
+        }
+      ]
+    },
+    {
+      "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+      "frameIndex": 7,
+      "fps": 8,
+      "width": 96,
+      "height": 64,
+      "background": "#000000",
+      "elements": [
+        {
+          "id": "fast",
+          "x": 48,
+          "y": 32,
+          "w": 96,
+          "h": 64,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "video",
+          "src": "media/fast.mov",
+          "sample": 8,
+          "pts": 8000,
+          "timeBase": "1/16000"
+        },
+        {
+          "id": "key",
+          "x": 52,
+          "y": 36,
+          "w": 16,
+          "h": 16,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 0.9375,
+          "type": "shape",
+          "fill": "#e4e4e4"
+        },
+        {
+          "id": "glass",
+          "x": 48,
+          "y": 36,
+          "w": 64,
+          "h": 32,
+          "scale": 1,
+          "rotate": 0,
+          "opacity": 1,
+          "type": "code",
+          "html": "<div id='mark' style='position:absolute;top:12px;width:16px;height:12px'></div><script>window.seek = (t, p) => { const m = document.getElementById('mark'); m.style.left = (8 + 4 * Math.round(t * MOGA_CODE.fps)) + 'px'; m.style.backgroundColor = 'rgba(32,' + p.green + ',224,0.5)'; };</script>",
+          "seed": 1,
+          "localFrame": 4,
+          "params": {
+            "green": 160
+          }
+        }
+      ]
+    }
+  ],
+  "codePlanes": [
+    {
+      "frameIndex": 2,
+      "id": "glass",
+      "file": "code/2ba78b6b10e64360298940b033e8c2ff77ec39730c6fdbebd424c1a2952eeb68.png"
+    },
+    {
+      "frameIndex": 3,
+      "id": "glass",
+      "file": "code/9a2f6bfa6bfed7e46fd3f873f0c57d82a06c485cc9e62456808bcd231e09dfaa.png"
+    },
+    {
+      "frameIndex": 4,
+      "id": "glass",
+      "file": "code/9e48e810a5222913b62806f90e387a2b0f7a78d3ea792240b631eedb5cda099c.png"
+    },
+    {
+      "frameIndex": 5,
+      "id": "glass",
+      "file": "code/d36e1b0005aef0325f39cdd7ee4116ed4f057c38bfd3413ced590c147ace4a32.png"
+    },
+    {
+      "frameIndex": 6,
+      "id": "glass",
+      "file": "code/6e5a12d4ae042ab746af9fc606d47697b7ffb96a399f8ac144a1b516bb601cfe.png"
+    },
+    {
+      "frameIndex": 7,
+      "id": "glass",
+      "file": "code/9dc054271a5e6297ada4ee9096356f055a97e34e7f6c787a6910f19a197e7712.png"
+    }
+  ]
+}
