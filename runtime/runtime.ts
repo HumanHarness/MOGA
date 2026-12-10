@@ -7,7 +7,7 @@
 import { bakedPlayer } from './baked.ts';
 import { Runs, paintRun, type Painter } from './batch.ts';
 import { clipPainter } from './clip-video.ts';
-import { LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
+import { layerWindows, LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
 import { compile, layerProps, groupsAt, groupOf, layerLive, layersOf, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { previewScaleOf } from '../core/bake-scale.ts';
@@ -72,6 +72,7 @@ type Theme = 'light' | 'dark';
     const nodes = new Map<string, LayerEl>(),
       // the marks of texts and shapes not built yet (nodeOf)
       later = new Map<string, Comment>(),
+      visitLayers = layerWindows(),
       sceneEls = new Map<string, HTMLDivElement>(),
       // a group's world, split at each adjustment element (runtime/adjust.ts splitWorlds)
       worldEls = new Map<string, HTMLDivElement[]>(),
@@ -610,31 +611,30 @@ type Theme = 'light' | 'dark';
     }
     function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number, prev: Cam | null = null) {
       const owed = runs.frame(scene.id, batching());
-      for (const l of scene.layers) {
+      visitLayers(scene, t, (l) => {
         if (l.type === 'adjustment') {
           // outside its window, or left out by a solo or hide (props.ts ungraded), the pass draws what is under it as it is
           nodes.get(l.id)!.style.display = 'none';
           const live = layerLive(l, scene, t) && !ungraded(l.id);
           const p = live ? propsOf(l, t - l.start, C, theme) : {};
           passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
-          continue;
+          return;
         }
         // outside its own window, or unseen in it (no opacity, no scale), it is gone (a code layer stays in layout, see
         // hideScene): out of the page, and a text or a shape not even built (runtime/window-dom.ts)
         const own = t - l.start;
-        const live = layerLive(l, scene, t);
-        const p = live ? onCard(l, propsOf(l, own, C, theme), scene.layers, (m) => propsOf(m, t - m.start, C, theme)) : null;
+        const p = layerLive(l, scene, t) ? onCard(l, propsOf(l, own, C, theme), scene.layers, (m) => propsOf(m, t - m.start, C, theme)) : null;
         if (!p || (l.type !== 'code' && (p.opacity <= 0.001 || p.scale <= 0.001))) {
           const e = nodes.get(l.id);
           if (l.type === 'code') e!.style.visibility = 'hidden';
           else if (e && LAZY.has(l.type)) unmount(l.id, e);
           else if (e) park(e);
-          continue;
+          return;
         }
         const r = owed && runs.runOf(l.id);
         if (r) owed.get(r)!.push({ l, p, own });
         else paintNode(l, p, own, cam, prev);
-      }
+      });
       // as many pixels as a canvas takes on screen: the device's ratio, the host's fit of the stage (host.ts sets it as
       // the stage's transform) and the camera's zoom; a canvas the compositor scales down loses its smooth edges
       const fit = Number(/scale\(([\d.e-]+)\)/.exec(stage.style.transform)?.[1]) || 1;
