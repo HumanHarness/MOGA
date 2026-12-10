@@ -1,11 +1,23 @@
-import { elementsAtInput, timeFields, type VisibleFrame, type VisibleStretch, type FrameTime, type FrameTimes, type TimeStretch } from './timeline-rpc.ts';
+import {
+  elementsAtInput,
+  timelineInput,
+  type TimelineResult,
+  timeFields,
+  type VisibleFrame,
+  type VisibleStretch,
+  type FrameTime,
+  type FrameTimes,
+  type TimeStretch,
+} from './timeline-rpc.ts';
+import { elementSearchInput, type ElementHit } from './element-search.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
-import type { Grader, Param, Stop, keysOf } from './params.ts';
-import type { Tokens, Doc } from './types.ts';
+import type { ElementParams } from './params.ts';
+export type { ElementParams } from './params.ts';
+import type { Doc } from './types.ts';
 
 /** set_param's fit argument. */
 const FIT_INPUT = {
@@ -25,7 +37,9 @@ const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
   ...libraryInputs,
+  search: elementSearchInput,
   elements_at: elementsAtInput,
+  timeline: timelineInput,
   set_param: {
     type: 'object',
     required: ['composition', 'element'],
@@ -77,23 +91,9 @@ export const rpcInputs = {
   },
 } as const;
 
-export type ElementParams = {
-  element: string;
-  name?: string;
-  type: string;
-  tag?: string;
-  start: number;
-  end: number;
-  fps: number;
-  theme?: string;
-  params: (Param & { stops?: Stop[] })[];
-  keys?: ReturnType<typeof keysOf>;
-  tokens?: Tokens;
-  now?: Record<string, unknown>;
-  graded?: Grader[];
-};
-
 export type RpcResults = LibraryResults & {
+  search: ElementHit[];
+  timeline: TimelineResult;
   elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
   element_params: ElementParams;
   set_param: Doc & { fitted?: number; missed_by?: number };
@@ -112,7 +112,21 @@ type Inputs = {
     (K extends 'set_param' | Exclude<keyof LibraryResults, 'browse'> ? { message?: string; feedback?: string[]; basis?: string[] } : unknown);
 };
 type ElementTarget = { composition: string; asset?: never } | { asset: string; composition?: never };
-export type RpcInput<N extends RpcName> = Inputs[N] & (N extends 'elements_at' ? ElementTarget & (FrameTime | FrameTimes | TimeStretch) : unknown);
+type TimelineTarget =
+  | (ElementTarget & { reference?: never; media?: never })
+  | (({ reference: string; media?: never } | { media: string; reference?: never }) & {
+      composition?: never;
+      asset?: never;
+      element?: never;
+      t?: never;
+      to?: never;
+    });
+export type RpcInput<N extends RpcName> = Inputs[N] &
+  (N extends 'timeline'
+    ? TimelineTarget & ({ t?: never } | FrameTime | FrameTimes | TimeStretch)
+    : N extends 'elements_at'
+      ? ElementTarget & (FrameTime | FrameTimes | TimeStretch)
+      : unknown);
 export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string };
 export type OperationsApp = Hono<
   {},

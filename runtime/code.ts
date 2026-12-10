@@ -263,10 +263,22 @@ export function codePage(html: string, cfg: CodeConfig, base: string): string {
 }
 
 type Reply = { mode: CodeDrive; errors: string[]; picture?: ImageBitmap | null };
+
+// Configuration and color tokens can arrive through an unordered native dictionary.
+function sameConfig(a: CodeConfig | undefined, b: CodeConfig): boolean {
+  if (!a) return false;
+  const fields = Object.keys(b) as (keyof CodeConfig)[];
+  if (fields.length !== Object.keys(a).length || fields.some((k) => k !== 'colors' && a[k] !== b[k])) return false;
+  const tokens = Object.keys(b.colors);
+  return tokens.length === Object.keys(a.colors).length && tokens.every((k) => a.colors[k] === b.colors[k]);
+}
+
 /** One code layer's frame on the stage: it keeps the page, and asks it for one time at a time. */
 export class CodeFrame {
   frame: HTMLIFrameElement;
-  private key = '';
+  private html?: string;
+  private base = '';
+  private config?: CodeConfig;
   private loaded: Promise<void> = Promise.resolve();
   private at = ''; // the time (ms) and params the page shows
   private want = '';
@@ -346,9 +358,10 @@ export class CodeFrame {
     if (this.disposed) return Promise.resolve();
     // the web's stage page asks for pictures (web/src/stage.ts); the desktop screenshots the frame itself
     if ((window as { mogaPictures?: boolean }).mogaPictures) cfg = { ...cfg, pictures: true };
-    const key = JSON.stringify([html, cfg, base]);
-    if (key !== this.key) {
-      this.key = key;
+    if (html !== this.html || base !== this.base || !sameConfig(this.config, cfg)) {
+      this.html = html;
+      this.base = base;
+      this.config = { ...cfg, colors: { ...cfg.colors } };
       this.page = codePage(html, cfg, base);
       this.reload();
     }

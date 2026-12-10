@@ -54,3 +54,23 @@ test('Ctrl/⌘+Enter notes it when it sends; Enter starts a line', async () => {
   await app.keyboard.press('mod+enter');
   await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 3000 });
 }, 60000);
+
+for (const verdict of ['good', 'bad'] as const)
+  test(`a ${verdict} mark needs words before it can be sent`, async () => {
+    const app = await toolbar('enter');
+    const marks = () => app.requests().filter((r) => r.url.endsWith('/api/ops/mark_example'));
+    await app.press(`id:toolbar-${verdict}`);
+    expect(app.enabled('id:toolbar-send')).toBe(false);
+    await app.type('id:toolbar-draft', '   ');
+    await app.keyboard.press('enter');
+    expect(app.enabled('id:toolbar-send')).toBe(false);
+    expect(marks().length).toBe(0);
+    await app.type('id:toolbar-draft', '看这个动作');
+    await app.waitUntil(() => app.enabled('id:toolbar-send'));
+    await app.press('id:toolbar-send');
+    await app.waitUntil(() => app.value('id:toolbar-draft') === '');
+    expect(marks().length).toBe(1);
+    const body = JSON.parse(marks()[0]!.body!);
+    expect(body.verdict).toBe(verdict);
+    expect(body.note).toBe('看这个动作');
+  }, 60000);

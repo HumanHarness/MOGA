@@ -2,6 +2,9 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import type { FromSchema } from 'json-schema-to-ts';
+import { elementSearchInput } from '../core/element-search.ts';
+import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind } from '../core/library.ts';
@@ -42,7 +45,7 @@ import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
-import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
+import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
 import {
@@ -107,8 +110,8 @@ import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
-import type { VisibleFrame, VisibleStretch } from '../core/timeline-rpc.ts';
-import { nearIn, withPlace } from './registry/place.ts';
+import { elementsAt } from './registry/elements-at.ts';
+import { placeFrame } from './registry/place.ts';
 import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 
 export type { In, Operation } from './operation.ts';
@@ -377,6 +380,13 @@ function keepClip(ctx: Context, e: Example) {
   void job.finally(() => clipping.delete(job));
 }
 
+function readElement(ctx: Context, name: string, id: string) {
+  const doc = ctx.project.get('compositions', name);
+  const f = MG.findElement(doc, id);
+  if (!f) throw new Error(`no element "${id}" in ${name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+  return { path: f.path, element: f.el };
+}
+
 /**
  * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
  * and is stale when what it is about changed after it was said (changed: how many fields).
@@ -540,12 +550,7 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['name'],
     run: (ctx, i) => {
-      const doc = ctx.project.get('compositions', i.name);
-      const id = i.element;
-      if (!id) return doc;
-      const f = MG.findElement(doc, id);
-      if (!f) throw new Error(`no element "${id}" in ${i.name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
-      return { path: f.path, element: f.el };
+      return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
     },
   },
   {
@@ -1131,38 +1136,13 @@ export const OPERATIONS: Operation[] = [
   },
   ...NOTE_THREAD_OPERATIONS,
   // ------------------------------------------------------------------ timeline and the library
-  {
-    name: 'timeline',
+  rpcOperation('timeline', {
     fr: 'FR1',
     description:
       'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
-    input: {
-      type: 'object',
-      properties: {
-        composition: S.composition,
-        asset: S.asset,
-        reference: S.reference,
-        media: { type: 'string', description: 'A sound under media/ (media/beat.mp3): its length and the comments on it' },
-        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }], description: 'A time, or a list of times: what is on screen then' },
-        to: { ...S.time, description: 'End of a stretch from t' },
-        element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
-        paramsFor: {
-          type: 'string',
-          description:
-            'Include editable values for the first direct elements of this inline composition (empty string: top level). Read an omitted element with element_params.',
-        },
-        region: {
-          type: 'object',
-          required: ['x', 'y', 'w', 'h'],
-          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
-          description: 'Only elements overlapping this rectangle, in composition pixels',
-        },
-        ...S.near,
-      },
-    },
     positional: ['composition', 't'],
-    run: async (ctx, i) => {
-      const whole = i.element && i.composition ? OPS.get_composition!.run(ctx, { name: i.composition, element: i.element }) : undefined;
+    run: async (ctx, i: FromSchema<typeof timelineInput>) => {
+      const whole = i.element && i.composition ? readElement(ctx, i.composition, i.element) : undefined;
       // an element alone: where it sits half-way through its time on screen, so one call answers "where is it"
       if (i.t === undefined && i.element && i.composition && whole) {
         const c = ctx.project.compiled(target(i));
@@ -1170,19 +1150,15 @@ export const OPERATIONS: Operation[] = [
         if (part) i.t = +((part.start + part.end) / 2).toFixed(3);
       }
       if (i.t !== undefined) {
-        const seen = (await OPS.elements_at!.run(ctx, {
+        const seen = await elementsAt(ctx, {
           ...(i.composition ? { composition: i.composition } : { asset: i.asset }),
           t: i.t,
           ...(i.to !== undefined ? { to: i.to } : {}),
           ...(i.region ? { region: i.region } : {}),
           ...(i.near ? { near: i.near, max: i.max } : {}),
-        })) as Record<string, any>;
-        const c = ctx.project.compiled(target(i));
-        const placed = (r: Record<string, any>) => ({
-          ...r,
-          elements: (r.elements as Record<string, any>[]).map((e) => withPlace(e, c.meta.width, c.meta.height)),
         });
-        const out = Array.isArray(seen) ? seen.map(placed) : placed(seen);
+        const c = ctx.project.compiled(target(i));
+        const out = Array.isArray(seen) ? seen.map((frame) => placeFrame(frame, c.meta)) : placeFrame(seen, c.meta);
         return whole
           ? { size: { width: c.meta.width, height: c.meta.height }, at: out, element: whole }
           : Array.isArray(out)
@@ -1218,7 +1194,7 @@ export const OPERATIONS: Operation[] = [
         ...(whole ? { element: whole } : {}),
       };
     },
-  },
+  }),
   {
     name: 'mark_example',
     fr: 'FR1',
@@ -1315,16 +1291,16 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       properties: {
-        q: { type: 'string', description: 'Words, e.g. "button bad", "卡片"' },
+        q: elementSearchInput.properties.q,
         kind: {
           anyOf: [{ enum: ALL_SEARCH_KINDS }, { type: 'array', items: { enum: ALL_SEARCH_KINDS } }],
           description: "One kind, or a list of kinds (default: the project's own things)",
         },
         filter: { type: 'object', description: 'Options of that kind' },
-        composition: { type: 'string', description: 'Only things in or about this composition' },
+        composition: elementSearchInput.properties.composition,
         folder: { type: 'string', description: 'Library folder ("" the top)' },
         tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
-        limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Most results (default 20 with q, all without)' },
+        limit: elementSearchInput.properties.limit,
       },
     },
     positional: ['q'],
@@ -2610,65 +2586,7 @@ export const OPERATIONS: Operation[] = [
     description:
       'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. With near, the other elements drawn nearest to the named ones, each with its gap. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     positional: ['composition', 't'],
-    run: async (ctx, i) => {
-      needTarget(i);
-      const c = ctx.project.compiled(target(i));
-      const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
-      // the renderer says layer and group; the answer says element and the composition it is in
-      const judged = <L extends { layer: string; group?: string }>({ layer: element, group, ...l }: L) => {
-        const asset = MG.layerOf(c, element)?.use ?? null;
-        const name = MG.layerOf(c, element)?.name;
-        const on = examples.filter((e) => e.layers?.includes(element) || e.layer === element || (asset && e.track === asset));
-        return {
-          element,
-          ...(name !== undefined ? { name } : {}),
-          ...(group ? { in: group } : {}),
-          ...l,
-          asset,
-          good: on.filter((e) => e.verdict === 'good').map((e) => e.id),
-          bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id),
-        };
-      };
-      const last = Math.max(0, c.frames - 1);
-      const clamp = (f: number) => Math.min(last, Math.max(0, f));
-      if (i.to !== undefined) {
-        if (i.near) throw new Error('near is about one frame: give t without to');
-        if (Array.isArray(i.t)) throw new Error('with to, t is one time: the start of the stretch');
-        const [a, b] = [clamp(toFrame(ctx, i, i.t)), clamp(toFrame(ctx, i, i.to))].sort((x, y) => x - y);
-        // every frame of a short stretch, at most 48 through a long one
-        const step = Math.max(1, Math.ceil((b - a) / 48));
-        const frames: number[] = [];
-        for (let f = a; f <= b; f += step) frames.push(f);
-        if (frames.at(-1) !== b) frames.push(b);
-        const seen = await layersAt(
-          ctx.renderer,
-          target(i),
-          frames.map((f) => f / c.meta.fps),
-          i.region,
-        );
-        return {
-          from: +(a / c.meta.fps).toFixed(3),
-          to: +(b / c.meta.fps).toFixed(3),
-          compositions: [...new Set(seen.flatMap((s) => s.groups))],
-          elements: overStretch(frames, c.meta.fps, seen).map(judged),
-        } satisfies VisibleStretch;
-      }
-      const frames = (Array.isArray(i.t) ? i.t : [i.t]).map((t: number | string) => clamp(toFrame(ctx, i, t)));
-      const seen = await layersAt(
-        ctx.renderer,
-        target(i),
-        frames.map((f) => f / c.meta.fps),
-        i.region,
-      );
-      const one = (f: number, r: (typeof seen)[number]) =>
-        ({
-          t: +(f / c.meta.fps).toFixed(3),
-          frame: f,
-          compositions: r.groups,
-          elements: i.near ? nearIn(r.layers, i.near, c.meta, i.max).map(({ l, gap }) => ({ ...judged(l), gap })) : r.layers.map(judged),
-        }) satisfies VisibleFrame;
-      return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
-    },
+    run: elementsAt,
   }),
   {
     name: 'still',

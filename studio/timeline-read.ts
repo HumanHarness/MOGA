@@ -1,5 +1,5 @@
 import { batch } from 'nsh';
-import { base, op, timelineOf, type TimelineAnswer } from './api';
+import { base, rpc, timelineOf } from './api';
 import { perScope, scoped, scopedComputed } from './scope';
 
 /** Project inputs changed. A local parameter edit also invalidates the values immediately, before the watcher. */
@@ -18,7 +18,7 @@ const requests = perScope(() => ({ latest: 0 }));
 
 /** Only the latest timeline in this window can supply its rows. Tag the values with the version requested so an
  * earlier read cannot answer an edit, including one made while the server was sending the timeline. */
-export function readTimeline(target: { composition?: string; asset?: string; media?: string; reference?: string } | null, tab: string) {
+export function readTimeline(target: { composition: string } | { asset: string } | { media: string } | { reference: string } | null, tab: string) {
   const own = requests();
   const request = ++own.latest;
   const project = base();
@@ -27,7 +27,7 @@ export function readTimeline(target: { composition?: string; asset?: string; med
   return {
     current: () => own.latest === request && base() === project,
     result: target
-      ? op<TimelineAnswer>('timeline', { ...target, ...(target.composition ? { paramsFor } : {}) }).then((t) => {
+      ? rpc('timeline', { ...target, ...('composition' in target ? { paramsFor } : {}) }).then((t) => {
           const tl = timelineOf(t);
           tl.paramsVersion = version;
           tl.paramsRequest = request;
