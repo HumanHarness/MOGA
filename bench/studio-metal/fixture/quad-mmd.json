@@ -1,0 +1,283 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "quad-mmd",
+    "width": 3840,
+    "height": 2160,
+    "fps": 60,
+    "duration": 76,
+    "background": "#182232"
+  },
+  "elements": [
+    {
+      "id": "v0",
+      "type": "video",
+      "start": 0,
+      "end": 76,
+      "props": {
+        "src": "media:track0",
+        "in": 0,
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "fit": "cover",
+        "radius": 88,
+        "blur": 0,
+        "opacity": 0.9,
+        "muted": true
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -4,
+          "to": 4,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "from": 0.91,
+          "to": 1.03,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "v1",
+      "type": "video",
+      "start": 0,
+      "end": 76,
+      "props": {
+        "src": "media:track1",
+        "in": 7,
+        "x": 2880,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "fit": "cover",
+        "radius": 88,
+        "blur": 2,
+        "opacity": 0.9,
+        "muted": true
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -3,
+          "to": 3,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "from": 0.91,
+          "to": 1.03,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "v2",
+      "type": "video",
+      "start": 0,
+      "end": 76,
+      "props": {
+        "src": "media:track2",
+        "in": 13,
+        "x": 960,
+        "y": 1620,
+        "w": 1920,
+        "h": 1080,
+        "fit": "cover",
+        "radius": 88,
+        "blur": 5,
+        "opacity": 0.9,
+        "muted": true
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -2,
+          "to": 2,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "from": 0.91,
+          "to": 1.03,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "v3",
+      "type": "video",
+      "start": 0,
+      "end": 76,
+      "props": {
+        "src": "media:track3",
+        "in": 19,
+        "x": 2880,
+        "y": 1620,
+        "w": 1920,
+        "h": 1080,
+        "fit": "cover",
+        "radius": 88,
+        "blur": 9,
+        "opacity": 0.9,
+        "muted": true
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -1,
+          "to": 1,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "from": 0.91,
+          "to": 1.03,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "dancers",
+      "type": "code",
+      "start": 20,
+      "end": 38,
+      "props": {
+        "html": "<canvas id=\"stage\"></canvas><script type=\"module\">\nimport {mount} from '/media/mmd-camera.js';\nconst ready=mount(document.querySelector('canvas'),new URL('/media/',document.baseURI));\nwindow.seek=async(t,params)=>(await ready)(t,params);\n</script>",
+        "drive": "seek",
+        "x": 1920,
+        "y": 1080,
+        "w": 1920,
+        "h": 1200,
+        "param:yaw": -36,
+        "param:radius": 7.3,
+        "param:lift": 2.7,
+        "param:fov": 39,
+        "params": {
+          "yaw": {
+            "type": "number",
+            "label": "环绕角度",
+            "min": -180,
+            "max": 180,
+            "step": 1,
+            "unit": "°",
+            "default": -36
+          },
+          "radius": {
+            "type": "number",
+            "label": "镜头距离",
+            "min": 3,
+            "max": 14,
+            "step": 0.1,
+            "unit": "",
+            "default": 7.3
+          },
+          "lift": {
+            "type": "number",
+            "label": "机位高度",
+            "min": 0.5,
+            "max": 8,
+            "step": 0.1,
+            "unit": "",
+            "default": 2.7
+          },
+          "fov": {
+            "type": "number",
+            "label": "视场角",
+            "min": 15,
+            "max": 80,
+            "step": 1,
+            "unit": "°",
+            "default": 39
+          }
+        }
+      },
+      "anim": [
+        {
+          "prop": "param:yaw",
+          "from": -36,
+          "to": 35,
+          "at": 0,
+          "dur": 9,
+          "ease": "linear"
+        },
+        {
+          "prop": "param:yaw",
+          "from": 35,
+          "to": -16,
+          "at": 9,
+          "dur": 9,
+          "ease": "linear"
+        },
+        {
+          "prop": "param:radius",
+          "from": 7.3,
+          "to": 4.9,
+          "at": 0,
+          "dur": 9,
+          "ease": "linear"
+        },
+        {
+          "prop": "param:radius",
+          "from": 4.9,
+          "to": 7.1,
+          "at": 9,
+          "dur": 9,
+          "ease": "linear"
+        },
+        {
+          "prop": "param:lift",
+          "from": 2.7,
+          "to": 1.7,
+          "at": 0,
+          "dur": 9,
+          "ease": "linear"
+        },
+        {
+          "prop": "param:lift",
+          "from": 1.7,
+          "to": 3.4,
+          "at": 9,
+          "dur": 9,
+          "ease": "linear"
+        },
+        {
+          "prop": "param:fov",
+          "from": 39,
+          "to": 31,
+          "at": 0,
+          "dur": 9,
+          "ease": "linear"
+        },
+        {
+          "prop": "param:fov",
+          "from": 31,
+          "to": 44,
+          "at": 9,
+          "dur": 9,
+          "ease": "linear"
+        }
+      ]
+    }
+  ]
+}
