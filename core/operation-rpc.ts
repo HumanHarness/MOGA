@@ -9,6 +9,7 @@ import {
   type FrameTimes,
   type TimeStretch,
 } from './timeline-rpc.ts';
+import { elementSearchInput, type ElementHit } from './element-search.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -36,6 +37,7 @@ const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
   ...libraryInputs,
+  search: elementSearchInput,
   elements_at: elementsAtInput,
   timeline: timelineInput,
   set_param: {
@@ -90,6 +92,7 @@ export const rpcInputs = {
 } as const;
 
 export type RpcResults = LibraryResults & {
+  search: ElementHit[];
   timeline: TimelineResult;
   elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
   element_params: ElementParams;

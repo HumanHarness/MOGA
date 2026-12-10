@@ -3,6 +3,7 @@
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import type { FromSchema } from 'json-schema-to-ts';
+import { elementSearchInput } from '../core/element-search.ts';
 import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
@@ -1290,16 +1291,16 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       properties: {
-        q: { type: 'string', description: 'Words, e.g. "button bad", "卡片"' },
+        q: elementSearchInput.properties.q,
         kind: {
           anyOf: [{ enum: ALL_SEARCH_KINDS }, { type: 'array', items: { enum: ALL_SEARCH_KINDS } }],
           description: "One kind, or a list of kinds (default: the project's own things)",
         },
         filter: { type: 'object', description: 'Options of that kind' },
-        composition: { type: 'string', description: 'Only things in or about this composition' },
+        composition: elementSearchInput.properties.composition,
         folder: { type: 'string', description: 'Library folder ("" the top)' },
         tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
-        limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Most results (default 20 with q, all without)' },
+        limit: elementSearchInput.properties.limit,
       },
     },
     positional: ['q'],
