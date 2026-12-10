@@ -154,7 +154,7 @@ export function matchScore(fields: string[], query: string): number {
 /** The chips: the library's kinds, and elements after compositions. */
 const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1), 'feedback'];
 /** The chips while picking: only kinds a note can name. */
-const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k === 'composition' || k === 'element' || k === 'asset' || k === 'feedback');
+const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k !== 'skill');
 /** Feedback already given (open comments on the composition in front, good and bad examples), as @ in the chat offers
  * it (chat-mentions.ts feedbackOptions), so the palette finds everything @ can name. */
 function feedbackEntries(): Entry[] {

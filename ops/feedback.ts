@@ -63,6 +63,13 @@ export function notesOn(p: Project, on: string, reader: NoteReader = 'person'): 
     .map(asNote);
 }
 
+/** Stable references the person inserted in the comment, alongside its display text. */
+export function mentionAttrs(mentions?: string[]): string {
+  if (!mentions?.length) return '';
+  const ids = mentions.join(', ').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return ` mentions="${ids}"`;
+}
+
 /** A comment on a library item quoted to the agent: the item, where on it (its own clock and pixels), who and its words. */
 export function noteOnTag(p: Project, on: string, id: string): string {
   const n = notesOn(p, on).find((x) => x.id === id);
@@ -71,7 +78,7 @@ export function noteOnTag(p: Project, on: string, id: string): string {
   const ranged = n.to !== undefined && n.to > n.t;
   const r = n.region;
   const where = `${n.t || ranged ? ` t="${n.t}"` : ''}${ranged ? ` to="${n.to}"` : ''}${r ? ` region="x ${Math.round(r.x)}, y ${Math.round(r.y)}, w ${Math.round(r.w)}, h ${Math.round(r.h)} (its own pixels)"` : ''}`;
-  return `<note id="${n.id}" on="${at}"${where} author="${n.author}" status="${n.status}">${n.text}</note>`;
+  return `<note id="${n.id}" on="${at}"${where}${mentionAttrs(n.mentions)} author="${n.author}" status="${n.status}">${n.text}</note>`;
 }
 
 /** What a piece of feedback is said on: a composition, or another library item (`on`, kind:name). */

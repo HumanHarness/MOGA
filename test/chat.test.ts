@@ -114,6 +114,7 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
       { kind: 'composition', id: 'teaser', focus: true },
       { kind: 'layer', id: 'cta', scene: 'action' },
       { kind: 'asset', id: 'ctaButton' },
+      { kind: 'component', id: 'm3e-button', label: 'Button' },
     ],
   });
   assert.equal(r.reply.status, 'done', r.reply.error);
@@ -152,6 +153,9 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
   assert.match(prompt, /<mention kind="element" composition="teaser">\n  <element id="cta" path="\/elements\/2\/elements\/1">/);
   assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
+  assert.match(prompt, /<mention kind="component" tag="m3e-button" title="Button">/);
+  assert.match(prompt, /"type":"component","props":\{"tag":"m3e-button"\}/);
+  assert.match(prompt, /lookup component:m3e-button/);
   const bad = await run('list_examples', { verdict: 'bad' });
   assert.deepEqual(
     bad.map((e: any) => [e.scope, e.t, e.layers]),
@@ -499,7 +503,8 @@ test('a note brings everything it is about as it is now: several picked elements
   // each with its JSON Pointer, the nested compositions it sits in, and its time in the film (ops/where.ts, as list_notes gives it)
   const block = (id: string) => new RegExp(`<element id="${id}" path="/elements/\\d+/elements/\\d+" nesting="\\w+" time="[\\d.]+–[\\d.]+s">`);
   // several elements picked together: each in full, not only the first
-  const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'] });
+  const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'], mentions: ['component:m3e-button'] });
+  assert.match(many, /mentions="component:m3e-button"/);
   assert.match(many, /<note [^>]*elements="card1, card2, card3"[^>]*trail="none">/);
   for (const id of ['card1', 'card2', 'card3']) assert.match(many, block(id));
   assert.doesNotMatch(many.split('<composition-now')[0], /<element id="label1"/);
@@ -523,6 +528,9 @@ test('a note brings everything it is about as it is now: several picked elements
   assert.match(whole, /<note [^>]*elements-here="/);
   // earlier feedback on what it points at comes with it, so the agent need not read the trail
   const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
+  const mentioned = ctxRef.chats.compose(c, { refs: [{ kind: 'note', id: first.id, composition: 'teaser' }], text: '改这一条' });
+  assert.match(mentioned, /<mention kind="note"[^>]*mentions="component:m3e-button"/);
+  assert.match(mentioned, block('card2'));
   await run('reply_note', { composition: 'teaser', id: first.id, text: '还是慢' });
   const again = await prompt({ t: 2.667, to: 5.333, elements: ['card2'] });
   assert.match(

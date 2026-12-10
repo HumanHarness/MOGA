@@ -16,26 +16,21 @@ import { chipsIn, noteEditor, textOf } from './draft';
 
 /** A thing named as the note keeps it: kind:id (an element as element:<composition>/<id>); none for what a note cannot
  * point at. */
-export function mentionOf(r: Ref): string | null {
+export function mentionOf(r: Ref): string {
   if (r.kind === 'layer' || r.kind === 'scene') return `element:${r.composition ?? composition()}/${r.id}`;
-  if (['composition', 'note', 'example', 'reference', 'media', 'asset'].includes(r.kind)) return `${r.kind}:${r.id}`;
-  return null;
+  return `${r.kind}:${r.id}`;
 }
 
 /** What a note can name of what the palette finds. */
-const nameable = (e: Entry) => {
-  const r = refOfEntry(e);
-  return !!r && !!mentionOf(r);
-};
+const nameable = (e: Entry) => !!refOfEntry(e);
 
 /** A picked thing as a chip: its name, its kind's icon and colour as the picker drew it; its key is what the note keeps
  * (kind:id). */
 function chipFor(e: Entry): RichNodeJSON | null {
   const ref = refOfEntry(e);
-  const mention = ref && mentionOf(ref);
-  if (!ref || !mention) return null;
+  if (!ref) return null;
   // the icon and colour its card had in the picker
-  return { type: 'chip', attrs: { key: mention, label: e.title, icon: iconOfEntry(e), tone: 'neutral', ink: inkOfEntry(e) } };
+  return { type: 'chip', attrs: { key: mentionOf(ref), label: e.title, icon: iconOfEntry(e), tone: 'neutral', ink: inkOfEntry(e) } };
 }
 
 /**

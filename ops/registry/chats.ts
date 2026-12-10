@@ -86,7 +86,7 @@ export const CHAT_OPERATIONS: Operation[] = [
     fr: 'FR8',
     unlocked: true,
     description:
-      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. While the agent is still answering, the message steers its turn (or with queue waits for its own), and comes back as the message itself. With background the reply is returned at once and fills in as the agent works (follow it with get_chat). To an orchestrator, the message is split and handed to assignments, which run at once; it can take another message while they run, and stop_chat on it stops them all.',
+      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, component by project tag, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. While the agent is still answering, the message steers its turn (or with queue waits for its own), and comes back as the message itself. With background the reply is returned at once and fills in as the agent works (follow it with get_chat). To an orchestrator, the message is split and handed to assignments, which run at once; it can take another message while they run, and stop_chat on it stops them all.',
     mutates: true,
     input: {
       type: 'object',
@@ -111,6 +111,7 @@ export const CHAT_OPERATIONS: Operation[] = [
                   'track',
                   'layer',
                   'asset',
+                  'component',
                   'example',
                   'template',
                   'note',
@@ -142,6 +143,7 @@ export const CHAT_OPERATIONS: Operation[] = [
               message: { type: 'string' },
               excerpt: { type: 'string' },
               composition: { type: 'string' },
+              on: { type: 'string', description: 'For a note on a library item: kind:name' },
               t: S.t,
               to: S.t,
               region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
