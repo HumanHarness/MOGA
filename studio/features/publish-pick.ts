@@ -10,7 +10,8 @@ const BUNDLED = new Set(['composition', 'component', 'skill', 'rule', 'token', '
 /** MOGA's own skills and the rules a style brings show in every library, and are nobody's to publish (their detail
  * says so, as the server writes it). */
 const NOT_OWN = /^(技能 · MOGA 自带|规则 · 风格)/;
-export const publishable = (r: { kind: string; detail?: string; project?: unknown }) => !r.project && BUNDLED.has(r.kind) && !NOT_OWN.test(r.detail ?? '');
+export const publishable = (r: { kind: string; detail?: string; project?: unknown; inline?: unknown }) =>
+  !r.project && !r.inline && BUNDLED.has(r.kind) && !NOT_OWN.test(r.detail ?? '');
 
 /** How the menu publishes what it acts on: one project component as its own package, else a bundle of the rows when
  * any of them can go in one (null: the menu offers nothing). */

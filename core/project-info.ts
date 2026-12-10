@@ -30,6 +30,8 @@ export type ProjectEntry = {
 };
 
 export type ProjectInfo = {
+  /** This writable project still uses the older composition storage format. */
+  needsCompositionFiles?: boolean;
   id: string;
   dir: string;
   name: string;

@@ -5,12 +5,12 @@ import { Picker } from '../ui/select';
 import { exportFiles, openExport } from './export';
 
 /** A picked row, as much of it as goes out. */
-type Picked = { kind: string; name: string; project?: unknown };
+type Picked = { kind: string; name: string; project?: unknown; inline?: unknown };
 
 /** What of the picked rows can go out: compositions as video, and compositions, 素材 and components each as a file
  * (a component packed as a package). The project's own only; what another project has goes out from there. */
 export const outOf = (rows: Picked[]) => {
-  const own = rows.filter((r) => !r.project);
+  const own = rows.filter((r) => !r.project && !r.inline);
   return {
     comps: own.filter((r) => r.kind === 'composition').map((r) => r.name),
     files: own.filter(

@@ -7,6 +7,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { MG } from '../ops/project.ts';
+import { inlineCompositions } from '../core/labels.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -23,6 +24,37 @@ test('timeline groups layers into tracks by the asset they show', async () => {
     ['headline', 'ask', 'logo'],
   );
   assert.equal(t.tracks.find((x: any) => x.track === 'botCard').parts.length, 3);
+});
+
+test('the library opens the source of each composition definition once, including deep inline compositions', async () => {
+  const leaf = { id: 'inner', type: 'composition', elements: [{ id: 'caption', type: 'text', props: { text: 'Hello' } }] };
+  const outer = { id: 'outer', type: 'composition', elements: [leaf] };
+  const local = createContext(tmpProject());
+  const doc = {
+    version: 2,
+    meta: { duration: 4 },
+    elements: [outer, ...['one', 'two'].map((id) => ({ id, type: 'composition', props: { composition: 'teaser' } }))],
+  };
+  await registry.run('put_composition', { name: 'shelf', composition: doc }, local);
+  const listing = (await registry.run('browse', { kind: ['composition'] }, local)) as { items: { name: string; inline?: { parent: string } }[] };
+  assert.equal(listing.items.filter((row) => row.name === 'teaser').length, 1);
+  assert.deepEqual(
+    listing.items.filter((row) => row.name.startsWith('shelf')).map((row) => [row.name, row.inline?.parent]),
+    [
+      ['shelf', undefined],
+      ['shelf#outer', ''],
+      ['shelf#inner', 'outer'],
+    ],
+  );
+  for (const [name, expected] of [
+    ['shelf', doc],
+    ['shelf#outer', outer],
+    ['shelf#inner', leaf],
+  ] as const) {
+    const result = (await registry.run('read_item', { kind: 'composition', name }, local)) as { language: string; text: string };
+    assert.equal(result.language, 'json');
+    assert.deepEqual(JSON.parse(result.text), expected);
+  }
 });
 
 test('a layer reads as it is written: an inline one as JSON, a code layer as its page', async () => {
@@ -315,7 +347,9 @@ test('everything can be filed in folders, like a project panel; browse shows a f
   });
 
   const top = await run('browse', {});
-  assert.deepEqual(top.folders, [{ path: '片头', name: '片头', items: 3 }]);
+  const doc = ctx.project.get('compositions', 'teaser');
+  const definitions = inlineCompositions(doc);
+  assert.deepEqual(top.folders, [{ path: '片头', name: '片头', items: 3 + definitions.length }]);
   assert.ok(!top.items.some((r: any) => r.name === 'teaser'));
   assert.ok(top.items.some((r: any) => r.kind === 'composition' && r.name === 'teaser-slash'));
 
@@ -323,7 +357,7 @@ test('everything can be filed in folders, like a project panel; browse shows a f
   assert.deepEqual(inside.folders, [{ path: '片头/卡片', name: '卡片', items: 2 }]);
   assert.deepEqual(
     inside.items.map((r: any) => r.name),
-    ['teaser'],
+    ['teaser', ...definitions.map((el) => `teaser#${el.id}`)],
   );
 
   // a search looks in every folder below; kind narrows it

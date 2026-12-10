@@ -57,6 +57,17 @@ export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
  * says so once, whoever asked). */
 export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
 
+/** Open the original film even when the names of its newly independent definitions sort before it. */
+export async function projectForOpen(s: Win) {
+  let info = await rpc('info', {}, s);
+  if (info.needsCompositionFiles) {
+    await op('separate_compositions', {}, s);
+    info = await rpc('info', {}, s);
+  }
+  const nested = new Set(info.compositions.flatMap((c) => c.nests ?? []));
+  return { info, first: info.compositions.find((c) => !nested.has(c.name)) ?? info.compositions[0] };
+}
+
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
 export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
   return observeOp<T>(name, s, signal, (at) =>

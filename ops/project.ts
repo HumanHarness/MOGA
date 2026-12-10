@@ -23,6 +23,7 @@ import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo, stamp } from './memo.ts';
 import { checkWrite, inChange, noteRead, noteWrite } from './disk-guard.ts';
+import { putCompositionFiles } from './separate-compositions.ts';
 import { projectSchemas, stageComponents } from './components.ts';
 import { mediaIds, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
@@ -36,6 +37,7 @@ export const CLI = import.meta.url.endsWith('.ts') ? 'cli/moga.ts' : 'dist/moga.
 export type Kind = 'assets' | 'compositions';
 export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
 type Config = {
+  compositionFiles?: boolean;
   name?: string;
   /** A few lines on what the project is for (project_settings); a project package's description starts from them. */
   about?: string;
@@ -308,6 +310,10 @@ export class Project {
   }
   put<T>(kind: Kind, name: string, value: T): T {
     const v = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
+    if (kind === 'compositions' && this.config.compositionFiles) {
+      const doc = MG.migrate(v as Doc);
+      if (doc.elements?.some(MG.isGroup)) return putCompositionFiles(this, name, doc) as T;
+    }
     writeJSON(this.file(kind, name), v);
     return v;
   }
@@ -394,16 +400,14 @@ export class Project {
    * refused; one that does not exist is left out (lint names it).
    */
   withPrecomps(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
-    const precomps: Record<string, Doc> = {};
+    const precomps: Record<string, Doc> = Object.create(null);
     const have = new Set(this.list('compositions'));
     const visit = (d: Doc, chain: string[]) => {
       for (const name of MG.nestedNames(d)) {
         if (chain.includes(name)) throw new Error(`composition "${name}" nests itself: ${[...chain, name].join(' → ')}`);
-        if (!have.has(name)) continue;
-        if (!precomps[name]) {
-          const own = this.get('compositions', name);
-          precomps[name] = this.localize(this.withTaste({ ...own, assets: { ...assets, ...own.assets } }), lang);
-        }
+        if (!have.has(name) || precomps[name]) continue;
+        const own = this.get('compositions', name);
+        precomps[name] = this.localize(this.withTaste({ ...own, assets: { ...assets, ...own.assets } }), lang);
         visit(precomps[name], [...chain, name]);
       }
     };

@@ -3,7 +3,7 @@
 // over the element's own stretch, and takes feedback there as the composition's tab does; its source (a code layer's
 // page, any other element's JSON) is one press away in the preview's header.
 import { untracked } from 'nsh';
-import { docItem, timeline } from '../store';
+import { composition, docItem, timeline } from '../store';
 import { scoped, scopedComputed, scopeEffect } from '../scope';
 
 export type LayerFocus = { composition: string; scene: string; layer: string };
@@ -38,6 +38,7 @@ export const directElements = scopedComputed(() => {
 export const layerSource = scoped(false);
 // every layer's tab opens on the element playing
 scopeEffect(() => {
+  composition();
   docItem();
   untracked(() => layerSource.set(false));
 });

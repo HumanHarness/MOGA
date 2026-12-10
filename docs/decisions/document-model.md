@@ -2,6 +2,14 @@
 
 Decisions about what a composition document holds and how its parts are named. Terms are in [GLOSSARY.md](../../GLOSSARY.md).
 
+## Independent composition definitions
+
+<a id="independent-compositions"></a>
+
+Each composition has one definition in `compositions/<name>.json`. A parent places it with an element whose `props.composition` names the definition. The source owns its elements, camera, ground and format. Each instance owns its placement, start and end. The library lists the definition once, regardless of how many elements reference it. Opening its source shows that file.
+
+New projects use this format. The `separate_compositions` operation upgrades an older project's embedded definitions in one history change. The description of inline composition storage below describes the older format.
+
 ## 1. A composition holds elements and compositions; there are no scenes
 
 <a id="no-scenes"></a>

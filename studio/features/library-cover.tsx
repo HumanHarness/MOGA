@@ -101,6 +101,7 @@ export const frameKey = (r: Row) => (r.kind === 'reference' ? keyOf(r) : `${keyO
 
 /** A row's picture: its own file, or a frame of it (asked for the first time this is read, '' until it is in). */
 export function frameOf(r: Row): string {
+  if (r.inline) return '';
   const w = here();
   if (r.kind === 'media' && r.media === 'image') return fileUrl(r.name);
   // a frame part way in, where something is usually on screen

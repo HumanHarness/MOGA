@@ -18,7 +18,7 @@ import { browse, listing, type Row } from './assets-library';
 /** Which editor is open ('' none): the id of the button it opens from. */
 export const tagging = scoped('');
 /** What can be tagged: this project's own items, not a file inside a linked codebase. */
-export const taggable = (r: Row) => !r.project && r.kind !== 'code';
+export const taggable = (r: Row) => !r.project && !r.inline && r.kind !== 'code';
 /** A row's tags as one short line: #intro #minimal. */
 export const tagLine = (r: Row) => r.tags.map((t) => '#' + t).join(' ');
 

@@ -3,8 +3,7 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { cleanup, computed, createMotion, effect, Scroll, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
-import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
+import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
@@ -27,7 +26,7 @@ import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { selectElement, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
 import { SoundFrame } from './sound-frame';
-import { docTitle } from './tabs';
+import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { BakeCount, BakePlayButton } from './bake-play';
@@ -393,7 +392,8 @@ function Outlines(props: { width: number }) {
 
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
-const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (docItem() && (!layerFocus() || layerSource())));
+const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
+const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -472,8 +472,8 @@ function Toolbar(props: { compactQuality: boolean }) {
       </If>
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
       <HistoryButton />
-      {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
-      <If when={layerFocus()}>
+      {/* Every composition can switch between its preview and its authored JSON. */}
+      <If when={composition() && !comparing()}>
         <IconButton
           icon={layerSource() ? 'clapperboard' : 'file-code'}
           label={layerSource() ? tr('preview.layer_preview') : tr('preview.layer_source')}
@@ -490,55 +490,6 @@ function Toolbar(props: { compactQuality: boolean }) {
         <ExportButton />
       </If>
     </PanelHeader>
-  );
-}
-
-type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
-// a document at reading size: body text, headings that step down, tables and code at the body's small size
-const DOC_MD = {
-  paragraph: 'text-(length:--type-body-large) leading-(--type-body-large-line)',
-  heading: 'mt-(--space-4) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold',
-  list: 'gap-(--space-1)',
-  code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
-  codeBlock: 'rounded-(--radius) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
-};
-function wrapCode(b: TextViewBlock): TextViewBlock {
-  if (b.type === 'codeBlock') return { ...b, wrap: true };
-  if (b.type === 'blockquote' || b.type === 'details') return { ...b, children: b.children.map(wrapCode) };
-  if (b.type === 'list') return { ...b, items: b.items.map((i) => ({ ...i, children: i.children.map(wrapCode) })) };
-  return b;
-}
-/** A rule, a skill or a code file, read: Markdown as a page, code in a block, nothing to edit (the agent edits). */
-function DocStage(props: { item: string }) {
-  const doc = signal<DocText | null>(null);
-  const failed = signal('');
-  effect(() => {
-    const [kind, ...rest] = props.item.split(':');
-    doc.set(null);
-    failed.set('');
-    op<DocText>('read_item', { kind, name: rest.join(':') }).then(doc.set, (e: Error) => failed.set(e.message));
-  });
-  // code shows as one block in its language; long lines wrap at the page's width, here and in a Markdown page's code
-  const page = (): TextViewDocument => {
-    const d = doc();
-    if (!d) return { blocks: [] };
-    if (d.format === 'code') return { blocks: [{ type: 'codeBlock', language: d.language ?? undefined, code: d.text.replace(/\n$/, ''), wrap: true }] };
-    const md = TextView.parse(d.text);
-    return { ...md, blocks: md.blocks.map(wrapCode) };
-  };
-  return (
-    <View class="flex-1 pl-(--space-3)" testID="doc-stage">
-      <If when={!failed()} else={<Empty icon="circle-exclamation-point" title={docTitle(props.item)} body={failed()} />}>
-        <Scroll class="flex-1 rounded-(--radius-xl) bg-surface-container-lowest" contentClass="gap-(--space-3) p-(--space-6)">
-          <If when={doc()?.path}>
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="doc-path">
-              {doc()?.path ?? ''}
-            </Text>
-          </If>
-          <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
-        </Scroll>
-      </If>
-    </View>
   );
 }
 
@@ -669,7 +620,7 @@ export function PreviewPane() {
             when={!still() && !fileWaiting()}
             else={
               <StillPane>
-                {docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
+                {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
               </StillPane>
             }
           >
