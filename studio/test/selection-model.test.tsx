@@ -5,6 +5,7 @@
 // Against a running `moga serve` on its default port: nsh test --target web test/selection-model.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
@@ -49,9 +50,11 @@ for (const size of SIZES)
         network: 'live',
         // the toolbar kept at the window's top right, off the element list (clamped inside the window)
         storage: {
+          'moga.server': SERVER,
           'moga.ask-analytics': 'off',
           'moga.settings': ZH,
           'moga.launcher': 'off',
+          'moga.pickMode': 'add',
           'moga.tabs': JSON.stringify({ width: 240 }),
           'moga.toolbar-at': JSON.stringify({ x: 4000, b: 4000 }),
         },
@@ -87,13 +90,11 @@ for (const size of SIZES)
         expect(rowOn(app, 'demo-card')).toBe(false);
         expect(outlined(app, 'demo-title')).toBe(true);
 
-        // a row adds too, and a second press on it takes it out
+        // Even with additive clicks on the canvas, a plain row click inspects that element alone.
         await app.press('id:element-row-demo-card');
         await app.waitFor('id:picked-box-demo-card', { timeout: 5000 });
-        expect(outlined(app, 'demo-title')).toBe(true);
-        await app.press('id:element-row-demo-card');
-        await app.waitUntil(() => !outlined(app, 'demo-card'), { timeout: 5000 });
-        expect(rowOn(app, 'demo-title')).toBe(true);
+        expect(rowOn(app, 'demo-title')).toBe(false);
+        await app.waitFor('id:element-values-demo-card', { timeout: 5000 });
 
         // a press on nothing in the frame lets everything go: the toolbar covers the clock now, so Esc first and
         // back to the start (nothing is drawn under the frame's middle at 0.1 s), and the pick again from the list

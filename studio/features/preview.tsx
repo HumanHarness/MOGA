@@ -25,7 +25,7 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { toggleLayer, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
+import { selectElement, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
 import { SoundFrame } from './sound-frame';
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
@@ -53,7 +53,7 @@ import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
 import { JustChanged, OthersOnStage } from './presence-stage';
-import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
+import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaChip, fileWaiting } from './preview-media';
@@ -188,6 +188,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   // with Option (Alt) a click picks the one element alone, and again the one beneath it
   let alone = false;
   let adding = false;
+  let held: Point['modifiers'];
   let single = false; // 点击只选一个 with no key held: a click or a marquee picks anew (pick-mode.tsx)
   const box = computed(() => {
     const a = from(),
@@ -200,12 +201,15 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   // what the last click landed on, which a double click opens
   let clicked: { scene: string; layer: string } | null = null;
   const click = async (x: number, y: number) => {
+    const keys = held,
+      only = single,
+      cycle = alone;
     const r = await pickAt(x / k(), y / k());
-    clicked = opensAt(r);
+    clicked = r.layers.length ? { scene: r.scene, layer: r.layers[0]!.layer } : null;
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
-      if (!alone) return (single ? pickLayer : toggleLayer)(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      if (!cycle) return selectElement(r.scene, r.layers[0]!.layer, r.layers[0]!.box, keys, !only && !keys?.shift);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
@@ -240,6 +244,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
+    held = e.modifiers;
     single = !alone && picksAlone(e.modifiers);
     adding = !alone && !single;
     from.set({ x: e.locationX, y: e.locationY });
@@ -274,7 +279,8 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (secondPressAt(a)) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
+    if (!held?.shift && !held?.control && !held?.platform && secondPressAt(a))
+      return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
     picking = click(a.x, a.y);
   };
   return (

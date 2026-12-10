@@ -1219,6 +1219,7 @@ export const OPERATIONS: Operation[] = [
         width: c.meta.width,
         height: c.meta.height,
         compositions: nestedOf(c),
+        ...(c.groups.find((g) => g.parent === null)?.camera ? { camera: true } : {}),
         // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
         tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
         examples: examples.map(({ snapshot: _s, ...e }) => e),

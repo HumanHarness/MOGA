@@ -15,6 +15,22 @@ export const layerFocusOf = (item: string): LayerFocus | null => {
 export const layerFocus = scopedComputed(() => layerFocusOf(docItem()), {
   equals: (a, b) => a?.composition === b?.composition && a?.scene === b?.scene && a?.layer === b?.layer,
 });
+/** The composition whose direct elements can be selected. A legacy single-element preview has no such list. */
+export const openGroup = scopedComputed(() => {
+  const f = layerFocus();
+  if (!f) return '';
+  return timeline()?.compositions?.some((g) => g.id === f.layer) ? f.layer : null;
+});
+export const directElements = scopedComputed(() => {
+  const tl = timeline(),
+    parent = openGroup();
+  if (!tl?.composition || parent === null) return [];
+  const groups = (tl.compositions ?? []).filter((g) => g.parent === parent).map((g) => ({ layer: g.id, scene: parent, start: g.start }));
+  const layers = tl.tracks.flatMap((t) =>
+    t.parts.filter((p) => (p.parent ?? p.scene) === parent).map((p) => ({ layer: p.layer, scene: p.scene, start: p.start })),
+  );
+  return [...groups, ...layers].sort((a, b) => a.start - b.start);
+});
 /** The layer's tab shows its source instead of the element playing. */
 export const layerSource = scoped(false);
 // every layer's tab opens on the element playing
@@ -27,7 +43,7 @@ export const layerSpan = scopedComputed(
   () => {
     const f = layerFocus();
     // a nested composition's tab plays its own stretch
-    const scene = f && timeline()?.scenes.find((s) => s.id === f.layer);
+    const scene = f && timeline()?.compositions?.find((s) => s.id === f.layer);
     if (scene) return { from: scene.start, to: scene.end };
     const p =
       f &&

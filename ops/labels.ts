@@ -21,6 +21,7 @@ export function nestedOf(c: Compiled) {
     .map((g) => ({
       id: g.id,
       parent: g.parent,
+      ...(g.camera ? { camera: true } : {}),
       start: +g.start.toFixed(3),
       end: +g.end.toFixed(3),
       transition: g.transition?.type ?? 'cut',

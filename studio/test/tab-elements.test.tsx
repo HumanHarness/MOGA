@@ -6,6 +6,7 @@
 // Against a running `moga serve` on its default port: nsh test --target web test/tab-elements.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
@@ -20,16 +21,20 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 240 }) },
+      storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 240 }) },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.waitFor('id:stage-ready', { timeout: 60000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     // the project is shared with the other tests: the demo composition goes again whatever happens
     try {
       await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
       await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
-      await app.wait(2500);
+      await app.waitFor('id:stage-ready', { timeout: 60000 });
+      await app.clear('id:clock');
+      await app.type('id:clock', '0.6');
+      await app.submit('id:clock');
+      await app.wait(500);
 
       // the composition's own elements, by when they start; nothing from inside a nested one
       const ids = ['demo-title', 'demo-card', 'demo-shot', 'demo-inner'];
@@ -83,6 +88,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:element-row-demo-inner');
       await app.press('id:element-row-demo-inner');
       await app.waitFor('id:tab-doc-layer:list-demo##demo-inner', { timeout: 5000 });
+      await app.waitFor('id:element-row-demo-inner-card', { timeout: 5000 });
+      expect(app.shows('id:element-row-demo-title')).toBe(false);
+      await app.press('id:element-row-demo-inner-card');
+      await app.waitFor('id:element-values-demo-inner-card', { timeout: 5000 });
       await app.press('id:tab-handle-composition-list-demo');
       await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
       await app.press('id:element-open-demo-inner');

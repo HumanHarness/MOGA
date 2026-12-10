@@ -21,15 +21,16 @@ import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { iconOfComposition, labelOf, LOOK, type Label } from '../ui/labels';
 import { here } from '../scope';
-import { composition, playhead, playing, selection, timeline } from '../store';
+import { composition, playhead, playing, selection, stamp, timeline } from '../store';
 import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
 import { secondPress } from './double-press';
-import { elementsOf, openLayer, opensLayer, pickLayer, pickScene, toggleLayer } from './feedback';
+import { elementsOf, openLayer, pickLayer, selectElement } from './feedback';
 import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
-import { layerFocus } from './layer-focus';
+import { type Held, togglesOne } from '../ui/held';
+import { openGroup } from './layer-focus';
 import { adjusted } from './adjusted';
 import { ElementValues } from './param-rows';
 import { LookButton } from './visibility';
@@ -44,19 +45,30 @@ import { RevertConflicts, RevertRow } from './element-revert';
 import { othersAt, RowFaces } from './presence-rows';
 
 /** `inline`: a composition nested inline (a group of this one), picked as its stretch is on the timeline. */
-type Row = { id: string; name: string; icon: IconName; look: Label; nested: boolean; inline: boolean; start: number; removed?: boolean };
+type Row = { scene: string; id: string; name: string; icon: IconName; look: Label; nested: boolean; inline: boolean; start: number; removed?: boolean };
 
 /** The composition's own elements: its inline nested compositions and the elements outside them, by when they start. */
 const rowsOf = (): Row[] => {
   const tl = timeline();
   if (!tl?.composition) return [];
-  const rows: Row[] = tl.scenes
-    .filter((s) => s.id)
-    .map((s) => ({ id: s.id, name: s.id, icon: iconOfComposition(s.icon), look: labelOf(s.label), nested: true, inline: true, start: s.start }));
+  const parent = openGroup();
+  const rows: Row[] = (tl.compositions ?? [])
+    .filter((s) => s.parent === parent)
+    .map((s) => ({
+      scene: s.parent ?? '',
+      id: s.id,
+      name: s.id,
+      icon: iconOfComposition(s.icon),
+      look: labelOf(s.label),
+      nested: true,
+      inline: true,
+      start: s.start,
+    }));
   for (const t of tl.tracks)
     for (const p of t.parts)
-      if (!p.scene)
+      if ((p.parent ?? p.scene) === parent)
         rows.push({
+          scene: p.scene,
           id: p.layer,
           name: p.name ?? p.layer,
           icon: iconOfTrack(t),
@@ -69,7 +81,8 @@ const rowsOf = (): Row[] => {
   // compare mode: the elements the version removed are not in the composition shown, so they come after the rest
   const listed = new Set(rows.map((r) => r.id));
   for (const id of removedElements())
-    if (!listed.has(id)) rows.push({ id, name: id, icon: 'layers', look: DIFF_LOOK.removed, nested: false, inline: false, start: Infinity, removed: true });
+    if (!listed.has(id) && (diffUnits().get(id)?.scene ?? '') === parent)
+      rows.push({ scene: '', id, name: id, icon: 'layers', look: DIFF_LOOK.removed, nested: false, inline: false, start: Infinity, removed: true });
   return rows;
 };
 /** Each element inside an inline group, to the group's row: someone on an element in it is on the group's row. */
@@ -85,7 +98,7 @@ const summary = (s: DiffStatus, n: number) =>
   s === 'changed' ? tr('preview.diff_changed', { n }) : s === 'added' ? tr('preview.diff_added', { n }) : tr('preview.diff_removed', { n });
 
 /** The element list shows: a composition is in front, not an element's own tab. */
-export const elementsShown = () => !!composition() && !layerFocus();
+export const elementsShown = () => !!composition() && openGroup() !== null;
 
 export function ElementList() {
   const all = computed(rowsOf);
@@ -138,29 +151,33 @@ export function ElementList() {
   });
   const open = (r: Row) => {
     hovered.set(null);
-    openLayer('', r.id);
+    openLayer(r.scene, r.id);
   };
-  // a press adds the row's element to what is picked (again: takes it out), as a click on it on the frame does; a
-  // second press in a row opens it, as a double click does in the library and on the preview (the first one's pick stays)
-  const press = (r: Row) => {
+  // A plain press inspects this row. A double press enters a composition.
+  const press = (r: Row, held?: Held) => {
     // the lift that ends a sweep picks nothing
     if (sweep.swallow()) return;
     landOn(r);
     // a removed one is not in the composition shown: going to where it played is all a press does
     if (r.removed) return;
     // only a composition opens; a second press on any other row leaves its pick as it is
-    if (secondPress(`element-row:${r.id}`)) return void (opensLayer('', r.id) && open(r));
-    if (!r.inline) return toggleLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
-    const s = selection();
-    if (s?.scope === 'scene' && s.scene === r.id) return selection.set(null);
-    pickScene(r.id);
+    if (!held?.shift && !togglesOne(held) && secondPress(`element-row:${r.id}`) && r.nested) return open(r);
+    selectElement(
+      r.scene,
+      r.id,
+      boxes().find((x) => x.element === r.id)?.box,
+      held,
+      false,
+      rows()
+        .filter((x) => !x.removed)
+        .map((x) => ({ layer: x.id, scene: x.scene, start: x.start })),
+    );
   };
   // the menu opening on a row is about that row: picked alone first, unless it is picked already
   const pickForMenu = (r: Row) => {
     if (r.removed || picked().has(r.id)) return;
     hovered.set(null);
-    if (r.inline) pickScene(r.id);
-    else pickLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
+    pickLayer(r.scene, r.id, boxes().find((x) => x.element === r.id)?.box);
   };
   // an element the version changed, added or removed, pressed in compare mode: the playhead goes where its change starts
   // playing (the first stretch the play bar lights for it), else where it comes on
@@ -192,7 +209,7 @@ export function ElementList() {
           <Icon name={elementsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
           <If when={!iconsOnly()}>
             <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
-              {tr('preview.elements', { n: all().length - removedElements().length })}
+              {tr('preview.elements', { n: all().filter((r) => !r.removed).length })}
             </Text>
           </If>
         </Press>
@@ -238,9 +255,11 @@ export function ElementList() {
                     testID={`element-item-${r.id}`}
                   >
                     {/* the name and its colours take what the row leaves: a button at its end (open, and any after it) keeps its room */}
-                    <Press
-                      onPress={() => press(r)}
-                      selected={picked().has(r.id)}
+                    <View
+                      role="button"
+                      focusable
+                      onPress={(e) => press(r, e.modifiers)}
+                      accessibilityState={{ selected: picked().has(r.id), pressed: picked().has(r.id) }}
                       class={`h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-full) ${iconsOnly() ? 'justify-center' : 'pl-(--space-4) pr-(--space-2)'}`}
                       accessibilityLabel={r.removed ? tr('preview.element_removed', { name: r.name }) : r.name}
                       tooltip={<Hint>{r.removed ? tr('preview.element_removed', { name: r.name }) : r.name}</Hint>}
@@ -260,7 +279,7 @@ export function ElementList() {
                         </Text>
                         <ColorDots colors={colorsOf()[r.id]} testID={`element-colors-${r.id}`} />
                       </If>
-                    </Press>
+                    </View>
                     {/* the others who picked it or are changing it (presence-rows.tsx) */}
                     <If when={!r.removed && !iconsOnly() && composition()}>
                       <RowFaces
@@ -308,7 +327,15 @@ export function ElementList() {
                   return (
                     <View class="gap-(--space-1)">
                       {item}
-                      <ElementValues id={r.id} />
+                      {r.inline ? (
+                        <Text class="px-(--space-4) text-muted-foreground" testID={`element-values-${r.id}`}>
+                          {tr('timeline.from')} · {stamp(r.start)}　{tr('curve.duration')} ·{' '}
+                          {stamp((timeline()?.compositions?.find((g) => g.id === r.id)?.end ?? r.start) - r.start)}
+                        </Text>
+                      ) : (
+                        <ElementValues id={r.id} />
+                      )}
+                      {status(r) && <RevertRow id={r.id} name={r.name} />}
                     </View>
                   );
                 // compare mode: under a row the change touched, taking its part of the change back (element-revert.tsx)

@@ -22,7 +22,7 @@ import {
   type ElementPick,
   tellError,
 } from '../store';
-import { layerSpan } from './layer-focus';
+import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
@@ -671,7 +671,7 @@ scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
 });
 scopeEffect(() => {
-  if (ready()) post({ type: 'solo', ...looking() });
+  if (ready()) post({ type: 'solo', ...looking(), selectable: composition() && openGroup() !== null ? directElements().map((p) => p.layer) : undefined });
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {

@@ -4,6 +4,7 @@
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { effect, untracked } from 'nsh';
+import { togglesOne, type Held } from '../ui/held';
 import { type Ref, type Region, type Timeline } from '../api';
 import {
   active,
@@ -25,7 +26,7 @@ import {
   type Selection,
 } from '../store';
 import { addNote } from '../notes';
-import { layerFocus, layerSpan } from './layer-focus';
+import { directElements, layerFocus, layerSpan, openGroup } from './layer-focus';
 import { isSound } from './tab-look';
 import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
@@ -83,17 +84,22 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
  * text, a picture, a component or any other element does not open: it is seen and changed in the composition that
  * holds it ([decision](docs/decisions/studio.md#only-compositions-open)).
  */
-export function opensLayer(scene: string, layer: string) {
+export function opensLayer(_scene: string, layer: string) {
   const tl = timeline();
-  if (tl?.scenes.some((s) => s.id === layer)) return true;
-  return !!tl?.tracks.find((x) => x.parts.some((p) => p.scene === scene && p.layer === layer))?.composition;
+  if (tl?.compositions?.some((s) => s.id === layer)) return true;
+  return !!tl?.tracks.find((x) => x.parts.some((p) => p.layer === layer))?.composition;
 }
 export function openLayer(scene: string, layer: string) {
   if (!opensLayer(scene, layer)) return;
-  const track = timeline()?.tracks.find((x) => x.parts.some((p) => p.scene === scene && p.layer === layer));
+  const track = timeline()?.tracks.find((x) => x.parts.some((p) => p.layer === layer));
   if (track?.composition) return openTab({ kind: 'composition', name: track.composition });
   const c = composition();
-  if (c) openTab({ kind: 'doc', name: `layer:${c}#${scene}#${layer}` });
+  if (c) {
+    const t = playhead(),
+      g = timeline()?.compositions?.find((g) => g.id === layer);
+    openTab({ kind: 'doc', name: `layer:${c}#${g?.parent ?? scene}#${layer}` });
+    if (g) seek(t >= g.start && t < g.end ? t : g.start);
+  }
 }
 // element ids are unique in a composition, so an element is the same pick whichever scene the press named it in
 const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
@@ -101,6 +107,7 @@ const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
  * timeline holds. What was picked in another tab is not carried into an added pick here. */
 export function inView(k: ElementPick) {
   const f = untracked(layerFocus);
+  if (untracked(timeline)?.composition && untracked(openGroup) !== null) return untracked(directElements).some((p) => p.layer === k.layer);
   if (f) return k.layer === f.layer && (!f.scene || !k.scene || k.scene === f.scene);
   const tl = untracked(timeline);
   return !tl || !!partOf(tl, k.scene, k.layer);
@@ -163,6 +170,27 @@ export function toggleLayer(scene: string, layer: string, box?: Region) {
   const kept = s && s.from !== undefined && (s.to ?? s.from) > s.from && s.scope !== 'scene' && s.scope !== 'track' && s.scope !== 'composition';
   const after = untracked(selection);
   if (kept && after) selection.set({ ...after, from: s.from, to: s.to });
+}
+const anchor = scoped<{ tab: string; id: string } | null>(null);
+/** Shift selects a contiguous range in sidebar order; Ctrl/Command toggles just the pressed element. */
+export function selectElement(scene: string, layer: string, box?: Region, held?: Held, additive = false, order = directElements()) {
+  scene = order.find((p) => p.layer === layer)?.scene ?? scene;
+  const tab = composition() + '#' + (openGroup() ?? ''),
+    a = anchor();
+  if (held?.shift && a?.tab === tab && pickedHere().length) {
+    const first = order.findIndex((p) => p.layer === a.id),
+      last = order.findIndex((p) => p.layer === layer);
+    if (first >= 0 && last >= 0) {
+      const range = order.slice(Math.min(first, last), Math.max(first, last) + 1);
+      const keep = togglesOne(held) ? pickedHere().filter((p) => !range.some((k) => k.layer === p.layer)) : [];
+      return pickMany(
+        [...keep, ...range].map((p) => ({ scene: p.scene, layer: p.layer })),
+        box ? { [layer]: box } : {},
+      );
+    }
+  }
+  anchor.set({ tab, id: layer });
+  return (togglesOne(held) || additive ? toggleLayer : pickLayer)(scene, layer, box);
 }
 export function pickScene(scene: string) {
   const s = timeline()?.scenes.find((x) => x.id === scene);
@@ -609,8 +637,11 @@ export const looking = scopedComputed(() => {
   const tl = timeline();
   // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
   const f = layerFocus();
-  if (f && tl?.scenes.some((s) => s.id === f.layer))
-    return { layers: tl.tracks.flatMap((t) => t.parts.filter((p) => p.scene === f.layer).map((p) => p.layer)), hidden: [] };
+  if (f && tl && openGroup() === f.layer) {
+    const inside = new Set([f.layer]);
+    for (const g of tl.compositions ?? []) if (g.parent && inside.has(g.parent)) inside.add(g.id);
+    return { layers: [...inside, ...tl.tracks.flatMap((t) => t.parts.filter((p) => inside.has(p.parent ?? p.scene)).map((p) => p.layer))], hidden: [] };
+  }
   // an adjustment element's tab shows what it grades: the whole picture, nothing left out
   if (f && tl?.tracks.some((t) => t.type === 'adjustment' && t.parts.some((p) => p.layer === f.layer))) return { layers: [], hidden: [] };
   if (f) return { layers: [f.layer], hidden: [] };

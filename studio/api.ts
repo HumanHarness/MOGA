@@ -176,6 +176,8 @@ export type Timeline = {
   width: number;
   height: number;
   /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
+  camera?: boolean;
+  compositions?: { camera?: boolean; id: string; parent: string | null; start: number; end: number; transition: string; label?: string; icon?: string }[];
   scenes: { id: string; start: number; end: number; transition: string; label?: string; icon?: string }[];
   /** composition: the composition a nested layer shows (null for any other track). */
   tracks: {
@@ -188,14 +190,14 @@ export type Timeline = {
     /** A group (an inline composition): its own colour label and icon. */
     group?: { label?: string; icon?: string };
     /** name: what the element is called (unique in its composition), when it has one. */
-    parts: { scene: string; layer: string; name?: string; start: number; end: number }[];
+    parts: { parent?: string; scene: string; layer: string; name?: string; start: number; end: number }[];
   }[];
   examples: Example[];
   notes: Note[];
 };
 /** What the timeline operation answers: the compositions nested in this one, and each track's parts by element. */
 export type TimelineAnswer = Omit<Timeline, 'scenes' | 'tracks'> & {
-  compositions: { id: string; parent: string | null; start: number; end: number; transition: string; label?: string; icon?: string }[];
+  compositions: NonNullable<Timeline['compositions']>;
   tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; name?: string; start: number; end: number }[] })[];
 };
 /**
@@ -212,12 +214,14 @@ export function timelineOf(t: TimelineAnswer): Timeline {
     for (const g of compositions) if (!top.has(g.id) && g.parent && top.has(g.parent)) top.set(g.id, top.get(g.parent)!);
   return {
     ...rest,
+    compositions,
     scenes: rows.length
       ? rows.map(({ id, start, end, transition, label, icon }) => ({ id, start, end, transition, label, icon }))
       : [{ id: '', start: 0, end: t.duration, transition: 'cut' }],
     tracks: tracks.map((x) => ({
       ...x,
       parts: x.parts.map((p) => ({
+        parent: p.in,
         scene: top.get(p.in) ?? '',
         layer: p.element,
         ...(p.name !== undefined ? { name: p.name } : {}),

@@ -22,7 +22,7 @@ import { Switch } from '../ui/switch';
 import { colorOf, tokenList, tokenTitle } from './choices';
 import { seek } from './feedback';
 import { holdParam, setHeldParam } from './held-param';
-import { layerFocus } from './layer-focus';
+import { layerFocus, openGroup } from './layer-focus';
 import { valueFocus } from './adjusted';
 import { KeyChips } from './param-chips';
 import { draft, easeStop, filtered, frameOf, lookOf, momentOf, params, setParam, shown, stopHere, type Param, type Params, type Stop } from './params';
@@ -253,9 +253,9 @@ function LongStops(props: { p: Params; x: Param }) {
 
 /** One value: its colour, name (and unit), how many keyframes it has (a press unfolds them), its keyframe diamond, and
  * its control under them. */
-function ParamRow(props: { p: Params; x: Param; composition: string }) {
+function ParamRow(props: { p: Params; x: Param; composition: string; showStops?: boolean }) {
   const x = () => props.x;
-  const open = signal(false);
+  const open = signal(!!props.showStops);
   const atKey = () => !!stopHere(props.p, x());
   const n = () => x().stops?.length ?? 0;
   const look = () => PARAM_LOOK[lookOf(props.p, x().name)];
@@ -334,7 +334,7 @@ function GradedNote(props: { p: Params; name: string }) {
 /** The values list shows: an element's own tab in front, with values to tune, and the column wide enough for names. */
 export const paramsShown = () => {
   const p = params();
-  return !!layerFocus() && !!p && p.params.length > 0 && !iconsOnly();
+  return !!p && p.params.length > 0 && !iconsOnly() && ((openGroup() === null && !!layerFocus()) || valueFocus()?.layer.endsWith('@camera'));
 };
 
 /** The column's part for an element's own tab: its values, folded to its heading on a press. Open, the heading and the
@@ -403,7 +403,7 @@ function Values(props: { keyedOnly?: boolean }) {
       {p()
         .params.filter((x) => !props.keyedOnly || !p().keys.length || x.stops?.length)
         .map((x) => (
-          <ParamRow p={p()} x={x} composition={comp()} />
+          <ParamRow p={p()} x={x} composition={comp()} showStops={props.keyedOnly !== undefined} />
         ))}
     </>
   );
