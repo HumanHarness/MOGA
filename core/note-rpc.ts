@@ -8,7 +8,38 @@ export const noteOnField = {
     'In place of composition: the library item the note is on, as kind:name: reference:<video path>, media:<picture or sound path>, asset:<name>, component:<tag>, skill:<name>, rule:<id>, code:<id>',
 } as const;
 
+const subject = { composition: timeFields.composition, on: noteOnField } as const;
+const threadInputs = {
+  reply_note: {
+    type: 'object',
+    required: ['id', 'text'],
+    properties: {
+      ...subject,
+      id: { type: 'string', description: 'Note id' },
+      text: { type: 'string', minLength: 1, description: 'The reply' },
+    },
+  },
+  resolve_note: {
+    type: 'object',
+    required: ['id'],
+    properties: { ...subject, id: { type: 'string' }, resolution: { type: 'string' }, commit: { type: 'string' } },
+  },
+  set_note_status: {
+    type: 'object',
+    required: ['id', 'status'],
+    properties: { ...subject, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
+  },
+  review_note: {
+    type: 'object',
+    required: ['id', 'verdict'],
+    properties: { ...subject, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
+  },
+} as const;
+
+export type NoteThreadOperation = keyof typeof threadInputs;
+
 export const noteInputs = {
+  ...threadInputs,
   list_notes: {
     type: 'object',
     properties: {
@@ -24,8 +55,7 @@ export const noteInputs = {
     type: 'object',
     required: ['text'],
     properties: {
-      composition: timeFields.composition,
-      on: noteOnField,
+      ...subject,
       t: { type: 'number', minimum: 0, description: 'Time in seconds (required with composition; with on, leave out for the whole item)' },
       to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
       text: { type: 'string', minLength: 1, description: 'What the note says' },

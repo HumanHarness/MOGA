@@ -28,4 +28,6 @@ The review batch migrates `list_examples` and `list_templates` on project refres
 
 The review notes batch migrates `list_notes` and `add_note`, including the play bar fixture. At base `a16a5b70`, 251 product calls and 35 fixture calls remain. A composition note needs a time. A library item can take a note on the whole item. Listing notes also reports their location when available, whose reply is due and how many messages the caller has yet to read.
 
+The note replies batch migrates all five Studio calls to `reply_note`, `resolve_note`, `set_note_status` and `review_note`. At base `1b0af435`, 246 product calls and 35 fixture calls remain. Each write names one composition or library item and returns the updated note.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.
