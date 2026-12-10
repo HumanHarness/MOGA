@@ -9,13 +9,15 @@ import { spot } from './spot';
 import { progressFrames } from './progress';
 import { KeyCap } from './keycap';
 
-type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger';
+/** danger-text: a text button for an action that ends something (退出登录), in the error colour. */
+type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger' | 'danger-text';
 const SURFACE: Record<Variant, string> = {
   filled: 'bg-primary hover:bg-primary/90 active:bg-primary/80',
   tonal: 'bg-secondary hover:bg-secondary/80 active:bg-secondary/70',
   outlined: 'bg-surface-container-high hover:bg-surface-container-highest active:bg-muted',
   text: 'hover:bg-accent active:bg-muted',
   danger: 'bg-bad hover:bg-bad/80 active:bg-bad/70',
+  'danger-text': 'hover:bg-destructive/10 active:bg-destructive/20',
 };
 const LABEL: Record<Variant, string> = {
   filled: 'text-primary-foreground',
@@ -23,6 +25,7 @@ const LABEL: Record<Variant, string> = {
   outlined: 'text-primary',
   text: 'text-primary',
   danger: 'text-bad-foreground',
+  'danger-text': 'text-destructive',
 };
 const TONE: Record<Variant, Tone> = {
   filled: 'primary-foreground',
@@ -30,6 +33,7 @@ const TONE: Record<Variant, Tone> = {
   outlined: 'primary',
   text: 'primary',
   danger: 'bad-foreground',
+  'danger-text': 'destructive',
 };
 
 export function Button(props: {

@@ -625,7 +625,14 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
                   <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{account()!.email}</Text>
                 ) : null}
               </View>
-              <Button label={tr('account.sign_out')} icon="log-out" variant="text" size="sm" onPress={() => void signOut()} testID="account-page-sign-out" />
+              <Button
+                label={tr('account.sign_out')}
+                icon="log-out"
+                variant="danger-text"
+                size="sm"
+                onPress={() => void signOut()}
+                testID="account-page-sign-out"
+              />
             </View>
             <View class="flex-row flex-wrap items-center gap-(--space-2)">
               <Button

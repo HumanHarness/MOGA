@@ -1,7 +1,9 @@
-// Settings → 账号 → 档位: what the signed-in person pays for (hub/plans.ts, hub/billing.ts, from hub_me): their plan,
-// MOGA's 14-day Plus trial while it lasts, how much their cloud space keeps and on how many devices a project is edited
-// at once. When the Hub has opened sales to them (plan.checkout), offers a subscription (hub_checkout, a Waffo Pancake
-// checkout in the browser); while one runs, a link to the payment portal and cancelling it (after a confirmation).
+// Settings → 方案与账单 → 档位: what the signed-in person pays for (hub/plans.ts, hub/billing.ts, from hub_me): their plan,
+// MOGA's 14-day Plus trial while it lasts (and when it ends), how much their cloud space keeps and on how many devices a
+// project is edited at once; while a subscription runs, a link to the payment portal and cancelling it (after a
+// confirmation). When the Hub has opened sales to them (plan.checkout, a trial included), a second row, 选择档位, lays
+// the three plans side by side with their prices by the month or the year, each with its own subscribe button
+// (hub_checkout, a Waffo Pancake checkout in the browser).
 // When the Hub has Waffo Test Mode enabled instead (plan.test_checkout), the same controls start a Test Mode checkout.
 import { openUrl, signal, Text, View, type JSX } from 'nsh';
 import { Dialog } from 'nsh/base';
@@ -19,10 +21,12 @@ export type { HubBilling, HubPlan };
 type PaidPlan = 'plus' | 'pro' | 'studio';
 type Interval = 'monthly' | 'yearly';
 
-const OFFERS: { plan: PaidPlan; monthly: number; yearly: number }[] = [
-  { plan: 'plus', monthly: 6, yearly: 60 },
-  { plan: 'pro', monthly: 12, yearly: 120 },
-  { plan: 'studio', monthly: 24, yearly: 240 },
+const GB = 1024 ** 3;
+/** What each plan costs and keeps (hub/billing.ts PERSONAL_OFFERS, hub/plans.ts PERSON_PLANS). */
+const OFFERS: { plan: PaidPlan; monthly: number; yearly: number; quota: number; devices: number }[] = [
+  { plan: 'plus', monthly: 6, yearly: 60, quota: 10 * GB, devices: 3 },
+  { plan: 'pro', monthly: 12, yearly: 120, quota: 100 * GB, devices: 5 },
+  { plan: 'studio', monthly: 24, yearly: 240, quota: 500 * GB, devices: 10 },
 ];
 
 const names = { free: 'plan.name_free', plus: 'plan.name_plus', pro: 'plan.name_pro', studio: 'plan.name_studio' } as const satisfies Record<
@@ -116,6 +120,46 @@ function CancelDialog(props: { plan: () => HubPlan | undefined; onRefresh?: () =
   );
 }
 
+/** A plan's tile is no narrower than this, so three sit in a row on a wide page and wrap on a narrow one. */
+const TILE_MIN = 200;
+
+/** One plan to choose: its name, price for the interval chosen, what it keeps, and the way to subscribe. */
+function PlanTile(props: { o: (typeof OFFERS)[number]; current: boolean; trial: boolean; live: boolean }) {
+  const o = props.o;
+  const yearly = () => interval() === 'yearly';
+  return (
+    <View
+      style={{ minWidth: TILE_MIN }}
+      class={`flex-1 gap-(--space-2) rounded-(--radius-lg) p-(--space-4) ${props.current ? 'bg-secondary-container' : 'bg-surface-container-high'}`}
+      testID={`plan-tile-${o.plan}`}
+    >
+      <View class="flex-row flex-wrap items-center gap-(--space-2)">
+        <Text class="text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{tr(names[o.plan])}</Text>
+        {props.current ? (
+          <Chip label={tr(props.trial ? 'plan.tile_trial' : 'plan.tile_current')} icon={props.trial ? 'clock' : 'badge-check'} tone="primary" size="sm" />
+        ) : null}
+      </View>
+      <Text class="tabular-nums text-(length:--type-title-large) leading-(--type-title-large-line) font-medium text-foreground">
+        {tr(yearly() ? 'plan.price_yearly' : 'plan.price_monthly', { price: yearly() ? o.yearly : o.monthly })}
+      </Text>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+        {tr('plan.line', { quota: size(o.quota), devices: o.devices })}
+      </Text>
+      <View class="flex-row pt-(--space-2)">
+        <Button
+          label={tr('plan.subscribe', { plan: tr(names[o.plan]) })}
+          icon="external-link"
+          variant={props.current ? 'outlined' : 'filled'}
+          size="sm"
+          disabled={!!busyPlan()}
+          onPress={() => void startCheckout(o.plan, props.live)}
+          testID={`plan-checkout-${o.plan}`}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function PlanSection(props: {
   Row: (p: { title: string; body?: string; children?: JSX.Element }) => JSX.Element;
   plan: () => HubPlan | undefined;
@@ -124,6 +168,7 @@ export function PlanSection(props: {
   const Row = props.Row;
   const p = props.plan;
   const live = () => (p()?.billing?.mode === 'live' ? p()!.billing : undefined);
+  const canBuy = () => !!(p()?.checkout || p()?.test_checkout);
   return (
     <>
       <CancelDialog plan={p} onRefresh={props.onRefresh} />
@@ -145,7 +190,11 @@ export function PlanSection(props: {
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="plan-line">
               {tr('plan.line', { quota: size(p()!.quota), devices: p()!.devices })}
             </Text>
-            {p()!.plan === 'free' ? (
+            {p()!.trial ? (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="plan-trial-note">
+                {tr(canBuy() ? 'plan.trial_note_buy' : 'plan.trial_note', { date: dateOf(p()!.trial!) })}
+              </Text>
+            ) : p()!.plan === 'free' ? (
               <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('plan.free_note')}</Text>
             ) : null}
             {live() && live()!.status !== 'canceled' ? (
@@ -168,7 +217,7 @@ export function PlanSection(props: {
                   {live()!.status !== 'canceling' ? (
                     <Button
                       label={tr('plan.cancel')}
-                      variant="text"
+                      variant="danger-text"
                       size="sm"
                       disabled={busyBilling()}
                       onPress={() => canceling.set(true)}
@@ -181,48 +230,44 @@ export function PlanSection(props: {
                 </View>
               </View>
             ) : null}
-            {p()!.checkout || p()!.test_checkout ? (
-              <View class="gap-(--space-2) pt-(--space-1)" testID={p()!.checkout ? 'plan-checkout' : 'plan-test-checkout'}>
-                <View class="flex-row flex-wrap items-center gap-(--space-2)">
-                  <Chip
-                    label={tr('plan.interval_monthly')}
-                    selected={interval() === 'monthly'}
-                    onPress={() => interval.set('monthly')}
-                    size="sm"
-                    testID="plan-interval-monthly"
-                  />
-                  <Chip
-                    label={tr('plan.interval_yearly')}
-                    selected={interval() === 'yearly'}
-                    onPress={() => interval.set('yearly')}
-                    size="sm"
-                    testID="plan-interval-yearly"
-                  />
-                  {props.onRefresh ? (
-                    <Button label={tr('plan.refresh')} icon="refresh-cw" variant="text" size="sm" onPress={() => props.onRefresh?.()} testID="plan-refresh" />
-                  ) : null}
-                </View>
-                <View class="flex-row flex-wrap items-center gap-(--space-2)">
-                  {OFFERS.map((o) => (
-                    <Button
-                      label={tr(interval() === 'yearly' ? 'plan.checkout_yearly' : 'plan.checkout_monthly', {
-                        plan: tr(names[o.plan]),
-                        price: interval() === 'yearly' ? o.yearly : o.monthly,
-                      })}
-                      icon="external-link"
-                      variant="tonal"
-                      size="sm"
-                      disabled={!!busyPlan()}
-                      onPress={() => void startCheckout(o.plan, !!p()!.checkout)}
-                      testID={`plan-checkout-${o.plan}`}
-                    />
-                  ))}
-                </View>
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {tr(p()!.checkout ? 'plan.live_note' : 'plan.test_mode_note')}
-                </Text>
-              </View>
+            {checkoutError() && !canBuy() ? (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID="plan-checkout-error">
+                {checkoutError()}
+              </Text>
             ) : null}
+          </View>
+        </Row>
+      ) : null}
+      {p() && canBuy() ? (
+        <Row title={tr('plan.pick_title')} body={tr('plan.pick_body')}>
+          <View class="gap-(--space-3)" testID={p()!.checkout ? 'plan-checkout' : 'plan-test-checkout'}>
+            <View class="flex-row flex-wrap items-center gap-(--space-2)">
+              <Chip
+                label={tr('plan.interval_monthly')}
+                selected={interval() === 'monthly'}
+                onPress={() => interval.set('monthly')}
+                size="sm"
+                testID="plan-interval-monthly"
+              />
+              <Chip
+                label={tr('plan.interval_yearly_save')}
+                selected={interval() === 'yearly'}
+                onPress={() => interval.set('yearly')}
+                size="sm"
+                testID="plan-interval-yearly"
+              />
+              {props.onRefresh ? (
+                <Button label={tr('plan.refresh')} icon="refresh-cw" variant="text" size="sm" onPress={() => props.onRefresh?.()} testID="plan-refresh" />
+              ) : null}
+            </View>
+            <View class="flex-row flex-wrap gap-(--space-3)">
+              {OFFERS.map((o) => (
+                <PlanTile o={o} current={p()!.plan === o.plan} trial={!!p()!.trial} live={!!p()!.checkout} />
+              ))}
+            </View>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {tr(p()!.checkout ? 'plan.live_note' : 'plan.test_mode_note')}
+            </Text>
             {checkoutError() ? (
               <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID="plan-checkout-error">
                 {checkoutError()}
