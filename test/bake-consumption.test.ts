@@ -141,26 +141,29 @@ test('a paused, playing or scrubbed preview draws the exact segment frame or the
 
   // Publication can race a missing byte range. Report the failed file and its later real decode to the Studio.
   const { keys } = (await registry.run('bake_status', { ...bake, keys: true }, ctx)) as { keys: Record<number, string> };
-  await hit(0.5);
   await page.evaluate(() =>
     document.getElementById('stage')!.addEventListener('moga:baked', (e) => {
       const { key, ok } = (e as CustomEvent).detail;
       document.documentElement.dataset.decodeReport = JSON.stringify([key, ok]);
     }),
   );
-  await page.route(
-    (r) => r.searchParams.get('src') === 'out/baked/' + keys[2] + '.mp4' && r.searchParams.has('bytes'),
-    (r) => r.fulfill({ status: 404 }),
-    { times: 1 },
-  );
-  await seek(2.25);
   const reported = (ok: boolean) =>
     page.waitForFunction((report) => document.documentElement.dataset.decodeReport === report, JSON.stringify([keys[2], ok]), { timeout: 6000 });
-  await reported(false);
-  await live(2.25);
-  await hit(0);
-  await hit(2.25);
-  await reported(true);
+  for (const missing of [{ status: 404 }, { status: 206, body: Buffer.alloc(1) }]) {
+    await hit(0.5);
+    await page.route(
+      (r) => r.searchParams.get('src') === 'out/baked/' + keys[2] + '.mp4' && r.searchParams.has('bytes'),
+      (r) => r.fulfill(missing),
+      { times: 1 },
+    );
+    await seek(2.25);
+    await reported(false);
+    await live(2.25);
+    // A publication can restore the same file name. Stay on this frame while the index is confirmed again.
+    await page.evaluate(() => window.MOGA.refreshBake());
+    await reported(true);
+    await hit(2.25);
+  }
   // Evict the segment beneath a stationary playhead, refresh, then rebake and notify it again.
   const files = fs.readdirSync(path.join(dir, 'out/baked')).filter((f) => f.endsWith('.mp4'));
   for (const f of files) fs.unlinkSync(path.join(dir, 'out/baked', f));

@@ -256,7 +256,10 @@ export class Footage {
         if (!r.ok) throw new Error(`footage bytes: HTTP ${r.status}`);
         return r.arrayBuffer();
       })
-      .then((buf) => ({ at: lo, buf }));
+      .then((buf) => {
+        if (buf.byteLength !== hi - lo) throw new Error('incomplete footage byte range');
+        return { at: lo, buf };
+      });
     this.runs.push({ from: i, to: j, bytes });
     return bytes;
   }

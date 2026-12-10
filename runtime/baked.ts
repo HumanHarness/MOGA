@@ -97,7 +97,8 @@ export function bakedPlayer(
       .catch(() => null)) as Index | null;
     if (mine !== lookup) return;
     checking = false;
-    const key = keys[Math.floor(wanted / fps)];
+    const second = Math.floor(wanted / fps);
+    const key = keys[second];
     const had = !!key && have.has(key);
     const next = new Set(ix?.version === 3 ? ix.segments : []);
     for (let s = 0; s < keys.length; s++) {
@@ -112,6 +113,11 @@ export function bakedPlayer(
     if (key && had !== have.has(key)) {
       if (had) hide();
       repaint();
+    } else if (key && remind && have.has(key) && unreadable.has(second)) {
+      // The producer can republish the same key after a failed read. Retry a stationary frame on notification.
+      const entry = open.get(second);
+      if (entry?.retryAt) close(second);
+      if (!open.has(second)) repaint();
     }
   }
   function select() {

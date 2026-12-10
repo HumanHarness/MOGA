@@ -175,10 +175,12 @@ stateDiagram-v2
 For each second, the editor checks the current variant's published files, queues what is missing, and associates each
 attempt with a request ID. An interrupted attempt can run again. A completed, kept file adds coverage. A skipped or
 failed attempt releases the wait to play that second live. Decoder failures and recoveries name the segment file so
-a reply from another variant cannot change the current track. The wait's numerator is the duration covered by the
-usable files **within the requested stretch**, including fractional first and last seconds. The denominator is that
-stretch's duration. The same intervals draw the buffered track in its visible time window. The current capture alone
-has an accent fill; its frames enter the numerator after publication.
+a reply from another variant cannot change the current track. A missing or incomplete byte range removes that file
+from usable coverage. A publication notification retries it under a stationary playhead, even with the same filename.
+
+The wait's numerator is the duration covered by usable files **within the requested stretch**, including fractional
+first and last seconds. The denominator is that stretch's duration. The same intervals draw the buffered track in
+its visible time window. The current capture alone has an accent fill. Its frames enter the numerator after publication.
 
 The opened inline composition has its own segment key and camera view. A solo, a hidden element, or a value being
 tuned needs the live view. A view with a transparent ground also stays live because the segment codecs have no alpha.
