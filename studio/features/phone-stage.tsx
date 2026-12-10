@@ -2,7 +2,7 @@
 // what the open tab plays, whatever section or the conversation is under it. It has no play bar: a swipe sideways moves
 // through time (the area's width is the whole film), and a tap plays or pauses. While 批注 is open a tap picks the
 // element under it instead, outlined as on the desktop's preview, and the swipe still scrubs.
-import { computed, signal, Text, View, WebView, type JSX } from 'nsh';
+import { cleanup, computed, signal, Text, View, WebView, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { base } from '../api';
@@ -12,9 +12,9 @@ import { Icon } from '../ui/icon';
 import { Empty } from '../ui/surface';
 import { toggleLayer } from './feedback';
 import { openPhonePreview } from './phone-mode';
-import { Outlines, pickAt, showing, StageSkeleton, still } from './preview';
+import { Outlines, showing, StageSkeleton, still } from './preview';
 import { fileWaiting, MediaStage } from './preview-media';
-import { attachStage, onMessage, ready, stageHtml, stageSrc } from './preview-stage';
+import { attachStage, onMessage, pickAt, ready, stageHtml, stageSrc } from './preview-stage';
 import { docTitle } from './tabs';
 
 /** How far a finger moves before a press is a swipe through time, not a tap. */
@@ -27,6 +27,10 @@ const AREA = 9 / 16;
  * sight. */
 export function PhoneStage(props: { picking: boolean; small?: boolean }) {
   const w = here();
+  let mounted = true;
+  cleanup(() => {
+    mounted = false;
+  });
   const width = signal(0);
   const height = computed(() => Math.round(width() * AREA * (props.small ? 0.5 : 1)));
   // the frame fits the area at the composition's own aspect, centred
@@ -64,6 +68,7 @@ export function PhoneStage(props: { picking: boolean; small?: boolean }) {
     const k = f.width / (timeline()?.width ?? 1920);
     if (!k || x < f.left || y < f.top || x > f.left + f.width || y > f.top + f.height) return;
     const r = await pickAt((x - f.left) / k, (y - f.top) / k);
+    if (!r || !mounted || !props.picking) return;
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);

@@ -4,7 +4,7 @@
 // the crop keeps the picture's scale, so cropping shrinks the box around what stays, as After Effects' region of interest.
 import { computed, effect, signal, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, type Region } from '../api';
+import { op, rpc, type Region } from '../api';
 import { Hint, IconButton } from '../ui/button';
 import { PRECISE, scrubCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
@@ -60,22 +60,15 @@ function load(w: ReturnType<typeof here>, key: () => string) {
     });
     return;
   }
-  void Promise.all([
-    op<{ at?: { elements: { element: string; box: Region }[] }; element?: { element: { props: Record<string, any> } } }>(
-      'timeline',
-      { composition: name, element: p.element, t: +t.toFixed(3) },
-      w,
-    ),
-    op<{ width: number; height: number; duration: number; fps: number }>('timeline', { composition: p.nested }, w),
-  ])
+  void Promise.all([rpc('timeline', { composition: name, element: p.element, t: +t.toFixed(3) }, w), rpc('timeline', { composition: p.nested }, w)])
     .then(([el, n]) =>
       w.run(() => {
-        if (untracked(composition) !== name || !el.element) return;
+        if (untracked(composition) !== name || !('at' in el)) return;
         nestedPick.set({
           composition: name,
           element: p.element,
-          props: el.element.element.props,
-          box: el.at?.elements.find((x) => x.element === p.element)?.box ?? null,
+          props: el.element.element.props ?? {},
+          box: el.at.elements.find((x) => x.element === p.element)?.box ?? null,
           start: p.start,
           end: p.end,
           nested: { width: n.width, height: n.height, duration: n.duration, fps: n.fps },

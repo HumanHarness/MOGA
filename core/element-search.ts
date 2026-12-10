@@ -1,0 +1,35 @@
+/** The element-only query used by Studio. A folder query returns a library listing. */
+export const elementSearchInput = {
+  type: 'object',
+  required: ['kind', 'q'],
+  properties: {
+    kind: { const: 'element' },
+    folder: false,
+    q: { type: 'string', description: 'Words, e.g. "button bad", "卡片"' },
+    composition: { type: 'string', description: 'Only things in or about this composition' },
+    limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Most results (default 20 with q, all without)' },
+  },
+} as const;
+
+export type ElementHit = {
+  kind: 'element';
+  composition: string;
+  id: string;
+  name?: string;
+  /** Its kind (text, image, rect, video, composition…), so a hit can be drawn as the timeline draws its track. */
+  type?: string;
+  /** The composition a composition element shows, so a hit takes that composition's icon and colour. */
+  shows?: string;
+  /** A group (an inline composition): its own colour label and icon, when it has them. */
+  group?: { label?: string; icon?: string };
+  /** Its JSON Patch path in the composition (what patch_composition and edit_elements take). */
+  path: string;
+  /** The nested composition it is in, when it is in one. */
+  in?: string;
+  /** When it shows, in seconds on the composition's clock. */
+  time?: string;
+  /** Its words, when it has some. */
+  text?: string;
+  /** Where it matched: its own field (props.fill), or one it takes from its asset (asset ctaButton: props.tag). */
+  matched: string[];
+};

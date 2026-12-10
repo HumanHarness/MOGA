@@ -22,6 +22,8 @@ Studio: press `library-filter`, then `sort-duration` and `order-desc`; `active-s
 
 In a copy of `examples/tobs`, search for `teaser`. In the grid and again in the list, drag from blank space across two items. The intersected items highlight as the mouse moves. Release and check the selected count in the floating bar at the bottom of the list. The first visible item stays in place. Scroll to the end and check that the last row is reachable above the bar. Run `studio/test/library-selection.test.tsx` on the web target to check the item identities in each view.
 
+After a rectangle selection, Ctrl-click (or ⌘-click) to toggle one item. Shift-click selects the range from the anchor. Shift-drag adds the intersected items. Ctrl-drag or ⌘-drag toggles them against the selection at mouse-down. Retract the rectangle before release and check that items outside it return to their previous state. The headless desktop test is `studio/test/library-modifiers.test.tsx`.
+
 ## Gotchas
 
 - Where the file system keeps no birth time, `created` is the earlier of its change times.

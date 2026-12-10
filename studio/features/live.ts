@@ -6,8 +6,9 @@ import { effect } from 'nsh';
 import { base, op, working, type Chat } from '../api';
 import { here, perScope } from '../scope';
 import { paramWrites } from '../timeline-read';
-import { asset, chat, composition, follow, openTab, refresh, revision, tabs, tell, timeline } from '../store';
+import { asset, chat, composition, follow, openTab, refresh, reviseProject, tabs, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
+import { usesStageComponent } from './preview-stage';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
@@ -30,6 +31,7 @@ const kept = perScope(() => ({
   pruning: null as Promise<void> | null,
   again: false,
   redraws: new Set<string>(),
+  redrawPreview: false,
   bump: undefined as ReturnType<typeof setTimeout> | undefined,
 }));
 /** Asks once whether open tabs are gone, for every composition or asset file heard of meanwhile: a project read or
@@ -63,11 +65,15 @@ const shows = (f: string) =>
 function redraw(f: string) {
   if (!shows(f)) return;
   const k = kept();
+  const tag = /^components\/([^/]+)/.exec(f)?.[1];
+  k.redrawPreview ||= !tag || usesStageComponent(tag);
   if (k.bump) return;
   const w = here();
   k.bump = setTimeout(() => {
     k.bump = undefined;
-    w.run(() => revision.update((n) => n + 1));
+    const redraw = k.redrawPreview;
+    k.redrawPreview = false;
+    w.run(() => reviseProject(redraw));
   }, 50);
 }
 function changed(file: string) {

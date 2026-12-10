@@ -6,7 +6,7 @@
 // downloads or the library on its own.
 import { untracked } from 'nsh';
 import { op } from '../api';
-import { asset, composition, info, reference, mediaFile, revision } from '../store';
+import { asset, composition, info, reference, mediaFile, revision, reviseProject } from '../store';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { importLater, jobs, type DownloadState, type Later } from './imports';
 
@@ -129,7 +129,7 @@ function arrived(p: string) {
   const s = known()[p];
   if (s) merge([{ ...s, phase: 'ready', received: undefined, error: undefined, preview: 'plays' }]);
   const shown = [reference(), mediaFile()].map((x) => x.replace(/^\//, ''));
-  if (used().includes(p) || shown.includes(p)) revision.update((n) => n + 1);
+  if (used().includes(p) || shown.includes(p)) reviseProject();
 }
 
 // A project opened from the web (a sample, a public project) opens before its large media are in: they come now, each
