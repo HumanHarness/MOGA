@@ -32,6 +32,10 @@ When two fit, take the higher. A small diff can still be `risk:high`: a one-line
 3. **For `risk:medium`:** say in the Risk section how to undo it (usually a revert) and what to look at hardest.
 4. **Issues:** add the area labels when you file one; a bug that lost data or stopped the app is also `risk:high`, so the fix inherits it.
 
+## Before merging
+
+For changes covered by `moga-ci`, check the actual `check`, `web`, and `ui-perf` jobs, not only the PR's top-level mergeable flag. On a stacked PR, checks on the old base do not qualify after retargeting. If the base advanced since the checked merge candidate, update the PR branch and require a fresh run before merging. The checkout in the job log identifies the merge candidate; the PR head alone does not identify the tested base. After merging, read the main push CI for the resulting commit. Do not treat a skipped job as success.
+
 ## Making the labels
 
 Labels already exist on both repos. To add or change one, edit `labels.json` (GitHub caps a description at 100 characters), then sync it (creates or updates, never deletes):

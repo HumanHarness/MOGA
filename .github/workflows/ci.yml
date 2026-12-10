@@ -49,8 +49,9 @@ jobs:
   # The Studio's performance budget and a short UI fuzz (scripts/ui-budget.ts, scripts/ui-fuzz.ts): the web version,
   # built with the Studio (so NSH is installed), opened on the sample project in Chromium, then a generated poster of
   # about 1,350 animated elements drawn and played (scripts/ui-heavy.ts, ffmpeg makes it); a scenario past its ceiling
-  # in bench/ui-perf.json, or a fuzz step that breaks one, fails the PR. Fixed seeds, so a red run is the change's, and
-  # its numbers and the fuzz's repro (node scripts/ui-fuzz.ts --replay …) are uploaded.
+  # in bench/ui-perf.json, or a fuzz step that breaks one, fails the PR. Fixed seeds keep the inputs repeatable,
+  # not the runner's timings. Retain the numbers from successful runs too, so a failed run can be compared with its
+  # baseline. The fuzz's repro is replayable with node scripts/ui-fuzz.ts --replay …
   ui-perf:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -80,7 +81,7 @@ jobs:
       - run: pnpm ui:fuzz --seed 1 --steps 80 --every 20
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pnpm ui:heavy
-      - if: failure()
+      - if: '!cancelled()'
         uses: actions/upload-artifact@v7
         with:
           name: ui-perf
