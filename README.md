@@ -457,7 +457,8 @@ MOGA is built with [axiomatic design](https://github.com/HumanHarness/MOGA/blob/
 
 ```bash
 pnpm check:fast   # what CI runs: format, lint (including design lint), types, fast tests
-pnpm check        # before pushing: also render tests and scene CI
+pnpm check        # before pushing: also affected render tests, scene CI and full UI checks
+pnpm ui:check     # rerun the local UI budget, seeded fuzz and heavy poster (requires NSH and FFmpeg)
 ```
 
 ## Community

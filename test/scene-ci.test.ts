@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { reaches, SKIP } from '../scripts/changes.ts';
+import { reaches, reachesCi, reachesUi, SKIP } from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -22,4 +22,30 @@ test('pnpm check skips the tests a change cannot reach: docs reach none, the Stu
   assert.deepEqual(runs(['examples/depth/moga.json']), { test: true, render: false }, 'no render test copies examples/depth');
   assert.deepEqual(runs(['examples/tobs/moga.json']), { test: true, render: true });
   assert.equal(reaches(null, SKIP.render), true, 'when git cannot say, everything runs');
+});
+
+test('CI and the local UI check skip only known unrelated paths', () => {
+  for (const files of [
+    null,
+    ['runtime/code.ts'],
+    ['tokens/m3e.json'],
+    ['examples/tobs/moga.json'],
+    ['packages/m3e/button.ts'],
+    ['package.json'],
+    ['pnpm-lock.yaml'],
+    ['scripts/m3e-poster.ts'],
+    ['bench/ui-perf.json'],
+    ['.github/workflows/ci.yml'],
+    ['new-build-input'],
+  ]) {
+    assert.equal(reachesUi(files), true);
+    assert.equal(reachesCi(files), true);
+  }
+  for (const file of ['bench/native-render/frame.ts', 'formal/stage/test.tla', 'test/ops.test.ts', 'docs/design.md']) {
+    assert.equal(reachesUi([file]), false);
+    assert.equal(reachesCi([file]), true);
+    assert.equal(reachesUi([file, 'studio/app.tsx']), true);
+  }
+  assert.equal(reachesCi(['docs/guide.md', 'README.md']), false);
+  assert.equal(reachesUi(['docs/guide.md', 'README.md']), false);
 });

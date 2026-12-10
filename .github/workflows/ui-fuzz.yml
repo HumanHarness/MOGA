@@ -1,13 +1,7 @@
 name: ui-fuzz
-# Every night, a long UI fuzz (scripts/ui-fuzz.ts) on main with a new seed, in Chromium and in WebKit at an iPad's size:
-# a person's random use of the Studio for hundreds of steps, held to bench/ui-perf.json. PRs run a short one with a fixed
-# seed (ci.yml ui-perf); this one goes looking for what that seed never meets. A red run uploads its repro: download
-# the artifact and run node scripts/ui-fuzz.ts --replay out/ui-fuzz/<browser>-<seed>/repro.json (repro.min.json when the
-# last steps alone fail the same way). The desktop job does the same the desktop app's way: MOGA in a process of its
-# own (`moga serve`, rendering in its own Chromium) and the Studio its window shows, with MOGA's memory held too.
+# On demand, fuzz and budget the web and desktop Studio in Chromium and iPad-sized WebKit. The web
+# jobs also generate and play the heavy poster. Each artifact keeps the reports and failing seed's repro.
 on:
-  schedule:
-    - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
       steps:

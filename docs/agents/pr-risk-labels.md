@@ -34,7 +34,7 @@ When two fit, take the higher. A small diff can still be `risk:high`: a one-line
 
 ## Before merging
 
-For changes covered by `moga-ci`, check the actual `check`, `web`, and `ui-perf` jobs, not only the PR's top-level mergeable flag. On a stacked PR, checks on the old base do not qualify after retargeting. If the base advanced since the checked merge candidate, update the PR branch and require a fresh run before merging. The checkout in the job log identifies the merge candidate; the PR head alone does not identify the tested base. After merging, read the main push CI for the resulting commit. Do not treat a skipped job as success.
+For changes covered by `moga-ci`, check the actual `check`, `web`, and `ui-perf` jobs, not only the PR's top-level mergeable flag. On a stacked PR, checks on the old base do not qualify after retargeting. If the base advanced since the checked merge candidate, update the PR branch and require a fresh run before merging. The checkout in the job log identifies the merge candidate; the PR head alone does not identify the tested base. After merging, read the main push CI for the resulting commit. For a path-based skip, confirm the changed files match the exclusions in `scripts/changes.ts` and the `changes` job succeeded. An affected job must run and pass.
 
 ## Making the labels
 
