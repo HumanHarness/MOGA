@@ -11,8 +11,6 @@ import { registry } from '../ops/registry.ts';
 import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
 
 const composition = 'overlap';
-// With #924's evaluated placement keys, exercise the same edit on a layer visible for the whole film.
-const pulse = process.env.MOGA_BAKE_PULSE === '1';
 const film = (x: number) => ({
   version: 2,
   meta: { width: 160, height: 96, duration: 3, fps: 30, background: '#102030' },
@@ -22,15 +20,12 @@ const film = (x: number) => ({
     {
       id: 'flash',
       type: 'shape',
-      ...(pulse
-        ? {
-            anim: [
-              { prop: 'x', at: '44f', dur: 1 / 30, from: 45, to: x, ease: 'linear' },
-              { prop: 'x', at: '45f', dur: 1 / 30, from: x, to: 45, ease: 'linear' },
-            ],
-          }
-        : { start: '45f', end: '46f' }),
-      props: { x: pulse ? 45 : x, y: 48, w: 24, h: 24, fill: '#ff0000' },
+      // Both keyframes are present before and after the edit. Only frame 45 samples the changed X.
+      anim: [
+        { prop: 'x', at: '44f', dur: 1 / 30, from: 45, to: x, ease: 'linear' },
+        { prop: 'x', at: '45f', dur: 1 / 30, from: x, to: 45, ease: 'linear' },
+      ],
+      props: { x: 45, y: 48, w: 24, h: 24, fill: '#ff0000' },
     },
   ],
 });

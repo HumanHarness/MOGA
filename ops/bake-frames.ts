@@ -60,16 +60,18 @@ export function frameWriterBudget(dir: string, budget: number) {
 // Use Node's native zlib only when a desktop capture actually runs. The registry also loads in the tab.
 const zlib = () => process.getBuiltinModule('node:zlib');
 function compress(px: Buffer): Promise<Buffer> {
-  return new Promise((ok, fail) => zlib().deflate(px, { level: 1 }, (err, bytes) => (err ? fail(err) : ok(bytes))));
+  return new Promise((ok, fail) =>
+    zlib().zstdCompress(px, { params: { [zlib().constants.ZSTD_c_compressionLevel]: 1 } }, (err, bytes) => (err ? fail(err) : ok(bytes))),
+  );
 }
-// Bind the packed bytes to their frame identity as well as checking zlib's checksum and the RGBA length.
+// Bind the packed bytes to their frame identity and verify the decompressed RGBA length.
 const checksum = (file: string, bytes: Buffer) => crypto.createHash('sha256').update(path.basename(file)).update(bytes).digest();
 async function readFrame(file: string, size: number): Promise<Buffer | undefined> {
   try {
     const handle = await fs.promises.open(file, 'r');
     let bytes: Buffer;
     try {
-      // Even incompressible zlib output has less than 1% framing overhead. Bound allocation on a malformed file.
+      // Even incompressible Zstandard output has less than 1% framing overhead. Bound allocation on a malformed file.
       if ((await handle.stat()).size > size * 1.01 + 1024) return;
       bytes = await handle.readFile();
     } finally {
@@ -77,7 +79,7 @@ async function readFrame(file: string, size: number): Promise<Buffer | undefined
     }
     const packed = bytes.subarray(32);
     if (!checksum(file, packed).equals(bytes.subarray(0, 32))) return;
-    const px = await new Promise<Buffer>((ok, fail) => zlib().inflate(packed, { maxOutputLength: size }, (err, bytes) => (err ? fail(err) : ok(bytes))));
+    const px = await new Promise<Buffer>((ok, fail) => zlib().zstdDecompress(packed, { maxOutputLength: size }, (err, bytes) => (err ? fail(err) : ok(bytes))));
     if (px.length === size) return px;
   } catch {
     // Absent, evicted, truncated or corrupt: ask this same capture backend for it.
