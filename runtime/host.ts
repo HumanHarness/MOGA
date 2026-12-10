@@ -15,7 +15,7 @@
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "volume", volume }                             how loud its sounds are heard, 0–1 (0: muted), at once;
 //                                                            the app's listening volume, never in a render
-//   → { type: "hit", t, region: { x, y, w, h }, to?, path? } ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
+//   → { type: "hit", seq, t, region: { x, y, w, h }, to?, path? } ← { type: "hit", seq, scene (the group on screen, "" for none), layers, boxes } (composition pixels):
 //                                                            the layers the region picks at t (touched; whole, for one the
 //                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
@@ -33,10 +33,10 @@
 //                                                            document's own again
 //   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
 //                                                            again); hidden layers stay hidden either way
-//   → { type: "near", layers, max?, t?, to? }               ← { type: "near", near: [{ element, scene, box, gap, t? }] }: what
+//   → { type: "near", seq, layers, max?, t?, to? }               ← { type: "near", seq, near: [{ element, scene, box, gap, t? }] }: what
 //                                                            is drawn nearest to those layers on the frame shown, at t, or
 //                                                            at t and to (smallest gap; t: its box's frame) (core/near.ts)
-//   → { type: "drawn", t? }                                 ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
+//   → { type: "drawn", seq, t? }                                 ← { type: "drawn", seq, drawn: [{ element, scene, box }] }: every layer
 //                                                            and nested composition drawn on the frame shown (or at t)
 //                                                          ← { type: "sound", voices, at } while playing where this frame may
 //                                                            not start sound (an iPad: the tap was in the app): the app
@@ -290,9 +290,11 @@ function atFrames<T>(m: Msg, read: () => T): { times: number[]; frames: T[] } {
   const to = typeof m.to === 'number' && m.to > from ? m.to : from;
   const times = to > from ? [from, to] : [from];
   if (times.length === 1 && Math.abs(from - t) < 1e-6) return { times, frames: [read()] };
-  const frames = times.map((at) => (window.renderFrame(at), read()));
-  window.renderFrame(t);
-  return { times, frames };
+  try {
+    return { times, frames: times.map((at) => (window.renderFrame(at), read())) };
+  } finally {
+    window.renderFrame(t);
+  }
 }
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
@@ -509,10 +511,12 @@ async function handle(m: Msg) {
   }
   // what is under a point or a region is read off the latest frame
   if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) draw();
-  if (video && m.type === 'near') return reply({ type: 'near', near: [] });
-  if (video && m.type === 'drawn') return reply({ type: 'drawn', drawn: [] });
+  if (video && m.type === 'near') return reply({ type: 'near', seq: m.seq, near: [] });
+  if (video && m.type === 'drawn') return reply({ type: 'drawn', seq: m.seq, drawn: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
-    return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, seq: m.seq, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
+    return reply(
+      m.type === 'pick' ? { type: 'pick', hover: !!m.hover, seq: m.seq, scene: '', layers: [] } : { type: 'hit', seq: m.seq, scene: '', layers: [] },
+    );
   // where the frame is in this page: it moves and zooms the stage, or a reference video in its place (fit)
   if (m.type === 'view') {
     if (m.bakeScale !== undefined) window.MOGA.setBakeScale(m.bakeScale);
@@ -562,8 +566,13 @@ async function handle(m: Msg) {
     if (ticket !== loadGen) return;
     t = Math.min(t, window.TOTAL);
     fit();
-    const meta = window.MOGA.compiled.meta;
-    reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, seq: m.seq });
+    const { meta, nested } = window.MOGA.compiled;
+    // Read the elements, including expanded assets and nested compositions: a missing or broken component is a dependency too.
+    const componentTags = new Set<string>();
+    for (const composition of [window.MOGA.compiled, ...Object.values(nested ?? {})])
+      for (const group of composition.groups)
+        for (const layer of group.layers) if (layer.type === 'component' && typeof layer.props.tag === 'string') componentTags.add(layer.props.tag);
+    reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, componentTags: [...componentTags], seq: m.seq });
     reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
@@ -647,6 +656,7 @@ async function handle(m: Msg) {
     const near = nearestOver(frames, m.layers ?? [], { w: meta.width, h: meta.height }, m.max);
     reply({
       type: 'near',
+      seq: m.seq,
       near: near.map(({ frame, ...n }) => {
         const { scene, text, size } = frames[frame]!.find((d) => d.element === n.element)!;
         return { ...n, scene, ...(text ? { text } : {}), ...(size ? { size } : {}), ...(times.length > 1 ? { t: times[frame] } : {}) };
@@ -655,19 +665,18 @@ async function handle(m: Msg) {
   } else if (m.type === 'drawn') {
     // every element and nested composition drawn on the frame shown (or at `t`, a note's start), with its box: the
     // Studio's element list outlines the one under the pointer
-    const at = typeof m.t === 'number' && Math.abs(m.t - t) > 1e-6 ? m.t : null;
-    if (at !== null) window.renderFrame(at);
-    const view = paintedView();
-    const groups: { element: string; scene: string; box: Box }[] = [];
-    for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
-      const id = g.dataset.group;
-      if (selectable || !id || soloedOut(id) || g.style.display === 'none' || !visible(g) || groups.some((d) => d.element === id)) continue;
-      const box = drawnBox(g, view, selectable);
-      if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
-    }
-    const drawn = [...drawnNow(), ...groups];
-    if (at !== null) window.renderFrame(t);
-    reply({ type: 'drawn', drawn });
+    const { frames } = atFrames({ type: 'drawn', t: m.t }, () => {
+      const view = paintedView();
+      const groups: { element: string; scene: string; box: Box }[] = [];
+      for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
+        const id = g.dataset.group;
+        if (selectable || !id || soloedOut(id) || g.style.display === 'none' || !visible(g) || groups.some((d) => d.element === id)) continue;
+        const box = drawnBox(g, view, selectable);
+        if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
+      }
+      return [...drawnNow(), ...groups];
+    });
+    reply({ type: 'drawn', seq: m.seq, drawn: frames[0] });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
@@ -704,18 +713,21 @@ async function handle(m: Msg) {
       const step = 1 / (window.MOGA.compiled.meta.fps || 30);
       const seen = new Set<string>();
       let first = '';
-      for (let at = m.t; at <= m.to + 1e-6; at += step) {
-        window.renderFrame(at);
-        const { scene, boxes } = inRegion();
-        first ||= scene;
-        for (const l of Object.keys(boxes)) seen.add(l);
+      try {
+        for (let at = m.t; at <= m.to + 1e-6; at += step) {
+          window.renderFrame(at);
+          const { scene, boxes } = inRegion();
+          first ||= scene;
+          for (const l of Object.keys(boxes)) seen.add(l);
+        }
+      } finally {
+        window.renderFrame(t);
       }
-      window.renderFrame(t);
-      return reply({ type: 'hit', scene: first, layers: [...seen], boxes: {} });
+      return reply({ type: 'hit', seq: m.seq, scene: first, layers: [...seen], boxes: {} });
     }
-    if (typeof m.t === 'number') window.renderFrame((t = m.t));
-    const { scene, boxes } = inRegion();
-    reply({ type: 'hit', scene, layers: Object.keys(boxes), boxes });
+    const { frames } = atFrames(m, inRegion);
+    const { scene, boxes } = frames[0]!;
+    reply({ type: 'hit', seq: m.seq, scene, layers: Object.keys(boxes), boxes });
   }
 }
 // a right click on the preview shows MOGA's menus or none, never the web view's own (Reload, Inspect…)

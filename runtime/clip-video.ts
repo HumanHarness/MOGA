@@ -42,7 +42,10 @@ export function clipPainter(push: (p: Promise<void>) => void) {
           await once(el, 'loadeddata');
         }
         const at = Math.min(t, Math.max(0, el.duration - 1e-3));
-        if (Math.abs(el.currentTime - at) > 0.5 / fps) {
+        // A flat export can reach this frame after a different previous request (a cache hit or range).
+        // At fractional playback rates, holding the previous sample within half a frame makes that history visible.
+        const tolerance = document.documentElement.classList.contains('flat') ? 0 : 0.5 / fps;
+        if (Math.abs(el.currentTime - at) > tolerance) {
           el.currentTime = at;
           await once(el, 'seeked');
         }
