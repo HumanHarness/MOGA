@@ -92,19 +92,25 @@ pub fn update(windows: &[windows_sys::Win32::Foundation::HWND], icon: Option<(&s
         if taskbar.HrInit().is_err() {
             return;
         }
-        for &window in windows {
-            let hwnd = HWND(window);
-            // Owned panels share their project window's button.
-            if GetWindow(hwnd, GW_OWNER).is_ok() {
-                continue;
-            }
-            // Explorer reads the group artwork as the button joins. Write the new
-            // properties while it is absent, then restore it even if a write failed.
-            let readd = IsWindowVisible(hwnd).as_bool() && taskbar.DeleteTab(hwnd).is_ok();
+        // Owned panels share their project window's button.
+        let projects: Vec<_> = windows
+            .iter()
+            .copied()
+            .map(HWND)
+            .filter(|&hwnd| GetWindow(hwnd, GW_OWNER).is_err())
+            .collect();
+        // Explorer keeps the group's old artwork while any button is still in it.
+        let detached: Vec<_> = projects
+            .iter()
+            .copied()
+            .filter(|&hwnd| IsWindowVisible(hwnd).as_bool() && taskbar.DeleteTab(hwnd).is_ok())
+            .collect();
+        for hwnd in projects {
             let _ = group_icon(hwnd, &name, &command, &resource);
-            if readd {
-                let _ = taskbar.AddTab(hwnd);
-            }
+        }
+        // Restore every detached button even if a property write failed.
+        for hwnd in detached {
+            let _ = taskbar.AddTab(hwnd);
         }
     }
 }
