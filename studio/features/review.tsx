@@ -10,7 +10,7 @@ import { Button as Press } from 'nsh/base';
 import { IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
-import { op, type Batch, type Changes, type FeedbackLink, type Message, type Turn, type Unit } from '../api';
+import { op, rpc, type Batch, type Changes, type FeedbackLink, type Message, type Turn, type Unit } from '../api';
 import {
   active,
   activeTab,
@@ -288,7 +288,8 @@ export async function accept(from: string, to: string, units: Unit[]) {
 /** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
 export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {
   const w = here();
-  await op('review_note', { composition: f.composition, id: f.id, verdict: 'accepted' });
+  if (!f.composition) return;
+  await rpc('review_note', { composition: f.composition, id: f.id, verdict: 'accepted' }, w);
   await w.run(() => Promise.all([loadChanges(from, to), loadPending(), refresh()]));
   w.run(() => tell(tr('review.toast_resolved', { text: clip(f.text) })));
 }

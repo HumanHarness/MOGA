@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
+import { head } from '../ops/history.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -32,7 +33,7 @@ test('open and make projects; the last opened comes first; a moved folder is mar
   await assert.rejects(run('open_project', { dir: os.tmpdir() }), /not a MOGA project/);
 });
 
-test('one server serves every project at /p/<id>/, each with its own operations and stage', async () => {
+test('one server serves every project at /p/<id>/, each with its own operations and stage', async (t) => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
   const other = createContext(tmpProject());
   fs.writeFileSync(path.join(other.project.dir, 'moga.json'), JSON.stringify({ name: '另一个工程' }));
@@ -93,6 +94,48 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     assert.ok(legacy.ok);
     const all = await (await requestOperation(scoped, 'list_notes', {})).json();
     assert.ok(all.ok && all.result.find((note) => note.id === legacy.result.id)?.where?.elements[0]?.id === 'headline');
+
+    await t.test("note replies and verdicts use the window's project and its latest change", async () => {
+      const target = { ...filter, id: added.result.id };
+      const wrongProject = await (await requestOperation(base, 'reply_note', { ...target, text: 'wrong window' })).json();
+      assert.ok(!wrongProject.ok && wrongProject.ref && wrongProject.error.includes(target.id));
+
+      const change = head(other.project);
+      assert.ok(change);
+      const posted = await (await requestOperation(scoped, 'reply_note', { ...target, text: 'Move it up', message: 'Review placement' })).json();
+      assert.ok(posted.ok);
+      assert.equal(posted.result.thread?.at(-1)?.text, 'Move it up');
+      assert.equal(posted.result.thread?.at(-1)?.author, 'person');
+
+      for (const [args, expected] of [
+        [{ ...target, text: '' }, /invalid input for reply_note/],
+        [{ ...target, text: 'reply', feedback: ['missing'] }, /no feedback "missing"/],
+        [{ id: target.id, text: 'reply' }, /give the composition/],
+        [{ ...target, composition: 'teaser', text: 'reply' }, /not both/],
+      ] as const) {
+        const response = await fetch(`${scoped}/api/ops/reply_note`, { method: 'POST', body: JSON.stringify(args) });
+        assert.equal(response.status, 400);
+        const failure = await response.json();
+        assert.ok(!failure.ok && failure.ref);
+        assert.match(failure.error, expected);
+      }
+      assert.equal(head(other.project)?.id, change.id);
+
+      const fixed = await (await requestOperation(scoped, 'resolve_note', target)).json();
+      assert.ok(fixed.ok && fixed.result.status === 'resolved' && fixed.result.review === 'waiting');
+      assert.equal(fixed.result.thread?.at(-1)?.commit, change.id);
+      const reopened = await (await requestOperation(scoped, 'review_note', { ...target, verdict: 'not_fixed', text: 'Higher' })).json();
+      assert.ok(reopened.ok && reopened.result.status === 'open' && reopened.result.review === 'rejected');
+      assert.equal(reopened.result.thread?.at(-1)?.text, 'Higher');
+      const handled = await (await requestOperation(scoped, 'set_note_status', { ...target, status: 'resolved' })).json();
+      assert.ok(handled.ok && handled.result.thread?.at(-1)?.status === 'resolved');
+
+      const accepted = await fetch(`${scoped}/api/ops/review_note`, {
+        method: 'POST',
+        body: JSON.stringify({ composition: 'teaser', id: legacy.result.id, verdict: 'accepted' }),
+      }).then((r) => r.json());
+      assert.ok(accepted.ok && accepted.result.review === 'accepted');
+    });
 
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load
     assert.equal((await fetch(`${base}/p/${e.id}/api/stage?composition=nope`)).status, 404);

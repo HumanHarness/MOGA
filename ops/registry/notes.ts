@@ -246,18 +246,12 @@ export const NOTE_OPERATIONS: Operation[] = [
 
 /** Answering feedback, the person's verdict, and the trail. */
 export const NOTE_THREAD_OPERATIONS: Operation[] = [
-  {
-    name: 'resolve_note',
+  rpcOperation('resolve_note', {
     idempotent: true,
     fr: 'FR7',
     description:
       "Mark a review note fixed, saying what was changed: the answer joins the note's thread with the change that made the fix (commit; default the latest change), and the note waits for the person's review_note.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: { composition: S.composition, on: ON, id: { type: 'string' }, resolution: { type: 'string' }, commit: { type: 'string' } },
-    },
     run: (ctx, i) =>
       onNote(ctx, i, i.id, (note) => {
         const commit = i.commit ?? history.head(ctx.project)?.id;
@@ -267,18 +261,12 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
         const own = me.kind === 'agent' && (note.by?.kind ?? (note.author === 'agent' ? 'agent' : 'person')) === 'agent';
         Object.assign(note, { status: 'resolved', ...(own ? {} : { review: 'waiting' }), ...(i.resolution ? { resolution: i.resolution } : {}) });
       }),
-  },
-  {
-    name: 'set_note_status',
+  }),
+  rpcOperation('set_note_status', {
     fr: 'FR7',
     description:
       "A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown. Handling a note whose fix waits for the person's look accepts that fix, as review_note accepted does.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['id', 'status'],
-      properties: { composition: S.composition, on: ON, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
-    },
     run: (ctx, i) =>
       onNote(ctx, i, i.id, (note) => {
         if (statusOf(note) !== i.status) note.thread = [...withIds(note.thread), reply(whoOf(ctx), '', { status: i.status })];
@@ -290,7 +278,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
           ...(accepts ? { review: 'accepted', ...(i.composition ? { keep: keepOf(ctx.project, i.composition, note.thread || []) } : {}) } : {}),
         });
       }),
-  },
+  }),
   {
     name: 'note',
     fr: 'FR7',
@@ -334,37 +322,20 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       return opNamed('add_note').run(ctx, add);
     },
   },
-  {
-    name: 'reply_note',
+  rpcOperation('reply_note', {
     fr: 'FR7',
     description: "Add to a note's thread: a follow-up, a question, or why something was done.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['id', 'text'],
-      properties: {
-        composition: S.composition,
-        on: ON,
-        id: { type: 'string', description: 'Note id' },
-        text: { type: 'string', minLength: 1, description: 'The reply' },
-      },
-    },
     run: (ctx, i) =>
       onNote(ctx, i, i.id, (note) => {
         note.thread = [...withIds(note.thread), reply(whoOf(ctx), i.text)];
       }),
-  },
-  {
-    name: 'review_note',
+  }),
+  rpcOperation('review_note', {
     fr: 'FR7',
     description:
       "The person's verdict on a fix. accepted: the note is done, and what its fixes changed is kept (each value with the one it replaced); an agent can no longer set those back. not_fixed: the note opens again, and text says what is still wrong.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['id', 'verdict'],
-      properties: { composition: S.composition, on: ON, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
-    },
     run: (ctx, i) =>
       onNote(ctx, i, i.id, (note) => {
         note.thread = [...withIds(note.thread), reply(whoOf(ctx), i.text ?? '', { status: i.verdict === 'accepted' ? 'accepted' : 'open' })];
@@ -377,7 +348,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
           });
         else Object.assign(note, { status: 'open', review: 'rejected' });
       }),
-  },
+  }),
   {
     name: 'trail',
     fr: 'FR7',

@@ -1,6 +1,6 @@
 // Comments as the Studio writes and answers them, on whatever the tab in front shows: its composition, or the library
 // item it is on (noteOn: an asset, a reference video, a picture or sound, a rule, skill or code file). Split from store.ts.
-import { op, rpc, type Region } from './api';
+import { rpc, type Region } from './api';
 import { composition, extras, noteAt, noteOn, refer, refresh, type Rating } from './store';
 import { here } from './scope';
 
@@ -40,26 +40,29 @@ export async function addNote(
   if (rating.quote !== false) w.run(() => refer(on ? { kind: 'note', composition: on, id: n.id } : { kind: 'note', composition: '', on: item, id: n.id }));
   return n;
 }
+// An empty item still goes through the registry's missing-target error when the tab has no feedback.
+const threadTarget = () => noteAt() ?? { on: '' };
+
 export async function resolveNote(id: string) {
   const w = here();
-  await op('resolve_note', { ...noteAt(), id });
+  await rpc('resolve_note', { ...threadTarget(), id }, w);
   await w.run(refresh);
 }
 /** A person marks feedback (a note or a good / bad mark) handled, or open again. */
 export async function settleNote(id: string, status: 'open' | 'resolved') {
   const w = here();
-  await op('set_note_status', { ...noteAt(), id, status });
+  await rpc('set_note_status', { ...threadTarget(), id, status }, w);
   await w.run(refresh);
 }
 /** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
 export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
   const w = here();
-  await op('review_note', { ...noteAt(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) });
+  await rpc('review_note', { ...threadTarget(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) }, w);
   await w.run(refresh);
 }
 export async function replyNote(id: string, text: string) {
   if (!text.trim()) return;
   const w = here();
-  await op('reply_note', { ...noteAt(), id, text: text.trim() });
+  await rpc('reply_note', { ...threadTarget(), id, text: text.trim() }, w);
   await w.run(refresh);
 }

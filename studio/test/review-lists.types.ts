@@ -58,3 +58,32 @@ async function reviewNotes() {
   void rpc('add_note', { on: 'asset:card' });
 }
 void reviewNotes;
+
+async function noteThread() {
+  const item = { on: 'asset:card', id: 'n1' };
+  const composition = { composition: 'teaser', id: 'n2' };
+  const replied = await rpc('reply_note', { ...item, text: 'Review the title', message: 'Follow up', feedback: [], basis: [] });
+  replied.thread?.at(-1)?.text.toLowerCase();
+  const resolved = await rpc('resolve_note', { ...composition, resolution: 'Moved the title', commit: 'c1' });
+  resolved.resolution?.toLowerCase();
+  const settled = await rpc('set_note_status', { ...item, status: 'open' });
+  const reviewed = await rpc('review_note', { ...composition, verdict: 'not_fixed', text: 'Still too low' });
+  const status: 'open' | 'resolved' = settled.status;
+  const review: 'waiting' | 'accepted' | 'rejected' | undefined = reviewed.review;
+  void [status, review];
+  // @ts-expect-error unread counts belong to list_notes
+  void replied.unread;
+  // @ts-expect-error a reply needs text
+  void rpc('reply_note', item);
+  // @ts-expect-error a note needs its id
+  void rpc('resolve_note', { on: 'asset:card' });
+  // @ts-expect-error either target is required
+  void rpc('resolve_note', { id: 'n1' });
+  // @ts-expect-error a write names only one target
+  void rpc('reply_note', { ...composition, ...item, text: 'Review the title' });
+  // @ts-expect-error a verdict is not a status
+  void rpc('set_note_status', { ...item, status: 'accepted' });
+  // @ts-expect-error a mark is not a verdict on a fix
+  void rpc('review_note', { ...composition, verdict: 'good' });
+}
+void noteThread;
