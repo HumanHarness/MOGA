@@ -4,6 +4,7 @@
 // sign-in dialog comes first (account.tsx), then this dialog: the name, title, version, description and cover, and for
 // a bundle what it holds and leaves out with why, for a project which composition its cover shows, and the tags it is
 // found by (hub_publish).
+import { DEFAULT_ICON, iconOfComposition } from '../ui/labels';
 import { Scroll, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -196,7 +197,7 @@ function WholeProject() {
   return (
     <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-3)" testID="publish-project">
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="clapperboard" size={16} tone="primary" />
+        <Icon name={DEFAULT_ICON} size={16} tone="primary" />
         <Text class="flex-1 tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
           {contentsLine({ composition: info()?.compositions.length ?? 0 })}
         </Text>
@@ -206,7 +207,7 @@ function WholeProject() {
         label={tr('publish.cover_composition')}
         lead="image"
         value={pubComposition()}
-        items={(info()?.compositions ?? []).map((c) => ({ value: c.name, title: c.title || c.name, icon: 'clapperboard' as const }))}
+        items={(info()?.compositions ?? []).map((c) => ({ value: c.name, title: c.title || c.name, icon: iconOfComposition(c.icon) }))}
         onChange={pubComposition.set}
         testID="publish-composition"
       />

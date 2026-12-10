@@ -629,7 +629,7 @@ export function AssetsPane() {
           />
           <ExportPicked rows={pickedRows()} />
           <View class="flex-1" />
-          <IconButton icon="clapperboard" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
+          <IconButton icon="layers-plus" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
           <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => void makeFolder()} testID="new-folder" />
         </View>
         <ActiveFilters toggle={toggle} />

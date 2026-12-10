@@ -6,6 +6,7 @@
 // Rail turns into a ring of how far all of it has got (overall), and the library shows a placeholder for each file with
 // its own bar; one that did not come in stays there, with why and a retry, and the switch marks it. A Hub package or a
 // project shows its bar on its own card. Callers never call import_file themselves: they call this module.
+import { DEFAULT_ICON } from '../ui/labels';
 import { Picker as Files, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -512,7 +513,7 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   subtitle: 'type',
   lut: 'palette',
   asset: 'shapes',
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   component: 'component',
   skill: 'slash',
   document: 'file-text',

@@ -4,7 +4,7 @@
 // cloud projects of that space, with what the space keeps (and 邀请 for an organization); 云端成品: the videos renders
 // sent to one's cloud, to download or delete (cloud-renders.tsx); 素材市场: the Marketplace,
 // laid out as trymoga.app/market is. Words typed in the sidebar's search list the projects they match instead.
-import { Scroll, Text, View, type JSX } from 'nsh';
+import { computed, Scroll, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Empty } from '../ui/surface';
@@ -74,6 +74,7 @@ function Note() {
 
 /** The cards, or why there are none, or rows in outline while the list is on its way. */
 function Projects(props: { rows: Row<ProjectEntry>[]; came: boolean; empty: string; grouped?: boolean; testID: string }) {
+  const empty = computed(() => !props.rows.length);
   return (
     <>
       {!props.came ? (
@@ -81,7 +82,7 @@ function Projects(props: { rows: Row<ProjectEntry>[]; came: boolean; empty: stri
           <RowSkeleton />
           <RowSkeleton />
         </View>
-      ) : !props.rows.length ? (
+      ) : empty() ? (
         <Empty icon="folder" title={props.empty} />
       ) : !props.grouped ? (
         <CardGrid projects={props.rows} testID={props.testID} />
@@ -132,15 +133,19 @@ export type HomeData = {
 
 export function HomeMain(props: { d: HomeData }) {
   const d = props.d;
+  const recentEmpty = computed(() => d.came() && !d.rows().length);
   const v = homeView;
   const q = () => homeQuery().trim();
+  const searching = computed(() => !!q());
+  const matches = computed(() => (q() ? filterProjects(d.rows(), q()) : []));
+  const hasMatches = computed(() => matches().length > 0);
   const local = () => d.rows().filter((r): r is Extract<Row<ProjectEntry>, { remote?: undefined }> => !r.remote);
   return (
     <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-lowest" testID="launch-side">
-      {q() ? (
+      {searching() ? (
         <Page head={<Head title={tr('home.search_title', { q: q() })} />} testID="home-search">
-          {filterProjects(d.rows(), q()).length ? (
-            <CardGrid projects={filterProjects(d.rows(), q())} testID="launch-recent" />
+          {hasMatches() ? (
+            <CardGrid projects={matches()} testID="launch-recent" />
           ) : (
             <Text class={`px-(--space-2) ${SMALL}`} testID="launch-no-match">
               {tr('launcher.no_match', { q: q() })}
@@ -176,7 +181,7 @@ export function HomeMain(props: { d: HomeData }) {
           <Part title={tr('launcher.recent')} more={() => homeView.set('recent')} testID="home-recent-part">
             <>
               <Note />
-              {d.came() && !d.rows().length ? (
+              {recentEmpty() ? (
                 <View
                   class="items-center gap-(--space-2) rounded-(--radius-xl) bg-surface-container px-(--space-6) py-(--space-10)"
                   testID="launch-recent-empty"

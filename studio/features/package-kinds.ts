@@ -8,7 +8,7 @@
 // files (hub_items kind media, by type and use; market-media.tsx).
 import { t as tr } from 'nsh/i18n';
 import type { IconName } from '../ui/icons';
-import { ITEM_LOOK, LOOK, MEDIA_LOOK, type Label } from '../ui/labels';
+import { DEFAULT_ICON, ITEM_LOOK, LOOK, MEDIA_LOOK, type Label } from '../ui/labels';
 import type { Tone } from '../ui/icon';
 
 export type MediaFilter = 'image' | 'video' | 'music' | 'sfx';
@@ -19,7 +19,7 @@ export type PackageFilter = 'all' | 'project' | 'bundle' | ItemFilter | MediaFil
 
 type KindLook = { icon: IconName; label?: Label };
 /** A project and a composition (what a project holds): green, the one label no kind of item has, as on the site. */
-const PROJECT_LOOK = { project: { label: 'green', icon: 'clapperboard' }, composition: { label: 'green', icon: 'film' } } as const;
+const PROJECT_LOOK = { project: { label: 'green', icon: 'clapperboard' }, composition: { label: 'green', icon: DEFAULT_ICON } } as const;
 const KINDS: Record<PackageFilter | 'composition', KindLook> = {
   all: { icon: 'layout-grid' },
   project: PROJECT_LOOK.project,

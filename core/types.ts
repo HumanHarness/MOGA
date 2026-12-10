@@ -399,7 +399,7 @@ export type Meta = {
   variant?: string;
   /** Its colour label (core/labels.ts): how the Studio tells it apart from other compositions. Default blue. */
   label?: Label;
-  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default clapperboard. */
+  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default layers. */
   icon?: CompositionIcon;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
