@@ -1,7 +1,8 @@
 // Where things sit on a frame, as operations answer it: a box's place in the frame (its centre, corners, ninth and
 // margins) and the elements drawn nearest to some others (core/near.ts, as the Studio offers them). Part of the
 // operation registry (DP6).
-import { nearest } from '../../core/near.ts';
+import type { PlacedFrame, PlacedStretch, VisibleFrame, VisibleStretch } from '../../core/timeline-rpc.ts';
+import { nearest, type NearBox } from '../../core/near.ts';
 
 /** Where a box sits in a frame of width × height: its center and four corners, the ninth of the frame it is in (place:
  * top-left … center … bottom-right) and its distance to each edge, so moving it "to the top right" is arithmetic. */
@@ -18,10 +19,15 @@ export function geometry(b: { x: number; y: number; w: number; h: number }, widt
     margin: { left: b.x, right: width - b.x - b.w, top: b.y, bottom: height - b.y - b.h },
   };
 }
-/** An element as elements_at answers it, with where its box sits (and, over a stretch, where it went). */
-export function withPlace(e: Record<string, any>, width: number, height: number) {
-  const to = e.boxTo ? geometry(e.boxTo, width, height) : undefined;
-  return { ...e, ...(e.box ? geometry(e.box, width, height) : {}), ...(to ? { placeTo: to.place, centerTo: to.center } : {}) };
+export function placeFrame(frame: VisibleFrame, size: { width: number; height: number }): PlacedFrame;
+export function placeFrame(frame: VisibleFrame | VisibleStretch, size: { width: number; height: number }): PlacedFrame | PlacedStretch;
+export function placeFrame(frame: VisibleFrame | VisibleStretch, { width, height }: { width: number; height: number }) {
+  const place = <E extends { box: NearBox; boxTo?: NearBox }>(e: E) => {
+    const to = e.boxTo ? geometry(e.boxTo, width, height) : undefined;
+    return { ...e, ...geometry(e.box, width, height), ...(to ? { placeTo: to.place, centerTo: to.center } : {}) };
+  };
+  if ('from' in frame) return { ...frame, elements: frame.elements.map(place) } satisfies PlacedStretch;
+  return { ...frame, elements: frame.elements.map(place) } satisfies PlacedFrame;
 }
 
 /** The elements of a frame drawn nearest to the `near` ones, nearest first, each with its gap (composition pixels). */

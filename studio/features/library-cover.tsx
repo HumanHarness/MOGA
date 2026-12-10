@@ -134,7 +134,7 @@ export function frameOf(r: Row): string {
               // perf: background (ask: the queue, one at a time while the Studio is quiet)
               op<{ file: string }[]>('still', { asset: r.name, theme, t: [t], cover: true }),
               rpc('elements_at', { asset: r.name, t }).catch(() => ({ elements: [] })),
-              op<{ width: number; height: number }>('timeline', { asset: r.name }).catch(() => null),
+              rpc('timeline', { asset: r.name }).catch(() => null),
             ]).then(([x, at, tl]) => {
               const frame = tl ? { w: tl.width, h: tl.height } : null;
               const box =

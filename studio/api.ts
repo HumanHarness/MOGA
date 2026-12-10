@@ -1,5 +1,5 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
-import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch } from '../core/timeline-rpc.ts';
+import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, TimelineOverview, TimelineReply } from '../core/timeline-rpc.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
@@ -64,6 +64,12 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
   );
 }
 
+export function rpc<Q extends RpcInput<'timeline'>>(
+  name: 'timeline',
+  input: Q & Record<Exclude<keyof Q, keyof RpcInput<'timeline'>>, never>,
+  s?: Win,
+  signal?: AbortSignal,
+): Promise<TimelineReply<Q>>;
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameTime, s?: Win, signal?: AbortSignal): Promise<VisibleFrame>;
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameTimes, s?: Win, signal?: AbortSignal): Promise<VisibleFrame[]>;
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & TimeStretch, s?: Win, signal?: AbortSignal): Promise<VisibleStretch>;
@@ -98,39 +104,7 @@ async function observeOp<T>(
 
 // ---- what the operations return (see ops/registry.ts)
 export type Region = { x: number; y: number; w: number; h: number };
-export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset' | 'reference';
-export type Example = {
-  id: string;
-  verdict: 'good' | 'bad';
-  scope: Scope;
-  composition?: string;
-  asset?: string;
-  scene?: string;
-  track?: string;
-  layer?: string;
-  t?: number;
-  from?: number;
-  to?: number;
-  region?: Region;
-  layers?: string[];
-  /** A reference video's path, for a mark on one. */
-  reference?: string;
-  note: string;
-  mentions?: string[];
-  /** Where it sits as one path: teaser/endcard/logo, teaser@6.2s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s. */
-  address?: string;
-  /** Marked handled (resolved) or open again by a person (set_note_status); unset: as its verdict says. */
-  status?: 'open' | 'resolved';
-  still?: string;
-  /** The judged stretch as it looked then (a small MP4) and a strip of its frames; kept after fixes and deletes. */
-  clip?: string;
-  strip?: string;
-  /** What it was judged on is gone (deleted, or a linked video moved); the clip and snapshot remain. */
-  gone?: boolean;
-  guard?: { rule: string; how?: string };
-  promoted?: { asset?: string; template?: string };
-  createdAt: string;
-};
+export type { Scope, Example } from '../core/timeline-rpc.ts';
 /** A review comment on a moment or a stretch (`add_note`). */
 export type Note = {
   id: string;
@@ -181,49 +155,19 @@ export type Note = {
 };
 /** Who wrote a note or a reply (core/types.ts Who). */
 export type Who = { kind: 'person' | 'agent'; user?: { id: string; name: string }; device?: { id: string; name: string }; client?: string; chat?: string };
-export type Origin = { project: string; projectName?: string; name: string; version?: string };
-export type Timeline = {
-  /** Where this copy came from, when it was taken from another project. */
-  from?: Origin | null;
-  /** The composition this timeline is of, or null for an asset seen on its own. */
-  composition: string | null;
-  asset: string | null;
-  reference?: string | null;
-  /** A sound under media/ played on its own clock. */
-  media?: string | null;
-  duration: number;
-  fps: number;
-  width: number;
-  height: number;
-  /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
-  scenes: { id: string; start: number; end: number; transition: string; label?: string; icon?: string }[];
-  /** composition: the composition a nested layer shows (null for any other track). */
-  tracks: {
-    track: string;
-    asset: string | null;
-    composition?: string | null;
-    type: string;
-    /** A component layer drawing one of the project's own components: its tag (what pack_component packs). */
-    component?: string;
-    /** A group (an inline composition): its own colour label and icon. */
-    group?: { label?: string; icon?: string };
-    /** name: what the element is called (unique in its composition), when it has one. */
-    parts: { scene: string; layer: string; name?: string; start: number; end: number }[];
-  }[];
-  examples: Example[];
+export type { Origin } from '../core/types.ts';
+export type { TimelineOverview as TimelineAnswer } from '../core/timeline-rpc.ts';
+export type Timeline = Omit<TimelineOverview, 'compositions' | 'tracks' | 'notes'> & {
   notes: Note[];
-};
-/** What the timeline operation answers: the compositions nested in this one, and each track's parts by element. */
-export type TimelineAnswer = Omit<Timeline, 'scenes' | 'tracks'> & {
-  compositions: { id: string; parent: string | null; start: number; end: number; transition: string; label?: string; icon?: string }[];
-  tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; name?: string; start: number; end: number }[] })[];
+  scenes: Omit<TimelineOverview['compositions'][number], 'parent'>[];
+  tracks: (Omit<TimelineOverview['tracks'][number], 'parts'> & { parts: { scene: string; layer: string; name?: string; start: number; end: number }[] })[];
 };
 /**
  * The timeline as the panels read it: a row for each composition nested directly in this one (or one row for the
  * composition itself when it nests none), and each part with the row it is in. The timeline rebuild around nested
  * compositions replaces this with the answer itself.
  */
-export function timelineOf(t: TimelineAnswer): Timeline {
+export function timelineOf(t: TimelineOverview): Timeline {
   const { compositions, tracks, ...rest } = t;
   const rows = compositions.filter((g) => g.parent === '');
   const top = new Map<string, string>(rows.map((g) => [g.id, g.id]));

@@ -30,7 +30,6 @@ import {
   type Skill,
   type Template,
   type Timeline,
-  type TimelineAnswer,
   timelineOf,
 } from './api';
 import { streamTurn } from './chat-stream';
@@ -301,7 +300,7 @@ export async function refresh() {
   // a picture or a text has no timeline: its comments come on their own
   const still = !target && noteOn() ? noteOn() : '';
   const [tl, ex, tp, rf, md, own] = await Promise.all([
-    target ? op<TimelineAnswer>('timeline', target, s).then(timelineOf) : Promise.resolve(null),
+    target ? rpc('timeline', target, s).then(timelineOf) : Promise.resolve(null),
     op<Example[]>('list_examples', {}, s),
     op<Template[]>('list_templates', {}, s),
     op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),
