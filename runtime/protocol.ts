@@ -54,6 +54,8 @@ export type Stage = {
    * of the document's own at every time from the next paint on, until replaced (null: none). Renders never tune.
    */
   tune(over: Record<string, Record<string, unknown>> | null): void;
+  /** Shows an inline composition in its own coordinates in the Studio. An empty id shows the document. */
+  viewGroup(id: string): void;
   /**
    * Which adjustment elements grade nothing (by element id): those the Studio's solo or hide leaves out, as an After
    * Effects solo turns off the adjustment layers not soloed. From the next paint on; null grades with all. Renders never

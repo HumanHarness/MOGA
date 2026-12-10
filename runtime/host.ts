@@ -59,6 +59,7 @@ import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
 
 type Msg = {
+  group?: string;
   selectable?: string[];
   type: string;
   /** "view": the whole frame's size in the web view's pixels (with `x`, `y`: its top left). */
@@ -601,6 +602,7 @@ async function handle(m: Msg) {
   // Accept the scale when its message arrives. A later resize wins while a document is in flight.
   if ((m.type === 'view' || m.type === 'load') && m.bakeScale !== undefined) window.MOGA.setBakeScale(m.bakeScale);
   const ticket = m.type === 'load' ? ++loadGen : loadGen;
+  if (m.type === 'load' || m.type === 'solo') window.MOGA.viewGroup(m.group ?? '');
   if (m.type === 'load') {
     referenceLoad?.abort();
     if (m.reference) {

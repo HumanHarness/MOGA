@@ -16,7 +16,7 @@ import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, served, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { FONTS, finishStage, onlyPaintValues, prepareStage, StageLoads, within } from './stage-load.ts';
-import { anchorOffset, drawsPath, hasTune, params, pathOf, propsOf, tune, ungrade, ungraded } from './props.ts';
+import { anchorOffset, drawsPath, hasTune, params, pathOf, propsOf, tune, ungrade, ungraded, viewedGroup, viewGroup } from './props.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { makePass, splitWorlds, type Pass } from './adjust.ts';
@@ -32,11 +32,6 @@ import { groundOf } from '../core/ground.ts';
 import { fitNested } from '../core/fit.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
-/**
- * How a video layer's clip is asked of the stage server: a path in the project ("/media/a.mp4" as "media/a.mp4"), or
- * a video linked where it is, by its absolute path (POSIX "/Users/…", Windows "C:\…"), which the server tells apart by
- * the project's links (ops/stage-server.ts). Paths under the project's own folders keep the leading slash off.
- */
 type Element_ = HTMLElement & { renderAt?: (t: number, props?: Record<string, unknown>, ctx?: Record<string, unknown>) => void };
 type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame; _box?: string };
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
@@ -545,7 +540,9 @@ type Theme = 'light' | 'dark';
     }
 
     function paint(t: number) {
-      const live = groupsAt(C, t);
+      const opened = !depth && liveLoad ? viewedGroup(C) : null;
+      const groups = groupsAt(C, t);
+      const live = opened ? groups.filter(({ group }) => opened.path.has(group.id) || opened.contents.has(group.id)) : groups;
       const ids = new Set(live.map((x) => x.group.id));
       for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
       // a shared group out of its window: its elements, which sit in another group's world, go with it
@@ -563,9 +560,11 @@ type Theme = 'light' | 'dark';
         unpark(se);
         se.style.display = '';
         se.style.visibility = '';
+        const localFrame = opened?.path.has(scene.id);
+        const ancestor = localFrame && opened!.id !== scene.id;
         const look = groupLook({
-          inType,
-          outType,
+          inType: localFrame ? null : inType,
+          outType: localFrame ? null : outType,
           pin,
           pout,
           W: C.meta.width,
@@ -575,12 +574,12 @@ type Theme = 'light' | 'dark';
           outDur: outDuration(C, scene) || 0.001,
         });
         const placement = scene.transform ?? (!depth && hasTune(scene.id) ? groupTransform(C, scene) : undefined);
-        const p = placement && viewProps(placement, lt, C, theme);
+        const p = placement && !localFrame ? viewProps(placement, lt, C, theme) : undefined;
         applyGroupLook(se, worldEls.get(scene.id)!, scene.id, look, p, C);
         // the composition paints its ground ("transparent" paints none); a group only the one it names
         const ground = scene.background || (scene.parent === null ? groundOf(C.meta.background) : '');
-        (grounds.get(scene.id) ?? se).style.background = ground && resolve(ground, C.tokens, theme);
-        const cam = cameraAt(scene, lt, t);
+        (grounds.get(scene.id) ?? se).style.background = ancestor ? '' : ground && resolve(ground, C.tokens, theme);
+        const cam = localFrame && opened!.camera !== scene.id ? null : cameraAt(scene, lt, t);
         cams.set(scene.id, cam);
         // a flat group inside a depth space is drawn at the depth of life size
         const outer = scene.parent === null ? null : cams.get(scene.parent);
@@ -747,7 +746,7 @@ type Theme = 'light' | 'dark';
       if (n !== last) {
         last = n;
         // a baked stretch draws its pictures over the page, which is not painted meanwhile (runtime/baked.ts)
-        if (baked.frame(n / fps)) lastT = n / fps;
+        if (!viewedGroup(C) && baked.frame(n / fps)) lastT = n / fps;
         else renderFrame(n / fps);
         onFrame?.(n / fps);
       }
@@ -849,7 +848,8 @@ type Theme = 'light' | 'dark';
   const paintClip = clipPainter((p) => pending.push(p));
   const baked = bakedPlayer(stage, local);
   function renderFrame(t: number): Promise<void> | void {
-    if (!playing) baked.stop(t);
+    if (liveLoad && viewedGroup(C)) baked.stop();
+    else if (!playing) baked.stop(t);
     lastT = t;
     pending = [];
     held = 0;
@@ -940,6 +940,7 @@ type Theme = 'light' | 'dark';
     setTheme,
     setBakeScale: baked.setScale,
     tune,
+    viewGroup,
     keep(ids: string[]) {
       kept = new Set(ids);
     },

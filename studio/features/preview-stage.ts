@@ -614,7 +614,7 @@ export function load() {
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
-    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad() });
+    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -678,7 +678,12 @@ scopeEffect(() => {
 });
 scopeEffect(() => {
   if (!ready() || (composition() && timeline()?.composition !== composition())) return;
-  post({ type: 'solo', ...looking(), selectable: composition() && openGroup() !== null ? directElements().map((p) => p.layer) : undefined });
+  post({
+    type: 'solo',
+    ...looking(),
+    group: openGroup() ?? '',
+    selectable: composition() && openGroup() !== null ? directElements().map((p) => p.layer) : undefined,
+  });
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {

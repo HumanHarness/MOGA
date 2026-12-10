@@ -222,3 +222,59 @@ test('a follower uses the actual width of an anchored text card listed after it'
     await page.close();
   }
 });
+
+test('opening a composition shows its own frame and camera, then returning restores its placement on the same stage', async () => {
+  const page = await stage({
+    version: 2,
+    meta,
+    camera: { props: { x: 110, y: 80 } },
+    elements: [
+      {
+        id: 'world',
+        type: 'composition',
+        props: { x: 115, anchorX: 80, rotate: 90, opacity: 0.4 },
+        camera: { props: { x: 95, y: 80 } },
+        elements: [
+          {
+            id: 'inside',
+            type: 'composition',
+            props: { x: 110, opacity: 0.7 },
+            camera: { props: { x: 97, y: 80 } },
+            elements: [{ id: 'ref', type: 'composition', props: { composition: 'source', x: 100, y: 80 } }],
+          },
+        ],
+      },
+    ],
+    precomps: {
+      source: {
+        version: 2,
+        meta,
+        elements: [{ id: 'inside', type: 'composition', props: { x: 107 }, elements: [{ id: 'mark', type: 'shape', props: { x: 50, y: 60, w: 10, h: 10 } }] }],
+      },
+    },
+  });
+  try {
+    const mark = await page.locator('[data-nested="mark"]').elementHandle();
+    const original = await mark!.boundingBox();
+    assert.ok(original);
+    const scope = async (group: string, layers: string[], selectable: string[]) => {
+      await page.evaluate((m) => postMessage(JSON.stringify({ type: 'solo', ...m }), '*'), { group, layers, selectable });
+    };
+    const at = (x: number) => page.waitForFunction((x) => Math.abs(document.querySelector('[data-nested="mark"]')!.getBoundingClientRect().x - x) < 0.01, x);
+    const world = page.locator('[data-group="world"]');
+    const inside = page.locator('[data-group="inside"]');
+    await scope('world', ['world', 'inside', 'ref'], ['inside']);
+    await at(70);
+    assert.equal(await world.evaluate((el) => getComputedStyle(el).opacity), '1');
+    assert.equal(await inside.evaluate((el) => getComputedStyle(el).opacity), '0.7');
+    await scope('inside', ['inside', 'ref'], ['ref']);
+    await at(55);
+    assert.equal(await inside.evaluate((el) => getComputedStyle(el).opacity), '1');
+    await scope('', [], ['world']);
+    await at(original.x);
+    assert.deepEqual(await mark!.boundingBox(), original);
+    assert.equal(await world.evaluate((el) => getComputedStyle(el).opacity), '0.4');
+  } finally {
+    await page.close();
+  }
+});
