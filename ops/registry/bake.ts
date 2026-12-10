@@ -14,7 +14,7 @@ import type { Compiled } from '../../core/types.ts';
 import { capture, stopCapture } from '../capture-mac.ts';
 import { feedBakeFrames, frameWriterBudget, pruneBakeFrames, type BakeCounts } from '../bake-frames.ts';
 import { frameKeys } from '../frame-keys.ts';
-import { bakeFrameKeyer, bakeSeconds, bakeSegmentKeyer, opaqueBake } from '../../core/bake-key.ts';
+import { bakeSeconds, projectBakeKeys, opaqueBake } from '../../core/bake-key.ts';
 import { BAKE_SCALES, PREVIEW_SCALES, bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
 import { S } from './inputs.ts';
 import { pagesFor } from '../memory.ts';
@@ -376,7 +376,7 @@ export const BAKE_OPERATIONS: Operation[] = [
       const baked: number[] = [];
       const keys: Record<number, string> = {};
       if (files.size && opaqueBake(c, i.group)) {
-        const segment = bakeSegmentKeyer(c, i.theme ?? c.meta.theme ?? 'light', i.motion, bakeScaleOf(i.scale), previewScaleOf(i.previewScale), i.group);
+        const { segment } = projectBakeKeys(c, i.theme ?? c.meta.theme ?? 'light', i.motion, bakeScaleOf(i.scale), previewScaleOf(i.previewScale), i.group);
         for (let s = Math.floor(span.from); s < seconds; s++) {
           const key = segment(s);
           if (files.has(key)) {
@@ -435,7 +435,7 @@ export const BAKE_OPERATIONS: Operation[] = [
       const scale = bakeScaleOf(i.scale);
       const previewScale = previewScaleOf(i.previewScale);
       const look = { motion, previewScale, ...(i.group ? { group: i.group } : {}) };
-      const segment = bakeSegmentKeyer(c, theme, motion, scale, previewScale, i.group);
+      const { segment, frame } = projectBakeKeys(c, theme, motion, scale, previewScale, i.group);
       const span = bakeSpan(c, i.group);
       const start = Math.floor(span.from),
         end = Math.ceil(span.to);
@@ -449,11 +449,10 @@ export const BAKE_OPERATIONS: Operation[] = [
       const counts = { drawn: 0, reused: 0, encodes: 0 };
       const budget = i.keep ? i.keep * 2 ** 30 : BUDGET;
       const framesDir = path.join(dir, 'frames');
-      let frameKey: ((n: number) => string) | undefined;
       const cache: NativeCache = {
         fresh: !!i.fresh,
         stored: frameWriterBudget(framesDir, budget),
-        key: (n) => (frameKey ??= bakeFrameKeyer(c, theme, previewScale))(n),
+        key: frame,
       };
       let pinned: ReturnType<typeof holdPin> | undefined;
       let pruned = false;
