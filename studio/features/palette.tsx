@@ -16,7 +16,7 @@ import { Chip } from '../ui/chip';
 import { kindInk } from './package-kinds';
 import { dialogBox } from '../ui/dialog';
 import { LOOK, kindLabel } from '../ui/labels';
-import { rpc, op, projectId, type Ref } from '../api';
+import { rpc, projectId, type Ref } from '../api';
 import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
 import { open as showPanel } from '../panels';
@@ -503,7 +503,7 @@ export function Palette() {
     const w = here();
     const wait = setTimeout(() => {
       asked = q;
-      op<(El & { path: string })[]>('search', { kind: 'element', q, limit: 50 }, w).then(
+      rpc('search', { kind: 'element', q, limit: 50 }, w).then(
         (r) => asked === q && set(r.filter((e) => e.id !== 'meta')),
         () => asked === q && set([]),
       );

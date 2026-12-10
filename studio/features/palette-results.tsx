@@ -16,7 +16,7 @@ import { LOOK } from '../ui/labels';
 import { bind } from '../scope';
 import { iconOf, inkOf, type Kind, type Row } from './assets-library';
 import { lookOfHit } from './labels';
-import type { Hit } from './element-types';
+import type { ElementHit } from '../../core/element-search.ts';
 import { CARD_IDLE, CARD_MIN, IconCover, PICTURE_RADIUS, TileCard } from './library-tile';
 import { Picture } from '../ui/surface';
 import type { Ref } from '../api';
@@ -24,10 +24,7 @@ import { Cover, frameKey, Thumb, wantSoon } from './library-cover';
 import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string; at?: number } & Pick<
-  Hit,
-  'shows' | 'group'
->;
+export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group'> & { at?: number };
 /** What the chips narrow by: the library's kinds, and elements. */
 export type ChipKind = Kind | 'element' | 'feedback';
 export type Entry = {
