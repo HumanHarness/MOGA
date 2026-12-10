@@ -2,10 +2,10 @@
 // touch screen): open it in a tab, cite it in the conversation, copy it in from another project, export it, or publish
 // it (or everything picked) to the Marketplace.
 import { t as tr } from 'nsh/i18n';
-import { op, type Ref } from '../api';
+import { op, rpc, type Ref } from '../api';
 import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmention } from '../store';
 import { isOpen, openSide, PREVIEW } from '../panels';
-import { here } from '../scope';
+import { here, type Win } from '../scope';
 import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { afterYes } from '../ui/ask';
 import { RENAMED, renameItem } from './rename-item';
@@ -204,6 +204,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       },
     !many && { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
   );
+  const w = here();
   const gone = rows.filter((x) => !x.inline && DELETE[x.kind]);
   if (gone.length && gone.length === rows.length)
     out.push(
@@ -218,7 +219,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
             body: tr('menu.library.delete_body'),
             action: tr('menu.delete'),
           },
-          () => deleteRows(gone),
+          () => deleteRows(gone, w),
         ),
         testID: `menu-delete-${r.kind}-${r.name}`,
       },
@@ -233,13 +234,12 @@ const DELETE: Partial<Record<string, (r: Row) => Promise<unknown>>> = {
   composition: (r) => op('delete_composition', { name: r.name }),
   asset: (r) => op('delete_asset', { name: r.name }),
   reference: (r) => op('delete_reference', { path: r.name }),
-  example: (r) => op('remove_example', { id: r.name }),
+  example: (r) => rpc('remove_example', { id: r.name }),
 };
-async function deleteRows(rows: Row[]) {
-  const w = here();
+async function deleteRows(rows: Row[], w: Win) {
   try {
     for (const r of rows) {
-      await DELETE[r.kind]!(r);
+      await w.run(() => DELETE[r.kind]!(r));
       // what it was is gone from the preview too: its tabs close, its pins go
       if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') w.run(() => dropGone([{ kind: r.kind as Gone['kind'], name: r.name }]));
     }

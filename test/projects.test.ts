@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { recent } from '../core/log.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { head } from '../ops/history.ts';
@@ -162,6 +163,65 @@ test('one server serves every project at /p/<id>/, each with its own operations 
         assert.match(failure.error, /give .*composition/);
       }
       assert.equal(head(other.project)?.id, before);
+    });
+
+    await t.test('judging and removing an example respect the window, write permissions and feedback history', async () => {
+      const input = { scope: 'element', element: 'headline', composition: 'teaser', verdict: 'good', note: 'Clear @title', still: false } as const;
+      const before = head(other.project)?.id;
+      const marked = await (await requestOperation(scoped, 'mark_example', { ...input, message: 'Keep title' })).json();
+      assert.ok(marked.ok);
+      const mark = marked.result;
+      assert.equal(mark.scope, 'layer');
+      assert.equal(mark.layer, 'headline');
+      assert.equal(mark.verdict, 'good');
+      assert.ok(recent().some((e) => e.ev === 'op.mark_example' && e.surface === 'http' && e.ok && e.call));
+      assert.deepEqual(mark.mentions, ['title']);
+      assert.ok(!('snapshot' in mark) && !('address' in mark));
+      // Judgements live with feedback. Only a change to a tracked project file advances its history.
+      assert.equal(head(other.project)?.id, before);
+
+      const legacy = await fetch(`${scoped}/api/ops/mark_example`, {
+        method: 'POST',
+        body: JSON.stringify({ ...input, scope: 'scene', element: undefined, scene: 'team' }),
+      }).then((r) => r.json());
+      assert.ok(legacy.ok && legacy.result.scope === 'layer' && legacy.result.layer === 'team');
+      const latest = head(other.project)!.id;
+      for (const [args, expected] of [
+        [{ ...input, note: undefined }, /a note/],
+        [{ ...input, note: '' }, /invalid input for mark_example/],
+        [{ ...input, region: { x: 0, y: 0, w: 1, h: 1 } }, /region belongs to a frame/],
+        [{ ...input, feedback: ['missing'] }, /no feedback "missing"/],
+      ] as const) {
+        const response = await fetch(`${scoped}/api/ops/mark_example`, { method: 'POST', body: JSON.stringify(args) });
+        assert.equal(response.status, 400);
+        const failure = await response.json();
+        assert.ok(!failure.ok && failure.ref);
+        assert.match(failure.error, expected);
+      }
+      const id = { id: mark.id };
+      const wrongWindow = await (await requestOperation(base, 'remove_example', id)).json();
+      assert.ok(!wrongWindow.ok && wrongWindow.ref);
+      assert.ok(recent().some((e) => e.ev === 'op.remove_example' && e.ref === wrongWindow.ref && e.surface === 'http'));
+      const configPath = path.join(other.project.dir, 'moga.json');
+      const config = fs.readFileSync(configPath, 'utf8');
+      try {
+        fs.writeFileSync(configPath, JSON.stringify({ ...JSON.parse(config), view: { publisher: 'MOGA' } }));
+        for (const denied of [
+          await (await requestOperation(scoped, 'mark_example', input)).json(),
+          await (await requestOperation(scoped, 'remove_example', id)).json(),
+        ]) {
+          assert.ok(!denied.ok && denied.ref);
+          assert.match(denied.error, /nothing in it can be changed/);
+        }
+      } finally {
+        fs.writeFileSync(configPath, config);
+      }
+      assert.equal(head(other.project)?.id, latest);
+      const removed = await (await requestOperation(scoped, 'remove_example', { ...id, message: 'Withdraw title judgement' })).json();
+      assert.deepEqual(removed, { ok: true, result: { removed: mark.id } });
+      assert.equal(head(other.project)?.id, latest);
+      const remaining = await (await requestOperation(scoped, 'list_examples', {})).json();
+      assert.ok(remaining.ok && !remaining.result.some((e) => e.id === mark.id));
     });
 
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load

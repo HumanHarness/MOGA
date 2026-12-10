@@ -124,6 +124,7 @@ export type Example = {
   toChat?: boolean;
 };
 
+export type JudgedExample = Example & { verdict: Verdict };
 export type ListedExample = Example & { address: string; gone?: true };
 export type ExampleSummary = Omit<ListedExample, 'snapshot'>;
 

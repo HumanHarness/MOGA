@@ -1199,56 +1199,22 @@ export const OPERATIONS: Operation[] = [
       };
     },
   }),
-  {
-    name: 'mark_example',
+  rpcOperation('mark_example', {
     fr: 'FR1',
     description:
       "Record a judgement as an example: verdict good (an exemplar to reuse) or bad (a failure that must not come back, checked like a failing test). scope says what is judged: composition, range (from/to), frame (t, optionally a circled region in composition pixels and the elements in it), track (an asset name, or an element id for an inline element), element (an element, or a nested composition as a whole; from/to narrows it to part of the element's time, kept on the film's clock and as local seconds on the element's own), asset, or reference (a video under media/: from/to or t in its seconds, optionally a region in its own pixels; a good one says which part is worth copying). @names in the note are kept as mentions. A snapshot of exactly what was judged is kept, and the frame is rendered next to it unless still=false.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['verdict', 'scope'],
-      properties: {
-        verdict: { enum: ['good', 'bad'] },
-        scope: { enum: ['composition', 'range', 'frame', 'track', 'element', 'asset', 'reference'] },
-        composition: S.composition,
-        asset: S.asset,
-        reference: S.reference,
-        track: { type: 'string' },
-        element: { type: 'string', description: 'With scope element: the element or nested composition judged' },
-        t: S.t,
-        from: S.t,
-        to: S.t,
-        region: {
-          type: 'object',
-          required: ['x', 'y', 'w', 'h'],
-          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
-          description: 'The circled part of the frame, in composition pixels (a reference: in its own pixels)',
-        },
-        elements: { type: 'array', items: { type: 'string' }, description: 'Elements inside the region' },
-        note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
-        mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
-        held: { type: 'boolean', description: "A person's mark kept for a batch: no agent sees it until hand_feedback" },
-        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
-
-        author: { type: 'string', default: 'human' },
-        still: { type: 'boolean', default: true, description: 'Render the judged frame next to the example' },
-        clip: {
-          type: 'boolean',
-          description:
-            'Keep the judged stretch as a small MP4 and a strip of frames (good or bad), rendered after the mark is saved. Default: on for a stretch (not a single frame) whenever still is on',
-        },
-      },
-    },
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      const { still, clip, element, elements, ...rest } = i;
-      if (rest.scope === 'element') rest.scope = 'layer'; // as the library keeps it: an element is a layer there
-      if (element !== undefined) rest.layer = element;
-      if (elements !== undefined) rest.layers = elements;
-      if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
+      const { still, clip, element, elements, scope, ...rest } = i;
+      if (rest.region && scope !== 'frame' && scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
       if (!rest.note) throw new Error('say what is good or bad: a note');
-      const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
+      const e = lib.make({
+        ...rest,
+        scope: scope === 'element' ? 'layer' : scope,
+        ...(element !== undefined ? { layer: element } : {}),
+        ...(elements !== undefined ? { layers: elements } : {}),
+      });
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
         e.still = rel(ctx, await referenceStill(ctx, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
@@ -1269,7 +1235,7 @@ export const OPERATIONS: Operation[] = [
       const { snapshot: _s, ...shown } = e;
       return shown;
     },
-  },
+  }),
   rpcOperation('list_examples', {
     fr: 'FR1',
     description:
@@ -2310,21 +2276,19 @@ export const OPERATIONS: Operation[] = [
       return { ...e, file: e.still };
     },
   },
-  {
-    name: 'remove_example',
+  rpcOperation('remove_example', {
     destructive: true,
     fr: 'FR1',
     description:
       'Delete a judged example (a good or bad mark) whose judgement no longer holds: it leaves search kind example and the cases distill and check_examples read. The deletion is a commit: restore brings it back.',
     mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id (search kind example)' } } },
     positional: ['id'],
     run: (ctx, i) => {
       new Library(ctx.project).remove(i.id);
       forget(ctx.project, { kind: 'example', name: i.id });
       return { removed: i.id };
     },
-  },
+  }),
   {
     name: 'guard_example',
     fr: 'FR5',

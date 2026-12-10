@@ -28,7 +28,6 @@ import {
   type Quote,
   type Ref,
   type Region,
-  type Scope,
   type Skill,
   type Template,
   type Timeline,
@@ -418,7 +417,6 @@ export const playing = scoped(false);
 
 // ---- what a person points at: a selection on the timeline, or a circled region of a frame
 export type Selection = {
-  scope: Scope;
   label: string;
   scene?: string;
   track?: string;
@@ -437,52 +435,13 @@ export type Selection = {
   /** The elements picked, each in its own scene: a shift-click or a brush on the timeline can take them from several
    * tracks and scenes. The preview outlines each where it is drawn on the frame shown. */
   picks?: ElementPick[];
-};
+} & ({ scope: 'layer'; layer: string } | { scope: 'scene'; scene: string } | { scope: 'track'; track: string } | { scope: 'composition' | 'range' | 'frame' });
 /** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
 export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
 /** What feedback @-mentions (kind:id); quote false: it is not quoted in the composer. */
 export type Rating = { mentions?: string[]; quote?: false; held?: boolean }; // held: for the batch hand_feedback hands over
 export const extras = (r: Rating) => ({ ...(r.mentions?.length ? { mentions: r.mentions } : {}), ...(r.held ? { held: true } : {}) });
-
-export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
-  const w = here();
-  const { label: _l, box: _b, picks: _p, path: _o, ...where } = sel;
-  const said = { ...(note ? { note } : {}), ...extras(rating) };
-  // on a reference: which seconds and which part of its frame
-  if (reference()) {
-    const from = where.from ?? where.t ?? playhead();
-    const to = where.to !== undefined && where.to > from ? where.to : undefined;
-    const e = await op<Example>('mark_example', {
-      scope: 'reference',
-      reference: reference(),
-      ...(to !== undefined ? { from: +from.toFixed(3), to: +to.toFixed(3) } : { t: +from.toFixed(3) }),
-      ...(where.region ? { region: where.region } : {}),
-      verdict,
-      ...said,
-    });
-    await w.run(refresh);
-    if (rating.quote !== false) w.run(() => refer({ kind: 'example', id: e.id }));
-    return e;
-  }
-  // in an asset's tab, the whole thing is the asset itself
-  const target = composition() ? { composition: composition() } : { asset: asset() };
-  const scope = !composition() && (where.scope === 'composition' || where.scope === 'frame') ? 'asset' : where.scope;
-  // the whole of an element needs no stretch; part of it keeps from/to, which the library turns into its own seconds
-  if (scope === 'layer' && where.from !== undefined) {
-    const p = timeline()
-      ?.tracks.flatMap((x) => x.parts)
-      .find((x) => x.scene === where.scene && x.layer === where.layer);
-    if (p && where.from <= p.start + 1e-3 && (where.to ?? where.from) >= p.end - 1e-3) {
-      delete where.from;
-      delete where.to;
-    }
-  }
-  const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
-  await w.run(refresh);
-  if (rating.quote !== false) w.run(() => refer({ kind: 'example', id: e.id }));
-  return e;
-}
 
 /** Sends what was just said into the conversation that is open (a new one if none is): the selection toolbar's
  * 引用并发送. Its record already waits in the composer as a chip. */
