@@ -16,7 +16,7 @@
 // F7 deletes it.
 // F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
-import { op } from '../api';
+import { rpc, op } from '../api';
 import { st } from '../features/preview-stage';
 import { loadProject, openTab, playhead } from '../store';
 import { timeZoom, viewRange } from '../features/preview-time';
@@ -110,7 +110,7 @@ function watchStage() {
 async function stageSize(): Promise<unknown> {
   const tuned = told?.spinner?.['param:size'];
   if (tuned !== undefined) return tuned;
-  const p = await op<{ params: { name: string; stops?: { t: number; v: unknown }[] }[] }>('element_params', {
+  const p = await rpc('element_params', {
     composition: 'params-demo',
     element: 'spinner',
   });

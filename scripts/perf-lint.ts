@@ -26,7 +26,7 @@ export const GATES = ['once per', 'at rest', 'background', 'on click'];
 const lineOf = (s: string, i: number) => s.slice(0, i).split('\n').length;
 
 export function checkExpensiveGates(files: File[]): PerfFinding[] {
-  const call = new RegExp(`\\bop(?:<[^>()]*(?:<[^>()]*>[^>()]*)*>)?\\(\\s*['"](${EXPENSIVE.join('|')})['"]`, 'g');
+  const call = new RegExp(`\\b(?:op|rpc)(?:<[^>()]*(?:<[^>()]*>[^>()]*)*>)?\\(\\s*['"](${EXPENSIVE.join('|')})['"]`, 'g');
   const out: PerfFinding[] = [];
   for (const f of files) {
     const lines = f.text.split('\n');
@@ -68,7 +68,7 @@ export function checkMoveHandlers(files: File[]): PerfFinding[] {
     for (let m; (m = MOVES.exec(f.text));) {
       // the JSX attribute's braces, or the whole addEventListener(…) call
       const handler = span(f.text, m[0].endsWith('{') ? m.index + m[0].length - 1 : m.index + m[0].indexOf('('));
-      if (!/\bfetch\(|\bop(?:<[^>()]*>)?\(/.test(handler)) continue;
+      if (!/\bfetch\(|\b(?:op|rpc)(?:<[^>()]*>)?\(/.test(handler)) continue;
       out.push({
         rule: 'perf/move-network',
         file: f.rel,

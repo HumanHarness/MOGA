@@ -1,5 +1,6 @@
 // What an operation is, shared by ops/registry.ts and the modules under ops/registry/ that hold groups of operations.
 import type { ValidateFunction } from 'ajv';
+import { rpcInputs, type RpcInput, type RpcName, type RpcResults } from '../core/operation-rpc.ts';
 import type { Context } from './context.ts';
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
@@ -8,7 +9,7 @@ export type Operation = {
   name: string;
   fr: string;
   description: string;
-  input: { type: 'object'; required?: string[]; properties: Record<string, unknown> };
+  input: { type: 'object'; required?: readonly string[]; properties: Record<string, unknown> };
   positional?: string[];
   image?: boolean;
   mutates?: boolean;
@@ -34,6 +35,16 @@ export type Operation = {
   run: (ctx: Context, i: In, prepared?: any) => unknown;
   validate?: ValidateFunction;
 };
+
+/** The registry normalizes legacy arguments and validates this schema before calling run. */
+export function rpcOperation<N extends RpcName>(
+  name: N,
+  spec: Omit<Operation, 'input' | 'name' | 'run'> & {
+    run(ctx: Context, input: RpcInput<NoInfer<N>>): RpcResults[NoInfer<N>] | Promise<RpcResults[NoInfer<N>]>;
+  },
+): Operation {
+  return { ...spec, name, input: rpcInputs[name], run: (ctx, input) => spec.run(ctx, input as RpcInput<N>) };
+}
 
 let byName: Record<string, Operation> = {};
 

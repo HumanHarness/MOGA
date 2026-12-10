@@ -1,4 +1,6 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
+import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
+import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
@@ -56,11 +58,24 @@ export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
 export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
+  return observeOp<T>(name, s, signal, (at) =>
+    fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal }),
+  );
+}
+
+export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
+  return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
+}
+
+async function observeOp<T>(
+  name: string,
+  s: Win,
+  signal: AbortSignal | undefined,
+  request: (at: string) => Promise<{ json(): Promise<Reply<T>> }>,
+): Promise<T> {
   const t0 = Date.now();
-  const at = base.of(s)();
   try {
-    const r = await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal });
-    const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
+    const body = await (await request(base.of(s)())).json();
     if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself
     if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
