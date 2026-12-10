@@ -54,6 +54,19 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitFor('id:selection-toolbar', { timeout: 3000 });
       await app.wait(500);
       await app.screenshot(out(`tab-elements-picked-${colorScheme}`));
+      // Seeking a sibling keeps the picked row and its disclosure, even on a composition that can open.
+      await app.press('id:element-adjust-demo-card');
+      await app.waitFor('id:element-values-demo-card', { timeout: 3000 });
+      await app.press('id:element-seek-start-demo-card');
+      await app.waitUntil(() => app.value('id:clock') === '0:00.27', { timeout: 3000 });
+      await app.press('id:element-seek-start-demo-shot');
+      await app.waitUntil(() => app.value('id:clock') === '0:00.50', { timeout: 3000 });
+      expect(app.accessibility('id:element-row-demo-card')?.selected).toBe(true);
+      expect(app.shows('id:element-values-demo-card')).toBe(true);
+      expect(app.shows('id:tab-composition-teaser-slash')).toBe(false);
+      await app.press('id:element-seek-start-demo-inner');
+      await app.waitUntil(() => app.value('id:clock') === '0:01.00', { timeout: 3000 });
+      await app.press('id:element-adjust-demo-card');
       await app.keyboard.press('escape');
       await app.wait(300);
 
@@ -136,6 +149,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.type('id:timing-position-input', '0.5');
       await app.submit('id:timing-position-input');
       await app.waitUntil(() => seconds('start') === 0.5 && seconds('end') === 2, { timeout: 5000 });
+      await app.press('id:element-seek-start-demo-inner-card');
+      await app.waitUntil(() => app.value('id:clock') === '0:01.50', { timeout: 3000 });
+      expect(app.shows('id:element-values-demo-inner-card')).toBe(true);
 
       await app.press('id:tab-handle-composition-list-demo');
       await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });

@@ -661,6 +661,16 @@ preview.elements_unfold:
   de: 'Elemente zeigen'
   fr: 'Afficher les éléments'
   pt: 'Mostrar os elementos'
+preview.element_seek_start:
+  en: 'Go to the start of %{name}'
+  zh: '跳到 %{name} 的开始帧'
+  zh-Hant: '跳到 %{name} 的開始影格'
+  ja: '%{name} の開始フレームに移動'
+  ko: '%{name}의 시작 프레임으로 이동'
+  es: 'Ir al inicio de %{name}'
+  de: 'Zum Anfang von %{name} springen'
+  fr: 'Aller au début de %{name}'
+  pt: 'Ir para o início de %{name}'
 preview.element_open:
   en: 'Open %{name} in a tab'
   zh: '在标签页中打开 %{name}'

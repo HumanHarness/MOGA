@@ -26,7 +26,8 @@ import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
 import { secondPress } from './double-press';
-import { elementsOf, openLayer, pickLayer, selectElement } from './feedback';
+import { elementsOf, openLayer, pickLayer, seek, selectElement } from './feedback';
+import { onFrame, previewTime } from './time-source';
 import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
 import { type Held, togglesOne } from '../ui/held';
@@ -331,6 +332,13 @@ export function ElementList() {
                         />
                       </If>
                       <If when={!read().removed && !iconsOnly()}>
+                        <IconButton
+                          icon="crosshair"
+                          size="sm"
+                          label={tr('preview.element_seek_start', { name: read().name })}
+                          onPress={() => seek(onFrame(read().start, previewTime.length(), previewTime.fps()))}
+                          testID={`element-seek-start-${read().id}`}
+                        />
                         <IconButton
                           icon={adjusted()?.layer === read().id ? 'chevron-down' : 'chevron-right'}
                           size="sm"
