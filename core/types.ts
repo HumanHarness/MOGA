@@ -584,6 +584,8 @@ export type OffFrame = {
 };
 export type UnknownMotion = { layer: string; use: string };
 export type Compiled = {
+  /** The transition compositor's drawing tree when adjacent composition instances overlap at a cut. */
+  presentation?: Compiled;
   doc: Doc;
   tokens: Tokens;
   /** The composition (groups[0], id "") and its groups. */

@@ -75,6 +75,11 @@ export function open(r: Row) {
   // a file that is not there opens the list of missing files, at it
   if (r.missing) return openMissing(r.missing.src);
   if (!opens(r)) return cite(r);
+  if (r.inline) {
+    const { composition, parent, element, start } = r.inline;
+    openPreview({ kind: 'doc', name: `layer:${composition}#${parent}#${element}` });
+    return seek(start);
+  }
   if (r.kind === 'composition' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
   else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
@@ -141,7 +146,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   }
   if (!many && opens(r) && !r.missing) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
   // the project's cover: a composition's frame, or a picture or a video kept with it
-  if (!many && !r.missing && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
+  if (!many && !r.missing && !r.inline && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
     out.push(coverEntry(r.kind === 'composition' ? { composition: r.name } : { media: r.name }, r.title, `menu-cover-${r.kind}-${r.name}`));
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
@@ -177,7 +182,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   const publishing = publishEntry(rows);
   if (publishing) out.push(publishing);
   // filing, naming and deleting: what the library's operations already do, from the menu
-  const filed = rows.filter((x) => FILED.has(x.kind));
+  const filed = rows.every((x) => !x.inline) ? rows.filter((x) => FILED.has(x.kind)) : [];
   out.push(
     { type: 'separator' },
     filed.length > 0 && {
@@ -190,6 +195,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       testID: `menu-move-${r.kind}-${r.name}`,
     },
     !many &&
+      !r.inline &&
       RENAMED.has(r.kind) && {
         label: tr('menu.library.rename'),
         icon: 'pencil-line',
@@ -198,7 +204,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       },
     !many && { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
   );
-  const gone = rows.filter((x) => DELETE[x.kind]);
+  const gone = rows.filter((x) => !x.inline && DELETE[x.kind]);
   if (gone.length && gone.length === rows.length)
     out.push(
       { type: 'separator' },

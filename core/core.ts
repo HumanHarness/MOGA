@@ -1,6 +1,7 @@
 // MOGA core (DP1): pure, deterministic evaluation of a motion document. No wall clock anywhere.
 // Runs unchanged in Node and in the stage page (the stage server strips the types on the way out).
 import { readDoc } from './collapse.ts';
+import { compileSources, transitionPictures } from './composition-transitions.ts';
 import type {
   Compiled,
   CompiledGroup,
@@ -34,7 +35,7 @@ import { compilePlacement, setRestingAnchors } from './placement.ts';
 import { nestedSize } from './fit.ts';
 import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
 import { migrate } from './migrate.ts';
-import { audioSound, videoSound } from './sound-track.ts';
+import { audioSound, instanceSounds, videoSound } from './sound-track.ts';
 export { migrate, migrateDoc, migrateNote, DOC_VERSION, isV1 } from './migrate.ts';
 export { namedEase } from './eases.ts';
 export const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
@@ -386,14 +387,11 @@ function expandMotion(
 
 // Load: flatten tokens, expand asset references and motion presets, snap times to frames. Returns a "compiled" doc:
 // the composition and each of its groups, with the elements each holds placed on the composition's own clock.
-export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<string, Compiled>): Compiled {
+export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<string, Compiled>, picture = true): Compiled {
   // a sequence's times follow from its order: written out before anything reads them
   const doc = readDoc(input);
   // nested compositions first (one shared map, so a composition nested twice compiles once and every depth sees it)
-  if (!nested && doc.precomps) {
-    nested = {};
-    for (const [name, d] of Object.entries(doc.precomps)) nested[name] = compile({ ...d, precomps: undefined }, tokenTree, nested);
-  }
+  if (!nested && doc.precomps) nested = compileSources(doc, nestedNames, (d, children) => compile(d, tokenTree, children));
   const tokens = flattenTokens(tokenTree, { seed: doc.meta?.seed, variant: doc.meta?.variant });
   const assets = doc.assets || {};
   const meta: Compiled['meta'] = { fps: 30, width: 1920, height: 1080, theme: 'light', ...doc.meta };
@@ -542,6 +540,8 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
         g.layers.push(cl);
         const own = cl.type === 'video' ? videoSound(cl, s / fps, (e - s) / fps, tokens, meta.theme, keyedAt) : null;
         if (own) sounds.push(own);
+        const source = cl.type === 'composition' ? nested?.[String(cl.props.composition)] : undefined;
+        if (source?.meta.sounds) sounds.push(...instanceSounds(cl, source.meta.sounds, duration(source)));
       }
     }
   }
@@ -556,7 +556,20 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   place('', null, elements, 0, endFrame, doc.camera ? { camera: camera(doc.camera, '', 0, endFrame) } : {});
   const frames = Math.max(0, ...groups.map((g) => g.endFrame));
   if (sounds.length) meta.sounds = sounds;
-  return { doc, tokens, groups, meta, frames, offFrame, unknownMotion, ...(audioLayers.length ? { audioLayers } : {}), ...(nested ? { nested } : {}) };
+  const layout = picture && transitionPictures(doc, nested);
+  const presentation = layout ? compile(layout, tokenTree, nested, false) : undefined;
+  return {
+    doc,
+    tokens,
+    groups,
+    meta,
+    frames,
+    offFrame,
+    unknownMotion,
+    ...(presentation ? { presentation } : {}),
+    ...(audioLayers.length ? { audioLayers } : {}),
+    ...(nested ? { nested } : {}),
+  };
 }
 
 /** The type an element draws as: rect is the old name of a shape with no path. */

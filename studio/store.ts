@@ -9,6 +9,7 @@ import base from './theme.json';
 import themes from './themes.json';
 import {
   rpc,
+  projectForOpen,
   op,
   projectId,
   type Chat,
@@ -245,17 +246,16 @@ export function saveSettings(s: {
 export function setMode(m: Appearance) {
   saveSettings({ appearance: m });
 }
-
 export async function loadProject() {
   const s = here();
   try {
-    const i = await rpc('info', {}, s);
+    const { info: i, first } = await projectForOpen(s);
     await s.run(() => {
       batch(() => {
         info.set(i);
         error.set('');
       });
-      if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
+      if (!tabs().length && first) openTab({ kind: 'composition', name: first.name });
       else return refresh();
     });
   } catch (e) {
@@ -267,7 +267,7 @@ export function clearProject(id: string) {
   batch(() => {
     for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
     for (const s of [composition, asset, reference] as const) s.set('');
-    for (const s of [timeline, lint, selection, chat] as const) s.set(null);
+    for (const s of [info, timeline, lint, selection, chat] as const) s.set(null);
     active.set(0);
     playing.set(false);
     playhead.set(0);
