@@ -301,8 +301,8 @@ export async function refresh() {
   const still = !target && noteOn() ? noteOn() : '';
   const [tl, ex, tp, rf, md, own] = await Promise.all([
     read.result,
-    op<Example[]>('list_examples', {}, s),
-    op<Template[]>('list_templates', {}, s),
+    rpc('list_examples', {}, s),
+    rpc('list_templates', {}, s),
     rpc('list_references', {}, s).catch(() => []),
     rpc('list_media', {}, s).catch(() => []),
     still ? op<Note[]>('list_notes', { on: still }, s).catch(() => [] as Note[]) : Promise.resolve([] as Note[]),
