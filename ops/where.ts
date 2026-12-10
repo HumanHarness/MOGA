@@ -5,48 +5,10 @@
 // the composition file, nesting path and time in the film. Read from the composition as it is now, so an element that
 // moved is found where it is; `version` says what it was said about.
 import { docLayers, findElement, groupAtTime, groupOf, layersOf, migrate } from '../core/core.ts';
-import type { Compiled } from '../core/types.ts';
+import type { Compiled, Where, WhereElement } from '../core/types.ts';
 import type { Project } from './project.ts';
 import { elementsAbout } from './feedback.ts';
-
-/** One element feedback points at. */
-export type WhereElement = {
-  id: string;
-  /** Its kind (text, image, video, component, composition…). */
-  type: string;
-  name?: string;
-  /** JSON Pointer to it in compositions/<composition>.json, what edit_elements and JSON Patch take. */
-  pointer: string;
-  /** The nested compositions it sits in, outermost first ([] at the composition's top level). */
-  nesting: string[];
-  /** Its stretch on the film's clock (seconds). */
-  start: number;
-  end: number;
-};
-
-export type Where = {
-  composition: string;
-  /** The checkpoint the feedback was said on, when it was kept. */
-  version?: string;
-  /** On the film's clock (seconds), and the frame. */
-  t: number;
-  frame: number;
-  to?: number;
-  toFrame?: number;
-  /** The nested composition on screen at t (its id) and t on its clock. */
-  in?: { composition: string; t: number };
-  /** One element alone: t on its own clock. */
-  elementT?: number;
-  /** What it is about: elements picked, a track, a region drawn on the frame, or whatever is on screen (frame). */
-  about: 'elements' | 'track' | 'region' | 'frame';
-  track?: string;
-  /** In composition pixels. */
-  region?: { x: number; y: number; w: number; h: number };
-  /** The elements it is about (picked, the track's, or on screen then), the first WHERE_MAX in full. */
-  elements: WhereElement[];
-  /** Ids past the first WHERE_MAX. */
-  more?: string[];
-};
+export type { Where, WhereElement } from '../core/types.ts';
 
 /** Elements given in full; past that, by id. */
 export const WHERE_MAX = 12;

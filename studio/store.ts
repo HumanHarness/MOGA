@@ -305,7 +305,7 @@ export async function refresh() {
     rpc('list_templates', {}, s),
     rpc('list_references', {}, s).catch(() => []),
     rpc('list_media', {}, s).catch(() => []),
-    still ? op<Note[]>('list_notes', { on: still }, s).catch(() => [] as Note[]) : Promise.resolve([] as Note[]),
+    still ? rpc('list_notes', { on: still }, s).catch(() => []) : [],
   ]);
   s.run(() => {
     if (!read.current()) return;

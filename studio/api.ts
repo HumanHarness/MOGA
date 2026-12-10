@@ -117,54 +117,8 @@ async function observeOp<T>(
 // ---- what the operations return (see ops/registry.ts)
 export type Region = { x: number; y: number; w: number; h: number };
 export type { Scope, Example } from '../core/timeline-rpc.ts';
-/** A review comment on a moment or a stretch (`add_note`). */
-export type Note = {
-  id: string;
-  t: number;
-  to?: number;
-  text: string;
-  author: string;
-  /** On a library item that is not a composition, as kind:name (ops/note-on.ts): t..to its own seconds, region its own pixels. */
-  on?: string;
-  /** Who wrote it: a person or an agent, their account, device and program. */
-  by?: Who;
-  status: 'open' | 'resolved';
-  resolution?: string;
-  scene?: string;
-  layer?: string;
-  /** The elements it is about when it is about several (picked together, or inside a circled region). */
-  layers?: string[];
-  /** The part of the frame circled (composition pixels; an item's own pixels). */
-  region?: Region;
-  /** A track picked: every element showing the same asset. */
-  track?: string;
-  /** What else it points at (@ in the annotation field), each kind:id. */
-  mentions?: string[];
-  /** What a note says of the moment: bad or good. */
-  verdict?: 'good' | 'bad';
-  /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
-  mark?: boolean;
-  /** Kept for the batch the person hands an agent at once (handFeedback): no agent sees it yet. */
-  held?: boolean;
-  /** Handed to the built-in agent: no agent outside MOGA sees it. */
-  toChat?: boolean;
-  /** The conversation on the note: fixes (with the change each made) and follow-ups. */
-  thread?: { id?: string; author: 'person' | 'agent'; by?: Who; text: string; at: string; commit?: string; status?: 'resolved' | 'open' | 'accepted' }[];
-  /** How many of its messages this person has not read (inbox, mark_read). */
-  unread?: number;
-  /** The person's verdict on the last fix. */
-  review?: 'waiting' | 'accepted' | 'rejected';
-  /** What an accepted fix set: an agent may not set it back. */
-  keep?: { path: string; rejected: unknown; accepted: unknown }[];
-  /** Every change an agent made for it and what the person made of each: the accepted one fixed it. */
-  attempts?: Attempt[];
-  /** The change (commit) it is about: written on a step of the history. */
-  about?: string;
-  /** Fields of what it is about changed after it was said: it may be out of date. */
-  changed?: number;
-  /** What it is about is gone: it has no place on the timeline. */
-  lost?: boolean;
-};
+/** Older timelines can also name the composition that held the note's element. */
+export type Note = TimelineOverview['notes'][number] & { scene?: string };
 /** Who wrote a note or a reply (core/types.ts Who). */
 export type Who = { kind: 'person' | 'agent'; user?: { id: string; name: string }; device?: { id: string; name: string }; client?: string; chat?: string };
 export type { Origin } from '../core/types.ts';
