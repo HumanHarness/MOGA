@@ -1,4 +1,4 @@
-// pnpm studio:web && node --test test/studio-composition-source.test.ts
+// pnpm studio:web && node --test --test-force-exit test/studio-composition-source.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +15,7 @@ test('long composition source stays complete and fresh, and returning preserves 
     elements: Array.from({ length: 120 }, (_, i) => ({
       id: 'mark-' + i,
       type: 'shape',
-      props: { x: i, y: 50, w: 10, h: 10 },
+      props: { x: i, y: 50, w: 10, h: 10, fill: '#4269ff' },
       anim: Array.from({ length: 12 }, (_, k) => ({ prop: 'y', at: k / 2, dur: 0.5, from: k * 3, to: k * 3 + 3 })),
     })),
   };
@@ -24,20 +24,27 @@ test('long composition source stays complete and fresh, and returning preserves 
   fs.writeFileSync(path.join(project, 'moga.json'), JSON.stringify({ name: 'Source check' }));
   fs.writeFileSync(path.join(project, 'compositions/world.json'), source);
   const { base, close } = await serveDesktop(project);
-  t.after(close);
   const browser = await launch('chromium');
-  t.after(() => browser.close());
+  t.after(async () => {
+    await browser.close();
+    await close();
+  });
   const s = await openStudio(browser, base, { engine: 'chromium', served: true, project });
   await s.context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const { page } = s;
   const toggle = page.getByTestId('layer-source').first();
   const clock = page.getByTestId('clock').first().locator('input');
-  await clock.fill('2');
-  await clock.press('Enter');
   const stage = page.getByTestId('stage').first();
   const frame = s.stage();
   assert.ok(frame);
+  const mark = frame.locator('[data-layer="mark-0"]');
+  const start = await mark.getAttribute('style');
+  await clock.fill('2');
+  await clock.press('Enter');
+  await frame.waitForFunction((style) => document.querySelector('[data-layer="mark-0"]')?.getAttribute('style') !== style, start);
+  await page.mouse.move(0, 0);
   const pixels = await stage.screenshot();
+  const bounds = await stage.boundingBox();
   const editor = page.getByTestId('doc-json');
   const copy = async () => {
     await editor.click();
@@ -53,10 +60,13 @@ test('long composition source stays complete and fresh, and returning preserves 
   for (let opening = 0; opening < 2; opening++) {
     await toggle.click();
     assert.deepEqual(JSON.parse(await copy()), composition);
+    assert.deepEqual(await stage.boundingBox(), bounds, 'source keeps the stage at its painted size');
     assert.ok((await editor.locator('*').count()) < source.split('\n').length, 'only visible rows should mount');
     assert.equal(s.takeOps().read_item ?? 0, opening === 0 ? 1 : 0);
     await toggle.click();
+    await editor.waitFor({ state: 'hidden' });
     await page.getByTestId('stage-ready').first().waitFor();
+    await page.mouse.move(0, 0);
     assert.equal(s.stage(), frame);
     assert.equal(await clock.inputValue(), '0:02.00');
     assert.ok((await stage.screenshot()).equals(pixels));

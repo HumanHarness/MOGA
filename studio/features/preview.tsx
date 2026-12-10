@@ -624,19 +624,14 @@ export function PreviewPane() {
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>
-          {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
-          <If when={still() || fileWaiting()}>
-            <StillPane>
-              {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
-            </StillPane>
-          </If>
           <If when={(!still() || layerSource()) && !fileWaiting()}>
             {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts); a pinch zooms, Space the hand */}
             <View
               ref={(r: ViewRef) => (keys = r)}
-              focusable
+              focusable={!layerSource()}
+              accessibilityElementsHidden={!!layerSource()}
               class="flex-1"
-              style={{ display: layerSource() ? 'none' : 'flex' }}
+              style={{ pointerEvents: layerSource() ? 'none' : 'auto' }}
               {...zoom.body(bind((e: WheelEvent) => bodyWheel(e)))}
             >
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
@@ -671,7 +666,10 @@ export function PreviewPane() {
                 <SaidCard />
               </View>
               <If when={showing()}>
-                <View class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)">
+                <View
+                  class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)"
+                  style={{ visibility: layerSource() ? 'hidden' : 'visible' }}
+                >
                   {/* compare mode: the way out, how the two versions are looked at, over the bar they play on, and taking the change back */}
                   <CompareBar start={<ExitCompare />} end={<RevertButton />} />
                   {/* the play bar, a line of its own as wide as the preview, with air under its handle: rows of moments grow it upward */}
@@ -743,6 +741,14 @@ export function PreviewPane() {
                   </View>
                 </View>
               </If>
+            </View>
+          </If>
+          {/* Cover the paused stage at its existing size. Collapsing its web view also discards its painted frame. */}
+          <If when={still() || fileWaiting()}>
+            <View class="absolute inset-0 bg-surface-container-low">
+              <StillPane>
+                {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
+              </StillPane>
             </View>
           </If>
         </TabSide>
