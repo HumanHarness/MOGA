@@ -24,7 +24,7 @@ import { gradeOf, type Cube } from '../core/grade.ts';
 import { applyGroupLook, frameLook, stageFilter } from './transitions.ts';
 import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
 import { own, componentError, keepComponents, componentElement, dropKept } from './own-components.ts';
-import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
+import { cameraProps, camOf, spaceOf, hiddenByProps, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter, motionLevel } from './depth.ts';
 import { paintTyping, paintUnits, typedText } from './typing.ts';
 import { unzoomed } from './text-zoom.ts';
@@ -260,7 +260,7 @@ type Theme = 'light' | 'dark';
           bottom = ly + h - at(p.clipY + p.clipH / 2, p.y);
         e.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${(p.clipR || 0) / s}px)`;
       } else e.style.clipPath = '';
-      const gone = p.opacity <= 0.001 || p.scale <= 0.001;
+      const gone = hiddenByProps(p);
       // a code layer stays in layout while it is invisible (see hideScene)
       if (l.type === 'code') e.style.visibility = gone ? 'hidden' : '';
       else e.style.display = gone ? 'none' : '';
@@ -617,7 +617,7 @@ type Theme = 'light' | 'dark';
         // hideScene): out of the page, and a text or a shape not even built (runtime/window-dom.ts)
         const own = t - l.start;
         const p = layerLive(l, scene, t) ? onCard(l, viewProps(l, own, C, theme), scene.layers, cardProps) : null;
-        if (!p || (l.type !== 'code' && (p.opacity <= 0.001 || p.scale <= 0.001))) {
+        if (!p || (l.type !== 'code' && hiddenByProps(p))) {
           const e = nodes.get(l.id);
           if (l.type === 'code') e!.style.visibility = 'hidden';
           else if (e && LAZY.has(l.type)) unmount(l.id, e);
