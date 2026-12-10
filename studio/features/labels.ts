@@ -1,7 +1,7 @@
 // The label and icon of a composition the Studio names (info's list), and the colour of a track or a library row
 // (ui/labels.ts holds the lists and how a label is drawn).
 import { info, timeline } from '../store';
-import { LOOK, iconOfComposition, kindLabel, labelOf, type CompositionIcon, type Label } from '../ui/labels';
+import { DEFAULT_ICON, LOOK, iconOfComposition, kindLabel, labelOf, type CompositionIcon, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
 import type { Tone } from '../ui/icon';
 import type { Ref } from '../api';
@@ -28,6 +28,7 @@ const TYPE_ICON: Record<LayerType, IconName> = {
   rect: 'rectangle-horizontal',
   shape: 'shapes',
   component: 'component',
+  composition: DEFAULT_ICON,
   code: 'file-code',
   // a frozen piece of a website (a page captured once), not code that runs
   html: 'globe',
