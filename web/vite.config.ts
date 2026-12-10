@@ -9,6 +9,7 @@ import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
 import { deckStage } from '../ops/presentation-deck.ts';
+import { writeFileAtomic } from '../ops/write-atomic.ts';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
 // (src/node/), and the modules that start processes (ops/render.ts, ops/chromium.ts, agent/engines.ts) for their tab versions.
@@ -31,7 +32,8 @@ function stagePage(): Plugin {
         '    <script type="module" src="../runtime/inspect.ts"></script>\n    <script type="module" src="./src/stage-capture.ts"></script>\n    <script type="module" src="./src/stage-bridge.ts"></script>\n  </body>',
       )
       .replace('<head>', '<head>\n    <!-- generated from runtime/stage.html by web/vite.config.ts; do not edit -->');
-    fs.writeFileSync(path.join(web, 'stage.html'), out);
+    // Concurrent Vite builds read this shared input while each build initializes its plugins.
+    writeFileAtomic(path.join(web, 'stage.html'), out);
   };
   write();
   return { name: 'moga-stage-page', buildStart: write };
