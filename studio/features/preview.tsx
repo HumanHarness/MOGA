@@ -625,16 +625,20 @@ export function PreviewPane() {
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>
           {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
-          <If
-            when={!still() && !fileWaiting()}
-            else={
-              <StillPane>
-                {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
-              </StillPane>
-            }
-          >
+          <If when={still() || fileWaiting()}>
+            <StillPane>
+              {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
+            </StillPane>
+          </If>
+          <If when={(!still() || layerSource()) && !fileWaiting()}>
             {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts); a pinch zooms, Space the hand */}
-            <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1" {...zoom.body(bind((e: WheelEvent) => bodyWheel(e)))}>
+            <View
+              ref={(r: ViewRef) => (keys = r)}
+              focusable
+              class="flex-1"
+              style={{ display: layerSource() ? 'none' : 'flex' }}
+              {...zoom.body(bind((e: WheelEvent) => bodyWheel(e)))}
+            >
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel), and a tap plays or pauses, around compare mode's frames too; a frame keeps its presses */}
               <View

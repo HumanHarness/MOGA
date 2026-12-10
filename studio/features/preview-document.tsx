@@ -1,11 +1,28 @@
 import { effect, Scroll, signal, Text, View } from 'nsh';
-import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { op } from '../api';
+import { Editor, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
+import { base, op } from '../api';
+import { perScope } from '../scope';
 import { revision } from '../store';
 import { Empty } from '../ui/surface';
 import { docTitle } from './tabs';
 
 type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
+// Retain just the last composition or element read in this window, including an in-flight read.
+const lastSource = perScope(() => ({ entry: null as { key: string; read: Promise<DocText> } | null }));
+function readDoc(item: string) {
+  const [kind, ...rest] = item.split(':');
+  const read = () => op<DocText>('read_item', { kind, name: rest.join(':') });
+  if (kind !== 'composition' && kind !== 'layer') return read();
+  const cache = lastSource();
+  const key = JSON.stringify([base(), revision(), item]);
+  if (cache.entry?.key === key) return cache.entry.read;
+  const entry = { key, read: read() };
+  cache.entry = entry;
+  void entry.read.catch(() => {
+    if (cache.entry === entry) cache.entry = null;
+  });
+  return entry.read;
+}
 // a document at reading size: body text, headings that step down, tables and code at the body's small size
 const DOC_MD = {
   paragraph: 'text-(length:--type-body-large) leading-(--type-body-large-line)',
@@ -25,12 +42,10 @@ export function DocStage(props: { item: string }) {
   const doc = signal<DocText | null>(null);
   const failed = signal('');
   effect(() => {
-    const [kind, ...rest] = props.item.split(':');
-    if (kind === 'composition' || kind === 'layer') revision();
     let current = true;
     doc.set(null);
     failed.set('');
-    op<DocText>('read_item', { kind, name: rest.join(':') }).then(
+    readDoc(props.item).then(
       (d) => current && doc.set(d),
       (e: Error) => current && failed.set(e.message),
     );
@@ -49,14 +64,24 @@ export function DocStage(props: { item: string }) {
   return (
     <View class="flex-1 pl-(--space-3)" testID="doc-stage">
       <If when={!failed()} else={<Empty icon="circle-exclamation-point" title={docTitle(props.item)} body={failed()} />}>
-        <Scroll class="flex-1 rounded-(--radius-xl) bg-surface-container-lowest" contentClass="gap-(--space-3) p-(--space-6)">
+        <View class="flex-1 gap-(--space-3) rounded-(--radius-xl) bg-surface-container-lowest p-(--space-6)">
           <If when={doc()?.path}>
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="doc-path">
               {doc()?.path ?? ''}
             </Text>
           </If>
-          <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
-        </Scroll>
+          {/* The editor draws the visible rows of JSON, including when the composition is thousands of lines long. */}
+          <If
+            when={doc()?.language === 'json' && doc()?.format === 'code'}
+            else={
+              <Scroll class="flex-1">
+                <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
+              </Scroll>
+            }
+          >
+            <Editor class="flex-1" readOnly softWrap language="json" value={doc()?.text} accessibilityLabel={docTitle(props.item)} testID="doc-json" />
+          </If>
+        </View>
       </If>
     </View>
   );
