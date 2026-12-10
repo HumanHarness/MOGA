@@ -255,6 +255,8 @@ export class CodeFrame {
   private mode: CodeDrive | null = null;
   private seq = 0;
   private replies = new Map<number, (r: Reply | null) => void>();
+  private finishLoad?: () => void;
+  private disposed = false;
   private running: Promise<void> | null = null;
   private generation = 0; // pages loaded so far: a reply from an earlier one is not waited for
   private page = '';
@@ -271,28 +273,46 @@ export class CodeFrame {
     // browser prefers light, never shows
     this.frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:transparent;color-scheme:light dark';
     host.appendChild(this.frame);
-    window.addEventListener('message', (e) => {
-      if (e.source !== this.frame.contentWindow || e.data?.moga !== 'code') return;
-      const done = this.replies.get(e.data.seq);
-      this.replies.delete(e.data.seq);
-      done?.(e.data);
-    });
+    window.addEventListener('message', this.answer);
+  }
+
+  private answer = (e: MessageEvent) => {
+    if (e.source !== this.frame.contentWindow || e.data?.moga !== 'code') return;
+    const data = e.data as Reply & { seq: number };
+    const picture = typeof ImageBitmap !== 'undefined' && data.picture instanceof ImageBitmap ? data.picture : null;
+    const done = this.replies.get(data.seq);
+    if (done) done({ ...data, picture });
+    else picture?.close();
+  };
+
+  private reset() {
+    this.generation++;
+    this.finishLoad?.();
+    for (const done of this.replies.values()) done(null);
+    this.keep(null);
+  }
+
+  /** A retired view does not own a frame, a timer, or a bitmap. A late answer cannot paint it. */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('message', this.answer);
+    this.reset();
+    this.frame.remove();
   }
 
   private reload() {
     this.at = '';
-    this.keep(null);
     this.mode = null;
-    this.generation++;
-    // a page that is replaced never answers what it was asked
-    for (const done of this.replies.values()) done(null);
-    this.replies.clear();
+    this.reset();
     this.loaded = new Promise<void>((ok) => {
       const f = this.frame;
       const on = () => {
         f.removeEventListener('load', on);
+        this.finishLoad = undefined;
         ok();
       };
+      this.finishLoad = on;
       f.addEventListener('load', on);
       f.srcdoc = this.page;
     });
@@ -305,6 +325,7 @@ export class CodeFrame {
 
   /** Shows time ms of `html` with its params there; resolves when the page has drawn it. */
   show(html: string, cfg: CodeConfig, base: string, ms: number, params: Record<string, unknown> = {}): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     // the web's stage page asks for pictures (web/src/stage.ts); the desktop screenshots the frame itself
     if ((window as { mogaPictures?: boolean }).mogaPictures) cfg = { ...cfg, pictures: true };
     const key = JSON.stringify([html, cfg, base]);
@@ -320,22 +341,29 @@ export class CodeFrame {
 
   // the latest time asked for wins: a scrub that outruns the page skips the times in between
   private async drive() {
-    while (this.want !== this.at) {
+    while (!this.disposed && this.want !== this.at) {
       const want = this.want;
       const [ms, params] = JSON.parse(want) as [number, Record<string, unknown>];
       // a clock only runs forward: to go back, start the page over
       if (this.mode === 'clock' && this.at && ms < (JSON.parse(this.at) as [number])[0]) this.reload();
-      await this.loaded;
       const gen = this.generation;
+      await this.loaded;
+      if (gen !== this.generation) continue;
       const seq = ++this.seq;
       const reply = await new Promise<Reply | null>((ok) => {
-        this.replies.set(seq, ok);
+        const done = (r: Reply | null) => {
+          this.replies.delete(seq);
+          clearTimeout(timer);
+          ok(r);
+        };
+        const timer = setTimeout(() => done(null), 20000);
+        this.replies.set(seq, done);
         this.frame.contentWindow?.postMessage({ moga: 'seek', ms, seq, params }, '*');
-        setTimeout(() => {
-          if (this.replies.delete(seq)) ok(null);
-        }, 20000);
       });
-      if (gen !== this.generation) continue;
+      if (gen !== this.generation) {
+        reply?.picture?.close();
+        continue;
+      }
       if (!reply) {
         this.errors = [`the code layer did not answer for ${(ms / 1000).toFixed(3)} s`];
         this.at = want;

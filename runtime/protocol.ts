@@ -12,7 +12,16 @@ import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
 /** How a load goes: `progress` hears each of its LOAD_STEPS steps done (compiled, components and colour looks, the
  * elements built, fonts, pictures decoded); the first frame painted after them ends it. */
-export type LoadOptions = { wait?: number; live?: boolean; at?: number; progress?: (done: number, total: number) => void };
+export type LoadOptions = {
+  wait?: number;
+  live?: boolean;
+  at?: number;
+  /** Which live composition and preview settings the host is loading. Different targets never reuse a view. */
+  previewKey?: string;
+  /** The host can supersede a load while it is still fetching the next document. */
+  isCurrent?: () => boolean;
+  progress?: (done: number, total: number) => void;
+};
 export const LOAD_STEPS = 5;
 
 export type Stage = {

@@ -1,4 +1,4 @@
-// Model-checks formal/stage/StageHello.tla with TLC, once per config, and compares each result with what the config is
+// Model-checks the stage lifecycle with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below). Exit 0 when every config gives its expected result, 1 when one differs, 2 when TLC
 // could not run. TLA2TOOLS=<path to tla2tools.jar> uses that jar; otherwise TLC 1.7.4 is downloaded once to
 // ~/.cache/moga-tla and its sha256 checked (the same pin as formal/opfs/check.mjs). Needs java on PATH (or JAVA).
@@ -33,6 +33,15 @@ const EXPECT = {
   NoRelease: 'temporal violated',
 };
 
+// StageContent starts after initial paint. StageHello's outer ready flag does
+// not establish what pixels or sandboxes the inner stage currently owns.
+const CONTENT_EXPECT = {
+  StageContent: 'pass',
+  StaleContent: 'NewestPaintOnly violated',
+  RemountContent: 'KeepsCompatibleFrame violated',
+  LeakContent: 'RetiredResourcesReleased violated',
+};
+
 function jar() {
   if (process.env.TLA2TOOLS) return process.env.TLA2TOOLS;
   const dir = path.join(os.homedir(), '.cache', 'moga-tla');
@@ -53,9 +62,13 @@ function jar() {
 const tlc = jar();
 const java = process.env.JAVA ?? 'java';
 let wrong = 0;
-for (const [cfg, want] of Object.entries(EXPECT)) {
+const cases = [
+  ...Object.entries(EXPECT).map(([cfg, want]) => ({ model: 'StageHello', cfg, want })),
+  ...Object.entries(CONTENT_EXPECT).map(([cfg, want]) => ({ model: 'StageContent', cfg, want })),
+];
+for (const { model, cfg, want } of cases) {
   const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));
-  const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, 'StageHello.tla'], {
+  const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, `${model}.tla`], {
     cwd: here,
     encoding: 'utf8',
   });
@@ -70,7 +83,7 @@ for (const [cfg, want] of Object.entries(EXPECT)) {
   const got = broken ? `${broken} violated` : 'pass';
   const ok = want === 'pass' ? passed : !!broken && want.includes(broken);
   const states = /([\d,]+) distinct states found/.exec(out)?.[1];
-  console.log(`${ok ? 'ok  ' : 'DIFF'} ${cfg.padEnd(12)} ${got.padEnd(32)} expected: ${want} (${states} states)`);
+  console.log(`${ok ? 'ok  ' : 'DIFF'} ${cfg.padEnd(15)} ${got.padEnd(32)} expected: ${want} (${states} states)`);
   if (!ok) {
     wrong++;
     console.log(out.slice(out.indexOf('Error:'), out.indexOf('states generated')));
