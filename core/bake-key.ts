@@ -5,6 +5,7 @@
 // stamps and no stage code: a media file changed in place, or a new stage, needs the stretch baked again by hand.
 // FNV-1a twice over, 16 hex digits: a fingerprint, not a secret.
 import type { Compiled, CompiledGroup } from './types.ts';
+import { groundOf, isClear } from './ground.ts';
 import { frameKeyer } from './frame-keyer.ts';
 import { previewScaleOf } from './bake-scale.ts';
 
@@ -49,9 +50,9 @@ const SEGMENT_VERSION = 1;
 /** A second's segment key includes the frames it draws, its motion blur and its encoded size (`scale`).
  * `previewScale` changes a code element's backing buffers, so only frames that draw it need new keys.
  * Full detail keeps the keys of previously baked seconds. */
-export function bakeSegmentKeyer(c: Compiled, theme: string, motion = 'full', scale = 1, previewScale = 1): (s: number) => string {
+export function bakeSegmentKeyer(c: Compiled, theme: string, motion = 'full', scale = 1, previewScale = 1, group = ''): (s: number) => string {
   const key = bakeFrameKeyer(c, theme, previewScale);
-  const how = [...(motion === 'full' ? [] : [motion]), ...(scale === 1 ? [] : ['scale', scale])];
+  const how = [...(group ? ['group', group] : []), ...(motion === 'full' ? [] : [motion]), ...(scale === 1 ? [] : ['scale', scale])];
   const fps = Math.round(c.meta.fps);
   return (s) => {
     const keys: string[] = [];
@@ -61,3 +62,9 @@ export function bakeSegmentKeyer(c: Compiled, theme: string, motion = 'full', sc
 }
 /** How many seconds (segments) the film has. */
 export const bakeSeconds = (c: Compiled) => Math.ceil(c.frames / Math.round(c.meta.fps));
+
+/** The preview codecs have no alpha. An open group's ancestors paint no ground in its local view. */
+export function opaqueBake(c: Compiled, group = ''): boolean {
+  const ground = group ? c.groups.find((g) => g.id === group)?.background : groundOf(c.meta.background);
+  return !!ground && !isClear(ground);
+}

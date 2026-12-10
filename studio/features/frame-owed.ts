@@ -34,6 +34,8 @@ const LOST_MS = 2500;
 
 type Pace = {
   drawing: boolean;
+  request: number;
+  draw?: (t: number, request: number) => void;
   next: number | null;
   /** When the last time was asked for; what each second's frames cost to draw (ms, the most of them), and the most any
    * did; the time drawing now and when it was sent. */
@@ -45,20 +47,19 @@ type Pace = {
   timer?: ReturnType<typeof setTimeout>;
   lost?: ReturnType<typeof setTimeout>;
 };
-const own = perScope((): Pace => ({ drawing: false, next: null, movedAt: 0, costs: new Map(), most: 0, sending: 0, sentAt: 0 }));
+const own = perScope((): Pace => ({ drawing: false, request: 0, next: null, movedAt: 0, costs: new Map(), most: 0, sending: 0, sentAt: 0 }));
 /** What drawing the frame at `t` will cost, as far as is known (ms). */
 const costAt = (o: Pace, t: number) => o.costs.get(Math.floor(t)) ?? (o.costs.size ? o.most : UNKNOWN_MS);
-let send: (t: number) => void = () => {};
 /** Whether drawing the frame at `t` holds the UI's thread longer than a step of the hand may (see above). */
 export const heavyAt = (t: number) => sharedThread && costAt(own(), t) > LIVE_MS;
 
 /** Draws the frame at `t` with `draw`: at once, or where the stage shares the UI's thread (and `paced`), as above. */
-export function drawFrame(t: number, draw: (t: number) => void, paced = true) {
-  send = draw;
+export function drawFrame(t: number, draw: (t: number, request: number) => void, paced = true) {
   const o = own();
+  o.draw = draw;
   if (!sharedThread || !paced) {
     o.next = null;
-    return draw(t);
+    return draw(t, ++o.request);
   }
   o.next = t;
   o.movedAt = performance.now();
@@ -81,13 +82,15 @@ function go(o: Pace) {
   o.sending = t;
   o.sentAt = performance.now();
   clearTimeout(o.lost);
-  o.lost = setTimeout(() => w.run(() => shown()), LOST_MS);
-  send(t);
+  const request = ++o.request;
+  o.lost = setTimeout(() => w.run(() => shown(request)), LOST_MS);
+  o.draw?.(t, request);
 }
 
 /** The stage drew the frame it was asked for: the next one waiting, after a breath. */
-export function shown() {
+export function shown(request?: number, t?: number) {
   const o = own();
+  if (!o.drawing || (request === undefined ? t !== o.sending : request !== o.request)) return;
   const w = here();
   clearTimeout(o.lost);
   if (o.drawing && o.sentAt) {

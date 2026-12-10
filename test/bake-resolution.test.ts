@@ -142,3 +142,38 @@ test('the cached bake of a retimed child matches a clean bake after editing the 
   fs.rmSync(ctx.renderer.cacheDir(), { recursive: true });
   assert.deepEqual(await bake(), edited);
 });
+
+test('an inline composition tab bakes its local view and counts the seconds in its own stretch', async (t) => {
+  process.env.MOGA_CAPTURE = 'off';
+  const ctx = createContext(tmpProject());
+  t.after(() => ctx.renderer.close());
+  const composition = 'group-preview';
+  await registry.run(
+    'put_composition',
+    {
+      name: composition,
+      composition: {
+        version: 2,
+        meta: { width: 80, height: 48, fps: 4, duration: 3, background: 'black' },
+        elements: [
+          { id: 'inside', type: 'composition', start: 0.5, end: 1.5, background: 'lime', elements: [] },
+          { id: 'cover', type: 'shape', props: { x: 40, y: 24, w: 80, h: 48, fill: 'red' } },
+        ],
+      },
+    },
+    ctx,
+  );
+  const run = async (group?: string) => {
+    const look = { composition, group, scale: 0.5 };
+    const r = (await registry.run('bake', { ...look, keys: true, seconds: [0, 2] }, ctx)) as { keys: Record<number, string> };
+    const f = path.join(ctx.outDir, 'baked', r.keys[0] + '.mp4');
+    const frames = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    return { status: await registry.run('bake_status', look, ctx), rgb: [...frames.subarray(9, 12)] };
+  };
+  const root = await run();
+  const opened = await run('inside');
+  assert.ok(root.rgb[0]! > 180 && root.rgb[1]! < 50, String(root.rgb));
+  assert.ok(opened.rgb[1]! > 180 && opened.rgb[0]! < 50, String(opened.rgb));
+  assert.deepEqual(root.status, { seconds: 3, baked: [0, 2] });
+  assert.deepEqual(opened.status, { seconds: 2, baked: [0], span: { from: 0.5, to: 1.5 } });
+});

@@ -17,7 +17,10 @@ import { composition, lang, mode, playhead, playing, revision, timeline } from '
 import { later, rushWhile } from '../background';
 import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, previewScale, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
-import { baked, baking, checked, startView } from './bake-status';
+import { baked, baking, checked, endAttempt, startView } from './bake-status';
+import { openGroup, layerSpan } from './layer-focus';
+import { looking } from './feedback';
+import { post } from './preview-stage';
 import { playingBaked, resume, waiting } from './bake-buffer';
 import { benchBaked, benchFresh, benchPhase, benchRun } from './bake-bench';
 
@@ -94,24 +97,36 @@ export function bakeAsShown() {
     const scale = bakeScale();
     const detail = previewScale();
     const language = lang();
-    const document = JSON.stringify([base(), name, language, revision()]);
+    const group = openGroup() || '';
+    const span = layerSpan();
+    const filtered = !group && !!(looking().layers.length || looking().hidden.length);
+    const document = JSON.stringify([base(), name, language, revision(), group]);
     // 烘焙测试 (bake-bench.ts) starts every second again
     benchRun();
-    if (!name || !tl?.duration) {
-      startView('', '', '', true);
+    if (!name || !tl?.duration || filtered) {
+      startView('', '');
       return;
     }
     const w = here();
     const view = `${name}|${++generation}`;
     const phase = untracked(benchPhase);
     const freshRun = phase === 'bake' || phase === 'scrub';
-    startView(view, document, JSON.stringify([theme, motion, scale, detail]), freshRun);
+    startView(view, document);
     // a second baking for the settings or the edit before stops as these change: baked at full blur and resolution after
     // the preview was set lower, it kept an iPad as busy as before, and the change seemed not to take
     const gone = new AbortController();
     const now = () => !gone.signal.aborted && !w.closed;
-    const look = { composition: name, theme, motion, scale, previewScale: detail, ...(language ? { lang: language } : {}) };
-    const read = () => op<{ seconds: number; baked: number[] }>('bake_status', look, w, gone.signal);
+    const look = {
+      composition: name,
+      keys: true,
+      ...(group ? { group } : {}),
+      theme,
+      motion,
+      scale,
+      previewScale: detail,
+      ...(language ? { lang: language } : {}),
+    };
+    const read = () => op<{ seconds: number; baked: number[]; keys?: Record<number, string> }>('bake_status', look, w, gone.signal);
     const queue = (s: number) => {
       /** How many capture views this second's bake paints with: 1 when it started while playing. */
       let views: number | undefined;
@@ -136,22 +151,28 @@ export function bakeAsShown() {
           running = true;
           const request = `${client}-${++attempt}`;
           w.run(() => baking(view, s, request));
+          const end = () => w.run(() => endAttempt(view, request));
+          signal.addEventListener('abort', end, { once: true });
           const began = performance.now();
           const fresh = benchFresh(s);
           try {
-            const r = await op<{ skipped?: number; pruned?: boolean }>(
+            const r = await op<{ baked?: number; kept?: number; skipped?: number; pruned?: boolean; keys?: Record<number, string> }>(
               'bake',
               { ...look, request, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}), ...(fresh ? { fresh } : {}) },
               w,
               signal,
             );
             if (!now()) return;
+            signal.throwIfAborted();
             const remaining = r.pruned ? await read().catch(() => null) : null;
             if (!now()) return;
-            benchBaked(s, performance.now() - began, r.skipped ? 'skipped' : 'baked');
+            signal.throwIfAborted();
+            const published = remaining ? remaining.baked.includes(s) : r.keys ? !!r.keys[s] : !r.skipped && (r.baked ?? 0) + (r.kept ?? 0) > 0;
+            benchBaked(s, performance.now() - began, published ? 'baked' : 'skipped');
             w.run(() => {
-              if (remaining) checked(view, remaining.baked, true);
-              baked(view, s, !!r.skipped || (remaining !== null && !remaining.baked.includes(s)));
+              if (r.pruned) checked(view, remaining?.baked ?? [], true, remaining?.keys);
+              baked(view, s, !published, remaining ? remaining.keys?.[s] : r.keys?.[s]);
+              post({ type: 'baked' });
               resume();
             });
             // where the stage shares the UI's thread, baking takes at most about half of it: as long again as the
@@ -169,7 +190,8 @@ export function bakeAsShown() {
             throw e;
           } finally {
             running = false;
-            w.run(() => baking(view, null));
+            signal.removeEventListener('abort', end);
+            end();
           }
         },
       });
@@ -180,10 +202,11 @@ export function bakeAsShown() {
       if (!now()) return;
       const have = new Set(disk?.baked);
       w.run(() => {
-        checked(view, disk?.baked ?? []);
+        checked(view, disk?.baked ?? [], false, disk?.keys);
+        post({ type: 'baked' });
         resume();
       });
-      for (let s = 0; s < (disk?.seconds ?? Math.ceil(tl.duration)); s++) {
+      for (let s = Math.floor(span?.from ?? 0); s < Math.min(disk?.seconds ?? Infinity, Math.ceil(span?.to ?? tl.duration)); s++) {
         if (!have.has(s)) queue(s);
       }
     };

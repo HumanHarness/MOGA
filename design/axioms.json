@@ -211,6 +211,7 @@
         "runtime/fonts-load.ts",
         "runtime/window-dom.ts",
         "runtime/clip-video.ts",
+        "runtime/preview-clips.ts",
         "runtime/baked.ts",
         "runtime/app-fetch.ts",
         "runtime/frame-budget.ts",
