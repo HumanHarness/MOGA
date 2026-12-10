@@ -95,11 +95,12 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
   const open = new Set<Compiled>();
   const theme = o.theme || c.meta.theme;
   const keyer = (k: Compiled): ((n: number) => string) => {
+    k = k.presentation ?? k;
     const known = keyers.get(k);
     if (known) return known;
     const kfps = k.meta.fps;
     const hashes = new Map(k.groups.map((s) => [s.id, groupKeys(k, s, o)]));
-    const head = k === c ? o.head : o.nestedHead(k);
+    const head = k === (c.presentation ?? c) ? o.head : o.nestedHead(k);
     const memo = new Map<number, string>();
     const cards = new Set(k.groups.flatMap((s) => s.layers.flatMap((l) => (l.card ? [l.card] : []))));
     const anchorsOn = (anchored: CompiledLayer[], t: number) =>

@@ -15,9 +15,10 @@ import type { Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
+import { upgradeCompositions } from '../separate-compositions.ts';
 
 const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
-const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
+const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default layers)' };
 
 /**
  * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
@@ -34,6 +35,16 @@ export function outerTime(p: Record<string, unknown>, from: number, to: number, 
 }
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
+  {
+    name: 'separate_compositions',
+    fr: 'FR1',
+    description:
+      'Upgrade the project to independent composition files. Each former inline composition becomes a named file. Its parent places an instance by reference. Repeating the operation leaves existing files alone.',
+    mutates: true,
+    idempotent: true,
+    input: { type: 'object', properties: {} },
+    run: (ctx) => upgradeCompositions(ctx.project),
+  },
   {
     name: 'put_asset',
     idempotent: true,
@@ -59,7 +70,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and a film with several shots is one document whose shots are compositions nested inline (elements of type "composition" with their own start, end and elements), written in this one call rather than a composition per shot nested one by one. A composition element naming another composition file (props.composition) plays that shot for its own length: give it end = start + the duration of that composition (over rate), as nest_composition does, or it lasts as long as what holds it, gone past its own end unless loop or hold. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
+      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and each composition is an independent definition in compositions/<name>.json. Place it with a composition element that names it. In a project using independent files, a tree submitted in one call writes each embedded definition to its own file. A composition element naming another composition file (props.composition) plays that shot for its own length: give it end = start + the duration of that composition (over rate), as nest_composition does, or it lasts as long as what holds it, gone past its own end unless loop or hold. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
     input: {
       type: 'object',
@@ -158,7 +169,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Give a composition its colour label and icon, as After Effects labels its layers: the Studio colours it with them wherever it shows (library, tabs, timeline bars, the pick box, chat), so compositions are told apart at a glance. Pick a label per composition when you make several (new_composition takes label and icon too); every kind of element already has its own fixed colour. `element` labels a composition nested inline in this one instead (a group). null takes one away (default: blue, clapperboard).',
+      'Give a composition its colour label and icon, as After Effects labels its layers: the Studio colours it with them wherever it shows (library, tabs, timeline bars, the pick box, chat), so compositions are told apart at a glance. Pick a label per composition when you make several (new_composition takes label and icon too); every kind of element already has its own fixed colour. `element` labels a composition nested inline in this one instead (a group). null takes one away (default: blue, layers).',
     mutates: true,
     input: {
       type: 'object',

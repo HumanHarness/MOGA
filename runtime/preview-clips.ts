@@ -1,6 +1,6 @@
 // Source video layers used by the live fallback. Published preview segments have their own decoder in baked.ts.
 import { clipPainter } from './clip-video.ts';
-import { Footage, served, clipSrc, drawFrame } from './footage.ts';
+import { Footage, served, clipSrc, decodedStill, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
@@ -93,14 +93,9 @@ export function previewClips(o: {
     st.busy = true;
     for (;;) {
       const want = st.want;
-      const next = new Image();
-      next.src = (await (window as { mogaFetchUrl?: (u: string) => Promise<string> }).mogaFetchUrl?.(want).catch(() => want)) ?? want;
-      const ok = await next.decode().then(
-        () => true,
-        () => false,
-      );
+      const next = await decodedStill(want);
       const img = e.firstElementChild as HTMLImageElement;
-      if (ok) {
+      if (next) {
         next.style.cssText = img.style.cssText;
         e.replaceChild(next, img);
         // after playing, the decoded picture stays up until the still for this frame is there

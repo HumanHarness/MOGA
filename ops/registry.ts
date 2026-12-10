@@ -7,7 +7,8 @@ import { elementSearchInput } from '../core/element-search.ts';
 import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
-import type { LibraryRow as Row, Kind } from '../core/library.ts';
+import type { LibraryRow as Row, Kind, TemplateSummary } from '../core/library.ts';
+import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
 import { filePath, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
@@ -97,7 +98,7 @@ import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { checkClaims } from '../agent/chat.ts';
-import { mayWrite } from './live-sync.ts';
+import { mayWrite, readOnlyWhy } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
@@ -456,6 +457,8 @@ export const OPERATIONS: Operation[] = [
     description:
       'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
     run: (ctx) => ({
+      ...(ctx.project.config.openingComposition ? { openingComposition: ctx.project.config.openingComposition } : {}),
+      ...(!ctx.project.config.compositionFiles && !ctx.project.config.view && !readOnlyWhy(ctx.project.dir) ? { needsCompositionFiles: true } : {}),
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
@@ -989,11 +992,11 @@ export const OPERATIONS: Operation[] = [
     name: 'read_item',
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     input: {
       type: 'object',
       required: ['kind', 'name'],
-      properties: { kind: { enum: ['rule', 'skill', 'code', 'component', 'element'] }, name: { type: 'string', minLength: 1 } },
+      properties: { kind: { enum: ['rule', 'skill', 'code', 'component', 'element', 'composition'] }, name: { type: 'string', minLength: 1 } },
     },
     positional: ['kind', 'name'],
     run: async (ctx, i) => {
@@ -1022,6 +1025,7 @@ export const OPERATIONS: Operation[] = [
         if (!k) throw new Error(`no skill "${i.name}"`);
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
       }
+      if (i.kind === 'composition') return compositionSource(ctx.project, i.name);
       if (i.kind === 'element') {
         // the element as the composition writes it, not compiled: what a person or an agent would change; a project
         // component's element opens at the component's source
@@ -1266,23 +1270,12 @@ export const OPERATIONS: Operation[] = [
       return shown;
     },
   },
-  {
-    name: 'list_examples',
+  rpcOperation('list_examples', {
     fr: 'FR1',
     description:
       'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet. get_example reads one with its snapshot and frame; check_examples tests the bad ones against their rules.',
-    input: {
-      type: 'object',
-      properties: {
-        verdict: { enum: ['good', 'bad'], description: 'Only good or only bad ones' },
-        composition: S.composition,
-        asset: S.asset,
-        reference: S.reference,
-        open: { type: 'boolean', description: 'Only open lessons' },
-      },
-    },
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
-  },
+  }),
   {
     name: 'search',
     fr: 'FR1',
@@ -1997,7 +1990,13 @@ export const OPERATIONS: Operation[] = [
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
       });
-      for (const c of (await registry.run('list_compositions', {}, ctx)) as { name: string; title?: string; duration: number; elements: number }[])
+      for (const c of (await registry.run('list_compositions', {}, ctx)) as {
+        name: string;
+        title?: string;
+        duration: number;
+        elements: number;
+        nested: number;
+      }[]) {
         rows.push({
           kind: 'composition',
           name: c.name,
@@ -2008,6 +2007,8 @@ export const OPERATIONS: Operation[] = [
           tags: [],
           ...count((e) => e.composition === c.name),
         });
+        if (c.nested) rows.push(...inlineLibraryRows(ctx.project, c.name, folderOf('composition', c.name)));
+      }
       for (const a of (await registry.run('list_assets', {}, ctx)) as { name: string; type: string; description: string; good: string[]; bad: string[] }[])
         rows.push({
           kind: 'asset',
@@ -2066,7 +2067,7 @@ export const OPERATIONS: Operation[] = [
           tags: [],
           ...(c.missing ? { gone: true } : {}),
         });
-      for (const t of (await registry.run('list_templates', {}, ctx)) as { name: string; kind: string; duration: number; description: string }[])
+      for (const t of (await registry.run('list_templates', {}, ctx)) as TemplateSummary[])
         rows.push({
           kind: 'template',
           name: t.name,
@@ -2185,7 +2186,7 @@ export const OPERATIONS: Operation[] = [
         exchange.usedElsewhere(ctx.project, scope === 'here' ? exchange.otherProjects(ctx.project) : others).map((x) => [`${x.kind}:${x.name}`, x.usedBy]),
       );
       for (const r of rows) {
-        if (r.kind !== 'composition' && r.kind !== 'asset') continue;
+        if (r.inline || (r.kind !== 'composition' && r.kind !== 'asset')) continue;
         const x = r.kind === 'composition' ? ctx.project.get('compositions', r.name).meta?.from : ctx.project.get('assets', r.name).from;
         if (x) r.from = x;
         const u = shared.get(`${r.kind}:${r.name}`);
@@ -2408,15 +2409,13 @@ export const OPERATIONS: Operation[] = [
       return r;
     },
   },
-  {
-    name: 'list_templates',
+  rpcOperation('list_templates', {
     fr: 'FR1',
     description:
       'Reusable clips, tracks and compositions promoted from good examples: name, kind, length and description. get_template reads one; use_template puts one in a composition.',
-    input: { type: 'object', properties: {} },
     run: (ctx) =>
       new Library(ctx.project).templates().map((t) => ({ name: t.name, kind: t.kind, duration: t.duration, description: t.description, from: t.from })),
-  },
+  }),
   {
     name: 'get_template',
     fr: 'FR1',
@@ -2598,7 +2597,7 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       needTarget(i);
       const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
-      const draw = (outDir: string) => ctx.renderer.stills(target(i), frames, { theme: i.theme, outDir });
+      const draw = (outDir: string, requested = frames) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir });
       const files = i.cover ? await coverStill(ctx.project, ctx.outDir, target(i), frames, i.theme, draw) : await draw(stillsDir(ctx, i));
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },

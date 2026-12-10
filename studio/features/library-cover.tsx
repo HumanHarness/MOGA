@@ -105,6 +105,7 @@ export function frameOf(r: Row): string {
 }
 
 function coverFrame(r: Row): CoverFrame | undefined {
+  if (r.inline) return;
   const w = here();
   if (r.kind === 'media' && r.media === 'image') return { url: fileUrl(r.name) };
   // a frame part way in, where something is usually on screen

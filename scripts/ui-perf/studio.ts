@@ -108,7 +108,7 @@ export async function serveDesktop(project: string): Promise<{ base: string; clo
     });
   });
   const child = spawn(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'serve', '--project', dir, '--port', String(port)], {
-    cwd: dir,
+    cwd: REPO,
     env: { ...process.env, MOGA_HOME: path.join(tmp, 'home') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

@@ -19,9 +19,12 @@ test('compositions list by when they last changed, newest first unless asked', a
   at(comp('teaser'), 3600e3);
   at(comp('teaser-slash'), 86400e3);
   const l = await run('browse', { kind: ['composition'], sort: 'modified' });
-  assert.deepEqual(names(l), ['teaser', 'teaser-slash']);
+  const owners = (listing: { items: { name: string; inline?: { composition: string } }[] }) => [
+    ...new Set(listing.items.map((row) => row.inline?.composition ?? row.name)),
+  ];
+  assert.deepEqual(owners(l), ['teaser', 'teaser-slash']);
   assert.ok(l.items.every((r: any) => r.modified > 0 && r.created > 0 && r.created <= r.modified));
-  assert.deepEqual(names(await run('browse', { kind: ['composition'], sort: 'modified', order: 'asc' })), ['teaser-slash', 'teaser']);
+  assert.deepEqual(owners(await run('browse', { kind: ['composition'], sort: 'modified', order: 'asc' })), ['teaser-slash', 'teaser']);
 });
 
 test('by name A to Z, and Z to A', async () => {

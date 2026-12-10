@@ -100,6 +100,7 @@ export function tracked(p: Project): string[] {
     ...inDir('compositions', '.json'),
     ...inDir('assets', '.json'),
     ...inDir('library/templates', '.json'),
+    ...one('library/composition-note-addresses.json'),
     ...inDir('locales', '.json'),
     // the project's own rules written as code, and its own skills: files an agent edits with its own tools
     ...inDir('lint', '.ts'),

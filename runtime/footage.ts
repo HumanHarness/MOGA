@@ -18,6 +18,19 @@ export const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWi
  * phone app's stage (`?ask=app`, studio/in-app.ts) has an origin but no way to its engine: it asks the app too. */
 let reached = globalThis.origin !== 'null' && new URLSearchParams(globalThis.location?.search).get('ask') !== 'app';
 export const served = () => reached;
+
+/** Project media is relative to the stage page, including when served under /p/<project>/. */
+export const localMedia = (src: string) => (src.startsWith('/') ? '..' + src : src);
+
+export async function decodedStill(src: string): Promise<HTMLImageElement | null> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = (await (window as { mogaFetchUrl?: (u: string) => Promise<string> }).mogaFetchUrl?.(src).catch(() => src)) ?? src;
+  return img.decode().then(
+    () => img,
+    () => null,
+  );
+}
 /** The page fetched its document from its server, so it asks that server for footage and baked seconds too. */
 export function reachedServer() {
   reached = true;

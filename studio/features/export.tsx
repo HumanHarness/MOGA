@@ -3,7 +3,7 @@
 // is then (`pin`) and adds one entry per video to the export queue. The queue renders one at a time with MOGA's own `render` as a background job (what the CLI
 // and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; as each renders its pin, the composition stays editable.
 // Once done, the desktop shows the saved path with an action to reveal it; the web version downloads each video. 上传到云端: export-cloud.tsx.
-import { LOOK } from '../ui/labels';
+import { DEFAULT_ICON, LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
 import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
@@ -566,7 +566,7 @@ export const moreItems = () => {
     { value: 'tabs', title: tr('export.render_tabs', { n }), icon: 'film' as const, disabled: n < 2 },
     { value: 'dialog', title: tr('export.render_settings'), icon: 'sliders-horizontal' as const, disabled: !composition() },
     { value: 'layer', title: tr('export.offer_layer'), icon: 'layers' as const, disabled: !composition() || !pickedLayer() },
-    { value: 'composition', title: zipped(tr('export.file_composition')), icon: 'clapperboard' as const, disabled: !composition() },
+    { value: 'composition', title: zipped(tr('export.file_composition')), icon: DEFAULT_ICON, disabled: !composition() },
     { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
     { value: 'component', title: tr('export.file_component'), icon: 'file-code' as const, disabled: !p?.component },
     { value: 'project', title: tr('export.file_project'), icon: 'box' as const },

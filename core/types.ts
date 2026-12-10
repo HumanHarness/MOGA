@@ -399,7 +399,7 @@ export type Meta = {
   variant?: string;
   /** Its colour label (core/labels.ts): how the Studio tells it apart from other compositions. Default blue. */
   label?: Label;
-  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default clapperboard. */
+  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default layers. */
   icon?: CompositionIcon;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
@@ -545,6 +545,8 @@ export type OffFrame = {
 };
 export type UnknownMotion = { layer: string; use: string };
 export type Compiled = {
+  /** The transition compositor's drawing tree when adjacent composition instances overlap at a cut. */
+  presentation?: Compiled;
   doc: Doc;
   tokens: Tokens;
   /** The composition (groups[0], id "") and its groups. */
