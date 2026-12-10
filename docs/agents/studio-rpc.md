@@ -2,7 +2,7 @@
 
 Run `node scripts/rpc-inventory.mjs` to list each remaining call with its file and line. At `9e8b87fc`, 97 product files used `op` at 298 sites, covering 215 of the 308 registered operations. Nine fixture files used it at another 39 sites. The public HTTP API also serves plugins and outside clients.
 
-The first batch covers eight operations: `element_params`, `set_param`, `info`, `open_project`, `list_projects`, `working_projects`, `indexed_folders`, and `index_folder`. After this batch 278 product and 37 fixture call sites still use `op`.
+The first batch covers eight operations: `element_params`, `set_param`, `info`, `open_project`, `list_projects`, `working_projects`, `indexed_folders`, and `index_folder`. After merging main at `24d9e8ab`, 279 product and 37 fixture call sites still use `op`, including the new `bake_status` read.
 
 | Slice                             | What to migrate and verify                                                                                                                                                                                                                                  |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
