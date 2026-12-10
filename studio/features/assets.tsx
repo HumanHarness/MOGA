@@ -187,7 +187,7 @@ function ItemRow(props: { r: Row }) {
         <If when={r.bad}>
           <Chip label={`${tr('common.bad')} ${r.bad}`} icon="thumbs-down" tone="bad" />
         </If>
-        <If when={picked().length === 1 && picked().includes(keyOf(r)) && !r.project}>
+        <If when={picked().length === 1 && picked().includes(keyOf(r)) && !r.project && !r.inline}>
           <Picker
             icon="folder-input"
             label={tr('library.move_one', { title: r.title })}
@@ -488,14 +488,16 @@ function Picked(props: { onHeight: (height: number) => void }) {
             {tr('library.picked', { n: rows().length })}
           </Text>
           <IconButton icon="at-sign" label={tr('library.cite_n', { n: rows().length })} size="sm" onPress={() => citeAll(rows())} testID="picked-cite" />
-          <Picker
-            icon="folder-input"
-            label={tr('library.move_n', { n: rows().length })}
-            value={null}
-            items={[{ value: '', title: tr('library.top') }, ...allFolders().map((f) => ({ value: f, title: f }))]}
-            onChange={(to) => void moveRows(rows(), to)}
-            testID="picked-move"
-          />
+          <If when={rows().every((r) => !r.inline)}>
+            <Picker
+              icon="folder-input"
+              label={tr('library.move_n', { n: rows().length })}
+              value={null}
+              items={[{ value: '', title: tr('library.top') }, ...allFolders().map((f) => ({ value: f, title: f }))]}
+              onChange={(to) => void moveRows(rows(), to)}
+              testID="picked-move"
+            />
+          </If>
           <If when={rows().every(taggable)}>
             <TagButton rows={rows()} id="picked" label={tr('library.tags.edit_n', { n: rows().length })} />
           </If>

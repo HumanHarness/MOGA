@@ -30,6 +30,10 @@ export type ProjectEntry = {
 };
 
 export type ProjectInfo = {
+  /** This writable project still uses the older composition storage format. */
+  needsCompositionFiles?: boolean;
+  /** The composition the project opened on before nested definitions became separate files. */
+  openingComposition?: string;
   id: string;
   dir: string;
   name: string;

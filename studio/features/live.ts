@@ -6,7 +6,7 @@ import { effect } from 'nsh';
 import { base, op, working, type Chat } from '../api';
 import { here, perScope } from '../scope';
 import { paramWrites } from '../timeline-read';
-import { asset, chat, composition, follow, openTab, refresh, reviseProject, tabs, tell, timeline } from '../store';
+import { asset, chat, composition, follow, info, openTab, refresh, reviseProject, tabs, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { usesStageComponent } from './preview-stage';
 import { dropMissing } from './drop-gone';
@@ -98,7 +98,7 @@ function changed(file: string) {
   if (f.startsWith('tokens') || f === 'moga.json') reloadTokens();
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
   const made = /^compositions\/([^/]+)\.json$/.exec(f);
-  if (made && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
+  if (made && info()?.compositions.length === 0 && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
   // the open conversation, a message or reply from another device in it
   const talk = /^chats\/([^/]+)\.json$/.exec(f);
   if (talk) return void chatChanged(talk[1]!);

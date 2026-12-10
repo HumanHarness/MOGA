@@ -154,6 +154,8 @@ export type LibraryRow = {
   verdict?: 'good' | 'bad';
   /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
   duration?: number;
+  /** A composition stored in its owner's document, at its time on the owner's clock. */
+  inline?: { composition: string; parent: string; element: string; start: number };
   /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */
   cloud?: true;
   /** What kind of 素材 it is: code that moves (motion), or imported media. */
