@@ -29,31 +29,31 @@ export function bakedPlayer(
   let wanted = -1;
   let drawn = -1;
   let canvas: HTMLCanvasElement | null = null;
-  // Experimental per-stage cap. Only exact, previously displayed composite frames enter RAM.
-  const hot = new Map<number, ImageData>();
-  const mode = new URLSearchParams(location.search).get('frameCache');
-  let limit = (mode === 'ram' ? 32 : mode === 'ram-small' ? 8 : 0) * 1024 ** 2;
+  // Experimental Stage-local references to exact displayed samples. The decoder keeps ownership of its handle.
+  const hot = new Map<number, { frame: VideoFrame; charge: number }>();
+  let limit = new URLSearchParams(location.search).get('frameCache') === 'refs' ? 32 * 1024 ** 2 : 0;
   let bytes = 0;
   function forget(n: number) {
-    bytes -= hot.get(n)!.data.byteLength;
+    const entry = hot.get(n)!;
+    entry.frame.close();
+    bytes -= entry.charge;
     hot.delete(n);
   }
   function forgetSecond(s: number) {
     for (const n of hot.keys()) if (Math.floor(n / fps) === s) forget(n);
   }
-  function remember(n: number, ctx: CanvasRenderingContext2D) {
-    const { width, height } = ctx.canvas;
-    const size = width * height * 4;
-    if (size > limit || !size) return;
-    while (bytes + size > limit) forget(hot.keys().next().value!);
+  function remember(n: number, frame: VideoFrame) {
+    // Charge aligned coded dimensions, with headroom over the 1.5 bytes/pixel of 8-bit 4:2:0.
+    // Opaque platform layouts get the RGBA charge. These are accounting units, not a driver memory query.
+    const yuv = frame.format === 'NV12' || frame.format === 'I420';
+    const charge = Math.ceil(frame.codedWidth / 64) * Math.ceil(frame.codedHeight / 64) * 4096 * (yuv ? 2 : 4);
+    if (!charge || charge > limit) return;
+    while (bytes + charge > limit || hot.size >= 96) forget(hot.keys().next().value!);
     try {
-      const image = ctx.getImageData(0, 0, width, height);
-      hot.set(n, image);
-      bytes += image.data.byteLength;
+      hot.set(n, { frame: frame.clone(), charge });
+      bytes += charge;
     } catch {
-      // A failed readback must not interrupt displaying the decoded frame.
-      hot.clear();
-      bytes = 0;
+      for (const key of hot.keys()) forget(key);
       limit = 0;
     }
   }
@@ -66,8 +66,7 @@ export function bakedPlayer(
   }
   function release() {
     for (const s of open.keys()) close(s);
-    hot.clear();
-    bytes = 0;
+    for (const n of hot.keys()) forget(n);
   }
   function hide() {
     if (drawn !== -1) bakedPlayed();
@@ -196,28 +195,23 @@ export function bakedPlayer(
       wanted = n;
       const s = Math.floor(n / fps);
       for (const k of open.keys()) if (k !== s && !(playing && k === s + 1)) close(k);
-      const image = hot.get(n);
-      if (image && canvas && have.has(keys[s]!) && !unreadable.has(s)) {
-        hot.delete(n);
-        hot.set(n, image);
-        if (drawn !== n) {
-          if (canvas.width !== image.width || canvas.height !== image.height) [canvas.width, canvas.height] = [image.width, image.height];
-          canvas.getContext('2d')!.putImageData(image, 0, 0);
-          if (canvas.parentNode !== stage) stage.appendChild(canvas);
-          canvas.style.display = '';
-          if (drawn === -1) bakedPlaying();
-          drawn = n;
-        }
-        if (playing) want(s + 1);
-        return true;
-      }
-      const f = want(s);
+      const cached = limit && have.has(keys[s]!) && !unreadable.has(s) ? hot.get(n) : undefined;
+      const f = cached ? undefined : want(s);
       if (playing) want(s + 1);
       if (drawn === n && n >= 0) return true;
-      const got = f?.frame(n % fps);
-      if (n < 0 || n >= compiled.c.frames || !got || got.n !== n % fps) {
-        hide();
-        return false;
+      let frame: VideoFrame;
+      if (cached) {
+        hot.delete(n);
+        hot.set(n, cached);
+        frame = cached.frame;
+      } else {
+        const got = f?.frame(n % fps);
+        if (n < 0 || n >= compiled.c.frames || !got || got.n !== n % fps) {
+          hide();
+          return false;
+        }
+        frame = got.frame;
+        if (limit && !playing) remember(n, frame);
       }
       if (!canvas) {
         canvas = document.createElement('canvas');
@@ -225,11 +219,10 @@ export function bakedPlayer(
         canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:2147483646;pointer-events:none';
       }
       if (canvas.parentNode !== stage) stage.appendChild(canvas);
-      const { displayWidth: w, displayHeight: h } = got.frame;
+      const { displayWidth: w, displayHeight: h } = frame;
       if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
       const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(got.frame, 0, 0);
-      if (limit) remember(n, ctx);
+      ctx.drawImage(frame, 0, 0);
       canvas.style.display = '';
       if (drawn === -1) bakedPlaying();
       drawn = n;
