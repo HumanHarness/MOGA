@@ -66,43 +66,35 @@ export function iconFor(choice: AppIconChoice): string {
   return choice;
 }
 
-/** The Windows notification area has one icon for all project windows. */
-export function installTray() {
-  if (platform.os !== 'windows') return;
-  const focus = () => Window.get(here().win)?.focus();
-  effect(() => {
-    Tray.set({
-      icon: PICTURES[iconFor(appIcon())],
-      tooltip: 'MOGA',
-      onClick: focus,
-      menu: [{ label: 'MOGA', onSelect: focus }, { role: 'quit' }],
-    });
-  });
-  cleanup(() => Tray.set(null));
-}
-
 export function setAppIcon(choice: AppIconChoice) {
   appIcon.set(choice);
   void Storage.setItem('moga.app-icon', choice);
 }
 
-void Promise.all([import('moga-native'), Storage.getItem('moga.app-icon')]).then(
-  ([native, kept]) => {
+/** One icon for the application, shared by every project window. */
+export function installAppIcon() {
+  const native = signal<typeof import('moga-native') | null | undefined>(undefined);
+  void Promise.all([import('moga-native').catch(() => null), Storage.getItem('moga.app-icon').catch(() => null)]).then(([api, kept]) => {
     if (kept && (APP_ICONS as readonly string[]).includes(kept)) appIcon.set(kept as AppIconChoice);
-    let shown: string | undefined;
-    effect(() => {
-      // always a picture, never the packaged icon by name: a development build has none of its own
-      const id = iconFor(appIcon());
-      if (id === shown) return;
-      shown = id;
-      void native.AppIcon.set(id).then((ok) => {
-        if (ok) appIconSupported.set(true);
-      });
+    native.set(api);
+  });
+  const focus = () => Window.get(here().win)?.focus();
+  let shown: string | undefined;
+  effect(() => {
+    const api = native();
+    if (api === undefined) return;
+    const id = iconFor(appIcon());
+    if (id === shown) return;
+    shown = id;
+    if (platform.os === 'windows') {
+      Tray.set({ icon: PICTURES[id], tooltip: 'MOGA', onClick: focus, menu: [{ label: 'MOGA', onSelect: focus }, { role: 'quit' }] });
+    }
+    void api?.AppIcon.set(id).then((ok) => {
+      if (ok) appIconSupported.set(true);
     });
-  },
-  // not linked on this target (the web, Linux, tests): no icon to change
-  () => {},
-);
+  });
+  if (platform.os === 'windows') cleanup(() => Tray.set(null));
+}
 
 const label = (choice: AppIconChoice) => tr(`settings.app_icon.${choice}`);
 

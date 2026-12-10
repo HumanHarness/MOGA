@@ -24,7 +24,7 @@ import { ProjectMenu } from './features/cloud';
 import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import { PreviewPane } from './features/preview';
-import { installTray } from './features/app-icon';
+import { installAppIcon } from './features/app-icon';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { watchForNewBuild } from './features/web-update';
@@ -675,6 +675,6 @@ benchFromLink();
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));
 mount(() => {
-  installTray();
+  installAppIcon();
   return <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>;
 });
