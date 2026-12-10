@@ -21,6 +21,8 @@ The preview shows a composition through a stage page in a web view (`runtime/sta
 - the watchdog (or, in the older configs, the hello timer) firing;
 - covers starting and ending.
 
+The same runner checks `formal/stage/PreviewReload.tla` after the first paint. Selection, disclosure, hover, playhead and layout can update overlays or the viewport. The stage loads its document for a changed content input or recovery. The model bounds outstanding generations so TLC can explore replies arriving out of order and a layout change during a load. Four fault configurations restore a layout- or same-document tab-triggered load, accept an obsolete reply, or reapply a stale bake tier. Replay selection, disclosure, viewport resize and inline navigation in a running Studio with `URL=<origin> node formal/stage/replay-reload.mjs <composition> <inline-composition> <child>`. It checks the stage messages and document requests.
+
 ## Run
 
 ```

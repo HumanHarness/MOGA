@@ -29,7 +29,8 @@ import type {
 } from './types.ts';
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
-import { layerOf } from './compiled-layers.ts';
+import { groupOf, layerOf } from './compiled-layers.ts';
+import { compilePlacement, setRestingAnchors } from './placement.ts';
 import { nestedSize } from './fit.ts';
 import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
 import { migrate } from './migrate.ts';
@@ -422,17 +423,20 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   }
 
   function layer(l: Layer, group: string, startFrame: number, endFrame: number): CompiledLayer {
-    const a = l.use ? assets[l.use] : null;
-    const props = restingAttrs({ ...LAYER_DEFAULTS, ...(a && a.props), ...l.props }, [...((a && a.anim) || []), ...(l.anim || [])], doc.components);
+    const a = l.use ? assets[l.use] : undefined;
+    const authored = [...(a?.anim ?? []), ...(l.anim ?? [])];
+    const props = restingAttrs({ ...LAYER_DEFAULTS, ...a?.props, ...l.props }, authored, doc.components);
     const child = (l.type || (a && a.type)) === 'composition' ? nested?.[String(props.composition)] : undefined;
     const own = child && nestedSize(props, child.meta.width, child.meta.height); // drawn at its own size (its crop's) unless the layer gives a box
     if (own) Object.assign(props, { w: props.w || own.w, h: props.h || own.h });
-    const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
+    const uses = l.motion ?? a?.motion ?? [];
+    setRestingAnchors(props, authored, uses, presets);
+    const keyed = authored.map((seg, j): CompiledSegment => ({
       ...keyedValues(seg, props, tokens),
       at: at(seg.at || 0, { layer: l.id, field: `anim[${j}].at` }) / fps,
     }));
     const moved = expandMotion(
-      l.motion || (a && a.motion) || [],
+      uses,
       presets,
       props,
       tokens,
@@ -486,7 +490,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
     elements: Layer[],
     startFrame: number,
     endFrame: number,
-    extra: Pick<CompiledGroup, 'transition' | 'background' | 'camera' | 'shared'>,
+    extra: Pick<CompiledGroup, 'transition' | 'background' | 'camera' | 'shared' | 'transform'>,
   ): void {
     const g: CompiledGroup = {
       id,
@@ -509,8 +513,10 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
           type: l.transition.type,
           dur: l.transition.dur === undefined ? undefined : at(l.transition.dur, { layer: l.id, field: 'transition.dur' }) / fps,
         };
+        const transform = compilePlacement(l, meta, (target) => layer(target, id, s, e));
         g.children.push({ group: l.id });
         place(l.id, id, l.elements || [], s, e, {
+          ...(transform ? { transform } : {}),
           ...(transition ? { transition } : {}),
           ...(l.background !== undefined ? { background: l.background } : {}),
           ...(l.camera ? { camera: camera(l.camera, l.id, s, e) } : {}),
@@ -558,9 +564,6 @@ export const shapeOf = (t: LayerType): LayerType => (t === 'rect' ? 'shape' : t)
 
 /** A group: an element of type composition that holds its own elements (one that names a composition file is not). */
 export const isGroup = (l: Pick<Layer, 'type' | 'elements'>): boolean => l.type === 'composition' && Array.isArray(l.elements);
-
-/** Every element of a compiled composition that is not a group, in every group, in order. */
-export const layersOf = (c: Compiled): CompiledLayer[] => c.groups.flatMap((g) => g.layers);
 
 /**
  * Every element of a document that is not a group, at any depth, with the group it is in ("" for none). A version 1
@@ -625,27 +628,8 @@ export function elementIds(doc: Doc): string[] {
   return out;
 }
 
-/** A group of a compiled composition by id ("" is the composition itself). */
-export const groupOf = (c: Compiled, id: string): CompiledGroup | undefined => c.groups.find((g) => g.id === id);
+export { groupOf, layerOf, layersOf, siblingGroups, prevGroup, nextGroup } from './compiled-layers.ts';
 
-export { layerOf };
-
-/** The groups that share a group's parent, in order (the composition itself has none). */
-export const siblingGroups = (c: Compiled, g: CompiledGroup): CompiledGroup[] => {
-  if (g.parent === null) return [];
-  const p = groupOf(c, g.parent)!;
-  return p.children.filter((x) => x.group !== undefined).map((x) => groupOf(c, x.group!)!);
-};
-/** The group a group's transition replaces (the sibling before it), and the one that replaces it. */
-export const prevGroup = (c: Compiled, g: CompiledGroup): CompiledGroup | undefined => {
-  const s = siblingGroups(c, g);
-  return s[s.indexOf(g) - 1];
-};
-export const nextGroup = (c: Compiled, g: CompiledGroup): CompiledGroup | undefined => {
-  const s = siblingGroups(c, g);
-  const i = s.indexOf(g);
-  return i < 0 ? undefined : s[i + 1];
-};
 /**
  * An element with its own times (anim, typing, path) counted from its group's start instead of its own, for checks
  * that compare elements of one group on one clock.

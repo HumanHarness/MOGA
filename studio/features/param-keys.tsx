@@ -77,16 +77,20 @@ export function KeyRow(props: { from: number; to: number }) {
   /** The moments in the window, laid out: worked out again when the keyframes, the window or the width change. */
   const laid = computed<Laid>(() => {
     const pl = plan();
-    const [from, to] = momentsIn(pl, props.from, props.to);
+    const start = props.from;
+    const end = props.to;
+    const pixelsPerSecond = width() / (end - start || 1);
+    const position = (i: number) => (pl.ts[i]! - start) * pixelsPerSecond;
+    const [from, to] = momentsIn(pl, start, end);
     const n = to - from;
     const xs = new Float64Array(n);
-    for (let i = 0; i < n; i++) xs[i] = x(pl.ts[from + i]!);
+    for (let i = 0; i < n; i++) xs[i] = position(from + i);
     // the room a moment has: the nearer of its neighbours, those just outside the window too
     const looks: RowLook[] = [];
     for (let i = 0; i < n; i++) {
       const k = from + i;
-      const l = k > 0 ? xs[i]! - x(pl.ts[k - 1]!) : Infinity;
-      const r = k + 1 < pl.ts.length ? x(pl.ts[k + 1]!) - xs[i]! : Infinity;
+      const l = k > 0 ? xs[i]! - position(k - 1) : Infinity;
+      const r = k + 1 < pl.ts.length ? position(k + 1) - xs[i]! : Infinity;
       looks.push(lookAt(Math.min(l, r)));
     }
     return { from, to, xs, looks };

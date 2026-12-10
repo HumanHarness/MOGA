@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { compile, type Doc, type Layer } from '../core/core.ts';
+import { bakeFrameKeyer } from '../core/bake-key.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { tmpProject } from './helpers.ts';
@@ -19,6 +21,37 @@ const keysOf = (dir: string, composition: string) => {
   };
 };
 const changed = (a: string[], b: string[]) => a.filter((k, n) => k !== b[n]).length;
+
+test('an inline composition anchor only invalidates the frames it moves, including through a retimed composition element', () => {
+  const meta = { width: 64, height: 48, fps: 4, duration: 3 };
+  const group: Layer = {
+    id: 'world',
+    type: 'composition',
+    start: 0.5,
+    end: 2,
+    elements: [{ id: 'picture', type: 'shape', props: { x: 25, y: 14, w: 12, h: 8 } }],
+  };
+  const child: Doc = { version: 2, meta, elements: [group] };
+  const film: Doc = {
+    version: 2,
+    meta,
+    precomps: { child },
+    elements: [{ id: 'insert', type: 'composition', start: 1, end: 2.5, props: { composition: 'child' }, anim: [{ prop: 'in', from: 0.5, to: 0.5 }] }],
+  };
+  const keys = () => {
+    const c = compile(film, {});
+    const frames = Array.from({ length: c.frames }, (_, n) => n);
+    return [frames.map(bakeFrameKeyer(c, 'light')), frameKeys(c, frames, { scale: 1, quality: 90 })];
+  };
+  const before = keys();
+  group.anim = [{ prop: 'anchorX', at: 0.5, from: 32, to: 16, ease: 'linear', dur: 0.5 }];
+  keys().forEach((after, i) =>
+    assert.deepEqual(
+      after.flatMap((key, n) => (key === before[i]![n] ? [] : [n])),
+      [7, 8, 9],
+    ),
+  );
+});
 
 test('a picture replaced under the same name renders again where it shows, and nowhere else', () => {
   const dir = tmpProject('sample');

@@ -39,7 +39,7 @@ export function compositionNow(project: Project, name: string): string {
     // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
     // top, unlike the array, where the last is drawn on top; the path is its place in the array)
     lines.push(
-      "  (front to back: the first line of each level is drawn on top; times in seconds on this composition's clock; x and y are an element's centre)",
+      "  (front to back: the first line of each level is drawn on top; times in seconds on this composition's clock; x and y place the element's anchor in its parent; anchorX and anchorY are local pixels, centered by default)",
     );
     const span = new Map<string, string>();
     try {
@@ -77,22 +77,23 @@ export function compositionNow(project: Project, name: string): string {
         // in a sequence: how long a part lasts, or which part an element sits over (its times follow from these)
         const seq = `${l.dur !== undefined ? ` dur:${sec(l.dur)}s` : ''}${l.attach ? ` on:${l.attach.to}${l.attach.at !== undefined ? `+${sec(l.attach.at)}s` : ''}` : ''}${l.sequence ? ' sequence' : ''}`;
         const when = `${(span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : ''}${seq}`;
+        const keys = [...new Set((l.anim ?? []).map((k) => k.prop))];
+        const keyed = keys.length ? ` keyed:${keys.join(',')}` : '';
         if (isGroup(l)) {
           const tr = l.transition as { type?: string; dur?: number } | undefined;
           lines.push(
-            `${pad}${l.id} (composition) ${at}${when}${tr?.type ? ` in:${tr.type}${tr.dur ? ' ' + tr.dur + 's' : ''}` : ''}${l.background ? ` background=${l.background}` : ''}${feedback(l.id)}`,
+            `${pad}${l.id} (composition) ${at}${when}${tr?.type ? ` in:${tr.type}${tr.dur ? ' ' + tr.dur + 's' : ''}` : ''}${l.background ? ` background=${l.background}` : ''}${l.props && Object.keys(l.props).length ? ' ' + brief(l.props, 160) : ''}${keyed}${feedback(l.id)}`,
           );
           walk(l.elements ?? [], `${at}/elements`, depth + 1);
           return;
         }
         const { text, ...props } = (l.props ?? {}) as Record<string, unknown>;
-        const keys = [...new Set((l.anim ?? []).map((k) => (k as { prop?: string }).prop).filter(Boolean))];
         lines.push(
           `${pad}${l.id} (${l.use ?? l.type ?? ''}) ${at}${when}` +
             (typeof text === 'string' ? ` "${text.slice(0, 40)}${text.length > 40 ? '…' : ''}"` : '') +
             (Object.keys(props).length ? ` ${brief(props, 160)}` : '') +
             (l.motion?.length ? ` motion:${l.motion.map((x) => `${(x as { use?: string }).use}@${(x as { at?: unknown }).at ?? 0}`).join(',')}` : '') +
-            (keys.length ? ` keyed:${keys.join(',')}` : '') +
+            keyed +
             tuned(l) +
             feedback(l.id),
         );

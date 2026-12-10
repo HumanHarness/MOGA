@@ -59,6 +59,7 @@ export const ICONS = [
   'eye',
   'eye-off',
   'focus',
+  'crosshair',
   'zoom-in',
   'zoom-out',
   'hand',

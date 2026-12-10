@@ -343,16 +343,21 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
   assert.doesNotMatch(said, /cta/);
 });
 
-test('a lite conversation sends three operations with cut schemas, nothing to load the rest', () => {
+test('a lite conversation can discover and edit element properties through its compact schemas', () => {
   const s = toolset(all, '', undefined, 'compose');
-  assert.deepEqual(names(s).sort(), ['edit_elements', 'get_composition', 'patch_composition']);
+  assert.deepEqual(names(s).sort(), ['edit_elements', 'element_params', 'get_composition', 'patch_composition']);
   assert.ok(!s.has('look') && !s.has(LOAD) && s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit_elements')!.function.parameters as { properties: Record<string, unknown> };
   assert.ok(!('script' in edit.properties) && 'reply' in edit.properties);
   assert.deepEqual(s.input('edit_elements', { composition: 'a', elements: [] }), { composition: 'a', elements: [] });
   assert.deepEqual(s.input('get_composition', { name: 'a' }), { name: 'a' });
   // a later turn keeps lite whatever it was sent before
-  assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'compose')).sort(), ['edit_elements', 'get_composition', 'patch_composition']);
+  assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'compose')).sort(), [
+    'edit_elements',
+    'element_params',
+    'get_composition',
+    'patch_composition',
+  ]);
 });
 
 test('a conversation saved as lite or cut reads as compose or edit', () => {
