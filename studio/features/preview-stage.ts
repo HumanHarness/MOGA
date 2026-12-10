@@ -40,7 +40,7 @@ import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { showHover } from './element-hover';
 import { bakePlayed } from './bake-status';
-import { geometryQueries, type GeometryReply, type Hit, type Near, type Picked } from './geometry-queries';
+import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
 
 export type { Hit, Near, Picked } from './geometry-queries';
