@@ -6,7 +6,7 @@ import { Footage, fetchFile, served } from './footage.ts';
 import { canAsk } from './app-fetch.ts';
 import { motionLevel } from './depth.ts';
 import { bakeScaleOf } from '../core/bake-scale.ts';
-import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
+import { bakedPlayed, bakedPlaying, frameBudget } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
 const LOOK_MS = 1000;
@@ -29,6 +29,40 @@ export function bakedPlayer(
   let wanted = -1;
   let drawn = -1;
   let canvas: HTMLCanvasElement | null = null;
+  // Stage-local references to exact displayed samples. The decoder keeps ownership of its handle.
+  const hot = new Map<number, { frame: VideoFrame; charge: number }>();
+  let limit = 0;
+  let canClone = true;
+  let bytes = 0;
+  function forget(n: number) {
+    const entry = hot.get(n)!;
+    entry.frame.close();
+    bytes -= entry.charge;
+    hot.delete(n);
+  }
+  function clearHot() {
+    for (const n of hot.keys()) forget(n);
+  }
+  function forgetSecond(s: number) {
+    for (const n of hot.keys()) if (Math.floor(n / fps) === s) forget(n);
+  }
+  function remember(n: number, frame: VideoFrame) {
+    // Only charge layouts known for the baked segments. An opaque surface stays with its decoder.
+    if (frame.format !== 'NV12' && frame.format !== 'I420') return;
+    const width = Math.ceil(frame.codedWidth / 64) * 64;
+    const height = Math.ceil(frame.codedHeight / 64) * 64;
+    const charge = width * height * 2; // includes padding and headroom over 1.5 bytes/pixel
+    if (!charge || charge > limit) return;
+    while (bytes + charge > limit || hot.size >= 96) forget(hot.keys().next().value!);
+    try {
+      hot.set(n, { frame: frame.clone(), charge });
+      bytes += charge;
+    } catch {
+      clearHot();
+      canClone = false;
+      limit = 0;
+    }
+  }
   const unreadable = new Set<number>();
   const open = new Map<number, { key: string; f?: Footage; retryAt?: number }>();
 
@@ -38,7 +72,9 @@ export function bakedPlayer(
   }
   function release() {
     for (const s of open.keys()) close(s);
+    clearHot();
   }
+  addEventListener('pagehide', release);
   function hide() {
     if (drawn !== -1) bakedPlayed();
     drawn = -1;
@@ -61,6 +97,7 @@ export function bakedPlayer(
         if (open.get(s) !== entry) return f?.close();
         if (!f) {
           entry.retryAt = Date.now() + LOOK_MS;
+          forgetSecond(s);
           unreadable.add(s);
           report(s, key, false);
           return;
@@ -71,6 +108,7 @@ export function bakedPlayer(
           f.close();
           entry.f = undefined;
           entry.retryAt = Date.now() + LOOK_MS;
+          forgetSecond(s);
           unreadable.add(s);
           report(s, key, false);
           if (Math.floor(wanted / fps) === s) {
@@ -104,6 +142,7 @@ export function bakedPlayer(
     for (let s = 0; s < keys.length; s++) {
       const file = keys[s]!;
       if (have.has(file) && !next.has(file)) {
+        forgetSecond(s);
         unreadable.add(s);
         report(s, file, false);
       } else if (remind && unreadable.has(s)) report(s, file, false);
@@ -131,6 +170,8 @@ export function bakedPlayer(
     if (!compiled || !opaqueBake(compiled.c, compiled.group)) return;
     const { c, theme, group } = compiled;
     fps = Math.round(c.meta.fps);
+    // Reserve at most a quarter of the Stage's pressure-adjusted picture budget for previous scrubs.
+    if (canClone) limit = Math.min(32 * 1024 ** 2, frameBudget(c.meta.width, c.meta.height, fps).bytes / 4);
     const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale, previewScale(), group);
     keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
     void refresh();
@@ -156,20 +197,36 @@ export function bakedPlayer(
     stop,
     release,
     visible: () => drawn !== -1,
-    frame(t: number, playing: boolean): boolean {
+    frame(t: number, playing: boolean, canSkipLive: boolean): boolean {
       if (!compiled || !keys.length) return false;
       if (!checking && Date.now() - looked > LOOK_MS) void refresh();
       const n = Math.round(t * compiled.c.meta.fps);
       wanted = n;
       const s = Math.floor(n / fps);
-      for (const k of open.keys()) if (k !== s && !(playing && k === s + 1)) close(k);
-      const f = want(s);
+      if (playing && hot.size) clearHot();
+      // A selected layer still needs its live geometry. Reusing a large composite then pays for both draws.
+      const reuse = limit && !playing && canSkipLive;
+      const cached = reuse && have.has(keys[s]!) && !unreadable.has(s) ? hot.get(n) : undefined;
+      // A hit needs no decoder. Keep the one open decoder warm for the next uncovered frame.
+      if (!cached || open.size > 1) {
+        for (const k of open.keys()) if (k !== s && !(playing && k === s + 1)) close(k);
+      }
+      const f = cached ? undefined : want(s);
       if (playing) want(s + 1);
       if (drawn === n && n >= 0) return true;
-      const got = f?.frame(n % fps);
-      if (n < 0 || n >= compiled.c.frames || !got || got.n !== n % fps) {
-        hide();
-        return false;
+      let frame: VideoFrame;
+      if (cached) {
+        hot.delete(n);
+        hot.set(n, cached);
+        frame = cached.frame;
+      } else {
+        const got = f?.frame(n % fps);
+        if (n < 0 || n >= compiled.c.frames || !got || got.n !== n % fps) {
+          hide();
+          return false;
+        }
+        frame = got.frame;
+        if (reuse) remember(n, frame);
       }
       if (!canvas) {
         canvas = document.createElement('canvas');
@@ -177,9 +234,9 @@ export function bakedPlayer(
         canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:2147483646;pointer-events:none';
       }
       if (canvas.parentNode !== stage) stage.appendChild(canvas);
-      const { displayWidth: w, displayHeight: h } = got.frame;
+      const { displayWidth: w, displayHeight: h } = frame;
       if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
-      canvas.getContext('2d')!.drawImage(got.frame, 0, 0);
+      canvas.getContext('2d')!.drawImage(frame, 0, 0);
       canvas.style.display = '';
       if (drawn === -1) bakedPlaying();
       drawn = n;

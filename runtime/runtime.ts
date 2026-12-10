@@ -762,7 +762,7 @@ type Theme = 'light' | 'dark';
     lastT = t;
     previewing = true;
     if (filtered || tuning) baked.stop();
-    else if (baked.frame(t, play)) {
+    else if (baked.frame(t, play, !kept.size)) {
       held = 0;
       if (kept.size && liveTime !== t) paintLive(t);
       return true;
