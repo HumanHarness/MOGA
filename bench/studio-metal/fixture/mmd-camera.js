@@ -2,8 +2,14 @@ import * as THREE from 'three';
 import { MMDLoader } from 'three/examples/jsm/loaders/MMDLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 export async function mount(canvas, base) {
-  const loader = new MMDLoader();
-  const model = await loader.loadAsync(new URL('stagebot.pmd', base).href);
+  // The PMD callback returns its mesh while the toon ramp is still decoding.
+  const manager = new THREE.LoadingManager();
+  const texturesReady = new Promise((resolve, reject) => {
+    manager.onLoad = resolve;
+    manager.onError = (url) => reject(new Error('Failed to load MMD resource ' + url));
+  });
+  const loader = new MMDLoader(manager);
+  const [model] = await Promise.all([loader.loadAsync(new URL('stagebot.pmd', base).href), texturesReady]);
   // MMDLoader leaves empty morph buffers on a skeleton-only PMD; r169 enables the shader if the buffer exists.
   for (const [key, attrs] of Object.entries(model.geometry.morphAttributes)) if (!attrs.length) delete model.geometry.morphAttributes[key];
   const motion = await new Promise((resolve, reject) => loader.loadAnimation(new URL('step.vmd', base).href, model, resolve, undefined, reject));

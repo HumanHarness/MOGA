@@ -47,6 +47,40 @@ test('each page is driven the way it offers: seek, adapter (CSS animations) or c
   }
 });
 
+test('Code keeps its document when native configuration keys arrive in a different order', async () => {
+  const p = await ctx.renderer.page({ composition: 'code' });
+  try {
+    const loads = await p.evaluate(async (modulePath) => {
+      const { CodeFrame } = (await import(modulePath)) as typeof import('../runtime/code.ts');
+      const host = document.body.appendChild(document.createElement('div'));
+      const plane = new CodeFrame(host);
+      const html = '<script>window.seek = () => {};</script>';
+      const base = new URL('/', location.href).href;
+      const cfg = { fps: 60, width: 20, height: 20, seed: 1, drive: 'seek', theme: 'light', colors: { ink: '#111', paper: '#fff' } } as const;
+      await plane.show(html, cfg, base, 0);
+      let changes = 0;
+      plane.frame.addEventListener('load', () => changes++);
+      const reordered = { colors: { paper: '#fff', ink: '#111' }, theme: cfg.theme, drive: cfg.drive, seed: 1, height: 20, width: 20, fps: 60 };
+      await plane.show(html, reordered, base, 100);
+      const afterReorder = changes;
+      reordered.colors.ink = '#333';
+      await plane.show(html, reordered, base, 200);
+      const afterColor = changes;
+      reordered.width = 40;
+      await plane.show(html, reordered, base, 300);
+      const afterWidth = changes;
+      reordered.colors.paper = '#eee';
+      await plane.show(html, reordered, base, 400);
+      plane.dispose();
+      host.remove();
+      return [afterReorder, afterColor, afterWidth, changes];
+    }, '/runtime/code.ts');
+    assert.deepEqual(loads, [0, 1, 2, 3]);
+  } finally {
+    await p.close();
+  }
+});
+
 test('a clock-driven page gives the same frame whatever order frames are asked in', async () => {
   // 4.5 s then 6 s steps forward; 6 s then 4.5 s reloads the page and steps again; 6 s alone starts fresh
   const a = await still([4.5, 6]);
