@@ -166,11 +166,11 @@ export function HandFeedback() {
         </Scroll>
         <If when={shown() === 'kept' && held()}>
           <View class="flex-row flex-wrap items-center justify-end gap-(--space-2) pt-(--space-1)">
-            {/* 发消息: the built-in agent, only with its chat on the rail; what each does is on its hint */}
+            {/* The built-in agent, only with its chat on the rail; what each does is on its hint */}
             <If when={chatOn()}>
               <View tooltip={<Hint>{tr('feedback.chat_hint')}</Hint>}>
                 <Button
-                  label={tr('feedback.hand_chat')}
+                  label={tr('feedback.to_chat')}
                   icon="message-square"
                   iconBadge="send"
                   variant="tonal"
@@ -179,10 +179,10 @@ export function HandFeedback() {
                 />
               </View>
             </If>
-            {/* 留批注: agents outside MOGA, the one waiting or else the inbox */}
+            {/* Agents outside MOGA, the one waiting or else the inbox */}
             <View tooltip={<Hint>{waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}</Hint>} testID="batch-leave-hint">
               <Button
-                label={tr('feedback.leave')}
+                label={tr('feedback.outside')}
                 icon="bot"
                 iconBadge="message-square-plus"
                 variant="filled"

@@ -1,6 +1,7 @@
 // Conversations (FR8): the skills a message can invoke, and the chats themselves (list, open, start, send, stop,
 // answer an agent's question, rename, delete). Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place, so the order every surface shows stays the same.
+import { CHAT_REF_KINDS } from '../../agent/chat-ref.ts';
 import { ENGINE, MODEL, PROVIDER, S, UIStream, background } from './inputs.ts';
 import { liveAsk, liveShow, liveStop } from '../live-sync.ts';
 import type { Context } from '../context.ts';
@@ -104,27 +105,7 @@ export const CHAT_OPERATIONS: Operation[] = [
             type: 'object',
             required: ['kind', 'id'],
             properties: {
-              kind: {
-                enum: [
-                  'composition',
-                  'scene',
-                  'track',
-                  'layer',
-                  'asset',
-                  'component',
-                  'example',
-                  'template',
-                  'note',
-                  'reference',
-                  'media',
-                  'codebase',
-                  'code',
-                  'site',
-                  'document',
-                  'token',
-                  'rule',
-                ],
-              },
+              kind: { enum: CHAT_REF_KINDS },
               id: { type: 'string' },
               scene: { type: 'string' },
               composition: { type: 'string', description: 'For a note: the composition it is on' },

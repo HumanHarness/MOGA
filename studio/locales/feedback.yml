@@ -131,16 +131,6 @@ feedback.to_chat:
   de: 'Eingebauter Agent'
   fr: 'Agent intégré'
   pt: 'Agente integrado'
-feedback.hand_chat:
-  en: 'Message'
-  zh: '发消息'
-  zh-Hant: '發訊息'
-  ja: 'メッセージ'
-  ko: '메시지'
-  es: 'Mensaje'
-  de: 'Nachricht'
-  fr: 'Message'
-  pt: 'Mensagem'
 feedback.to_mcp_hint:
   en: 'To agents outside MOGA (MCP, the CLI): %{who} is waiting in wait_feedback and gets the whole batch at once'
   zh: '交给外部 Agent（MCP、CLI）：%{who} 正在 wait_feedback 等着，会马上收到整批'
@@ -181,16 +171,6 @@ feedback.send_one_chat:
   de: 'Nur diese an den eingebauten Agent'
   fr: 'Envoyer seulement celle-ci à l’agent intégré'
   pt: 'Enviar só esta ao agente integrado'
-feedback.leave:
-  en: 'Leave notes'
-  zh: '留批注'
-  zh-Hant: '留批註'
-  ja: 'メモを残す'
-  ko: '메모 남기기'
-  es: 'Dejar notas'
-  de: 'Notizen lassen'
-  fr: 'Laisser les notes'
-  pt: 'Deixar notas'
 feedback.chat_hint:
   en: "To the built-in agent: the notes go into the chat's composer as quotes, add a line and send. Agents outside MOGA never see them"
   zh: '交给内置 Agent：整批作为引用放进 chat 输入框，补一句再发。外部 Agent 看不到这些批注'

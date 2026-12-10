@@ -27,6 +27,8 @@ import { timeTurn } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { findElement, migrate } from '../core/core.ts';
+import type { Ref } from './chat-ref.ts';
+export type { Ref } from './chat-ref.ts';
 import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
@@ -62,34 +64,6 @@ const exampleAttrs = (e: Example) =>
   ]
     .filter(Boolean)
     .join(' ');
-/** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
-export type Ref = {
-  kind:
-    | 'composition'
-    | 'scene'
-    | 'track'
-    | 'layer'
-    | 'asset'
-    | 'component'
-    | 'example'
-    | 'template'
-    | 'note'
-    | 'reference'
-    | 'media'
-    | 'codebase'
-    | 'code'
-    | 'site'
-    | 'document'
-    | 'token'
-    | 'rule';
-  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
-  id: string;
-  scene?: string;
-  /** The composition a note belongs to. */
-  composition?: string;
-  label?: string;
-  focus?: boolean;
-};
 /** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }

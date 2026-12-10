@@ -16,6 +16,8 @@
 
 The conversation panel in the Studio; type a message, the agent edits the composition with its tools, and its changes wait in `pending-changes` for the person to keep or take back.
 
+In the Backgrounds project, open the backgrounds folder and press `@` on Dot field. Open Chat, check the chip, type `@mesh-gradient` and choose Mesh gradient. Each component mention in the model request includes its project tag, description, how to place it, prop names and the lookup for its full schema. The grid and list journeys are in `studio/test/library-component-mention.test.tsx`. The model request is covered by `test/chat.test.ts`.
+
 ## Driving it with verify-moga
 
 Needs a model. Use the latest DeepSeek model on OpenCode Go with `OPENCODE_GO_API_KEY`, set inside the run's home:

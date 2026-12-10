@@ -8,9 +8,18 @@ for (const view of ['grid', 'list'] as const)
       width: 1440,
       height: 900,
       network: 'live',
-      storage: { 'moga.launcher': 'off', 'moga.onboarded': '1', 'moga.setup': 'done', 'moga.ask-analytics': 'off', 'moga.library-view': view },
+      storage: {
+        'moga.settings': JSON.stringify({ ui: 'en' }),
+        'moga.seen-version': '9.9.9',
+        'moga.server': process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790',
+        'moga.launcher': 'off',
+        'moga.onboarded': '1',
+        'moga.setup': 'done',
+        'moga.ask-analytics': 'off',
+        'moga.library-view': view,
+      },
     });
-    await app.waitFor('id:rail-library', { timeout: 20000 });
+    await app.waitFor('id:element-row-dots', { timeout: 20000 });
     await app.press('id:rail-library');
     await app.waitFor('id:browse-search');
     await app.type('id:browse-search', 'dot-field');
