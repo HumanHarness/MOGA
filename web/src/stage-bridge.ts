@@ -122,7 +122,7 @@ let coder: Coder | null = null;
 
 async function encoderFor(job: EncodeJob) {
   const key = JSON.stringify([job.width, job.height, job.fps, job.bitrate, job.quantizer]);
-  if (coder?.key === key && coder.enc.state === 'configured' && !coder.failed) return coder;
+  if (!job.pictures && coder?.key === key && coder.enc.state === 'configured' && !coder.failed) return coder;
   if (coder?.enc.state !== 'closed') coder?.enc.close();
   coder = null;
   if (typeof VideoEncoder === 'undefined') throw new Error('no VideoEncoder in the stage');
@@ -168,22 +168,41 @@ async function encode(d: Extract<Ask, { moga: 'encode' }>) {
     // a canvas on the GPU: one the CPU reads (the pixels capture's) is drawn by the CPU
     w.mogaPrepare?.(true);
     let pad: OffscreenCanvas | null = null;
+    const pictures: { n: number; blob: Blob }[] = [];
+    let savedBytes = 0;
+    let previousPaint = -2;
     const per = 1e6 / d.fps;
     for (let n = d.from; n < d.to; n++) {
       if (stopped.delete(d.seq)) throw new Error('stopped');
       if (c.failed) throw c.failed;
-      await w.renderFrameIndex(n);
-      await w.mogaSettled();
-      // the first picture of a stretch is painted twice and the first thrown away: after the stage sat idle, the browser's
-      // first paint of it at a cut sometimes still showed the frame it painted last (the end of its previous stretch)
-      if (n === d.from) await w.mogaCapture(d.scale, false);
-      let pic: HTMLCanvasElement | OffscreenCanvas = await w.mogaCapture(d.scale, false);
-      // a picture a pixel off the even size: cut, or padded with see-through (black) pixels, as the export's is
-      if (pic.width !== d.width || pic.height !== d.height) {
+      const stored = d.pictures?.[n - d.from];
+      const bitmap = stored ? await createImageBitmap(stored).catch(() => null) : null;
+      let pic: HTMLCanvasElement | ImageBitmap | OffscreenCanvas;
+      if (bitmap) pic = bitmap;
+      else {
+        await w.renderFrameIndex(n);
+        await w.mogaSettled();
+        // After a discontinuity the browser may still show the previous DOM picture on the first capture.
+        if (previousPaint + 1 !== n) await w.mogaCapture(d.scale, false);
+        previousPaint = n;
+        const canvas = await w.mogaCapture(d.scale, false);
+        pic = canvas;
+        // Per-stage pending PNGs are bounded until the completed run reaches the worker's shared LRU.
+        if (d.pictures && savedBytes < 8 * 1024 ** 2) {
+          const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/png'));
+          if (blob && savedBytes + blob.size <= 8 * 1024 ** 2) {
+            pictures.push({ n, blob });
+            savedBytes += blob.size;
+          }
+        }
+      }
+      // Use the same canvas colour conversion for a restored picture and a fresh one.
+      if (d.pictures || pic.width !== d.width || pic.height !== d.height) {
         pad ??= new OffscreenCanvas(d.width, d.height);
         const g = pad.getContext('2d')!;
         g.clearRect(0, 0, d.width, d.height);
         g.drawImage(pic, 0, 0);
+        bitmap?.close();
         pic = pad;
       }
       const frame = new VideoFrame(pic, { timestamp: Math.round((n - d.first) * per), duration: Math.round(per) });
@@ -202,7 +221,7 @@ async function encode(d: Extract<Ask, { moga: 'encode' }>) {
     const packets = c.out;
     c.out = [];
     const description = c.description?.slice(0);
-    tell({ moga: 'encoded', seq: d.seq, packets, description }, [...packets.map((p) => p.data), ...(description ? [description] : [])]);
+    tell({ moga: 'encoded', seq: d.seq, packets, description, pictures }, [...packets.map((p) => p.data), ...(description ? [description] : [])]);
   } catch (err) {
     // an encoder that failed or was stopped mid-way starts anew next time
     if (coder && coder.enc.state !== 'closed') coder.enc.close();

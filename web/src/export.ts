@@ -28,7 +28,7 @@ import { ENCODE_DEFAULTS, scaleCrop, type Crop, type Encode } from '../../ops/en
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Stage, type Theme } from './stage.ts';
 import type { Encoded, Pixels } from './stage-doc.ts';
-import { exportFrames, exportMedia } from './export-frames.ts';
+import { type bakePictures, exportFrames, exportMedia } from './export-frames.ts';
 import { say } from './words.ts';
 import { hasPage, page } from './page-link.ts';
 import { mixParts, type Mix, type Part } from './audio-mix.ts';
@@ -56,6 +56,7 @@ export type ExportOptions = {
    * side): used as they are and left open. */
   pages?: Stage[];
   reuseFrames?: boolean;
+  bakePictures?: ReturnType<typeof bakePictures>;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
@@ -85,7 +86,10 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const scale = o.scale ?? Math.min(1, (o.height ?? 1080) / height);
     const hashes = page.meta.mediaHashes ?? {};
     const cache =
-      compiled && media && Object.keys(media).every((src) => hashes[src]) ? exportFrames(compiled, project.dir, scale, !!o.alpha, hashes, o.theme) : undefined;
+      o.bakePictures ??
+      (compiled && media && Object.keys(media).every((src) => hashes[src])
+        ? exportFrames(compiled, project.dir, scale, !!o.alpha, hashes, o.theme)
+        : undefined);
     // encoders want even sides
     const size = bakeSize(width, height, scale);
     const cut = o.crop ? scaleCrop(o.crop, scale, width, height) : { x: 0, y: 0, w: size.width, h: size.height };
@@ -123,7 +127,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const ask = (n: number) => {
       // frame by frame across the stages, each painting in its own process
       const paint = () => pages[(n - first) % K].pixels(n, scale, o.alpha);
-      const p = cache ? cache.pixels(n, paint, () => !page.errors.length && !o.signal?.aborted) : paint();
+      const p = cache ? cache.pixels(n, paint, () => pages.every((p) => !p.errors.length) && !o.signal?.aborted) : paint();
       p.catch(() => {}); // awaited below; one asked for ahead and left when the export fails is no unhandled rejection
       return p;
     };
@@ -182,7 +186,13 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
  */
 export async function encodeInStages(
   pages: Stage[],
-  o: { range: { fromFrame: number; toFrame: number }; scale: number; signal?: AbortSignal; onProgress?: (done: number, total: number) => void },
+  o: {
+    range: { fromFrame: number; toFrame: number };
+    scale: number;
+    cache?: ReturnType<typeof bakePictures>;
+    signal?: AbortSignal;
+    onProgress?: (done: number, total: number) => void;
+  },
 ): Promise<ExportResult> {
   const t0 = performance.now();
   const { width, height, fps } = pages[0].meta;
@@ -194,13 +204,19 @@ export async function encodeInStages(
     QUALITY_HIGH as unknown as { _toVideoRateControl(c: string, w: number, h: number): { quantizer: number | null; bitrate: number } }
   )._toVideoRateControl('avc', W, H);
   // contiguous stretches, one a stage, so each is one run of frames for its encoder
-  const K = Math.min(pages.length, total);
+  // Use stable GOP boundaries for incremental bakes even as more stage pages finish opening.
+  const K = Math.min(o.cache ? 2 : pages.length, total);
   let done = 0;
   const parts = await Promise.all(
     Array.from({ length: K }, async (_, k): Promise<Encoded> => {
       const from = first + Math.floor((total * k) / K);
       const to = first + Math.floor((total * (k + 1)) / K);
-      const e = await pages[k].encode!({ from, to, first, fps, scale: o.scale, width: W, height: H, bitrate: rc.bitrate, quantizer: rc.quantizer }, o.signal);
+      const page = pages[k % pages.length];
+      const pictures = o.cache && !page.errors.length ? Array.from({ length: to - from }, (_, i) => o.cache!.png(from + i) ?? null) : undefined;
+      const e = await page.encode!(
+        { pictures, from, to, first, fps, scale: o.scale, width: W, height: H, bitrate: rc.bitrate, quantizer: rc.quantizer },
+        o.signal,
+      );
       done += to - from;
       o.onProgress?.(done, total);
       return e;
@@ -221,6 +237,9 @@ export async function encodeInStages(
   video.close();
   await output.finalize();
   const buf = (output.target as BufferTarget).buffer!;
+  if (o.cache && !o.signal?.aborted && pages.every((p) => !p.errors.length)) {
+    for (const part of parts) for (const { n, blob } of part.pictures ?? []) o.cache.savePng(n, W, H, blob);
+  }
   return { blob: new Blob([buf], { type: 'video/mp4' }), ext: 'mp4', width: W, height: H, frames: total, cached: 0, seconds: (performance.now() - t0) / 1000 };
 }
 
