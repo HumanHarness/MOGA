@@ -66,19 +66,38 @@ async function make(stage: HTMLElement): Promise<NativeEngine> {
 
   const asked = new Set<string>();
   const clips = new Map<string, Footage>();
+  /** whether the frame drawn last lacked something on its way (a picture, a LUT, a clip's frame); media in flight */
   let late = false,
-    paintedAt = 0;
+    loading = 0,
+    tries = 0,
+    triedAt = -1,
+    timer: ReturnType<typeof setTimeout> | undefined;
   const engine: NativeEngine = { canvas, paint, boxes };
+  // a frame held (paused, scrubbed) that lacked something draws again soon, and again while it still does (12 s at
+  // most); playing draws the next frame anyway
   const landed = () => {
-    // a frame held (paused, scrubbed) draws again; playing draws the next one anyway
-    if (late && performance.now() - paintedAt > 40) engine.onLate?.();
+    if (!late || timer) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      engine.onLate?.();
+    }, 60);
   };
   const ask = (key: string, job: () => Promise<unknown>) => {
     if (asked.has(key)) return;
     asked.add(key);
+    loading++;
     job()
       .catch((e) => console.warn('native engine:', key, e))
+      .finally(() => loading--)
       .then(landed);
+  };
+  /** A decoded frame into the ring (one closed meanwhile is skipped). */
+  const keep = (src: string, p: number, f: VideoFrame) => {
+    try {
+      painter.add_frame(src, p, f);
+    } catch {
+      // closed by its decoder before it was copied
+    }
   };
   const picture = async (src: string) => {
     const bmp = await createImageBitmap(await (await fetch(at(src))).blob());
@@ -93,7 +112,7 @@ async function make(stage: HTMLElement): Promise<NativeEngine> {
       const fo = await Footage.open(src.replace(/^\/+/, ''), fps);
       if (fo) {
         fo.onFrame = () => {
-          for (const [p, f] of fo.decoded()) painter.add_frame(src, p, f);
+          for (const [p, f] of fo.decoded()) keep(src, p, f);
           landed();
         };
         clips.set(src, fo);
@@ -116,7 +135,7 @@ async function make(stage: HTMLElement): Promise<NativeEngine> {
       const ahead = [1, 2, 3, 4].every((k) => painter.has_frame(o.src!, fo.frameOf(o.frame! + k)));
       if (!painter.has_frame(o.src, p) || !ahead) {
         const r = fo.frame(o.frame);
-        for (const [k, f] of fo.decoded()) painter.add_frame(o.src, k, f);
+        for (const [k, f] of fo.decoded()) keep(o.src, k, f);
         if (!painter.has_frame(o.src, p)) {
           late = true;
           if (r) painter.show_frame(o.src, fo.frameOf(r.n));
@@ -139,13 +158,17 @@ async function make(stage: HTMLElement): Promise<NativeEngine> {
     // solo and hide: what they leave out is not drawn (an op of a group stays, so the frame keeps its layers)
     if (out) fr.ops = fr.ops.filter((o: Op) => o.k === 'push' || o.k === 'pop' || !o.id || !out(o.id.split(/[/#]/)[0]!));
     const json = JSON.stringify(fr);
+    late = false;
     for (const m of json.matchAll(/"src":"([^"]+\.(?:webp|png|jpe?g|gif|avif))"/gi)) ask(m[1]!, () => picture(m[1]!));
     for (const m of json.matchAll(/"lut":"([^"]+)"/g)) ask(m[1]!, async () => painter.add_lut(m[1]!, await (await fetch(at(m[1]!))).text()));
-    late = false;
     feed(fr.ops);
     // opaque: the page's own elements under it are painted only when read, never shown
     painter.draw(json, '#000000');
-    paintedAt = performance.now();
+    late ||= loading > 0;
+    // tries count for the frame held: a new frame starts them again
+    tries = late && n === triedAt ? tries + 1 : 0;
+    triedAt = n;
+    if (late && tries < 200) landed();
   }
 
   function boxes() {
