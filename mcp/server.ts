@@ -77,7 +77,9 @@ function progressOf(
   };
 }
 
-export function createMcpServer(start: Context | null, by?: Context['by'], lintAtEnd = false, all = ALL_TOOLS) {
+export function createMcpServer(start: Context | null, options: { by?: Context['by']; lintAtEnd?: boolean; fixedProject?: boolean } = {}) {
+  const { by, lintAtEnd, fixedProject } = options;
+  const all = !!by || ALL_TOOLS;
   let ctx = start;
   // this connection: its commits form one batch to review, named after the program that connected
   const session = 's' + Math.random().toString(36).slice(2, 10);
@@ -94,10 +96,11 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
   );
   // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools;
   // what another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
-  const offered = registry.operations.filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)));
+  const offered = registry.operations.filter(
+    (o) => !(fixedProject && SWITCHES.has(o.name)) && !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)),
+  );
   const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
   // MOGA's own agents (by) choose their tools from the whole list themselves
-  if (by) all = true;
   // a conversation in a mode (compose, edit), answered by Claude Code or Codex: its few tools, as the api engines send them
   const mode = (() => {
     try {
@@ -141,7 +144,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
   };
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: modeTools ?? [
-      ...(by ? [] : [USE_PROJECT]),
+      ...(by || fixedProject ? [] : [USE_PROJECT]),
       ...offered.filter((o) => all || MCP_CORE.includes(o.name)).map(tool),
       ...(rest.length ? [LOADER, RUNNER] : []),
     ],
@@ -201,6 +204,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
           .join('\n\n');
         return { content: [{ type: 'text', text }] };
       }
+      if (fixedProject && (name === 'use_project' || SWITCHES.has(name))) throw new Error('This MCP address belongs to the open desktop project.');
       if (name === 'use_project') {
         const p = String((args as { project?: string })?.project ?? '');
         // the project this connection works on, named by its name: nothing to switch
@@ -380,7 +384,7 @@ function startDir(projectDir?: string): string | null {
 export async function serveStdio(projectDir?: string, by?: Context['by'], lintAtEnd = false) {
   const dir = startDir(projectDir);
   const start: Context | null = dir ? { ...createContext(dir), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
-  const { server, current } = createMcpServer(start, by, lintAtEnd);
+  const { server, current } = createMcpServer(start, { by, lintAtEnd });
   await server.connect(new StdioServerTransport());
   // an outside agent's MOGA keeps its project synced (auto sync); a chat's own tool server leaves that to moga serve
   if (!by) keepSynced(() => [current()?.project.dir].filter((d): d is string => !!d));

@@ -50,6 +50,7 @@ import { importBytes, importFiles, importPaths, importPicked, refOfImport, type 
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
 import { keyboardLift } from '../ui/keyboard-lift';
+import { ChatAgentChoice } from './agent-access';
 import { Starters } from './starters';
 import { frameOf } from './library-cover';
 import { AssignmentBar } from './assignments';
@@ -726,6 +727,7 @@ export function ChatPane() {
       testID="chat-pane"
     >
       <Header />
+      <ChatAgentChoice />
       <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
         <View class="flex-1 overflow-hidden" ref={keyboard.ref} onLayout={bind(keyboard.onLayout)}>
