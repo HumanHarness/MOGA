@@ -11,7 +11,7 @@
 import { platform, signal, untracked } from 'nsh';
 import { composition, playhead, timeline } from '../store';
 import { here, scopes, type Win } from '../scope';
-import { bakeScale, previewMotion, previewResolution, sharedThread } from './preview-quality';
+import { previewMotion, previewResolution, previewScale, sharedThread } from './preview-quality';
 
 export type BenchSecond = { s: number; ms: number; skipped: boolean };
 export type Gaps = { frames: number; late: number; veryLate: number; over100: number; worstMs: number; p95Ms: number };
@@ -133,8 +133,8 @@ async function run(w: Win, name: string, duration: number, gone: () => boolean) 
   const total = Math.ceil(duration);
   const settings = {
     motion: untracked(previewMotion),
-    resolution: untracked(previewResolution),
-    scale: w.run(() => untracked(bakeScale)),
+    resolution: w.run(() => untracked(previewResolution)) ?? 'full',
+    scale: w.run(() => untracked(previewScale)),
   };
   // ---- 1: left alone, every second bakes from nothing
   freshDone = new Set();

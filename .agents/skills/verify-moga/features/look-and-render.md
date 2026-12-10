@@ -30,7 +30,7 @@ On the web: `pnpm test:web` (`test/web-boot.test.ts`, "look at several times in 
 
 Sparse timelines: run `node scripts/tests.ts render test/stage-load.test.ts`. Seek across one-frame text and shape elements in both directions, repeat a frame, and seek through the outgoing group’s fade. On the first paint, check the mounted elements and their order. Save a code parameter while changing the playhead, then move another element under it while paused and check both appear in order.
 
-Preview resolution: `node scripts/tests.ts render test/stage-load.test.ts` exercises all sizes with real 2D and WebGL buffers, the same layer box, and full-size flat rendering. For the Studio journey, open a composition containing a canvas code layer, pick 1/2 and 1/16 in the quality menu, scrub, then reload the tab and verify the setting is kept. An export must still match Full.
+Preview resolution: `node scripts/tests.ts render test/stage-load.test.ts test/bake-resolution.test.ts` exercises real 2D and WebGL buffers, encoded dimensions, cache reuse and full drawing detail on export. In the Studio, run `nsh test --target web test/resize-preview.test.tsx` and `nsh test --target web test/bake-settings.test.tsx` from `studio/`. Open a portrait composition, resize its panel, pick a different resolution, switch compositions and reopen the Studio. The quality menu and baked dimensions should follow the saved choice for this project and composition.
 
 Proof: the answer names the file, the file exists under `$RUN/project/out/`, and you looked at it. For a render, run the same preview twice and check `cached` > 0 the second time.
 

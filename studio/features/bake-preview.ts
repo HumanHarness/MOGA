@@ -15,7 +15,7 @@ import { untracked } from 'nsh';
 import { BAKES, base, op } from '../api';
 import { composition, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { later, rushWhile } from '../background';
-import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, previewScale, sharedThread } from './preview-quality';
+import { bakeCache, bakeWhilePlaying, previewMotion, previewResolution, previewScale, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
 import { baked, baking, checked, startView } from './bake-status';
 import { playingBaked, resume, waiting } from './bake-buffer';
@@ -91,13 +91,12 @@ export function bakeAsShown() {
     const tl = timeline();
     const theme = mode();
     const motion = previewMotion();
-    const scale = bakeScale();
-    const detail = previewScale();
+    const scale = previewScale();
     const language = lang();
     const document = JSON.stringify([base(), name, language, revision()]);
     // 烘焙测试 (bake-bench.ts) starts every second again
     benchRun();
-    if (!name || !tl?.duration) {
+    if (!name || !tl?.duration || !previewResolution()) {
       startView('', '', '', true);
       return;
     }
@@ -105,12 +104,12 @@ export function bakeAsShown() {
     const view = `${name}|${++generation}`;
     const phase = untracked(benchPhase);
     const freshRun = phase === 'bake' || phase === 'scrub';
-    startView(view, document, JSON.stringify([theme, motion, scale, detail]), freshRun);
+    startView(view, document, JSON.stringify([theme, motion, scale]), freshRun);
     // a second baking for the settings or the edit before stops as these change: baked at full blur and resolution after
     // the preview was set lower, it kept an iPad as busy as before, and the change seemed not to take
     const gone = new AbortController();
     const now = () => !gone.signal.aborted && !w.closed;
-    const look = { composition: name, theme, motion, scale, previewScale: detail, ...(language ? { lang: language } : {}) };
+    const look = { composition: name, theme, motion, scale, previewScale: scale, ...(language ? { lang: language } : {}) };
     const read = () => op<{ seconds: number; baked: number[] }>('bake_status', look, w, gone.signal);
     const queue = (s: number) => {
       /** How many capture views this second's bake paints with: 1 when it started while playing. */

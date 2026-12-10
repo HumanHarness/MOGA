@@ -1,13 +1,15 @@
 import { keymap, mount, signal, Text, View } from 'nsh';
 import { composition, lang, timeline } from '../store';
 import { bakeAsShown } from '../features/bake-preview';
-import { previewResolution } from '../features/preview-quality';
+import { previewResolution, setPreviewResolution } from '../features/preview-quality';
+import { projectId } from '../api';
 import { bakeProgress, bakeView, heardBake } from '../features/bake-status';
 
+projectId.set('test-bake');
 composition.set('film');
 lang.set('en');
 timeline.set({ composition: 'film', asset: null, duration: 2, fps: 30, width: 320, height: 180, tracks: [], scenes: [], examples: [], notes: [] });
-previewResolution.set('half');
+setPreviewResolution('half');
 
 // Hold the disk reads so a switch can overtake them, even when the old request ignores cancellation.
 const pending: (() => void)[] = [];
@@ -35,8 +37,8 @@ function progress(current: boolean) {
 keymap.bind(
   {
     f4: bakeAsShown,
-    f5: () => previewResolution.set('half'),
-    f6: () => previewResolution.set('quarter'),
+    f5: () => setPreviewResolution('half'),
+    f6: () => setPreviewResolution('quarter'),
     f7: () => pending.shift()?.(),
     f8: () => progress(false),
     f9: () => progress(true),

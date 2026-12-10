@@ -19,6 +19,11 @@ import type { Wheel } from './wheel-scrub.ts';
 import { LINE } from './wheel-scrub.ts';
 
 export type Size = { width: number; height: number };
+/** Share of the composition that fits in device pixels when the whole frame is shown. */
+export function fittedPreview(room: Size, film: Size | null, dpr: number, uiZoom: number) {
+  if (!film || ![film.width, film.height, room.width, room.height, dpr, uiZoom].every((v) => Number.isFinite(v) && v > 0)) return null;
+  return { share: Math.min(room.width / film.width, room.height / film.height) * uiZoom * dpr, dpr };
+}
 export type Point = { x: number; y: number };
 /** How far in (1: the frame fitted to the body) and which frame point is at the middle of what shows across and at
  * the middle of the body's height down (fractions of the frame's width and height from its top left). */

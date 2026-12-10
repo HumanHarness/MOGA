@@ -1,7 +1,18 @@
 // The preview's zoom: which wheel zooms, which pans, and which is left to the time rules (wheel-scrub.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frame, panBy, previewWheel, stepZoom, zoomAt, WHOLE } from '../studio/features/preview-view.ts';
+import { fittedPreview, frame, panBy, previewWheel, stepZoom, zoomAt, WHOLE } from '../studio/features/preview-view.ts';
+
+test('the first fit needs two measured dimensions and counts device pixels on the limiting axis', () => {
+  const room = { width: 616, height: 500 };
+  const landscape = { width: 1920, height: 1080 };
+  assert.deepEqual(fittedPreview(room, landscape, 2, 1), { share: 1232 / 1920, dpr: 2 });
+  assert.deepEqual(fittedPreview(room, { width: 1080, height: 1920 }, 2, 1), { share: 1000 / 1920, dpr: 2 });
+  assert.equal(fittedPreview(room, landscape, 0, 1), null);
+  assert.equal(fittedPreview(room, null, 2, 1), null);
+  assert.equal(fittedPreview({ width: 0, height: 500 }, landscape, 2, 1), null);
+  assert.equal(fittedPreview(room, { width: 1080, height: 0 }, 2, 1), null);
+});
 
 const wheel = (x: number, y: number, mode: 'points' | 'lines' = 'points', mods: Record<string, boolean> = {}) => ({
   delta: { x, y },

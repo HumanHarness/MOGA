@@ -23,7 +23,7 @@ import {
   tellError,
 } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
-import { bakeScale, previewMotion, previewScale } from './preview-quality';
+import { openPreviewResolution, previewMotion, previewResolution, previewScale } from './preview-quality';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
@@ -114,7 +114,7 @@ function sendView() {
   const f = stageFrame()?.();
   const own = st();
   if (!f || !own.web || comparing()) return;
-  const view = JSON.stringify({ type: 'view', ...f, bakeScale: bakeScale() });
+  const view = JSON.stringify({ type: 'view', ...f, bakeScale: previewScale() });
   if (view === own.lastView) return;
   own.web.postMessage(view);
   own.lastView = view;
@@ -590,7 +590,7 @@ export function load() {
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
-    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad(), group: untracked(openGroup) ?? '' });
+    post({ ...m, tune: tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -615,8 +615,9 @@ export function load() {
       .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
-  if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
+  if (!what || (composition() && !previewResolution())) return;
+  const scale = previewScale();
+  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: scale, bakeScale: scale, ...l, seq };
   if (!handsDoc()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
@@ -641,7 +642,8 @@ export function load() {
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), revision()]);
+  if (!comparing()) openPreviewResolution();
+  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewResolution(), mode(), revision()]);
   const own = st();
   // An inline composition has a tab of its own, but uses the same stage document.
   if (own.observedInputs === inputs) return;

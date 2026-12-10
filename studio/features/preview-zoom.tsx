@@ -20,15 +20,28 @@ import { inContent, uiZoom } from '../ui/zoom';
 import { layoutDragging } from '../ui/collapse';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
-import { asset, composition, playhead, playing, reference, timeline } from '../store';
+import { asset, composition, playhead, playing, reference } from '../store';
 import { heavyAt } from './frame-owed';
-import { shownFit, type PreviewFit } from './preview-quality';
+import { previewFilm, shownFit, type PreviewFit } from './preview-quality';
 import { underlay } from './zoom-underlay';
 import { viewable } from '../api';
 import { bind, here, scoped } from '../scope';
 import { pressing } from '../background';
 import { stageFrame } from './preview-stage';
-import { frame, isZoomed, MAX_ZOOM, panBy, previewWheel, stepZoom, WHOLE, zoomAt, zoomText, type Size, type View as ZoomView } from './preview-view.ts';
+import {
+  fittedPreview,
+  frame,
+  isZoomed,
+  MAX_ZOOM,
+  panBy,
+  previewWheel,
+  stepZoom,
+  WHOLE,
+  zoomAt,
+  zoomText,
+  type Size,
+  type View as ZoomView,
+} from './preview-view.ts';
 
 /** What the frame hands to the zoom: a wheel (true when taken, before time takes it), a pinch, the mouse moving (true
  * when its middle button is held: a drag that moves the picture), and a drag with the hand (`hand`: by how far the
@@ -93,8 +106,8 @@ export function spaceUp() {
  */
 export function previewZoom(room: () => Size, off: () => boolean) {
   const film = () => ({
-    width: timeline()?.width ?? 16,
-    height: timeline()?.height ?? 9,
+    width: previewFilm()?.width ?? 16,
+    height: previewFilm()?.height ?? 9,
   });
   const view = () => (kept().of === shownNow() ? kept().view : WHOLE);
   const shown = computed(() => frame(room(), film(), view()));
@@ -119,14 +132,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
       return { camera: { ...camera, aspect: width > 0 && height > 0 ? width / height : 16 / 9 } };
     }),
   );
-  // the share of the film's pixels the screen shows it at, fitted whole: the size its seconds bake at (preview-quality.ts)
-  const fit = computed<PreviewFit | null>((last) => {
-    if (layoutDragging() && last != null) return last;
-    const r = room();
-    if (r.width <= 0 || r.height <= 0 || !timeline()?.width) return null;
-    const dpr = pixelRatio();
-    return { share: (frame(r, film(), WHOLE).image.width * uiZoom() * dpr) / film().width, dpr };
-  });
+  const fit = computed<PreviewFit | null>(() => fittedPreview(room(), previewFilm(), pixelRatio(), uiZoom()));
   shownFit.set(fit);
   const set = (v: ZoomView) => {
     clearTimeout(rest);
