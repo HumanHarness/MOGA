@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pruneBakeFrames } from '../ops/bake-frames.ts';
 import { prune } from '../ops/registry/bake.ts';
 import { bakeSegmentKeyer } from '../core/bake-key.ts';
 import { createContext } from '../ops/context.ts';
@@ -20,6 +21,31 @@ test('a full bake folder drops its oldest segments, never the ones just asked fo
   fs.writeFileSync(path.join(dir, 'index.json'), '{}');
   prune(dir, new Set(['a.mp4']), 250);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['a.mp4', 'd.mp4', 'index.json']);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('WebKit intermediates obey both the byte and entry limits and leave a pending write alone', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-frame-budget-'));
+  for (let n = 0; n < 4097; n++) fs.writeFileSync(path.join(dir, n + '.rgba.z'), 'x');
+  const pending = 'a'.repeat(64) + '.rgba.z.' + process.pid + '.1.part';
+  fs.writeFileSync(path.join(dir, pending), 'unfinished');
+  fs.writeFileSync(path.join(dir, 'b'.repeat(64) + '.rgba.z.2147483647.2.part'), 'orphan');
+  assert.deepEqual(pruneBakeFrames(dir, 2 ** 30), { bytes: 4096, removed: true });
+  assert.deepEqual(pruneBakeFrames(dir, 2), { bytes: 2, removed: true });
+  assert.equal(fs.readdirSync(dir).length, 3);
+  assert.equal(fs.readFileSync(path.join(dir, pending), 'utf8'), 'unfinished');
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('the bake budget retains published seconds ahead of optional capture inputs', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-total-budget-'));
+  const frames = path.join(dir, 'frames');
+  fs.mkdirSync(frames);
+  fs.writeFileSync(path.join(dir, 'play.mp4'), Buffer.alloc(100));
+  fs.writeFileSync(path.join(frames, 'a.rgba.z'), Buffer.alloc(50));
+  assert.equal(prune(dir, new Set(), 125, true), true);
+  assert.ok(fs.existsSync(path.join(dir, 'play.mp4')));
+  assert.deepEqual(fs.readdirSync(frames), []);
   fs.rmSync(dir, { recursive: true });
 });
 

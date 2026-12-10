@@ -38,6 +38,13 @@ Browser export: run `node scripts/tests.ts web test/web-stage-isolation.test.ts`
 
 Baked preview: run `node scripts/tests.ts render test/bake-resolution.test.ts`. A parent composition can keyframe its nested element’s source time. Editing the sampled second of the child must rebake the parent second that shows it. Decode the edited parent segment and compare every frame with a bake from an empty segment and render-frame cache.
 
+Desktop sparse bake: run `node scripts/tests.ts render test/bake-sparse.test.ts`. Bake a three-second overlapping
+composition at 30 fps, repeat it, then move the element visible at frame 45. The repeat keeps all three MP4s. The
+edit reports one draw, 29 reused encoder inputs, one encode and two retained seconds. The test decodes each frame
+and checks its PTS against an independent cold project on each backend. On a Mac, use the native capture helper to
+exercise both WebKit and Chromium. The test also evicts intermediates, cancels an edit and interrupts native capture.
+With #924, set `MOGA_BAKE_PULSE=1` to repeat the journey with a layer visible throughout and X keyframed at 44f and 45f.
+
 Preview playback and seek: run `node scripts/tests.ts render test/bake-consumption.test.ts`. The fixture combines
 a video, image, text and a code layer whose colour identifies the frame and live detail. Check the pixels on forward,
 reverse, repeated and cross-segment seeks, pause, an absent second, a delayed old index, eviction and rebaking under

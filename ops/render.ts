@@ -364,7 +364,8 @@ export class Renderer extends JobRunner {
       o.onFrame?.(done, frames.length);
       const n = Math.max(1, Math.min(o.workers, Math.ceil(todo.length / 10)));
       // workers take the next frame in order, so frames are finished about in order and the encoder can follow them
-      let next = 0;
+      let next = 0,
+        rendered = 0;
       const renderWorker = (page: number) => {
         // the frame this worker was on when its page crashed is the first it does on a fresh page
         let mine = -1;
@@ -374,12 +375,12 @@ export class Renderer extends JobRunner {
             for (let i = mine >= 0 ? mine : next++; i < todo.length; i = next++) {
               mine = i;
               const { n: f, key } = todo[i];
-              // painted since this render looked (a retry resuming, or another render of the same frames running
-              // alongside): handed on like any other, or the encoder waits for it for ever
+              // A retry or a concurrent render may have published this frame. Its encoder still needs the file.
               if (!fs.existsSync(file(key)))
                 yield* attempt(`frame ${f}`, async () => {
                   const buf = await roomFor(page).then(() => diag.span('render.capture', () => grab(f, o.quality)));
-                  const tmp = `${file(key)}.${process.pid}.tmp`;
+                  rendered++;
+                  const tmp = `${file(key)}.${process.pid}.${++partials}.tmp`;
                   fs.writeFileSync(tmp, buf);
                   fs.renameSync(tmp, file(key));
                 });
@@ -388,13 +389,12 @@ export class Renderer extends JobRunner {
               done++;
               o.onFrame?.(Math.min(done, frames.length), frames.length);
             }
-            mine = -1;
           }),
         ).pipe(Effect.retry(Schedule.recurs(1))); // a crashed page gets one fresh page
       };
-      yield* Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
+      if (todo.length) yield* Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
       o.onFrame?.(frames.length, frames.length);
-      return { files: keys.map(file), rendered: todo.length, cached: frames.length - missing.length };
+      return { files: keys.map(file), rendered, cached: frames.length - rendered };
     });
   }
 

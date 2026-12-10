@@ -2,6 +2,7 @@
 test/anchor-render.test.ts
 test/bake-consumption.test.ts
 test/bake-resolution.test.ts
+test/bake-sparse.test.ts
 test/code.test.ts
 test/component-render.test.ts
 test/crop-render.test.ts
