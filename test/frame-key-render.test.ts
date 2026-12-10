@@ -68,6 +68,8 @@ function compare(name: string, before: Revision, after: Revision, pixels: number
       assert.deepEqual(at(a.seconds, b.seconds), [...new Set(keys.map((n) => Math.floor(n / 30)))], 'preview segment keys');
       assert.equal(b.cached, 90 - keys.length);
       if (undo) {
+        // The moving marker gives each of these 90 frames its own pixels.
+        assert.equal(new Set(a.pixels.map((p) => p.subarray(0, 96 * 8 * 4).toString('hex'))).size, 90);
         const restored = await render(hot, before);
         assert.equal(restored.cached, 90);
         assert.deepEqual(restored.renderKeys, a.renderKeys);
@@ -85,12 +87,25 @@ function compare(name: string, before: Revision, after: Revision, pixels: number
   });
 }
 const revision = (l: Layer): Revision => ({ film: film([l]) });
-compare('one X edit repaints frame 45 and second 1, undo reuses all 90 frames', revision(box()), revision(box({ anim: pulse('x', 32, 52) })), [45], [45], true);
+const marker: Layer = {
+  id: 'clock',
+  type: 'shape',
+  props: { x: 3, y: 4, w: 2, h: 2, fill: '#317376' },
+  anim: [{ prop: 'x', from: 3, to: 92, ease: 'linear', dur: 89 / 30 }],
+};
+compare(
+  'one X edit repaints frame 45 and second 1, undo reuses all 90 frames',
+  { film: film([marker, box()]) },
+  { film: film([marker, box({ anim: pulse('x', 32, 52) })]) },
+  [45],
+  [45],
+  true,
+);
 compare(
   'moving and trimming a static layer preserves its overlap',
   revision(box({ start: '25f', end: '65f' })),
-  revision(box({ start: '28f', end: '62f' })),
-  [25, 26, 27, 62, 63, 64],
+  revision(box({ start: '28f', end: '67f' })),
+  [25, 26, 27, 65, 66],
 );
 const curve = (ease: string): Layer =>
   box({

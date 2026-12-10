@@ -124,3 +124,34 @@ test('a nested composition counts only on the frames it can be seen on (its keyf
   const n = changed(before, keys());
   assert.ok(n > 0 && n < before.length / 2, `${n} of ${before.length} frames`);
 });
+
+test('a one-frame curve with identical endpoints changes only the shutter sample between them, in any seek order', () => {
+  const film = (ease: string, motionBlur: boolean): Doc => ({
+    version: 2,
+    meta: { width: 64, height: 48, fps: 30, duration: 3 },
+    elements: [
+      { id: 'back', type: 'shape', props: { x: 18, y: 16, w: 8, h: 8 } },
+      {
+        id: 'front',
+        type: 'shape',
+        motionBlur,
+        props: { x: 20, w: 8, h: 8 },
+        anim: [{ prop: 'x', at: '44f', from: 20, to: 40, ease, dur: 1 / 30 }],
+      },
+    ],
+  });
+  const order = Array.from({ length: 90 }, (_, i) => (i * 43) % 90);
+  const keys = (ease: string, motionBlur: boolean) => {
+    const c = compile(film(ease, motionBlur), {});
+    return [order.map(bakeFrameKeyer(c, 'light')), frameKeys(c, order, { scale: 1, quality: 90 })];
+  };
+  for (const blur of [false, true]) {
+    const before = keys('linear', blur);
+    keys('inQuad', blur).forEach((after, i) =>
+      assert.deepEqual(
+        order.filter((_, n) => before[i]![n] !== after[n]),
+        blur ? [45] : [],
+      ),
+    );
+  }
+});

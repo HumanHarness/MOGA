@@ -16,7 +16,7 @@ function layerKey(l: CompiledLayer, g: CompiledGroup, k: Compiled, theme: string
   const from = startFrame - g.startFrame;
   if (!sample) return { doc: { ...doc, from, to: endFrame - g.startFrame } };
 
-  const { x: _x, y: _y, scale: _scale, anchorX: _ax, anchorY: _ay, ...props } = l.props;
+  const { x, y, scale, anchorX, anchorY, ...props } = l.props;
   const anim = l.anim.filter((s) => !poseProps.has(s.prop));
   const { path, anim: _anim, props: _props, ...rest } = doc;
   // Plain shapes and pictures only read their local time through their pose. A move or trim
@@ -26,18 +26,21 @@ function layerKey(l: CompiledLayer, g: CompiledGroup, k: Compiled, theme: string
   // runtime.motionBlur measures the layer's displacement since the shutter opened, including
   // fractions of a frame. Include this sample even for reduced-motion previews (safe extra misses).
   const angle = l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
+  // layerProps builds an evaluation plan for its input. Restrict that plan to the five
+  // properties being sampled; other tracks already have their full source in the window key.
+  const placement = { ...l, props: { x, y, scale, anchorX, anchorY }, anim: l.anim.filter((s) => poseProps.has(s.prop)) };
   const at = (t: number) => {
     const lt = t - start;
-    const pose = poseOf(MG.layerProps(l, lt, k, theme));
+    const pose = poseOf(MG.layerProps(placement, lt, k, theme));
     if (angle) {
-      const previous = MG.layerProps(l, lt - angle / 360 / k.meta.fps, k, theme);
+      const previous = MG.layerProps(placement, lt - angle / 360 / k.meta.fps, k, theme);
       pose.push(previous.x, previous.y);
     }
     return pose;
   };
   return {
     doc: { ...rest, props, anim, ...(clock ? { from } : {}) },
-    pose: path?.length || anim.length !== l.anim.length ? at : at(start),
+    pose: path?.length || placement.anim.length ? at : at(start),
   };
 }
 
@@ -112,12 +115,22 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
       if (placed || (partial && structural)) parts.push(order);
       if (focus) parts.push(focus);
       const base = o.hash(parts);
-      const poses = plans.map((p) => p.pose);
-      const moving = poses.flatMap((p, i) => (typeof p === 'function' ? [{ i, at: p }] : []));
+      const poses = plans.map((p) => (typeof p.pose === 'function' ? undefined : p.pose));
+      const moving = plans.flatMap((p, i) => (typeof p.pose === 'function' ? [{ i, at: p.pose }] : []));
       if (moving.length) {
+        let last: string | undefined;
         key = (t) => {
-          for (const { i, at } of moving) poses[i] = at(t);
-          return o.hash([base, poses]);
+          let changed = false;
+          for (const { i, at } of moving) {
+            const next = at(t);
+            const prev = poses[i];
+            if (!prev || next.some((v, j) => v !== prev[j])) {
+              changed = true;
+              poses[i] = next;
+            }
+          }
+          if (changed || last === undefined) last = o.hash([base, poses]);
+          return last;
         };
       } else {
         const fixed = o.hash([base, poses]);
@@ -145,8 +158,9 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
     // stretch at the identity: those frames still match a bake made before the transform existed.
     const placement = (g: CompiledGroup, lt: number) =>
       g.transform ? placementKey(MG.layerProps(g.transform, lt, k, theme), k.meta.width, k.meta.height) : [];
+    const nestedLayers = new Map(k.groups.map((g) => [g, g.layers.filter((l) => l.type === 'composition' || (o.codeScale && l.type === 'code'))]));
     const layerKeys = (g: CompiledGroup, t: number) =>
-      g.layers.flatMap((l) => {
+      nestedLayers.get(g)!.flatMap((l) => {
         if (o.codeScale && l.type === 'code' && MG.layerLive(l, g, t)) return [[l.id, 'codeScale', o.codeScale]];
         const child = l.type === 'composition' ? k.nested?.[String(l.props.composition)] : undefined;
         if (!child || !MG.layerLive(l, g, t)) return [];
@@ -165,19 +179,17 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         const t = n / kfps;
         v = o.hash([
           head,
-          MG.groupsAt(k, t).map((x) => {
-            return [
-              hashes.get(x.group.id)!(n),
-              layerKeys(x.group, t),
-              x.group.index,
-              Math.round(x.lt * kfps),
-              x.pin,
-              x.inType,
-              x.pout,
-              x.outType,
-              ...placement(x.group, x.lt),
-            ];
-          }),
+          MG.groupsAt(k, t).map((x) => [
+            hashes.get(x.group.id)!(n),
+            layerKeys(x.group, t),
+            x.group.index,
+            Math.round(x.lt * kfps),
+            x.pin,
+            x.inType,
+            x.pout,
+            x.outType,
+            ...placement(x.group, x.lt),
+          ]),
         ]);
         open.delete(k);
         memo.set(n, v);
