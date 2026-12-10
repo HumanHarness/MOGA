@@ -137,6 +137,29 @@ test('every scope can be judged, and the snapshot keeps exactly what was judged'
   );
 });
 
+test('listing an old nested composition mark gives its current address and keeps the snapshot out of the list', async (t) => {
+  const dir = path.join(ctx.project.dir, 'library/examples');
+  const record = {
+    id: 'xold1',
+    scope: 'scene',
+    scene: 'intro',
+    composition: 'removed',
+    verdict: 'bad',
+    author: 'human',
+    note: 'hold',
+    createdAt: '2019-01-01',
+  };
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, record.id + '.json');
+  fs.writeFileSync(file, JSON.stringify({ ...record, snapshot: { scene: { id: 'intro' } } }));
+  t.after(() => fs.rmSync(file));
+  const { scene, ...fields } = record;
+  assert.deepEqual(await run('list_examples', { verdict: 'bad', composition: 'removed', open: true }), [
+    { ...fields, scope: 'layer', layer: scene, address: 'removed/intro', gone: true },
+  ]);
+  assert.deepEqual(await run('list_examples', { verdict: 'good', composition: 'removed' }), []);
+});
+
 test('a bad element that comes back unchanged fails lint; changing it clears the failure', async () => {
   const e = await run('mark_example', {
     composition: 'teaser',
@@ -188,10 +211,8 @@ test('a good layer becomes an asset; a good scene becomes a clip template that i
 
   const scene = await run('mark_example', { composition: 'teaser', scope: 'scene', scene: 'team', verdict: 'good', note: '三张卡片依次弹出', still: false });
   await run('promote_example', { id: scene.id, name: 'cardTrio' });
-  assert.deepEqual(
-    (await run('list_templates', {})).map((t: any) => [t.name, t.kind]),
-    [['cardTrio', 'clip']],
-  );
+  const { duration } = await run('get_template', { name: 'cardTrio' });
+  assert.deepEqual(await run('list_templates', {}), [{ name: 'cardTrio', kind: 'clip', duration, description: scene.note, from: scene.id }]);
   const out = await run('use_template', { template: 'cardTrio', composition: 'teaser', at: 8 });
   assert.deepEqual(
     out.elements.map((s: any) => [s.id, s.start, s.end]),

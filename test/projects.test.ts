@@ -75,6 +75,25 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     assert.ok(!failure.ok && failure.ref && failure.error.includes('no-such-element'));
     await assert.rejects(requestOperation(base, 'element_params', input, AbortSignal.abort()), { name: 'AbortError' });
 
+    const added = await (await requestOperation(scoped, 'add_note', { on: 'asset:title', text: 'check the title', message: 'Review title' })).json();
+    assert.ok(added.ok);
+    const filter = { on: 'asset:title' };
+    const listed = await (await requestOperation(scoped, 'list_notes', filter)).json();
+    assert.ok(listed.ok);
+    const item = listed.result.find((note) => note.id === added.result.id);
+    assert.ok(item && item.on === filter.on && item.unread === 0 && item.awaiting === 'agent');
+    assert.equal(item.where, undefined);
+    const root = await (await requestOperation(base, 'list_notes', filter)).json();
+    assert.ok(root.ok && !root.result.some((note) => note.id === added.result.id));
+
+    const legacy = await fetch(`${scoped}/api/ops/add_note`, {
+      method: 'POST',
+      body: JSON.stringify({ composition: 'teaser', layer: 'headline', t: 0, text: 'check the first frame' }),
+    }).then((r) => r.json());
+    assert.ok(legacy.ok);
+    const all = await (await requestOperation(scoped, 'list_notes', {})).json();
+    assert.ok(all.ok && all.result.find((note) => note.id === legacy.result.id)?.where?.elements[0]?.id === 'headline');
+
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load
     assert.equal((await fetch(`${base}/p/${e.id}/api/stage?composition=nope`)).status, 404);
     assert.equal((await fetch(`${base}/p/${e.id}/runtime/stage.html`)).status, 200);

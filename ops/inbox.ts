@@ -211,13 +211,10 @@ export async function listNotes(ctx: Caller, i: NoteQuery) {
   return notes
     .map((e) => ({ e, unread: unreadOf(e, me, reads).length, awaiting: awaitingOf(e) }))
     .filter((x) => (!i.status || statusOf(x.e) === i.status) && (!i.unread || x.unread > 0) && (!i.awaiting || x.awaiting === i.awaiting))
-    .map((x) => ({
-      ...asNote(x.e),
-      ...(x.e.on ? {} : { composition: x.e.composition! }),
-      where: whereOfNote(ctx.project, x.e),
-      awaiting: x.awaiting,
-      unread: x.unread,
-    }));
+    .map(({ e, awaiting, unread }) => {
+      const { on, ...note } = asNote(e);
+      return { ...note, ...(on ? { on } : { composition: e.composition! }), where: whereOfNote(ctx.project, e), awaiting, unread };
+    });
 }
 
 /** How many notes still being worked on have something the caller has not read. */

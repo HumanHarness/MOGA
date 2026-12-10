@@ -21,15 +21,37 @@ export async function coverStill(
   tg: Target,
   frames: number[],
   theme: string | undefined,
-  draw: (dir: string) => Promise<Still[]>,
+  draw: (dir: string, frames: number[]) => Promise<Still[]>,
 ): Promise<Still[]> {
   const c = project.compiled(tg);
   const key = bakeFrameKeyer(c, theme ?? c.meta.theme ?? 'light');
-  const files = frames.map((n) => path.join(outDir, 'covers', `${fingerprint(['cover', tg.lang ?? '', key(n)])}.png`));
-  const kept = (): Still[] => frames.map((frame, k) => ({ frame, t: frame / c.meta.fps, file: files[k]! }));
-  if (files.every((f) => fs.existsSync(f))) return kept();
-  const got = await draw(path.join(outDir, 'tmp', 'covers'));
-  fs.mkdirSync(path.join(outDir, 'covers'), { recursive: true });
-  got.forEach((s, k) => fs.renameSync(s.file, files[k]!));
-  return kept();
+  const covers = path.join(outDir, 'covers');
+  // Older covers could contain another composition's pixels after two renderers shared a scratch file.
+  const result = frames.map((frame) => ({
+    frame,
+    t: frame / c.meta.fps,
+    file: path.join(covers, `${fingerprint(['cover-v2', tg.lang ?? '', key(frame)])}.png`),
+  }));
+  const missing = new Map(result.filter((s) => !fs.existsSync(s.file)).map((s) => [s.file, s.frame]));
+  if (!missing.size) return result;
+  const tmp = path.join(outDir, 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(tmp, 'covers-'));
+  try {
+    const drawn = await draw(dir, [...missing.values()]);
+    fs.mkdirSync(covers, { recursive: true });
+    const destinations = [...missing.keys()];
+    drawn.forEach((s, i) => {
+      const file = destinations[i]!;
+      try {
+        fs.renameSync(s.file, file);
+      } catch (error) {
+        // Windows can refuse to replace a file another process already published and has open.
+        if (!fs.existsSync(file)) throw error;
+      }
+    });
+    return result;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }

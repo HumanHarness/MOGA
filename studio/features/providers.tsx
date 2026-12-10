@@ -15,7 +15,7 @@ import { Icon } from '../ui/icon';
 import { engines, loadAgentModels, uiLocale } from '../store';
 import type { Engine } from '../api';
 import { t as tr } from 'nsh/i18n';
-import { providerSetup, type Answer, type Need, type Setup } from './provider-setup';
+import { providerSetup, type Answer, type Setup } from './provider-setup';
 
 export type ProviderRow = {
   id: string;
@@ -41,14 +41,6 @@ type ModelList = { live: boolean; models: ModelInfo[] };
 export const providers = signal<{ active: string | null; providers: ProviderRow[] } | null>(null);
 export const loadProviders = () => op<{ active: string | null; providers: ProviderRow[] }>('list_providers').then(providers.set, () => providers.set(null));
 
-/** What a service still needs, said under the form. */
-const NEED: Record<Need, string> = {
-  service: 'providers.need_service',
-  key: 'providers.need_key',
-  url: 'providers.need_url',
-  model: 'providers.need_model',
-};
-
 /** What a form that sets the model service up holds, and how it saves: Settings' full panel and the composer's short
  * one share it. Saving asks the service first (set_provider), so a refused key says so and is not kept; what the
  * service still needs is said as it named it, and only for the last ask of the service picked now (provider-setup.ts). */
@@ -70,7 +62,7 @@ function providerForm() {
     st.s === 'ready'
       ? { ok: true, text: tr('providers.ready', { name: `${row()?.label} · ${st.model}` }) }
       : st.s === 'missing'
-        ? { ok: false, text: tr(NEED[st.need]) }
+        ? { ok: false, text: tr(`providers.need_${st.need}`) }
         : st.s === 'refused'
           ? { ok: false, text: st.error }
           : null;
