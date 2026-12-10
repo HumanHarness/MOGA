@@ -17,7 +17,7 @@ import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
 import { allFolders, askRenameFolder, enter, moveFolder, moveRows, pickedRows, removeFolder } from './assets-folders';
-import { browse, importing, keyOf, picked, type Row } from './assets-library';
+import { browse, importing, keyOf, picked, refOf, type Row } from './assets-library';
 import { tagging, taggable } from './assets-tags';
 import { importTokens } from './assets-tokens';
 import { openExport } from './export';
@@ -29,7 +29,7 @@ import { kindOf, openTokens } from './tokens';
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 /** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
 export function cite(r: Row, quiet = false) {
-  const ref = r.kind === 'skill' ? null : refOf(r);
+  const ref = refOf(r);
   if (r.kind === 'skill') draftSkill.set(r.name);
   else if (ref) mention(ref);
   else return;
@@ -118,12 +118,6 @@ export async function importRow(r: Row) {
     w.run(() => importing.set(''));
   }
 }
-export const refOf = (r: Row): Ref | null =>
-  r.project || r.kind === 'skill' || r.kind === 'component'
-    ? null
-    : r.kind === 'example'
-      ? { kind: 'example', id: r.name, label: r.title }
-      : { kind: r.kind, id: r.name, label: r.title };
 
 /** The menu a right click (or a held finger on a touch screen) opens on a row or a card: what its buttons do and more.
  * It acts on everything picked when the row is among them (as Finder's does), else on the row alone. */

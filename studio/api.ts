@@ -277,6 +277,7 @@ export type Ref = {
     | 'track'
     | 'layer'
     | 'asset'
+    | 'component'
     | 'example'
     | 'template'
     | 'note'

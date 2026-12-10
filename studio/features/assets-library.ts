@@ -5,7 +5,7 @@ import { Storage, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
 import { LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
-import { op } from '../api';
+import { op, type Ref } from '../api';
 import { examples, templates } from '../store';
 import { beforeProject } from '../before-project';
 import { tokenList } from './choices';
@@ -68,6 +68,9 @@ export type Row = {
   /** A media file live sync left in the cloud (the web version): brought when played, not before. */
   cloud?: true;
 };
+/** A local library item in a message. A skill is invoked with / and another project's row is imported first. */
+export const refOf = (r: Row): Ref | null => (r.project || r.kind === 'skill' ? null : { kind: r.kind, id: r.name, label: r.title });
+
 export type Listing = {
   folder: string;
   folders: { path: string; name: string; items: number }[];

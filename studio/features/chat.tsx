@@ -58,9 +58,10 @@ import { SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { phone } from './phone-mode';
+import type { Listing } from './assets-library';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, fade, Messages, type Pane } from './chat-list';
-import { codeHits, codebases, documents, mentionOptions, rank, rules, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
+import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
@@ -312,15 +313,10 @@ function Composer() {
       const setSites = sites.set;
       void op<Codebase[]>('list_codebases').then(setCodebases, () => setCodebases([]));
       void op<{ name: string; url: string; title: string }[]>('list_sites').then(setSites, () => setSites([]));
-      const setDocuments = documents.set;
-      void op<{ items: { name: string; title: string }[] }>('browse', { kind: ['document'] }).then(
-        (r) => setDocuments(r.items),
-        () => setDocuments([]),
-      );
-      const setRules = rules.set;
-      void op<{ items: { name: string; detail: string }[] }>('browse', { kind: ['rule'] }).then(
-        (r) => setRules(r.items),
-        () => setRules([]),
+      const setRows = mentionRows.set;
+      void op<Listing>('browse', { deep: true, kind: ['composition', 'document', 'rule', 'component', 'token', 'template'] }).then(
+        (r) => setRows(r.items),
+        () => setRows([]),
       );
     }
     open = at;

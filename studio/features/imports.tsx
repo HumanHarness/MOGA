@@ -22,19 +22,26 @@ import { moveJob, over, type JobState } from './import-job';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
 export type Imported = {
-  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill' | 'document';
+  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill' | 'document' | 'codebase';
   name: string;
   path: string;
 };
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
-export const refOfImport = (x: Imported): Ref | null =>
-  x.kind === 'component' || x.kind === 'skill'
-    ? null
-    : x.kind === 'asset' || x.kind === 'composition' || x.kind === 'document'
-      ? { kind: x.kind, id: x.name, label: x.name }
-      : x.kind === 'video'
-        ? { kind: 'reference', id: x.path, label: x.name }
-        : { kind: 'media', id: x.path, label: x.name };
+export function refOfImport(x: Imported): Ref | null {
+  switch (x.kind) {
+    case 'skill':
+      return null;
+    case 'video':
+      return { kind: 'reference', id: x.path, label: x.name };
+    case 'image':
+    case 'audio':
+    case 'subtitle':
+    case 'lut':
+      return { kind: 'media', id: x.path, label: x.name };
+    default:
+      return { kind: x.kind, id: x.name, label: x.name };
+  }
+}
 
 /** Where a job's thing comes from: a file's bytes, a file copied from where it is, MOGA Hub, another project, or the
  * web a project was opened from (its media, which come after it: fetch_media). */
