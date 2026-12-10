@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium, type Page } from 'playwright';
+import type { Doc, Layer } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
@@ -318,6 +319,53 @@ test('saving a live code keyframe keeps its already-painted frame and accepts th
   } finally {
     await page.close();
     s.close();
+  }
+});
+
+test('sparse layers leave and return on the first paint after a seek, transition or paused edit', async () => {
+  const marks: Layer[] = Array.from({ length: 96 }, (_, i) => ({
+    id: 'mark-' + i,
+    type: i % 2 ? 'text' : 'shape',
+    start: i + 'f',
+    end: i + 1 + 'f',
+    props: { text: String(i), x: 160, y: 90 },
+  }));
+  const rig: Layer = { id: 'rig', type: 'code', end: '110f', props: { html: codeHtml, drive: 'seek', 'param:turn': 1, w: 320, h: 180 } };
+  const doc: Doc = {
+    version: 2,
+    meta: { ...stageMeta, duration: '110f' },
+    elements: [
+      { id: 'marks', type: 'composition', end: '96f', elements: marks },
+      { id: 'next', type: 'composition', start: '96f', end: '110f', transition: { type: 'fade', dur: '8f' }, elements: [] },
+      rig,
+    ],
+  };
+  const { page } = await host();
+  try {
+    const stage = page.frame({ url: /runtime\/stage.html/ })!;
+    const loadAt = (n: number) => stage.evaluate(({ doc, n }) => window.MOGA.load(doc, {}, { live: true, at: n / 30, previewKey: 'marks' }), { doc, n });
+    const mounted = () => stage.locator('[data-layer^="mark-"]').evaluateAll((nodes) => nodes.map((e) => (e as HTMLElement).dataset.layer));
+    await loadAt(0);
+    for (const n of [31, 32, 95, 97, 103, 104, 2, 78, 78, 3]) {
+      await stage.evaluate((n) => window.renderFrameIndex(n), n);
+      assert.deepEqual(await mounted(), n < 104 ? ['mark-' + Math.min(n, 95)] : [], 'frame ' + n);
+    }
+
+    // Saving just a code parameter reuses the DOM while replacing its compiled groups.
+    const iframe = stage.locator('[data-layer=rig] iframe');
+    await iframe.evaluate((el) => el.setAttribute('data-kept', 'yes'));
+    rig.props!['param:turn'] = 2;
+    await loadAt(80);
+    assert.equal(await iframe.getAttribute('data-kept'), 'yes');
+    assert.deepEqual(await mounted(), ['mark-80']);
+
+    // A structural edit moves a second block under the paused playhead, in document order.
+    marks[2]!.start = '80f';
+    marks[2]!.end = '81f';
+    await loadAt(80);
+    assert.deepEqual(await mounted(), ['mark-2', 'mark-80']);
+  } finally {
+    await page.close();
   }
 });
 
