@@ -87,6 +87,7 @@ export function frameKeys(
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,
+    group: o.preview?.group || undefined,
     motion: o.preview?.motion === 'full' ? undefined : o.preview?.motion,
     // a PNG with alpha is not the JPEG of the same frame
     quality: o.alpha ? 'alpha' : o.quality,

@@ -79,6 +79,8 @@ export class Footage {
   closed = false;
   /** Hears each frame the decoder puts out (a paused stage paints again when the frame it waits for is there). */
   onFrame?: () => void;
+  /** A published segment can disappear between the index and its byte-range request. */
+  onError?: () => void;
 
   /**
    * The clip, or null where the page cannot decode it in hardware (another codec, no WebCodecs, or only a software
@@ -90,9 +92,9 @@ export class Footage {
     if (typeof VideoDecoder === 'undefined' || (!reached && !canAsk())) return null;
     const q = 'src=' + encodeURIComponent(src) + '&fps=' + fps;
     // a heavy clip plays from its proxy when it has one (ops/proxy.ts); stage.html?proxy=off plays the clip itself
-    const proxy = new URLSearchParams(location.search).get('proxy') === 'off' ? '' : '&proxy';
+    const proxy = o.anyDecoder || new URLSearchParams(location.search).get('proxy') === 'off' ? '' : '&proxy';
     const ix = (await fetchFile('../footage?' + q + proxy + '&index').then((r) => (r.ok ? r.json() : null))) as Index | null;
-    if (!ix) return null;
+    if (!ix?.frames.length || !ix.samples.length) return null;
     const config = {
       codec: ix.codec,
       description: Uint8Array.from(atob(ix.description), (c) => c.charCodeAt(0)),
@@ -198,7 +200,7 @@ export class Footage {
         this.onFrame?.();
       },
       error: () => {
-        if (gen === this.gen) [this.dec, this.seeking] = [null, false];
+        if (gen === this.gen) this.failed();
       },
     });
     this.dec.configure(this.config);
@@ -206,6 +208,15 @@ export class Footage {
     this.fed = k;
     this.out = -1;
     this.seeking = true;
+  }
+
+  private failed() {
+    this.gen++;
+    if (this.dec && this.dec.state !== 'closed') this.dec.close();
+    this.dec = null;
+    this.seeking = false;
+    this.runs = [];
+    this.onError?.();
   }
 
   // feed samples until the decoder holds what the next AHEAD frames need (a decoded frame, or the next frame asked
@@ -224,7 +235,12 @@ export class Footage {
         if (this.fed > this.byShown[Math.min(this.byShown.length - 1, this.want + this.ahead)] + 4) break;
         const gen = this.gen;
         const s = S[this.fed];
-        const { at, buf } = await this.run(this.fed);
+        const bytes = await this.run(this.fed).catch(() => null);
+        if (!bytes) {
+          if (gen === this.gen) this.failed();
+          continue;
+        }
+        const { at, buf } = bytes;
         if (gen !== this.gen || !this.dec || this.dec.state !== 'configured') continue;
         this.dec.decode(new EncodedVideoChunk({ type: s.k ? 'key' : 'delta', timestamp: Math.round(s.t * 1e6), data: new Uint8Array(buf, s.o - at, s.s) }));
         this.fed++;
@@ -249,8 +265,14 @@ export class Footage {
       j++;
     }
     const bytes = fetchFile(this.url, { headers: { range: `bytes=${lo}-${hi - 1}` } })
-      .then((r) => r.arrayBuffer())
-      .then((buf) => ({ at: lo, buf }));
+      .then((r) => {
+        if (!r.ok) throw new Error(`footage bytes: HTTP ${r.status}`);
+        return r.arrayBuffer();
+      })
+      .then((buf) => {
+        if (buf.byteLength !== hi - lo) throw new Error('incomplete footage byte range');
+        return { at: lo, buf };
+      });
     this.runs.push({ from: i, to: j, bytes });
     return bytes;
   }

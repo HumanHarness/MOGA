@@ -5,7 +5,7 @@ import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
 import type { PreviewCamera } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB } from '../api';
-import { answerAsk, filesFor, handsDoc } from './stage-asks';
+import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import {
   activeTab,
   asset,
@@ -39,7 +39,7 @@ import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { showHover } from './element-hover';
-import { bakePlayed } from './bake-status';
+import { bakeFirst, bakePlayed, decodedSecond } from './bake-status';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
 
@@ -503,8 +503,13 @@ export function onMessage(data: string) {
     drawnRevision.set(st().loadSeq);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'shown') shown();
-  else if (m.type === 'progress') {
+  } else if (m.type === 'shown') {
+    const { request, t } = m as { request?: number; t?: number };
+    shown(request, t);
+  } else if (m.type === 'baked-second') {
+    const { second, key, ok } = m as unknown as { second: number; key: string; ok: boolean };
+    decodedSecond(second, key, ok);
+  } else if (m.type === 'progress') {
     const p = m as { done?: number; total?: number };
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
@@ -606,10 +611,7 @@ export function load() {
     const ref = reference();
     if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
-    const rel = ref.replace(/^\.?\//, '');
-    return void fetch(`${server}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
-      .then(async (r) => (r.ok ? ((await r.json()) as { stamp: string }).stamp : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((stamp) => filesFor({ [rel]: stamp }, own.handed, server))
+    return void referenceFiles(server, ref, own.handed)
       .then((files) =>
         w.run(() => {
           if (seq !== own.loadSeq) return;
@@ -627,11 +629,7 @@ export function load() {
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
-  fetch(`${server}/api/stage?${q}`)
-    .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string } }))
-    .then(async ({ status, body }) => {
-      return { status, body, files: await filesFor(body.media ?? {}, own.handed, server) };
-    })
+  stageDocument(server, q, own.handed)
     // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
     .then(({ status, body, files }) =>
       w.run(() => {
@@ -640,7 +638,7 @@ export function load() {
         if (seq !== own.loadSeq) return;
         handFiles(files);
         mark(seq, 'document');
-        send({ ...msg, doc: body.doc, tokens: body.tokens });
+        send({ ...msg, doc: body.doc, bakeDoc: body.bakeDoc, tokens: body.tokens });
       }),
     )
     .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
@@ -680,12 +678,16 @@ scopeEffect(() => {
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
+  const wait = untracked(bakeFirst);
   if (playing()) {
+    if (wait) bakeFirst.set(null);
     frameReset();
     return watch();
   }
+  const t = playhead();
+  if (wait && wait.at !== t) bakeFirst.set(null);
   if (!ready()) return frameReset();
-  drawFrame(playhead(), (t) => post({ type: 'frame', t }), !untracked(reference));
+  drawFrame(t, (t, request) => post({ type: 'frame', t, request }), !untracked(reference));
 });
 
 /** The last frame shown: where playing stops at the end (a reference video is counted at 30 fps, a tab in compare mode stepped at it). */

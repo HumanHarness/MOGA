@@ -12,7 +12,7 @@ import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
 import { capture, stopCapture } from '../capture-mac.ts';
-import { bakeSeconds, bakeSegmentKeyer } from '../../core/bake-key.ts';
+import { bakeSeconds, bakeSegmentKeyer, opaqueBake } from '../../core/bake-key.ts';
 import { BAKE_SCALES, PREVIEW_SCALES, bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
 import { S } from './inputs.ts';
 import { pagesFor } from '../memory.ts';
@@ -213,10 +213,19 @@ function writeIndex(dir: string, segments = segmentsIn(dir)) {
   if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== index) writeFileAtomic(file, index);
 }
 
+function bakeSpan(c: Compiled, group?: string) {
+  if (!group) return { from: 0, to: bakeSeconds(c) };
+  const g = c.groups.find((g) => g.id === group);
+  if (!g) throw new Error(`Unknown inline composition: ${group}`);
+  return { from: g.start, to: g.end };
+}
+
 const previewSettings = {
   composition: S.composition,
+  keys: { type: 'boolean', description: 'Include the segment keys of completed seconds, for matching decoder reports.' },
   theme: S.theme,
   lang: S.lang,
+  group: { type: 'string', description: 'An inline composition open in its own Studio tab, in its local view.' },
   motion: {
     type: 'string',
     enum: ['full', 'fast', 'off'],
@@ -249,17 +258,25 @@ export const BAKE_OPERATIONS: Operation[] = [
     positional: ['composition'],
     run: (ctx, i) => {
       const c = ctx.project.compiled({ composition: i.composition, lang: i.lang });
-      const seconds = bakeSeconds(c);
+      const span = bakeSpan(c, i.group);
+      const seconds = Math.ceil(span.to);
       const dir = path.join(ctx.outDir, 'baked');
       const segments = fs.existsSync(dir) ? segmentsIn(dir) : [];
       if (segments.length || fs.existsSync(path.join(dir, 'index.json'))) writeIndex(dir, segments);
       const files = new Set(segments);
       const baked: number[] = [];
-      if (files.size) {
-        const segment = bakeSegmentKeyer(c, i.theme ?? c.meta.theme ?? 'light', i.motion, bakeScaleOf(i.scale), previewScaleOf(i.previewScale));
-        for (let s = 0; s < seconds; s++) if (files.has(segment(s))) baked.push(s);
+      const keys: Record<number, string> = {};
+      if (files.size && opaqueBake(c, i.group)) {
+        const segment = bakeSegmentKeyer(c, i.theme ?? c.meta.theme ?? 'light', i.motion, bakeScaleOf(i.scale), previewScaleOf(i.previewScale), i.group);
+        for (let s = Math.floor(span.from); s < seconds; s++) {
+          const key = segment(s);
+          if (files.has(key)) {
+            baked.push(s);
+            if (i.keys) keys[s] = key;
+          }
+        }
       }
-      return { seconds, baked };
+      return { seconds, baked, ...(i.group ? { span } : {}), ...(i.keys ? { keys } : {}) };
     },
   },
   {
@@ -308,13 +325,17 @@ export const BAKE_OPERATIONS: Operation[] = [
       const motion: string = i.motion ?? 'full';
       const scale = bakeScaleOf(i.scale);
       const previewScale = previewScaleOf(i.previewScale);
-      const look = { motion, previewScale };
-      const segment = bakeSegmentKeyer(c, theme, motion, scale, previewScale);
-      const all = bakeSeconds(c);
-      const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);
+      const look = { motion, previewScale, ...(i.group ? { group: i.group } : {}) };
+      const segment = bakeSegmentKeyer(c, theme, motion, scale, previewScale, i.group);
+      const span = bakeSpan(c, i.group);
+      const start = Math.floor(span.from),
+        end = Math.ceil(span.to);
+      const seconds: number[] = (i.seconds ?? Array.from({ length: end - start }, (_, n) => start + n)).filter((s: number) => s >= start && s < end);
       const dir = path.join(ctx.outDir, 'baked');
       fs.mkdirSync(dir, { recursive: true });
       const touched = new Set<string>();
+      const keys: Record<number, string> = {};
+      const opaque = opaqueBake(c, i.group);
       let pruned = false;
       let skipped = 0,
         baked = 0,
@@ -322,12 +343,18 @@ export const BAKE_OPERATIONS: Operation[] = [
       try {
         for (const s of seconds) {
           ctx.signal?.throwIfAborted();
-          const file = path.join(dir, `${segment(s)}.mp4`);
+          if (!opaque) {
+            skipped++;
+            continue;
+          }
+          const key = segment(s);
+          const file = path.join(dir, `${key}.mp4`);
           if (!i.fresh && fs.existsSync(file)) {
             // asked for again: the newest, so the last to go when out/baked/ is full
             const now = new Date();
             fs.utimesSync(file, now, now);
             touched.add(path.basename(file));
+            if (i.keys) keys[s] = key;
             kept++;
             continue;
           }
@@ -387,6 +414,7 @@ export const BAKE_OPERATIONS: Operation[] = [
             throw new Error(`bake: could not bake second ${s}: ${(e as Error).message}`);
           }
           touched.add(path.basename(file));
+          if (i.keys) keys[s] = key;
           baked++;
         }
       } finally {
@@ -405,6 +433,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         baked,
         kept,
         skipped,
+        ...(i.keys ? { keys } : {}),
         ...(pruned ? { pruned } : {}),
         ms: Date.now() - t0,
       };

@@ -240,14 +240,17 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
           // refs: the media named, each with its stamp, for the app to hand the frame as files (blob: URLs there, read
           // from storage as they play); 1: the media inlined as data: URLs (whole files in the message, kept for the compare)
           if (u.searchParams.get('inline') === 'refs') {
-            const shown = inlineCode(doc, o.projectDir);
+            let inlined = false;
+            const shown = inlineCode(doc, o.projectDir, () => (inlined = true));
             const media = Object.fromEntries(
               mediaPaths(shown).flatMap((rel) => {
                 const st = fs.statSync(path.join(o.projectDir, rel), { throwIfNoEntry: false });
                 return st?.isFile() ? [[rel, `${st.size}-${Math.round(st.mtimeMs)}`]] : [];
               }),
             );
-            res.end(JSON.stringify({ doc: shown, tokens: p.tokens(), media }));
+            res.end(
+              JSON.stringify({ doc: shown, tokens: version || asset ? p.tokens() : p.tokensFor(composition), media, ...(inlined ? { bakeDoc: doc } : {}) }),
+            );
           } else res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
         });
       } catch (e) {
