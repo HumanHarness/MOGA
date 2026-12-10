@@ -123,6 +123,7 @@ export class StagePage implements Stage {
         doc: payload.doc,
         tokens: payload.tokens,
         motion: payload.motion,
+        group: payload.group,
         baking: payload.previewScale !== undefined,
         previewScale: payload.previewScale,
         flat: true,

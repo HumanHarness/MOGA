@@ -7,6 +7,22 @@ import { base64 } from './base64';
 /** Whether the stage gets its document and media from the Studio instead of fetching them. */
 export const handsDoc = () => WEB || !!inAppStage(base());
 
+/** The document the Studio hands to a stage with no engine connection, with any new media files. */
+export async function stageDocument(server: string, query: URLSearchParams, handed: ReadonlyMap<string, string>) {
+  const r = await fetch(`${server}/api/stage?${query}`);
+  const body = (await r.json()) as { doc?: unknown; bakeDoc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string };
+  return { status: r.status, body, files: await filesFor(body.media ?? {}, handed, server) };
+}
+
+/** A reference video goes through the same stamped file transfer as media named in a document. */
+export async function referenceFiles(server: string, ref: string, handed: ReadonlyMap<string, string>) {
+  const rel = ref.replace(/^\.?\//, '');
+  const r = await fetch(`${server}/api/media-stamp?${new URLSearchParams({ path: rel })}`);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const { stamp } = (await r.json()) as { stamp: string };
+  return filesFor({ [rel]: stamp }, handed, server);
+}
+
 /** Answers the stage's `fetch` (a path relative to the project, a range maybe) with the file's status and bytes. */
 export function answerAsk(m: { id?: number; url?: string; range?: string }, post: (m: object) => void) {
   if (typeof m.id !== 'number' || typeof m.url !== 'string') return;

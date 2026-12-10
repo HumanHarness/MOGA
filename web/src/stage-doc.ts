@@ -41,6 +41,7 @@ export type StagePayload = {
   motion?: string;
   /** Set for a preview bake. The output's pixel size is chosen separately when capturing frames. */
   previewScale?: number;
+  group?: string;
 };
 
 /** Where a project is served in the tab: set by the engine (moga.ts), which knows which project it started with. */
@@ -66,12 +67,16 @@ export type Stage = {
 
 /** A code element's page in a document with the files it names under /media/ as data: URLs: the page is of no origin
  * (sandboxed), so the service worker that serves this origin's /media/ never sees what it asks for. */
-export function inlineCode<T>(v: T, dir: string): T {
-  if (Array.isArray(v)) return v.map((x) => inlineCode(x, dir)) as T;
+export function inlineCode<T>(v: T, dir: string, changed?: () => void): T {
+  if (Array.isArray(v)) return v.map((x) => inlineCode(x, dir, changed)) as T;
   if (!v || typeof v !== 'object') return v;
   const o = v as { type?: unknown; props?: { html?: unknown } };
-  if (o.type === 'code' && typeof o.props?.html === 'string') return { ...o, props: { ...o.props, html: inlineMedia(o.props.html, dir) } } as T;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, inlineCode(x, dir)])) as T;
+  if (o.type === 'code' && typeof o.props?.html === 'string') {
+    const html = inlineMedia(o.props.html, dir);
+    if (html !== o.props.html) changed?.();
+    return { ...o, props: { ...o.props, html } } as T;
+  }
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, inlineCode(x, dir, changed)])) as T;
 }
 
 /** The document and tokens the stage needs for a target, the way the desktop stage server answers /api/stage. */

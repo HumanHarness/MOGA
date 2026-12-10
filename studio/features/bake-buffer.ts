@@ -17,7 +17,7 @@ export function bakeThenPlay(name: string) {
   const from = span?.from ?? 0;
   const to = Math.min(span?.to ?? duration(), duration());
   let at = playhead();
-  if (at < from || at >= to - 1 / 30) at = from;
+  if (at < from || at >= to - 1 / (timeline()?.fps ?? 30)) at = from;
   const v = bakeView();
   const seconds: number[] = [];
   for (let s = Math.floor(at); s < Math.ceil(to); s++) seconds.push(s);
@@ -27,13 +27,13 @@ export function bakeThenPlay(name: string) {
     bakePlayed.set(true);
     return playing.set(true);
   }
-  bakeFirst.set({ composition: name, at, seconds });
+  bakeFirst.set({ composition: name, at, to, seconds });
 }
 
 /** What is being baked before playing: none once play was pressed or the playhead moved away meanwhile. */
 export function waiting() {
   const b = bakeFirst();
-  return b && !playing() && Math.abs(playhead() - b.at) <= 0.5 && bakeView().key.startsWith(`${b.composition}|`) ? b : null;
+  return b && !playing() && playhead() === b.at && bakeView().key.startsWith(`${b.composition}|`) ? b : null;
 }
 
 /** The least the ring shows once it waits, so pressing the button shows at once that it started. */
@@ -53,17 +53,27 @@ function partial(b: { composition: string; seconds: number[] }) {
 export function bakedShare(): number | null {
   const b = waiting();
   if (!b) return null;
+  const count = coverage(b);
+  const p = partial(b);
+  const active = p ? overlap(b, p.second, p.second + p.share * (Math.min(duration(), p.second + 1) - p.second)) : 0;
+  return Math.max(FIRST_ARC, (count.done + active) / (count.total || 1));
+}
+
+function overlap(b: { at: number; to: number }, from: number, to: number) {
+  return Math.max(0, Math.min(b.to, to) - Math.max(b.at, from));
+}
+function coverage(b: { at: number; to: number; seconds: number[] }) {
   const v = bakeView();
-  const done = b.seconds.filter((s) => ready(v, s)).length + (partial(b)?.share ?? 0);
-  return Math.max(FIRST_ARC, done / Math.max(1, b.seconds.length));
+  const done = v.checking ? 0 : b.seconds.reduce((sum, s) => sum + (v.baked.has(s) ? overlap(b, s, s + 1) : 0), 0);
+  return { done, total: b.to - b.at };
 }
 
 /** Seconds done and seconds in all, for the words beside the button ("12 / 55 s"), or null when nothing is waiting. */
 export function bakeCount(): { done: number; total: number } | null {
   const b = waiting();
   if (!b) return null;
-  const v = bakeView();
-  return { done: b.seconds.filter((s) => ready(v, s)).length, total: b.seconds.length };
+  const { done, total } = coverage(b);
+  return { done: +done.toFixed(2), total: +total.toFixed(2) };
 }
 
 /** Playing at under this share of the composition's frame rate counts as stalling. */
@@ -75,28 +85,19 @@ export function stalling(): boolean {
   if (!BAKES || !playing() || waiting()) return false;
   const fps = playbackFps();
   const rate = timeline()?.fps ?? 30;
-  return fps !== null && fps < rate * STALL_SHARE && !ready(bakeView(), Math.floor(playhead()));
+  return fps !== null && fps < rate * STALL_SHARE && !bakeView().baked.has(Math.floor(playhead()));
 }
 
-/** What this wait has baked so far, for the play bar to draw in the accent colour as it grows: its baked seconds,
- * joined where they meet, and the part of the second baking now from its start. Empty when nothing is waiting. */
+/** Only the current capture gets the accent colour. Published files have the buffered tone. */
 export function bakingRanges(): { from: number; to: number }[] {
   const b = waiting();
-  if (!b) return [];
-  const v = bakeView();
+  if (!b || bakeView().checking) return [];
   const p = partial(b);
-  const ends = b.seconds
-    .filter((s) => v.baked.has(s))
-    .map((s) => ({ from: s, to: s + 1 }))
-    .concat(p && p.share > 0 ? [{ from: p.second, to: p.second + p.share }] : [])
-    .sort((x, y) => x.from - y.from);
-  const out: { from: number; to: number }[] = [];
-  for (const r of ends) {
-    const prev = out[out.length - 1];
-    if (prev && prev.to >= r.from) prev.to = Math.max(prev.to, r.to);
-    else out.push({ ...r });
-  }
-  return out;
+  if (!p) return [];
+  const end = p.second + p.share * (Math.min(duration(), p.second + 1) - p.second);
+  const from = Math.max(b.at, p.second),
+    to = Math.min(b.to, end);
+  return to > from ? [{ from, to }] : [];
 }
 
 /** A second was baked (bake-preview.ts): plays once every second waited for is. */

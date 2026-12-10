@@ -18,6 +18,9 @@ export type PreviewCamera = { zoom: number; centre: { x: number; y: number }; as
 export type LoadOptions = {
   wait?: number;
   live?: boolean;
+  /** A flat capture always paints live. A handed preview uses the original media paths for segment keys. */
+  cache?: boolean;
+  bakeDoc?: Doc;
   previewScale?: number;
   at?: number;
   /** Which live composition and preview settings the host is loading. Different targets never reuse a view. */
@@ -37,7 +40,9 @@ export type Stage = {
    * time painted (default: the time painted last).
    */
   load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
-  setBakeScale(scale: number): void;
+  refreshBake(): void;
+  /** Updates layer geometry for a pick on a frame the preview showed from a baked segment. */
+  inspectFrame(t?: number): void;
   setTheme(theme: 'light' | 'dark'): void;
   /** Elements whose nodes the host reads while playing (the followed ones' boxes): they are never drawn into a run's
    * canvas (runtime/batch.ts). */
