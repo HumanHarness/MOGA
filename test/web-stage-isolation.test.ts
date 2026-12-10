@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
+import { ALL_FORMATS, BufferSource, EncodedPacketSink, Input } from 'mediabunny';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-stage-'));
@@ -147,5 +148,211 @@ test("a render's video is the stage's pixels, whole and one element alone", { ti
     assert.ok(near(r.box!.rgb, [0, 0, 255]), `the element alone came out ${r.box!.rgb}`);
   } finally {
     await chrome.close();
+  }
+});
+
+/** Decode the actual output in presentation order, independently of the stage and the project's footage cache. */
+async function decodeMovie(page: Page, bytes: number[]) {
+  const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(Uint8Array.from(bytes)) });
+  try {
+    const track = (await input.getPrimaryVideoTrack())!;
+    const { description, ...config } = (await track.getDecoderConfig())!;
+    const extra = description
+      ? [
+          ...(ArrayBuffer.isView(description)
+            ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength)
+            : new Uint8Array(description)),
+        ]
+      : [];
+    const packets = [];
+    for await (const p of new EncodedPacketSink(track).packets())
+      packets.push({ type: p.type, timestamp: Math.round(p.timestamp * 1e6), duration: Math.round(p.duration * 1e6), data: [...p.data] });
+    return await page.evaluate(
+      async ({ config, extra, packets }) => {
+        const frames: Promise<{ pts: number; hash: string }>[] = [];
+        let error: Error | undefined;
+        const decoder = new VideoDecoder({
+          error: (e) => {
+            error = e;
+          },
+          output: (f) => {
+            frames.push(
+              (async () => {
+                try {
+                  const pts = f.timestamp;
+                  const data = new Uint8Array(f.allocationSize());
+                  await f.copyTo(data);
+                  const digest = await crypto.subtle.digest('SHA-256', data);
+                  return { pts, hash: Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('') };
+                } finally {
+                  f.close();
+                }
+              })(),
+            );
+          },
+        });
+        try {
+          decoder.configure({ ...config, description: extra.length ? Uint8Array.from(extra) : undefined });
+          for (const p of packets) decoder.decode(new EncodedVideoChunk({ ...p, data: Uint8Array.from(p.data) }));
+          await decoder.flush();
+          if (error) throw error;
+          return await Promise.all(frames);
+        } finally {
+          if (decoder.state !== 'closed') decoder.close();
+        }
+      },
+      { config, extra, packets },
+    );
+  } finally {
+    input.dispose();
+  }
+}
+
+test('web export reuses unchanged frames after a one-second edit and matches an independent cold export', { timeout: 120_000 }, async (t) => {
+  const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+  try {
+    const open = async () => {
+      const p = await browser.newPage();
+      await p.goto(base);
+      await p.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true);
+      return p;
+    };
+    const sample = (name: string) => fs.readFileSync(path.join(repo, 'examples/sample/media', name)).toString('base64');
+    const importFile = async (p: Page, name: string, data: string) => {
+      const r = await p.evaluate(
+        async ({ name, data }) =>
+          (
+            await fetch('/api/ops/import_file', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ name, data, replace: true }),
+            })
+          ).json(),
+        { name, data },
+      );
+      assert.ok(r.ok, r.error);
+    };
+    const assign = (p: Page, edited: boolean, image = false) =>
+      p.evaluate(
+        async ({ edit, image }) => {
+          const fills = ['#dd1100', edit ? '#eecd11' : '#00cc55', '#0055ff'];
+          const composition = {
+            version: 2,
+            meta: { width: 320, height: 180, fps: 12, duration: 3, background: '#222222' },
+            elements: [
+              {
+                id: 'footage',
+                type: image ? 'image' : 'video',
+                start: 0,
+                end: 3,
+                props: { src: image ? '/media/photo.webp' : '/media/source.webm', x: 160, y: 90, w: 320, h: 180, volume: 0, rate: 0.375 },
+              },
+              ...fills.map((fill, s) => ({
+                id: 'box' + s,
+                type: 'shape',
+                start: s,
+                end: s + 1,
+                props: { x: 60, y: 90, w: 80, h: 80, fill },
+                anim: [{ prop: 'x', from: 60, to: 260, dur: 1, ease: 'linear' }],
+              })),
+            ],
+          };
+          const r = await (
+            await fetch('/api/ops/put_composition', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ name: 'cut', composition }),
+            })
+          ).json();
+          if (!r.ok) throw new Error(r.error);
+        },
+        { edit: edited, image },
+      );
+    const render = async (p: Page, label: string, rendered: number, cached: number, scale = 1) => {
+      const r = await p.evaluate(
+        async ({ label, scale }) => {
+          let captured = 0;
+          const count = (e: MessageEvent) => {
+            if (e.data?.moga === 'captured') captured++;
+          };
+          window.addEventListener('message', count);
+          try {
+            const start = performance.now();
+            const answer = await (
+              await fetch('/api/ops/render', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ composition: 'cut', out: 'out/' + label + '.mp4', scale, encode: { keyframe: 1 } }),
+              })
+            ).json();
+            const ms = Math.round(performance.now() - start);
+            if (!answer.ok) throw new Error(answer.error);
+            const movie = await fetch('/files/' + answer.result.out.split('/').pop());
+            if (!movie.ok) throw new Error('reading movie: ' + movie.status);
+            return { result: answer.result, captured, ms, movie: [...new Uint8Array(await movie.arrayBuffer())] };
+          } finally {
+            window.removeEventListener('message', count);
+          }
+        },
+        { label, scale },
+      );
+      const metrics = { label, rendered: r.result.rendered, cached: r.result.cached, captured: r.captured, ms: r.ms };
+      t.diagnostic(JSON.stringify(metrics));
+      assert.deepEqual([r.result.rendered, r.result.cached, r.captured], [rendered, cached, rendered], label);
+      const frames = await decodeMovie(p, r.movie);
+      assert.equal(frames.length, 36);
+      // WebM timestamps use millisecond ticks, MP4 uses the frame rate.
+      const tick = r.result.out.endsWith('.webm') ? 1000 : 1;
+      assert.deepEqual(
+        frames.map((f) => f.pts),
+        frames.map((_, i) => Math.round((i * 1e6) / 12 / tick) * tick),
+        label,
+      );
+      const evidence = process.env.MOGA_EXPORT_EVIDENCE;
+      if (evidence) {
+        fs.mkdirSync(evidence, { recursive: true });
+        fs.writeFileSync(path.join(evidence, path.basename(r.result.out)), Buffer.from(r.movie));
+        fs.writeFileSync(path.join(evidence, label + '.json'), JSON.stringify({ ...metrics, frames }, null, 2));
+      }
+      return frames.map((f) => f.hash);
+    };
+    const page = await open();
+    await importFile(page, 'source.webm', sample('app.webm'));
+    await assign(page, false);
+    const first = await render(page, 'cold', 36, 0);
+    assert.deepEqual(await render(page, 'repeat', 0, 36), first);
+    await assign(page, true);
+    const edit = await render(page, 'edit', 12, 24);
+    const clean = await open();
+    await importFile(clean, 'source.webm', sample('app.webm'));
+    await assign(clean, true);
+    assert.deepEqual(edit, await render(clean, 'edited-cold', 36, 0));
+    assert.equal(new Set(first).size, 36);
+    assert.deepEqual(
+      first.map((h, i) => h !== edit[i]),
+      first.map((_, i) => i >= 12 && i < 24),
+    );
+    await render(page, 'half', 36, 0, 0.5);
+    await importFile(page, 'source.webm', sample('studio-take.webm'));
+    const replaced = await render(page, 'replaced', 36, 0);
+    assert.ok(
+      replaced.every((h, i) => h !== edit[i]),
+      'the changed source appeared in every frame',
+    );
+    assert.deepEqual(await render(page, 'replaced-repeat', 0, 36), replaced);
+    await importFile(page, 'photo.webp', sample('coffee.webp'));
+    await assign(page, true, true);
+    const still = await render(page, 'still', 36, 0);
+    assert.deepEqual(await render(page, 'still-repeat', 0, 36), still);
+    // A two-frame APNG under the same filename. Its clock belongs to the image element.
+    await importFile(
+      page,
+      'photo.webp',
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAAxJREFUeJxj+M/AAAADAQEAyf6S7wAAABpmY1RMAAAAAQAAAAEAAAABAAAAAAAAAAAAAQAKAADBDNoEAAAAEGZkQVQAAAACeJxjYGD4DwABAwEAaL/t9AAAAABJRU5ErkJggg==',
+    );
+    await render(page, 'animated', 36, 0);
+    await render(page, 'animated-repeat', 36, 0);
+  } finally {
+    await browser.close();
   }
 });

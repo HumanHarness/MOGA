@@ -1462,12 +1462,10 @@ export const OPERATIONS: Operation[] = [
       ];
     },
   },
-  {
-    name: 'list_references',
+  rpcOperation('list_references', {
     fr: 'FR1',
     description:
       'Reference videos under media/: path, duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => {
       const marks = new Library(ctx.project).examples().filter((e) => e.reference);
       return listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
@@ -1476,7 +1474,7 @@ export const OPERATIONS: Operation[] = [
         bad: marks.filter((e) => e.reference === r.path && e.verdict === 'bad').map((e) => e.id),
       }));
     },
-  },
+  }),
   {
     name: 'link_reference',
     fr: 'FR1',
@@ -1564,14 +1562,12 @@ export const OPERATIONS: Operation[] = [
       return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
     },
   },
-  {
-    name: 'list_media',
+  rpcOperation('list_media', {
     fr: 'FR1',
     description:
       "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…; an image element's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
-    input: { type: 'object', properties: {} },
     run: (ctx) => listMedia(ctx.project.dir),
-  },
+  }),
   ...FILE_OPERATIONS,
   ...MISSING_OPERATIONS,
   {

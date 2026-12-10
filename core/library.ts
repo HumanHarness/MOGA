@@ -36,6 +36,20 @@ export const SORT_INPUT = {
   },
 } as const;
 
+export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
+export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number };
+
+export type Reference = {
+  /** media/ref.mov for a video in the project, an absolute path for a linked one: what marks and compare name it by. */
+  path: string;
+  name: string;
+  duration: number;
+  fps: number;
+  width: number;
+  height: number;
+  bytes: number;
+};
+
 export type LibraryRow = {
   label?: Label;
   icon?: string;
@@ -59,7 +73,7 @@ export type LibraryRow = {
   /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */
   cloud?: true;
   /** What kind of 素材 it is: code that moves (motion), or imported media. */
-  media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'code' | 'web';
+  media?: 'motion' | MediaKind | 'code' | 'web';
   /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
   role?: string;
   isFolder?: boolean;
