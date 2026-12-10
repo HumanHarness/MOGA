@@ -38,6 +38,7 @@ export type Kind = 'assets' | 'compositions';
 export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
 type Config = {
   compositionFiles?: boolean;
+  openingComposition?: string;
   name?: string;
   /** A few lines on what the project is for (project_settings); a project package's description starts from them. */
   about?: string;

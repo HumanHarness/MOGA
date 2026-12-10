@@ -80,7 +80,7 @@ export function upgradeCompositions(project: CompositionStore) {
   if (project.config.compositionFiles !== true) {
     const file = path.join(project.dir, 'moga.json');
     noteRead(file);
-    writes.set(file, encoded({ ...project.config, compositionFiles: true }));
+    writes.set(file, encoded({ ...project.config, compositionFiles: true, openingComposition: names[0] }));
   }
   writeFiles(writes, new Set(created.map((n) => project.file('compositions', n))));
   return { created, updated: [...originals.keys()] };

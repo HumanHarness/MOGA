@@ -457,6 +457,7 @@ export const OPERATIONS: Operation[] = [
     description:
       'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
     run: (ctx) => ({
+      ...(ctx.project.config.openingComposition ? { openingComposition: ctx.project.config.openingComposition } : {}),
       ...(!ctx.project.config.compositionFiles && !ctx.project.config.view && !readOnlyWhy(ctx.project.dir) ? { needsCompositionFiles: true } : {}),
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,

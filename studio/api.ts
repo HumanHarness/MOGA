@@ -65,7 +65,8 @@ export async function projectForOpen(s: Win) {
     info = await rpc('info', {}, s);
   }
   const nested = new Set(info.compositions.flatMap((c) => c.nests ?? []));
-  return { info, first: info.compositions.find((c) => !nested.has(c.name)) ?? info.compositions[0] };
+  const first = info.compositions.find((c) => c.name === info.openingComposition) ?? info.compositions.find((c) => !nested.has(c.name)) ?? info.compositions[0];
+  return { info, first };
 }
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */

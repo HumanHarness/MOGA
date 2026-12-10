@@ -51,6 +51,7 @@ test('upgrading, opening and editing shared composition definitions through the 
   assert.deepEqual(p.get('compositions', 'promo'), source);
   assert.equal(JSON.parse(fs.readFileSync(note, 'utf8')).composition, 'promo');
   await run('redo', {});
+  assert.equal(((await run('info', {})) as { openingComposition?: string }).openingComposition, 'card');
   assert.deepEqual(p.list('compositions'), ['card', 'card-2', 'end', 'promo', 'world']);
   assert.deepEqual(new Library(p).example('note1'), { id: 'note1', scope: 'frame', composition: 'card-2', layer: 'caption', t: 0.5, note: 'Keep this' });
   const promo = p.get('compositions', 'promo'),
