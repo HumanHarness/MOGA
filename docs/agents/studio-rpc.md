@@ -22,4 +22,6 @@ The timeline batch migrates all seven `timeline` calls, including the overview, 
 
 The element search batch migrates the palette and the composition's element labels. At base `a800903f`, this leaves 257 product calls and 36 fixture calls. The Studio client accepts element queries with a search string. Folder and mixed-kind searches keep their existing public HTTP contract.
 
+The media batch migrates both lists read on project refresh, `list_media` and `list_references`. At base `feb58b04`, this leaves 255 product calls and 36 fixture calls.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

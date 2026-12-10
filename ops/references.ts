@@ -3,6 +3,8 @@
 // like an asset, as one track of pixels: a person marks a stretch of it, and a part of its frame, as good or bad, and
 // that mark lands in the library next to the marks on compositions, so an agent can ask "what here is worth copying,
 // from when to when, and where on screen".
+import type { Media, MediaKind, Reference } from '../core/library.ts';
+export type { MediaKind, Reference } from '../core/library.ts';
 import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -18,7 +20,6 @@ export const AUDIO = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'];
 export const SUBTITLE = ['.srt', '.vtt', '.ass', '.ssa'];
 /** A colour look (3D LUT) an adjustment element grades through, kept under media/luts/. */
 export const LUT = ['.cube'];
-export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
 export const mediaKind = (name: string): MediaKind | null => {
   const x = path.extname(name).toLowerCase();
   return VIDEO.includes(x)
@@ -35,9 +36,9 @@ export const mediaKind = (name: string): MediaKind | null => {
 };
 
 /** The images, sounds, subtitles and colour looks under media/ (videos are listReferences'): path, kind and size in bytes. */
-export function listMedia(dir: string): { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number }[] {
+export function listMedia(dir: string): Media[] {
   const root = path.join(dir, 'media');
-  const out: { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number }[] = [];
+  const out: Media[] = [];
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, e.name);
@@ -51,17 +52,6 @@ export function listMedia(dir: string): { path: string; name: string; kind: Excl
   if (fs.existsSync(root)) walk(root);
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
-
-export type Reference = {
-  /** media/ref.mov for a video in the project, an absolute path for a linked one: what marks and compare name it by. */
-  path: string;
-  name: string;
-  duration: number;
-  fps: number;
-  width: number;
-  height: number;
-  bytes: number;
-};
 
 const probed = new Map<string, { mtime: number; ref: Reference }>();
 
