@@ -1,5 +1,6 @@
 // Run on the web target against a copy of examples/tobs.
 import { expect, open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 for (const view of ['grid', 'list'] as const)
   test(`a mouse drag from empty space selects only the intersected library items in the ${view}`, async () => {
@@ -48,7 +49,25 @@ for (const view of ['grid', 'list'] as const)
     expect(selected(skill)).toBe(true);
     expect(selected(excluded)).toBe(false);
     expect(app.shows('id:library-marquee')).toBe(false);
+    expect(app.layout(included)!.y).toBe(target.y);
+    const pane = app.layout('id:browser')!;
+    const bar = app.layout('id:picked-bar')!;
+    expect(pane.y + pane.height - bar.y - bar.height).toBe(bar.x - pane.x);
     await app.press('id:picked-clear');
     expect(selected(included)).toBe(false);
     expect(selected(skill)).toBe(false);
+
+    if (view === 'list') {
+      await pickFilter(app, 'kind-composition');
+      await app.waitUntil(() => !app.shows(skill));
+      const blank = app.layout('id:library-empty-space')!;
+      const top = app.layout(first)!;
+      await app.drag('id:library-empty-space', { x: 0, y: top.y + 6 - (blank.y + blank.height / 2) });
+      await app.waitFor('id:picked-cite');
+      await app.press('id:picked-cite');
+      await app.press('id:rail-chat');
+      await app.waitUntil(() => app.count('id:composer >> id:draft-chip') === 2);
+      expect(app.shows('id:composer >> text:Tobs teaser')).toBe(true);
+      expect(app.shows('id:composer >> text:Tobs · / 调用 Skill')).toBe(true);
+    }
   }, 60000);

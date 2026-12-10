@@ -20,7 +20,7 @@ node cli/moga.ts browse --project $RUN/project --sort duration | jq -c '[.items[
 
 Studio: press `library-filter`, then `sort-duration` and `order-desc`; `active-sort` shows under the search. Hide the preview (header right-click › hide), double-click a row: the preview panel comes back with that tab in front.
 
-In a copy of `examples/tobs`, search for `teaser`. In the grid and again in the list, drag from blank space across two items. The intersected items highlight as the mouse moves. Release and check the selected count. Run `studio/test/library-selection.test.tsx` on the web target to check the item identities in each view.
+In a copy of `examples/tobs`, search for `teaser`. In the grid and again in the list, drag from blank space across two items. The intersected items highlight as the mouse moves. Release and check the selected count in the floating bar at the bottom of the list. The first visible item stays in place. Scroll to the end and check that the last row is reachable above the bar. Run `studio/test/library-selection.test.tsx` on the web target to check the item identities in each view.
 
 ## Gotchas
 
