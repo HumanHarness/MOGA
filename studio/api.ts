@@ -1,4 +1,6 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
+import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
+import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
@@ -56,11 +58,24 @@ export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
 export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
+  return observeOp<T>(name, s, signal, (at) =>
+    fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal }),
+  );
+}
+
+export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
+  return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
+}
+
+async function observeOp<T>(
+  name: string,
+  s: Win,
+  signal: AbortSignal | undefined,
+  request: (at: string) => Promise<{ json(): Promise<Reply<T>> }>,
+): Promise<T> {
   const t0 = Date.now();
-  const at = base.of(s)();
   try {
-    const r = await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal });
-    const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
+    const body = await (await request(base.of(s)())).json();
     if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself
     if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
@@ -227,38 +242,7 @@ export function timelineOf(t: TimelineAnswer): Timeline {
     })),
   };
 }
-export type Info = {
-  id: string;
-  dir: string;
-  name: string;
-  /** A few lines on what the project is for (project_settings). */
-  about?: string;
-  /** label and icon: what the composition was given (ui/labels.ts reads them, with the defaults). */
-  compositions: { name: string; title: string; duration: number; label?: string; icon?: string }[];
-  assets: string[];
-  langs: string[];
-  /** How many media files are still to come from the web it was opened from (fetch_media). */
-  later?: number;
-  /** The project package it was opened from. */
-  from?: { package: string; version: string };
-  /** The public link it is a view of: opened from it, nothing in it changes (ops/cloud-share.ts shareOpen). */
-  view?: ShareView;
-  /** The cover picked by hand (set_cover): a composition at t, or a file kept with the project. */
-  cover?: { composition: string; t?: number | string } | { media: string; t?: number };
-};
-/** What a project opened from a public link remembers of it (ops/project.ts ShareView). */
-export type ShareView = {
-  hub: string;
-  token: string;
-  project: string;
-  name: string;
-  publisher?: string;
-  include: string[];
-  allow_copy: boolean;
-  allow_download?: boolean;
-  size: number;
-  opened: string;
-};
+export type { ProjectInfo as Info, ShareView } from '../core/project-info.ts';
 export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle' | 'lut'; bytes: number };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 /** A product codebase linked to the project (list_codebases). */
@@ -500,20 +484,4 @@ export type ModelGroup = {
 };
 export type Skill = { name: string; description: string };
 
-export type ProjectEntry = {
-  id: string;
-  dir: string;
-  name: string;
-  openedAt: string;
-  missing?: boolean;
-  found?: string;
-  working?: boolean;
-  /** The project package it was opened from. */
-  from?: { package: string; version: string };
-  /** The indexed folder it is kept in, if any (the Home's sidebar lists each). */
-  folder?: string;
-  /** Its cover in each theme, relative to its folder (project_cover makes them). */
-  cover?: { light?: string; dark?: string };
-  /** How many compositions it has. */
-  compositions?: number;
-};
+export type ProjectEntry = RpcResults['list_projects'][number];

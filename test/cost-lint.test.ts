@@ -12,7 +12,7 @@ test('cost/worker-first: a Worker with assets runs first only on its own paths',
 test('cost/retry-loop: a loop that calls the network waits between turns', () => {
   const bad = `async function f() {\n  while (!ok) {\n    ok = (await fetch('/x')).ok;\n  }\n}`;
   assert.equal(checkRetryLoops([{ rel: 'a.ts', text: bad }])[0]?.line, 2);
-  assert.equal(checkRetryLoops([{ rel: 'a.ts', text: `for (;;) { await op('jobs', {}); }` }]).length, 1);
+  assert.equal(checkRetryLoops([{ rel: 'a.ts', text: `for (;;) { await rpc('jobs', {}); }` }]).length, 1);
   assert.deepEqual(checkRetryLoops([{ rel: 'a.ts', text: `while (j.running) { await sleep(400); j = await op<Job>('jobs'); }` }]), []);
   assert.deepEqual(checkRetryLoops([{ rel: 'a.ts', text: `while (i < n) { i++; }` }]), []);
   // a reconnect loop: a fixed second is flagged, a wait that grows is not

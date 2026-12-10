@@ -59,7 +59,7 @@ import { bakeAsShown } from './features/bake-preview';
 import { error, info, launching, loadChats, loadProject, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
-import { op, projectId, WEB, type ProjectEntry } from './api';
+import { rpc, projectId, WEB } from './api';
 import { bindShortcuts } from './shortcuts';
 import { unzoom, Zoomed } from './ui/zoom';
 import { FormatDialog } from './features/format';
@@ -408,7 +408,7 @@ async function start(first: Win) {
   // would fail, some where nothing catches it
   const known =
     !first.closed && !deferred && id
-      ? await op<ProjectEntry[]>('list_projects', {}, first).then(
+      ? await rpc('list_projects', {}, first).then(
           (l) => l.some((p) => p.id === id && !p.missing),
           () => true,
         )

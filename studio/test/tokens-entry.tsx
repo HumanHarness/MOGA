@@ -4,7 +4,7 @@
 // (copies brought in, tokens made, the tuned headline kept) goes first, so it can run again on the same project. The
 // folder 品牌 shows last: the test waits for it.
 import { keymap } from 'nsh';
-import { op, server, type ProjectEntry } from '../api';
+import { rpc, op, server, type ProjectEntry } from '../api';
 import { loadProject } from '../store';
 import { reloadTokens } from '../features/choices';
 import '../App';
@@ -36,12 +36,11 @@ async function setUp() {
   );
   if (kept.length) await op('restore', { commit: kept.at(-1)!.id, before: true, paths: ['compositions/teaser.json'] });
   const other =
-    (await op<ProjectEntry[]>('list_projects')).find((p) => p.name === OTHER && !p.missing) ??
-    (await op<ProjectEntry>('new_project', { name: OTHER, lang: 'zh' }));
+    (await rpc('list_projects', {})).find((p) => p.name === OTHER && !p.missing) ?? (await op<ProjectEntry>('new_project', { name: OTHER, lang: 'zh' }));
   await opIn(other.id, 'put_token', { ref: '{brand.primary}', type: 'color', value: '{md.sys.color.tertiary}' });
   await opIn(other.id, 'put_token', { ref: '{brand.sky}', type: 'color', value: '{md.sys.color.secondary}' });
   await op('put_token', { ref: '{brand.primary}', type: 'color', value: '{md.sys.color.primary}', name: '' });
-  await op('move_to_folder', { items: [{ kind: 'token', name: 'brand.primary' }], folder: '品牌' });
+  await rpc('move_to_folder', { items: [{ kind: 'token', name: 'brand.primary' }], folder: '品牌' });
   await loadProject();
   reloadTokens();
 }

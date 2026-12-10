@@ -1,7 +1,7 @@
 // Deleted items leave the preview: their tabs close and their pins go (tabs-gone.ts says which). Renamed ones stay,
 // under their new name.
 import { untracked } from 'nsh';
-import { op, type Info } from '../api';
+import { rpc, op } from '../api';
 import { here } from '../scope';
 import { active, closeTabsWhere, info, switchTab, tabs, type Tab } from '../store';
 import { pinKey, pins, renamePins, unpin } from './pins';
@@ -33,7 +33,7 @@ export async function dropMissing() {
   const open = [...tabs(), ...pins()];
   if (!open.some((t) => t.kind === 'composition' || t.kind === 'asset' || (t.kind === 'doc' && t.name.startsWith('layer:')))) return;
   const s = here();
-  const i = await op<Info>('info', {}, s).catch(() => null);
+  const i = await rpc('info', {}, s).catch(() => null);
   if (!i) return;
   const gone = s.run(() => missing([...tabs(), ...pins()], i));
   const commits = gone.length ? await op<Commit[]>('history', { limit: 20 }, s).catch(() => []) : [];

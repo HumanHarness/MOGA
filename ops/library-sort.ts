@@ -5,23 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-export const SORTS = ['default', 'name', 'duration', 'created', 'modified'] as const;
-export type Sort = (typeof SORTS)[number];
-export type Order = 'asc' | 'desc';
-
-/** browse's sort and order, as its input schema says them. */
-export const SORT_INPUT = {
-  sort: {
-    enum: [...SORTS],
-    default: 'default',
-    description:
-      'default: kind by kind, as the project keeps them; name; duration (a composition, video or sound); created; modified (when its file last changed). Items without that value go last.',
-  },
-  order: {
-    enum: ['asc', 'desc'],
-    description: 'asc or desc; name is A→Z, duration shortest first and times newest first unless said',
-  },
-};
+import type { Sort, Order } from '../core/library.ts';
+export { SORT_INPUT, SORTS, type Sort, type Order } from '../core/library.ts';
 
 type Sortable = {
   kind: string;

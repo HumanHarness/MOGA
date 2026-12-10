@@ -37,7 +37,7 @@ export function checkWorkerFirst(configs: File[]): CostFinding[] {
   });
 }
 
-const NETWORK = /\bfetch\(|\bop(?:<[^>()]*>)?\(/;
+const NETWORK = /\bfetch\(|\b(?:op|rpc)(?:<[^>()]*>)?\(/;
 const WAITS = /\bsleep\(|setTimeout|\bwait|\bdelay|backoff|helloWait/i;
 /** A loop that only ends when the window goes (a reconnect loop) waits longer after each failure, not a fixed time:
  * a fixed second is 3,600 billed requests an hour for as long as a tab stays open. */

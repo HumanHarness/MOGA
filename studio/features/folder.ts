@@ -7,7 +7,7 @@
 import { zipSync } from 'fflate';
 import proc, { run } from 'process';
 import { t as tr } from 'nsh/i18n';
-import { op, server, WEB, type ProjectEntry } from '../api';
+import { rpc, op, server, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';
 import { powershell } from './engine';
 
@@ -19,7 +19,7 @@ export async function pickProjectFolder(): Promise<FolderPick> {
   if (WEB) return pickInBrowser();
   const dir = await askSystem(tr('launcher.open_prompt'));
   if (dir === 'unavailable' || dir === null) return dir;
-  return op<ProjectEntry>('open_project', { dir }).catch((e: Error) => {
+  return rpc('open_project', { dir }).catch((e: Error) => {
     throw /no moga\.json/.test(e.message) ? new Error(tr('launcher.not_project')) : e;
   });
 }
