@@ -38,6 +38,17 @@ Browser export: run `node scripts/tests.ts web test/web-stage-isolation.test.ts`
 
 Baked preview: run `node scripts/tests.ts render test/bake-resolution.test.ts`. A parent composition can keyframe its nested element’s source time. Editing the sampled second of the child must rebake the parent second that shows it. Decode the edited parent segment and compare every frame with a bake from an empty segment and render-frame cache.
 
+Preview playback and seek: run `node scripts/tests.ts render test/bake-consumption.test.ts`. The fixture combines
+a video, image, text and a code layer whose colour identifies the frame and live detail. Check the pixels on forward,
+reverse, repeated and cross-segment seeks, pause, an absent second, a delayed old index, eviction and rebaking under
+a stationary playhead. In Studio run `test/bake-coverage.test.tsx` and `test/bake-settings.test.tsx`. Four confirmed
+seconds and eight skipped in a sixteen-second wait show 4 / 16 s with one quarter of the track filled. Interrupt an
+attempt, let its old reply arrive, and check only the retry publishes.
+
+For the public project `kiko-promo-film@1.0.0`, open an isolated copy of `promo` and its `world` tab (476 frames at
+30 fps). Bake seconds 0 and 4 at 1/4, then scrub to 4.5, 1.5, 0.4 and back to 4.5 twice. Expect a 480 × 270 baked
+canvas on the published seconds and live content at 1.5. Repeat after switching to another resolution and returning.
+
 Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.
 
 ## Gotchas

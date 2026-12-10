@@ -135,6 +135,59 @@ _Proposed 2026-12-06; supersedes #490's draft (lossless zstd frames). Measured o
 everywhere, without the Studio's own UI ever waiting. Baking is never shipped in a project: each device makes its own,
 in its own cache, when it is quiet (`studio/background.ts`), and drops it when an edit changes a frame's key.
 
+### Preview transitions observed at a800903f
+
+```mermaid
+stateDiagram-v2
+    [*] --> Checking: composition, revision or settings change
+    Checking --> Available: matching file in bake_status
+    Checking --> Queued: absent
+    Queued --> Baking: scheduler starts one second
+    Baking --> Queued: interrupted
+    Baking --> Available: published or kept
+    Baking --> LiveOnly: failed or skipped
+    Available --> LiveOnly: evicted
+    Available --> PlayingVideo: play and decoder returns a picture
+    PlayingVideo --> PlayingVideo: late picture or brief hold
+    PlayingVideo --> LivePaint: miss or hold times out
+    Available --> LivePaint: pause or scrub (decoder only warmed)
+    LiveOnly --> LivePaint: play or scrub
+```
+
+The wait counted both Available and LiveOnly. Its track drew Available plus the in-flight fraction, clipped to the visible
+time range ahead of the handle. With four published seconds and eight skipped in a sixteen-second wait, the words
+therefore read 12 / 16 s while four seconds of the track were filled. The screenshot alone does not identify which
+individual attempts failed. A stage that stayed paused also had no notification when its requested frame became decodable.
+
+### Frame selection and coverage
+
+```mermaid
+stateDiagram-v2
+    [*] --> Live: play, pause or seek
+    Live --> Decoding: current variant has a published segment
+    Decoding --> Baked: exact requested frame arrives
+    Decoding --> Live: missing file, decoder failure or new request
+    Baked --> Baked: another exact hit, including a repeated request
+    Baked --> Live: seek miss, edit, view change or eviction
+    Live --> Decoding: segment published, retried or selected again
+```
+
+For each second, the editor checks the current variant's published files, queues what is missing, and associates each
+attempt with a request ID. An interrupted attempt can run again. A completed, kept file adds coverage. A skipped or
+failed attempt releases the wait to play that second live. Decoder failures and recoveries name the segment file so
+a reply from another variant cannot change the current track. A missing or incomplete byte range removes that file
+from usable coverage. A publication notification retries it under a stationary playhead, even with the same filename.
+
+The wait's numerator is the duration covered by usable files **within the requested stretch**, including fractional
+first and last seconds. The denominator is that stretch's duration. The same intervals draw the buffered track in
+its visible time window. The current capture alone has an accent fill. Its frames enter the numerator after publication.
+
+The opened inline composition has its own segment key and camera view. A solo, a hidden element, or a value being
+tuned needs the live view. A view with a transparent ground also stays live because the segment codecs have no alpha.
+A transparent overlay on an opaque composition is captured together with what shows through it. A paused decoder
+redraws only the latest request. Inspection measures live layer geometry at the requested time, including over a
+baked picture.
+
 **Order.** Every frame of the film is baked in the end. What goes first:
 
 1. frames just ahead of the playhead that this device cannot paint live at the film's rate (a frame that took longer
@@ -184,8 +237,7 @@ them. Its WebKit plays 1080p60 HEVC and H.264 segments at 60 fps in Playwright's
 **Key.** A frame's key is `bakeFrameKeyer` (`core/bake-key.ts`, the render cache's `frameKeyer`); a segment is valid
 while every frame in it keeps its key. The segment also records its encoded scale and motion blur. Frames that draw
 a code element include its drawing-buffer scale. Switching back to a preview setting can therefore reuse its completed
-seconds. The Studio restores the last known ranges immediately and checks them against the files on disk with
-`bake_status` before queuing missing seconds.
+seconds. The Studio confirms each variant against the files on disk with `bake_status` before showing its coverage or queuing missing seconds.
 
 The preview header shows the encoded dimensions. They follow the whole frame fitted in device pixels, capped at the
 composition's size, multiplied by the chosen resolution and rounded up to a supported bake scale. Panel drags apply

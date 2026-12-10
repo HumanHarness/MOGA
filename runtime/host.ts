@@ -57,6 +57,7 @@ import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { drawnBox, visible } from './pick-box.ts';
 import { fitView, paintedView } from './host-view.ts';
+import type { Doc } from '../core/types.ts';
 import type { PreviewCamera } from './protocol.ts';
 import { setMotionLevel } from './depth.ts';
 import { reachedServer, served } from './footage.ts';
@@ -66,6 +67,7 @@ type Msg = {
   group?: string;
   selectable?: string[];
   type: string;
+  request?: number;
   /** "view": the whole frame's size in the web view's pixels (with `x`, `y`: its top left). */
   width?: number;
   height?: number;
@@ -112,6 +114,7 @@ type Msg = {
   max?: number;
   /** The document and tokens, when the host has them (the web version); else they are fetched from the stage server. */
   doc?: any;
+  bakeDoc?: Doc;
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
   seq?: number;
   tokens?: any;
@@ -134,6 +137,8 @@ const reply = (m: unknown) => {
   else if (w.nsh) w.nsh.postMessage(s);
   else if (parent !== window) parent.postMessage(s, '*');
 };
+
+document.getElementById('stage')?.addEventListener('moga:baked', (e) => reply({ type: 'baked-second', ...(e as CustomEvent).detail }));
 
 /** Every element's main colours, from its props with tokens in the theme shown: the Studio's dots after its names. */
 function colorsNow() {
@@ -291,9 +296,9 @@ function atFrames<T>(m: Msg, read: () => T): { times: number[]; frames: T[] } {
   const times = to > from ? [from, to] : [from];
   if (times.length === 1 && Math.abs(from - t) < 1e-6) return { times, frames: [read()] };
   try {
-    return { times, frames: times.map((at) => (window.renderFrame(at), read())) };
+    return { times, frames: times.map((at) => (window.MOGA.inspectFrame(at), read())) };
   } finally {
-    window.renderFrame(t);
+    window.MOGA.inspectFrame(t);
   }
 }
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
@@ -373,6 +378,7 @@ async function loadReference(ref: string, signal: AbortSignal, src?: string, seq
 // draws it once on the next animation frame, and a video seeks again only after the seek in flight has landed.
 // It paints with decoded frames at once, without waiting for stills (protocol.ts scrub).
 let drawing = false;
+let frameRequest: number | undefined;
 function draw() {
   drawing = false;
   if (!window.MOGA?.compiled) return;
@@ -380,7 +386,8 @@ function draw() {
   applySolo();
   if (follow.length) sendBoxes();
   // drawn: the Studio may ask the next (where this page shares its thread, it asks one at a time: frame-owed.ts)
-  reply({ type: 'shown', t });
+  reply({ type: 'shown', t, request: frameRequest });
+  frameRequest = undefined;
 }
 function sendBoxes() {
   const boxes = followed();
@@ -478,6 +485,7 @@ function playVideo(from: number) {
 }
 async function handle(m: Msg) {
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
+  if (m.type === 'baked') return window.MOGA.refreshBake();
   if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
   // Accept the scale when its message arrives. A later resize wins while a document is in flight.
@@ -511,6 +519,7 @@ async function handle(m: Msg) {
   }
   // what is under a point or a region is read off the latest frame
   if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) draw();
+  if (!video && ['pick', 'hit', 'near', 'drawn', 'follow'].includes(m.type)) window.MOGA?.inspectFrame();
   if (video && m.type === 'near') return reply({ type: 'near', seq: m.seq, near: [] });
   if (video && m.type === 'drawn') return reply({ type: 'drawn', seq: m.seq, drawn: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
@@ -554,6 +563,8 @@ async function handle(m: Msg) {
       await window.MOGA.load(doc, tokens, {
         wait: CLIP_WAIT,
         live: true,
+        cache: !m.flat && !m.version,
+        bakeDoc: !m.flat ? (m.bakeDoc ?? (files.size ? m.doc : undefined)) : undefined,
         previewScale: m.flat && !m.baking ? undefined : m.previewScale,
         at: t,
         previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.previewScale]),
@@ -575,11 +586,14 @@ async function handle(m: Msg) {
     reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, componentTags: [...componentTags], seq: m.seq });
     reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'frame' && typeof m.t === 'number') {
+    frameRequest = m.request;
     t = m.t;
     running = false;
     window.MOGA.pause();
     drawSoon();
   } else if (m.type === 'play' && typeof m.t === 'number') {
+    drawing = false;
+    frameRequest = undefined;
     t = m.t;
     running = true;
     playAskedAt = performance.now();
@@ -715,13 +729,13 @@ async function handle(m: Msg) {
       let first = '';
       try {
         for (let at = m.t; at <= m.to + 1e-6; at += step) {
-          window.renderFrame(at);
+          window.MOGA.inspectFrame(at);
           const { scene, boxes } = inRegion();
           first ||= scene;
           for (const l of Object.keys(boxes)) seen.add(l);
         }
       } finally {
-        window.renderFrame(t);
+        window.MOGA.inspectFrame(t);
       }
       return reply({ type: 'hit', seq: m.seq, scene: first, layers: [...seen], boxes: {} });
     }

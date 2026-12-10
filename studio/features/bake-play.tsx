@@ -9,6 +9,7 @@ import { IconButton } from '../ui/button';
 import { CircularProgress } from '../ui/progress';
 import { composition } from '../store';
 import { bakeCount, bakedShare, bakeThenPlay, stalling, waiting } from './bake-buffer';
+import { bakeView } from './bake-status';
 import { frameOwed } from './frame-owed';
 
 export function BakePlayButton() {
@@ -16,6 +17,7 @@ export function BakePlayButton() {
   return (
     <View class="h-10 w-10" testID="bake-play-box">
       <IconButton
+        disabled={!bakeView().key}
         icon={waiting() ? 'square' : 'flame'}
         label={waiting() ? tr('preview.bake_play_stop') : tr('preview.bake_play')}
         hint={waiting() ? tr('preview.bake_play_stop') : stalling() ? tr('preview.bake_stall_hint') : tr('preview.bake_play_hint')}

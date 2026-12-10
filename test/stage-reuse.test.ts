@@ -158,10 +158,10 @@ test('a resized preview reads the new bake size and keeps the frame on screen', 
     try {
       const old = await page.locator('[data-own] span').elementHandle();
       const index = page.waitForResponse('**/baked/index.json');
+      const requested = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/footage'));
       await page.evaluate(() => postMessage(JSON.stringify({ type: 'view', x: 0, y: 0, width: innerWidth, height: innerHeight, bakeScale: 0.5 }), '*'));
       await (await index).finished();
-      const requested = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/footage'));
-      await page.evaluate(() => window.renderFrame(0));
+      await page.evaluate(() => window.MOGA.scrub(0));
       assert.equal(new URL((await requested).url()).searchParams.get('src'), `out/baked/${half}.mp4`);
       assert.ok(await old?.evaluate((el) => el.isConnected));
       assert.equal(diff(before, PNG.sync.read(await page.screenshot())), 0);

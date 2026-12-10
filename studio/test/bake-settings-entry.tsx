@@ -13,7 +13,7 @@ previewResolution.set('half');
 const pending: (() => void)[] = [];
 const calls = signal<string[]>([]);
 let lookups = 0;
-let finish: (() => void) | undefined;
+const progress = signal<string[]>([]);
 const reply = (result: unknown) => ({ json: async () => ({ ok: true, result }) }) as Response;
 globalThis.fetch = async (url, init) => {
   const look = JSON.parse(String(init?.body));
@@ -23,24 +23,34 @@ globalThis.fetch = async (url, init) => {
   }
   if (String(url).endsWith('/bake')) {
     calls.update((current) => [...current, [look.scale, look.previewScale, look.lang, look.seconds].join('/')]);
-    return new Promise((resolve) => (finish = () => resolve(reply({ skipped: 0 }))));
+    const event = { composition: 'film', second: look.seconds[0], share: 0.5 };
+    const report = (request: string) => {
+      heardBake({ ...event, request });
+      progress.update((v) => [...v, String(bakeProgress()?.share ?? 0)]);
+    };
+    if (calls().length === 1) {
+      // The transport delivers a successful reply even after the interaction cancelled it.
+      return new Promise((resolve) =>
+        init!.signal!.addEventListener('abort', () => {
+          report(look.request);
+          resolve(reply({ baked: 1, skipped: 0 }));
+        }),
+      );
+    }
+    report('another-client');
+    report(look.request);
+    return reply({ baked: 1, skipped: 0 });
   }
   return reply({});
 };
 
-function progress(current: boolean) {
-  const v = bakeView();
-  heardBake({ composition: 'film', second: v.baking!, request: current ? v.request! : 'another-client', share: 0.5 });
-}
 keymap.bind(
   {
     f4: bakeAsShown,
     f5: () => previewResolution.set('half'),
     f6: () => previewResolution.set('quarter'),
     f7: () => pending.shift()?.(),
-    f8: () => progress(false),
-    f9: () => progress(true),
-    f10: () => finish?.(),
+    f8: () => {}, // interrupt the first bake
   },
   { when: 'always' },
 );
@@ -48,6 +58,6 @@ mount(() => (
   <View>
     <Text>{`${previewResolution()} ${bakeView().checking ? 'checking' : 'ready'} [${[...bakeView().baked].join(',')}]`}</Text>
     <Text>{`bakes [${calls().join(',')}]`}</Text>
-    <Text>{`progress ${bakeProgress()?.share ?? 0}`}</Text>
+    <Text>{`progress [${progress().join(',')}]`}</Text>
   </View>
 ));
