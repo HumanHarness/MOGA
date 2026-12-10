@@ -9,23 +9,8 @@ import path from 'node:path';
 import type { Project } from './project.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
 
-export const KINDS = [
-  'composition',
-  'asset',
-  'component',
-  'reference',
-  'media',
-  'codebase',
-  'code',
-  'site',
-  'document',
-  'token',
-  'template',
-  'skill',
-  'rule',
-  'example',
-] as const;
-export type Kind = (typeof KINDS)[number];
+import { KINDS, type Kind } from '../core/library.ts';
+export { KINDS, type Kind };
 export type Item = { kind: Kind; name: string };
 type Store = {
   folders: string[];

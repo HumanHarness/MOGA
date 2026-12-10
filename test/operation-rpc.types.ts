@@ -14,3 +14,17 @@ async function elementParams(base: string) {
   void requestOperation(base, 'element_param', { composition: 'main', element: 'title' });
 }
 void elementParams;
+
+async function library(base: string) {
+  const listing = await (await requestOperation(base, 'browse', { scope: 'here', kind: ['asset'], sort: 'name' })).json();
+  if (listing.ok) {
+    listing.result.folders.map((folder) => folder.path);
+    // @ts-expect-error a library row has a name
+    listing.result.items.map((item) => item.filename);
+  }
+  // @ts-expect-error only local library scopes go to browse
+  void requestOperation(base, 'browse', { scope: 'cloud' });
+  // @ts-expect-error moving a folder requires its destination
+  void requestOperation(base, 'rename_folder', { folder: 'cards' });
+}
+void library;

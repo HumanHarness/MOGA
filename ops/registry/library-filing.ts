@@ -2,7 +2,7 @@
 // puts on an item so the library filters by them and the Marketplace finds it once published (ops/organize.ts keeps
 // both, ops/tags.ts says how a tag is written). Part of the operation registry: ops/registry.ts lists these in
 // OPERATIONS at their place.
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import * as hub from '../hub.ts';
 import type { Project } from '../project.ts';
 import { keepDescribedTags, readDescriptions, writeDescription } from '../descriptions.ts';
@@ -11,16 +11,7 @@ import { KINDS, makeFolder, moveTo, removeFolder, renameFolder, tag, tagged, typ
 import { AGENT_TAGS, normaliseTags, packageTags, TAG_MAX, TAGS_PER_ITEM } from '../tags.ts';
 import { bundleTags, contentsOf, folderContents } from '../bundles.ts';
 
-const ITEMS = {
-  type: 'array',
-  minItems: 1,
-  items: {
-    type: 'object',
-    required: ['kind', 'name'],
-    properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } },
-  },
-} as const;
-const TAGS = { type: 'array', items: { type: 'string' } } as const;
+import { ITEMS } from '../../core/library-rpc.ts';
 
 export const FILING_OPERATIONS: Operation[] = [
   {
@@ -59,91 +50,42 @@ export const FILING_OPERATIONS: Operation[] = [
       return { folder: makeFolder(ctx.project, i.folder) };
     },
   },
-  {
-    name: 'make_folder',
+  rpcOperation('make_folder', {
     fr: 'FR1',
     description: 'Make a folder in the project library (a path: "片头/卡片" makes both levels). move_to_folder puts items in it; search with folder shows it.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['folder'],
-      properties: {
-        folder: {
-          type: 'string',
-          description: 'Folder path, levels split by /',
-        },
-      },
-    },
     positional: ['folder'],
     run: (ctx, i) => ({ folder: makeFolder(ctx.project, i.folder) }),
-  },
-  {
-    name: 'move_to_folder',
+  }),
+  rpcOperation('move_to_folder', {
     idempotent: true,
     fr: 'FR1',
     description:
       'File items in a folder ("" takes them back to the top; a new folder is made). Items are {kind, name}: kind composition, asset, reference (its path), template or example (its id).',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['items', 'folder'],
-      properties: {
-        folder: { type: 'string' },
-        items: {
-          type: 'array',
-          minItems: 1,
-          items: {
-            type: 'object',
-            required: ['kind', 'name'],
-            properties: {
-              kind: { enum: [...KINDS] },
-              name: { type: 'string' },
-            },
-          },
-        },
-      },
-    },
-    run: (ctx, i) => moveTo(ctx.project, i.items as Item[], i.folder),
-  },
-  {
-    name: 'rename_folder',
+    run: (ctx, i) => moveTo(ctx.project, i.items, i.folder),
+  }),
+  rpcOperation('rename_folder', {
     fr: 'FR1',
     description: 'Rename or move a folder, with everything filed under it ("片头" to "开场", or "卡片" to "片头/卡片").',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['folder', 'to'],
-      properties: { folder: { type: 'string' }, to: { type: 'string' } },
-    },
     run: (ctx, i) => ({ folder: renameFolder(ctx.project, i.folder, i.to) }),
-  },
-  {
-    name: 'remove_folder',
+  }),
+  rpcOperation('remove_folder', {
     destructive: true,
     fr: 'FR1',
     description: 'Remove a folder and the folders inside it. Nothing is deleted: what was filed there moves up to its parent.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['folder'],
-      properties: { folder: { type: 'string' } },
-    },
     positional: ['folder'],
     run: (ctx, i) => removeFolder(ctx.project, i.folder),
-  },
-  {
-    name: 'tag',
+  }),
+  rpcOperation('tag', {
     idempotent: true,
     fr: 'FR1',
     description: `Tag library items, so the library filters by them (browse tag) and, once published, the Marketplace finds them by them. Items are {kind, name} as browse lists them. add puts tags on, remove takes them off, set replaces them all. A tag is a short word or two in any language (spaces become -, Latin letters lowercase, at most ${TAG_MAX} characters); an item keeps at most ${TAGS_PER_ITEM}. Answers each item's tags.`,
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['items'],
-      properties: { items: ITEMS, add: TAGS, remove: TAGS, set: TAGS },
-    },
     run: (ctx, i) => {
-      const tags = tag(ctx.project, i.items as Item[], {
+      const tags = tag(ctx.project, i.items, {
         set: i.set,
         add: i.add,
         remove: i.remove,
@@ -151,18 +93,18 @@ export const FILING_OPERATIONS: Operation[] = [
       // a tag its description gave goes too when it is taken off, or left out of set
       const gone = normaliseTags(i.remove, Infinity);
       if (gone.length || i.set !== undefined)
-        for (const it of i.items as Item[]) {
+        for (const it of i.items) {
           const d = describedAs(ctx.project, it);
           if (d) keepDescribedTags(ctx.project, d, (t) => !gone.includes(t) && (i.set === undefined || tags[`${it.kind}:${it.name}`]!.includes(t)));
         }
       return {
         tags: withTags(
           ctx.project,
-          (i.items as Item[]).map((it) => ({ ...it, tags: [] as string[] })),
+          i.items.map((it) => ({ ...it, tags: [] as string[] })),
         ).map((r) => ({ kind: r.kind, name: r.name, tags: r.tags })),
       };
     },
-  },
+  }),
 ];
 
 /** Each of this project's rows with its tags: the ones it carries (a mark's phrases) and the item's own (item-tags.ts),

@@ -40,7 +40,7 @@ async function setUp() {
   await opIn(other.id, 'put_token', { ref: '{brand.primary}', type: 'color', value: '{md.sys.color.tertiary}' });
   await opIn(other.id, 'put_token', { ref: '{brand.sky}', type: 'color', value: '{md.sys.color.secondary}' });
   await op('put_token', { ref: '{brand.primary}', type: 'color', value: '{md.sys.color.primary}', name: '' });
-  await op('move_to_folder', { items: [{ kind: 'token', name: 'brand.primary' }], folder: '品牌' });
+  await rpc('move_to_folder', { items: [{ kind: 'token', name: 'brand.primary' }], folder: '品牌' });
   await loadProject();
   reloadTokens();
 }

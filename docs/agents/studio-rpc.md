@@ -4,6 +4,8 @@ Run `node scripts/rpc-inventory.mjs` to list each remaining call with its file a
 
 The first batch covers eight operations: `element_params`, `set_param`, `info`, `open_project`, `list_projects`, `working_projects`, `indexed_folders`, and `index_folder`. After merging main at `24d9e8ab`, 279 product and 37 fixture call sites still use `op`, including the new `bake_status` read.
 
+The library batch covers `browse`, `make_folder`, `move_to_folder`, `rename_folder`, `remove_folder` and `tag`. At base `0c1472b5` this migrates 13 product calls and one fixture, leaving 266 product calls and 36 fixtures.
+
 | Slice                             | What to migrate and verify                                                                                                                                                                                                                                  |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Element controls                  | Read `element_params`, write `set_param`, then read the new values in the same window. Typecheck a missing element and an absent result field. Exercise errors, cancellation, keyframes and one write on release.                                           |
