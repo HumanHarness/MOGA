@@ -137,6 +137,33 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       assert.ok(accepted.ok && accepted.result.review === 'accepted');
     });
 
+    await t.test('feedback handoff filters held notes in the window project without adding to history', async () => {
+      const at = { composition: 'teaser' };
+      const film = await (await requestOperation(scoped, 'add_note', { ...at, t: 0, text: 'For agents', held: true })).json();
+      const item = await (await requestOperation(scoped, 'add_note', { ...filter, text: 'For chat', held: true })).json();
+      assert.ok(film.ok && item.ok);
+      const before = head(other.project)?.id;
+      assert.ok(before);
+      const none = { ok: true, result: { handed: 0, ids: [] } };
+      assert.deepEqual(await (await requestOperation(base, 'hand_feedback', { ids: [film.result.id] })).json(), none);
+      assert.deepEqual(await (await requestOperation(scoped, 'hand_feedback', { ...at, ...filter })).json(), none);
+      const chat = await (await requestOperation(scoped, 'hand_feedback', { ...filter, ids: [item.result.id], to: 'chat' })).json();
+      assert.deepEqual(chat, { ok: true, result: { handed: 1, ids: [item.result.id] } });
+      const all = await fetch(`${scoped}/api/ops/hand_feedback`, { method: 'POST', body: JSON.stringify({ ids: [] }) }).then((r) => r.json());
+      assert.deepEqual(all, { ok: true, result: { handed: 1, ids: [film.result.id] } });
+      assert.deepEqual(await (await requestOperation(scoped, 'hand_feedback', {})).json(), none);
+      const state = await (await requestOperation(scoped, 'feedback_state', filter)).json();
+      assert.deepEqual(state, { ok: true, result: { waiting: [], read: [] } });
+      for (const args of [{}, { ...at, ...filter }]) {
+        const response = await fetch(`${scoped}/api/ops/feedback_state`, { method: 'POST', body: JSON.stringify(args) });
+        assert.equal(response.status, 400);
+        const failure = await response.json();
+        assert.ok(!failure.ok && failure.ref);
+        assert.match(failure.error, /give .*composition/);
+      }
+      assert.equal(head(other.project)?.id, before);
+    });
+
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load
     assert.equal((await fetch(`${base}/p/${e.id}/api/stage?composition=nope`)).status, 404);
     assert.equal((await fetch(`${base}/p/${e.id}/runtime/stage.html`)).status, 200);

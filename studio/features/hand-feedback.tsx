@@ -10,8 +10,9 @@ import { t as tr } from 'nsh/i18n';
 import { Button, Hint, IconButton } from '../ui/button';
 import { Segmented } from '../ui/tabs';
 import { ListRow } from '../ui/list';
-import { here } from '../scope';
-import { op, type Note } from '../api';
+import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
+import { here, scoped, type Win } from '../scope';
+import { op, rpc, type Note } from '../api';
 import { composition, noteAt, quote, refresh, shownNotes, timeline } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
@@ -25,16 +26,15 @@ const handed = () => mine().filter((n) => !n.held && n.status === 'open');
 export const held = () => kept().length;
 
 /** Who listens now (feedback_state): agents waiting in wait_feedback, and the handed notes one has read. */
-const state = signal<{ waiting: { client?: string }[]; read: string[] }>({ waiting: [], read: [] });
-async function look() {
-  const at = noteAt();
+const state = scoped<RpcResults['feedback_state']>({ waiting: [], read: [] });
+async function look(w: Win) {
+  const at = w.run(noteAt);
   if (!at) return;
-  const w = here();
-  const s = await op<{ waiting: { client?: string }[]; read: string[] }>('feedback_state', at).catch(() => null);
-  if (s) w.run(() => state.set(s));
+  const s = await rpc('feedback_state', at, w).catch(() => null);
+  if (s) state.of(w).set(s);
 }
 
-type To = 'agents' | 'chat';
+type To = NonNullable<RpcInput<'hand_feedback'>['to']>;
 const waiting = () => state().waiting.length > 0;
 const chatOn = () => onRail('chat');
 /** The waiting agent's program, as it named itself (Claude Code, Cursor), else Agent. */
@@ -45,13 +45,13 @@ const waiter = () => state().waiting.find((w) => w.client)?.client ?? 'Agent';
 export async function handFeedback(to: To, ids?: string[]) {
   const w = here();
   const at = noteAt() ?? { composition: composition() };
-  const r = await op<{ handed: number; ids: string[] }>('hand_feedback', { ...at, to, ...(ids ? { ids } : {}) });
+  const r = await rpc('hand_feedback', { ...at, to, ...(ids ? { ids } : {}) }, w);
   await w.run(async () => {
     if (to === 'chat')
       for (const id of r.ids) quote('on' in at ? { kind: 'note', composition: '', on: at.on, id } : { kind: 'note', composition: at.composition, id });
     await refresh();
   });
-  void look();
+  void look(w);
   return r.handed;
 }
 async function drop(id: string) {
@@ -108,10 +108,11 @@ export function HandFeedback() {
   const open = signal(false);
   const tab = signal<'kept' | 'handed'>('kept');
   // who listens changes with no file of the composition changing: looked at every few seconds while it shows
-  void look();
-  const timer = setInterval(() => void look(), 4000);
+  const w = here();
+  void look(w);
+  const timer = setInterval(() => void look(w), 4000);
   cleanup(() => clearInterval(timer));
-  cleanup(() => state.set({ waiting: [], read: [] }));
+  cleanup(() => state.of(w).set({ waiting: [], read: [] }));
   const shown = () => (held() ? tab() : 'handed');
   const rows = () => (shown() === 'kept' ? kept() : handed());
   const toggle = () => {
