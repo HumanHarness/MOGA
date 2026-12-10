@@ -418,3 +418,73 @@ test('a superseded stage load cannot install while the newest document is still 
     await page.close();
   }
 });
+
+test('a live code layer draws fewer pixels without changing the box; flat exports stay full', async () => {
+  const { page } = await host();
+  try {
+    const html = `<canvas id="gl" style="width:100%;height:100%"></canvas><canvas id="two"></canvas><script>
+      const { width, height, logicalWidth, logicalHeight, previewScale } = MOGA_CODE;
+      const glCanvas = document.getElementById('gl'), two = document.getElementById('two');
+      for (const c of [glCanvas, two]) { c.width = width; c.height = height; }
+      const gl = glCanvas.getContext('webgl');
+      const ctx = two.getContext('2d');
+      window.seek = (t) => {
+        gl.clearColor(0, 0.5, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        ctx.fillStyle = '#4269ff'; ctx.fillRect(0, 0, width, height);
+        document.body.dataset.drawn = JSON.stringify({
+          layout: [logicalWidth, logicalHeight], viewport: [innerWidth, innerHeight],
+          gpu: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+          canvas: [two.width, two.height], previewScale, t,
+        });
+      };
+    </script>`;
+    const base = doc('');
+    const d = {
+      ...base,
+      scenes: [{ ...base.scenes[0], layers: [{ id: 'draw', type: 'code', props: { html, x: 160, y: 90, w: 320, h: 180 } }] }],
+    };
+    const stage = page.frameLocator('#stage');
+    await stage.locator('html').evaluate(() => ((window as unknown as { mogaPictures: boolean }).mogaPictures = true));
+    await page.evaluate(() => (window as unknown as { send(m: object): void }).send({ type: 'frame', t: 1 }));
+    const sizes = [
+      [1, 320, 180, false],
+      [0.5, 160, 90, false],
+      [0.25, 80, 45, false],
+      [0.125, 40, 22, false],
+      [0.0625, 20, 11, false],
+      [0.0625, 320, 180, true],
+    ] as const;
+    for (const [i, [chosen, width, height, flat]] of sizes.entries()) {
+      const seq = i + 1;
+      await page.evaluate((m) => (window as unknown as { send(m: object): void }).send(m), {
+        type: 'load',
+        composition: 'test',
+        doc: d,
+        tokens: {},
+        previewScale: chosen,
+        flat,
+        seq,
+      });
+      const ack = (await (
+        await page.waitForFunction(
+          (seq) => (window as unknown as { answers: Answer[] }).answers.find((a) => ['loaded', 'error'].includes(a.type) && a.seq === seq),
+          seq,
+        )
+      ).jsonValue()) as Answer;
+      assert.equal(ack.type, 'loaded', ack.message);
+      assert.deepEqual(
+        await stage.locator('[data-layer="draw"]').evaluate((el) => {
+          const layer = el as HTMLElement & { _code?: { picture?: ImageBitmap } };
+          const { picture } = layer._code!;
+          return { layout: [layer.offsetWidth, layer.offsetHeight], snapshot: [picture?.width, picture?.height] };
+        }),
+        { layout: [320, 180], snapshot: [width, height] },
+      );
+      const paint = stage.frameLocator('[data-layer="draw"] iframe').locator('body[data-drawn]');
+      const expected = { layout: [320, 180], viewport: [320, 180], gpu: [width, height], canvas: [width, height], previewScale: flat ? 1 : chosen, t: 1 };
+      assert.deepEqual(JSON.parse((await paint.getAttribute('data-drawn'))!), expected);
+    }
+  } finally {
+    await page.close();
+  }
+});

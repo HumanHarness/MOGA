@@ -1,13 +1,10 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset, lang?, theme?, motion?, bakeScale?, version?, doc?, tokens?, flat?, seq? }  (doc and tokens inline:
-//                                                            no stage server; flat: an export, layers not composited)   ← { type: "loaded", duration, fps, width, height, seq }
-//                                                            or { type: "error", message, seq }: every load is answered,
-//                                                            and `seq` (echoed) tells the host which load it answers
-//   → { type: "load", reference, src? }                    a reference video instead of the stage (its own pixels); src
-//                                                            carries its bytes as a data: URL where the frame cannot fetch;
-//                                                            "play" plays it in its own <video> (the decoder's clock),
-//                                                            answered with "time" and "ended" as a composition is
+//   → { type: "load", composition | asset, lang?, theme?, motion?, bakeScale?, previewScale?, version?, doc?, tokens?, flat?, seq? }
+//     Inline doc/tokens avoid a stage server; flat is an export. The current load replies with loaded (duration, fps,
+//     width, height) or error (message), echoing seq. A reference load instead takes reference and optional inline src;
+//     its video uses the decoder clock, replying with time and ended.
+//
 //   → { type: "files", files: { <media/…>: dataUrl } }      the web version's media, once per page: kept as blob: URLs,
 //                                                            which the media paths of every document loaded after name
 //   → { type: "frame", t }                                   paints time t (and stops playing)
@@ -85,6 +82,8 @@ type Msg = {
   motion?: string;
   /** The size its baked seconds are made at: one of BAKE_SCALES (core/bake-scale.ts, runtime/baked.ts). */
   bakeScale?: number;
+  /** The live preview's backing buffer scale; flat exports always load without it. */
+  previewScale?: number;
   /**
    * An export, which pictures frames one at a time instead of playing them: each layer is painted into the stage
    * instead of getting a compositing layer of its own. The same picture in a fraction of the memory (a phone's web view
@@ -618,8 +617,9 @@ async function handle(m: Msg) {
       await window.MOGA.load(doc, tokens, {
         wait: CLIP_WAIT,
         live: true,
+        previewScale: m.flat ? undefined : m.previewScale,
         at: t,
-        previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.bakeScale]),
+        previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.bakeScale, m.previewScale]),
         isCurrent: () => ticket === loadGen,
         progress: (done, total) => reply({ type: 'progress', done, total, seq: m.seq }),
       });

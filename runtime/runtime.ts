@@ -1,6 +1,5 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
 // Protocol (shared with the promo render.cjs): window.ready, window.TOTAL, window.renderFrame(t).
-// Frame-exact: window.FRAMES and window.renderFrameIndex(n).
 // Component layers are the project's own custom elements (doc.components: a module whose default export is the element
 // class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
@@ -11,6 +10,7 @@ import { clipPainter } from './clip-video.ts';
 import { LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
 import { compile, layerProps, groupsAt, groupOf, layerLive, layersOf, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
+import { previewScaleOf } from '../core/bake-scale.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, served, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
@@ -66,6 +66,7 @@ type Theme = 'light' | 'dark';
   let kept = new Set<string>();
   /** The preview (a live load), playing, and not an export: runs of components draw into canvases (runtime/batch.ts). */
   let liveLoad = false;
+  let scale = 1;
   const batching = () => liveLoad && playing && !document.documentElement.classList.contains('flat');
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
     const nodes = new Map<string, LayerEl>(),
@@ -394,7 +395,7 @@ type Theme = 'light' | 'dark';
         pending.push(
           e._code!.show(
             String(p.html ?? ''),
-            { fps, width: w, height: h, seed: Number(p.seed) || 1, drive, theme, colors: colorTokens() },
+            { fps, width: w, height: h, scale, seed: Number(p.seed) || 1, drive, theme, colors: colorTokens() },
             // the page's base (a stage loaded as HTML is at about:srcdoc); without one, media come inlined (web/src/serve.ts)
             /^https?:/.test(document.baseURI) ? new URL('..', document.baseURI).href : '',
             ms,
@@ -861,9 +862,7 @@ type Theme = 'light' | 'dark';
     diag.span('stage.paint', () => view!.paint(t));
     if (pending.length) return Promise.all(pending).then(() => {});
   }
-
-  // Decoders, their frames and their bytes held after playing stops: a stage paused for a while lets them go (a
-  // hardware decoder is the system's, and 4K frames are about 12 MB each); playing again opens them from the key frame.
+  // Drop idle decoders and their frames; playback reopens them from the key frame.
   const IDLE = 2000;
   let idle: ReturnType<typeof setTimeout> | undefined;
   function release() {
@@ -874,11 +873,10 @@ type Theme = 'light' | 'dark';
     opening.clear();
     stillsOnly.clear();
   }
-
   // A live load time-boxes first paint for slow media; renders wait for every clip.
   const loads = new StageLoads();
   let target: string | undefined;
-  async function load(doc: Doc, tokens: TokenTree, { wait, live, at, progress, previewKey, isCurrent = () => true }: LoadOptions = {}) {
+  async function load(doc: Doc, tokens: TokenTree, { wait, live, at, progress, previewKey, previewScale, isCurrent = () => true }: LoadOptions = {}) {
     const load = loads.begin(isCurrent);
     const { current } = load;
     try {
@@ -890,7 +888,8 @@ type Theme = 'light' | 'dark';
       const loading = playGen;
       const next = compile(doc, tokens);
       step();
-      const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && onlyCodeParams(C, next);
+      const nextScale = live ? previewScaleOf(previewScale) : 1;
+      const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && scale === nextScale && onlyCodeParams(C, next);
       const prepared = reuse ? null : await prepareStage(next, local);
       if (!load.prepared()) return;
       if (prepared) {
@@ -909,6 +908,7 @@ type Theme = 'light' | 'dark';
       C = next;
       target = previewKey;
       liveLoad = !!live;
+      scale = nextScale;
       step();
       void baked.use(C, theme, !!live);
       if (at !== undefined) lastT = Math.min(at, duration(C));

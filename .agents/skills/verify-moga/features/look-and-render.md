@@ -7,6 +7,7 @@
 - `sheet`: a contact sheet of the whole composition.
 - `preview --from --to`: a small MP4 of a stretch plus a strip of frames.
 - `render`: the full frame-exact MP4; `background: true` over HTTP/MCP, then `jobs` / `cancel`.
+- Preview header → Quality → Resolution: Full, 1/2, 1/4, 1/8 or 1/16 (width and height). It lowers live code drawing buffers and the baked preview, not the edit/selection coordinates or export. Code layers size buffers from `MOGA_CODE.width` and `height`, keep CSS sizing separate, and can read `logicalWidth` / `logicalHeight` for layout. A page with its own hardcoded buffer sizes is not automatically rewritten; choose Full if a page assumes pixel and layout coordinates are the same.
 - The frame cache: a second render or preview reuses unchanged frames (`cached` in the answer).
 - A transparent ground (a new composition's `meta.background: "transparent"`): a still PNG keeps the alpha, an MP4 is black there, a WebM or ProRes render keeps the alpha without `transparent`; the Studio preview shows its panel through.
 
@@ -26,6 +27,8 @@ node cli/moga.ts look teaser --t '[0.5, 2, 3.5]' --project $RUN/project   # → 
 ```
 
 On the web: `pnpm test:web` (`test/web-boot.test.ts`, "look at several times in the tab") looks at two times of a composition with a code element and checks the grid's size and the code element's colour in each tile; "a model that calls look in the tab is shown the picture" checks the picture reaches the model.
+
+Preview resolution: `node scripts/tests.ts render test/stage-load.test.ts` exercises all sizes with real 2D and WebGL buffers, the same layer box, and full-size flat rendering. For the Studio journey, open a composition containing a canvas code layer, pick 1/2 and 1/16 in the quality menu, scrub, then reload the tab and verify the setting is kept. An export must still match Full.
 
 Proof: the answer names the file, the file exists under `$RUN/project/out/`, and you looked at it. For a render, run the same preview twice and check `cached` > 0 the second time.
 

@@ -23,7 +23,7 @@ import {
   tellError,
 } from '../store';
 import { layerSpan } from './layer-focus';
-import { bakeScale, previewMotion } from './preview-quality';
+import { bakeScale, previewMotion, previewScale } from './preview-quality';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
@@ -630,7 +630,7 @@ export function load() {
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), bakeScale: bakeScale(), ...l, seq };
+  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), bakeScale: bakeScale(), previewScale: previewScale(), ...l, seq };
   if (!handsDoc()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
@@ -660,6 +660,7 @@ scopeEffect(() => {
   reference();
   lang();
   previewMotion();
+  previewScale();
   bakeScale();
   revision();
   reload();

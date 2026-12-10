@@ -15,6 +15,7 @@ import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 export type LoadOptions = {
   wait?: number;
   live?: boolean;
+  previewScale?: number;
   at?: number;
   /** Which live composition and preview settings the host is loading. Different targets never reuse a view. */
   previewKey?: string;

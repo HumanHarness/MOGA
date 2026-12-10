@@ -1,15 +1,15 @@
 // The preview header's quick choices (studio/features/preview-quality.ts), one button and a panel under it: motion blur
-// and, where the preview bakes (BAKES), resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
+// and live code layer resolution (including where the preview bakes). They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
 // two presses. The button is filled while any of them is not the default, so a lighter preview never passes for the
 // export.
 import { signal, Text, View, type JSX } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { BAKES } from '../api';
 import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
+import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
-import { MOTION_LEVELS, previewMotion, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
+import { MOTION_LEVELS, type Resolution, previewMotion, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
 
 function Section(props: { title: string; body: string; children: JSX.Element }) {
   return (
@@ -23,7 +23,7 @@ function Section(props: { title: string; body: string; children: JSX.Element }) 
 
 export function PreviewQuality() {
   const open = signal(false);
-  const changed = () => previewMotion() !== 'full' || (BAKES && previewResolution() !== 'full');
+  const changed = () => previewMotion() !== 'full' || previewResolution() !== 'full';
   return (
     <Popover
       open={open()}
@@ -52,16 +52,15 @@ export function PreviewQuality() {
             testID="preview-motion"
           />
         </Section>
-        {!BAKES ? null : (
-          <Section title={tr('settings.resolution')} body={tr(`preview.resolution_item.${previewResolution()}`)}>
-            <Segmented
-              value={previewResolution()}
-              onChange={setPreviewResolution}
-              items={RESOLUTIONS.map((value) => ({ value, label: tr(`preview.resolution_short.${value}`) }))}
-              testID="preview-resolution"
-            />
-          </Section>
-        )}
+        <Section title={tr('settings.resolution')} body={tr('preview.resolution_item')}>
+          <Picker
+            label={tr('settings.resolution')}
+            value={previewResolution()}
+            onChange={(value) => setPreviewResolution(value as Resolution)}
+            items={RESOLUTIONS.map((value, i) => ({ value, title: i ? `1/${2 ** i}` : tr('preview.resolution_short.full') }))}
+            testID="preview-resolution"
+          />
+        </Section>
       </View>
     </Popover>
   );
