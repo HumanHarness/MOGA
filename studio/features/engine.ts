@@ -43,7 +43,7 @@ const answers = async () => {
       headers: { 'content-type': 'application/json' },
       body: '{}',
     });
-    return r.ok;
+    return r.ok && (await r.json()).ok === true;
   } catch {
     return false;
   }
@@ -206,7 +206,15 @@ async function start(): Promise<boolean> {
     // the server says when it listens ("MOGA → http://…"): asked before that, a refused connection costs ~2 s on Windows
     let heard: () => void = () => {};
     const listening = new Promise<void>((r) => (heard = r));
-    const keep = (l: string) => void (tail.push(l), tail.length > 20 && tail.shift(), l.includes('MOGA →') && heard());
+    const keep = (line: string) => {
+      tail.push(line);
+      if (tail.length > 20) tail.shift();
+      const address = /^MOGA → (http:\/\/127\.0\.0\.1:\d+)\//.exec(line);
+      if (address) {
+        server.set(address[1]);
+        heard();
+      }
+    };
     child.on('stdout', keep).on('stderr', keep);
     child.on('exit', (e) => {
       note('warn', 'studio.engine.exit', {

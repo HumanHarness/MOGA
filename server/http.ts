@@ -93,12 +93,25 @@ function sendStudio(res: ServerResponse, dir: string) {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html);
 }
 
-export function createHandler(project: Project, { registry, ctx }: { registry?: typeof Registry; ctx?: Context } = {}): RequestListener {
+export function createHandler(
+  project: Project,
+  { registry, ctx, mcp }: { registry?: typeof Registry; ctx?: Context; mcp?: RequestListener } = {},
+): RequestListener {
   // this process serves the Studio: it holds who is on the project; agents in other processes write to it
   presenceHost();
   const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
     const u = new URL(req.url || '/', 'http://x');
+    if (mcp && u.pathname === '/mcp') {
+      // Local harnesses use a loopback URL. Browser origins never need this transport.
+      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '') || req.headers.origin) return json(res, 403, { error: 'Local MCP clients only' });
+      try {
+        await mcp(req, res);
+      } catch (e) {
+        failed(res, 500, e, logError('server.mcp', e));
+      }
+      return;
+    }
     // the desktop app (and its web build) calls this server from another origin; it listens on 127.0.0.1 only
     res.setHeader('access-control-allow-origin', '*');
     if (req.method === 'OPTIONS') {

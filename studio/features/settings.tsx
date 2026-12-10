@@ -5,6 +5,7 @@
 // the latest errors with their references and the log packed for a report; the MOGA Hub account (its name and picture,
 // and the packages it published); and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
+import { copyMcpPrompt, desktopMcpUrl } from './agent-access';
 import { CloudSyncRow } from './cloud-sync';
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { phone } from './phone-mode';
@@ -458,6 +459,11 @@ export function Page(props: { id: Section }) {
     case 'agent':
       return (
         <>
+          <Row title={tr('agent_access.choice')} body={tr('agent_access.help')}>
+            <If when={desktopMcpUrl()}>
+              <Button label={tr('agent_access.copy')} variant="outlined" onPress={() => void copyMcpPrompt()} />
+            </If>
+          </Row>
           <Row title={tr('settings.providers')} body={tr('settings.providers_body')}>
             <ProviderSettings />
           </Row>

@@ -144,12 +144,18 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer;
     // one closed (deleted, or taken off the list with close) is served no more
     let base = '';
+    const { serveProjectMcp } = await import('../mcp/http.ts');
+    const handlerFor = (c: Context) => createHandler(c.project, { registry, ctx: c, mcp: (req, res) => serveProjectMcp(c, req, res) });
     const served = servedProjects((dir, id) => {
       const c = { ...createContext(dir), surface: 'cli' as const };
       c.renderer.baseUrl = `${base}/p/${id}`;
-      return { handler: createHandler(c.project, { registry, ctx: c }), ctx: c };
+      return { handler: handlerFor(c), ctx: c };
     });
-    const srv = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), served.of), +(flags.port || 8790));
+    const handler = withProjects(handlerFor(ctx), served.of);
+    const srv = await listen(handler, +(flags.port || 8790)).catch((e: NodeJS.ErrnoException) => {
+      if (flags.desktop && e.code === 'EADDRINUSE') return listen(handler, 0);
+      throw e;
+    });
     const port = (srv.address() as { port: number }).port;
     base = `http://127.0.0.1:${port}`;
     ctx.renderer.baseUrl = base;

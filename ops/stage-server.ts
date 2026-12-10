@@ -212,5 +212,11 @@ export function createStageHandler(project: Project): RequestListener {
 
 export function listen(handler: RequestListener, port = 0, host = '127.0.0.1'): Promise<Server> {
   const srv = http.createServer(handler);
-  return new Promise((r) => srv.listen(port, host, () => r(srv)));
+  return new Promise((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(port, host, () => {
+      srv.off('error', reject);
+      resolve(srv);
+    });
+  });
 }

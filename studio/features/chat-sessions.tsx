@@ -2,6 +2,7 @@
 // new one a click away. Split from chat.tsx.
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
+import { copyMcpPrompt, desktopMcpUrl } from './agent-access';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
@@ -61,6 +62,9 @@ export function Header() {
       {/* on a phone the conversation is a drawer under the stage: down again, the section under it shows */}
       <If when={phone()}>
         <IconButton icon="chevron-down" label={tr('phone.chat_close')} onPress={() => chatOpen.set(false)} testID="phone-chat-close" />
+      </If>
+      <If when={desktopMcpUrl()}>
+        <IconButton icon="copy" label={tr('agent_access.copy')} size="sm" onPress={() => void copyMcpPrompt()} testID="chat-copy-mcp" />
       </If>
       <NewOrchestrator engine={fallbackEngine} />
       <IconButton icon="square-pen" label={tr('chat.new')} onPress={() => newChat(fallbackEngine())} testID="new-chat" />
