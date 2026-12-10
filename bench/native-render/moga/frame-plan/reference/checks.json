@@ -1,0 +1,274 @@
+{
+  "build": "4a57b13a0f8ec4cefaa9e5ee907c2d2298d9e87f",
+  "node": "v26.13.1",
+  "browser": "158.0.8127.18",
+  "ffmpeg": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+  "tolerance": {
+    "stageVsAuthored": 4,
+    "cpuVsStage": 3,
+    "repeatedStage": 0,
+    "renderVsStage": 2,
+    "codeAlpha": 0
+  },
+  "scrubResults": [
+    {
+      "frameIndex": 7,
+      "surface": "still",
+      "delta": 1
+    },
+    {
+      "frameIndex": 3,
+      "surface": "still",
+      "delta": 1
+    },
+    {
+      "frameIndex": 4,
+      "surface": "still",
+      "delta": 1
+    },
+    {
+      "frameIndex": 4,
+      "surface": "still",
+      "delta": 1
+    }
+  ],
+  "sequential": [0, 1, 2, 3, 4, 5, 6, 7],
+  "shuffled": [5, 3, 4, 4, 0, 7, 1, 6, 2, 5],
+  "results": [
+    {
+      "frameIndex": 0,
+      "tag": {
+        "clip": "slow",
+        "sample": 1
+      },
+      "observedPts": 256,
+      "timeBase": "1/1024",
+      "page": "page/f0.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 1,
+      "tag": {
+        "clip": "slow",
+        "sample": 1
+      },
+      "observedPts": 256,
+      "timeBase": "1/1024",
+      "page": "page/f1.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 2,
+      "tag": {
+        "clip": "slow",
+        "sample": 2
+      },
+      "observedPts": 512,
+      "timeBase": "1/1024",
+      "page": "page/f2.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 3,
+      "tag": {
+        "clip": "slow",
+        "sample": 2
+      },
+      "observedPts": 512,
+      "timeBase": "1/1024",
+      "page": "page/f3.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 4,
+      "tag": {
+        "clip": "fast",
+        "sample": 2
+      },
+      "observedPts": 2000,
+      "timeBase": "1/16000",
+      "page": "page/f4.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 0
+    },
+    {
+      "frameIndex": 5,
+      "tag": {
+        "clip": "fast",
+        "sample": 4
+      },
+      "observedPts": 4000,
+      "timeBase": "1/16000",
+      "page": "page/f5.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 0
+    },
+    {
+      "frameIndex": 6,
+      "tag": {
+        "clip": "fast",
+        "sample": 6
+      },
+      "observedPts": 6000,
+      "timeBase": "1/16000",
+      "page": "page/f6.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 7,
+      "tag": {
+        "clip": "fast",
+        "sample": 8
+      },
+      "observedPts": 8000,
+      "timeBase": "1/16000",
+      "page": "page/f7.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 5,
+      "tag": {
+        "clip": "fast",
+        "sample": 4
+      },
+      "observedPts": 4000,
+      "timeBase": "1/16000",
+      "page": "page/f5.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 0
+    },
+    {
+      "frameIndex": 3,
+      "tag": {
+        "clip": "slow",
+        "sample": 2
+      },
+      "observedPts": 512,
+      "timeBase": "1/1024",
+      "page": "page/f3.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 4,
+      "tag": {
+        "clip": "fast",
+        "sample": 2
+      },
+      "observedPts": 2000,
+      "timeBase": "1/16000",
+      "page": "page/f4.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 0
+    },
+    {
+      "frameIndex": 4,
+      "tag": {
+        "clip": "fast",
+        "sample": 2
+      },
+      "observedPts": 2000,
+      "timeBase": "1/16000",
+      "page": "page/f4.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 0
+    },
+    {
+      "frameIndex": 0,
+      "tag": {
+        "clip": "slow",
+        "sample": 1
+      },
+      "observedPts": 256,
+      "timeBase": "1/1024",
+      "page": "page/f0.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 7,
+      "tag": {
+        "clip": "fast",
+        "sample": 8
+      },
+      "observedPts": 8000,
+      "timeBase": "1/16000",
+      "page": "page/f7.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 1,
+      "tag": {
+        "clip": "slow",
+        "sample": 1
+      },
+      "observedPts": 256,
+      "timeBase": "1/1024",
+      "page": "page/f1.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 6,
+      "tag": {
+        "clip": "fast",
+        "sample": 6
+      },
+      "observedPts": 6000,
+      "timeBase": "1/16000",
+      "page": "page/f6.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 2,
+      "tag": {
+        "clip": "slow",
+        "sample": 2
+      },
+      "observedPts": 512,
+      "timeBase": "1/1024",
+      "page": "page/f2.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 1
+    },
+    {
+      "frameIndex": 5,
+      "tag": {
+        "clip": "fast",
+        "sample": 4
+      },
+      "observedPts": 4000,
+      "timeBase": "1/16000",
+      "page": "page/f5.png",
+      "stageVsAuthored": 1,
+      "renderVsStage": 0,
+      "cpuVsStage": 0
+    }
+  ]
+}
