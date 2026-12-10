@@ -500,11 +500,10 @@ scopeEffect(() => {
 
 /** What is being said, trimmed. */
 const said = () => draft().trim();
-/** A thumb alone says enough; a note needs words, and a composition to sit on. */
+/** Marks need words describing the verdict. A plain comment also needs an item to sit on. */
 export const canSubmit = scopedComputed(() => {
   const w = writing();
-  if (w === 'good' || w === 'bad') return true;
-  return !!(composition() || noteOn()) && !!said();
+  return !!said() && (w === 'good' || w === 'bad' || !!(composition() || noteOn()));
 });
 
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
