@@ -1,12 +1,14 @@
 // Projects (FR1): every project open is a window of its own. The projects themselves are listed on the start screen
 // (全部工程 at the top of the rail); this module moves a window to one, and keeps what a whole project does: go out as
-// one .moga file (saved beside the renders on the desktop, downloaded on the web), come in from one as a new project,
-// or be copied into the first folder indexed in Settings. The control bar's 工程 menu and the start screen offer them.
+// one .moga file (saved in a chosen folder on the desktop, downloaded on the web), come in from one as a new project,
+// or be copied into a project folder. The control bar's 工程 menu and the start screen offer them.
 import { Picker as Files, Storage, UrlScheme } from 'nsh';
 import { op, projectId, WEB, type ProjectEntry } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
-import { download, reveal } from './export';
+import { exportFile } from './export';
+import { deliverExport } from './export-delivery';
+import { exportDestination } from './folder';
 import { launching, loadProject, switchProject, tell, tellError } from '../store';
 import { finishSignIn, linkedCloud, openCloud, signInAway } from './cloud-link';
 import { linkedShare, openShare } from './public-share';
@@ -27,12 +29,14 @@ export async function goTo(id: string) {
   await w.run(loadPlugins);
 }
 
-/** Copies this project into the first folder indexed in Settings. */
+/** Copies this project into the chosen folder (the first indexed folder when no system picker is available). */
 export async function exportProject() {
   const w = here();
   try {
-    const e = await op<ProjectEntry>('export_project', {});
-    w.run(() => tell(tr('projects.exported', { dir: e.dir })));
+    const dest = await exportDestination();
+    if (!dest) return;
+    const e = await op<ProjectEntry>('export_project', dest, w);
+    await w.run(() => deliverExport(e.dir));
   } catch (e) {
     w.run(() =>
       tellError(
@@ -43,20 +47,8 @@ export async function exportProject() {
   }
 }
 
-/** This project as one .moga file: beside the renders on the desktop, downloaded on the web. */
-export async function packProject() {
-  const w = here();
-  try {
-    const r = await op<{ file: string }>('pack_project', {});
-    const name = r.file.split(/[\\/]/).pop()!;
-    if (WEB) {
-      await w.run(() => download(r.file, name));
-      w.run(() => tell(tr('projects.packed_web', { file: name })));
-    } else w.run(() => tell(tr('projects.packed', { file: name }), { label: tr('export.show'), run: () => void reveal(r.file) }));
-  } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
-  }
-}
+/** The Project menu and Exports panel write the same project package. */
+export const packProject = () => exportFile('project');
 
 /** A .moga file picked from the computer opens as a new project, in a window of its own (on the web, in this one).
  * True once it has. */

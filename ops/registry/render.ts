@@ -78,6 +78,7 @@ export const RENDER_OPERATIONS: Operation[] = [
           description: 'Pages painting at once; by default 3, fewer where the memory MOGA may use is short (memory)',
         },
         out: { type: 'string' },
+        absolute_out: { type: 'boolean', description: 'Return the saved file’s absolute path in out (default: project-relative).' },
         background: S.background,
       },
     },
@@ -153,7 +154,7 @@ export const RENDER_OPERATIONS: Operation[] = [
         const out = rs.map((r, k) => ({
           ...r,
           ...(all ? { lang: langs[k] } : {}),
-          out: rel(ctx, r.out),
+          out: i.absolute_out ? r.out : rel(ctx, r.out),
           from: +items[k].rg.from.toFixed(3),
           to: +items[k].rg.to.toFixed(3),
           check: fileCheck(r.out, rel(ctx, r.out)),

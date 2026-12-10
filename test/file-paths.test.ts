@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { relPath, toSlashes } from '../ops/rel.ts';
-import { outPath, urlPath } from '../studio/file-url.ts';
+import { exportPath, outPath, urlPath } from '../studio/file-url.ts';
 
 test('a project path is handed out with forward slashes on Windows as on a Mac', () => {
   assert.equal(relPath('D:\\code\\demo', 'D:\\code\\demo\\out\\stills\\hero-1.20.png', path.win32), 'out/stills/hero-1.20.png');
@@ -19,4 +19,11 @@ test('a project path becomes a URL path, whichever separator it was saved with',
   assert.equal(outPath('outtakes/a.png'), 'files/outtakes/a.png');
   assert.equal(urlPath('library\\examples\\ex-1.png'), 'library/examples/ex-1.png');
   assert.equal(urlPath('media/产品 图.png'), `media/${encodeURIComponent('产品 图.png')}`);
+});
+
+test('a native export keeps the selected drive, share or POSIX folder', () => {
+  for (const folder of ['D:\\', 'D:\\客户 Finals', '\\\\studio\\share\\', '\\\\studio\\share\\Finals']) {
+    assert.equal(exportPath(folder, 'promo.mp4'), path.win32.join(folder, 'promo.mp4'));
+  }
+  for (const folder of ['/', '/Volumes/Finals #1/']) assert.equal(exportPath(folder, 'promo.mp4'), path.posix.join(folder, 'promo.mp4'));
 });

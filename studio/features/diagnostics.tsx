@@ -8,8 +8,9 @@ import { Icon } from '../ui/icon';
 import { op, WEB } from '../api';
 import { clientLog, withRef, type ClientEntry } from '../log';
 import { installed } from './update';
-import { reveal } from './export';
-import { saveFile } from './save-file';
+import { deliverExport, fileName } from './export-delivery';
+import { exportDestination } from './folder';
+import { here } from '../scope';
 import { t as tr } from 'nsh/i18n';
 import { Segmented } from '../ui/tabs';
 import { analytics, loadAnalytics, setAnalytics, setFeedbackText, track } from './consent';
@@ -44,34 +45,47 @@ async function load() {
 
 /** Packs the log (all of it, or one error's call or turn) and hands the file over: shown in its folder on the desktop,
  * downloaded on the web (its contents come back with it, so it works with no project open). Says what it saved. */
-export async function packLog(ref?: string): Promise<string> {
-  const r = await op<Exported>('export_logs', {
-    ...(ref ? { ref } : {}),
-    entries: clientLog(),
-    ...(installed() ? { version: installed()!.version } : {}),
-    ...(WEB ? { inline: true } : {}),
-  });
-  const name = r.path.split(/[\\/]/).pop()!;
-  if (WEB) saveFile(name, new Blob([r.content ?? ''], { type: 'application/json' }));
-  else await reveal(r.path);
+export async function packLog(ref?: string): Promise<string | null> {
+  const w = here();
+  const dest = await exportDestination();
+  if (!dest) return null;
+  const r = await op<Exported>(
+    'export_logs',
+    {
+      ...dest,
+      ...(ref ? { ref } : {}),
+      entries: clientLog(),
+      ...(installed() ? { version: installed()!.version } : {}),
+      ...(WEB ? { inline: true } : {}),
+    },
+    w,
+  );
+  const name = fileName(r.path);
+  await w.run(() => deliverExport(r.path, () => new Blob([r.content ?? ''], { type: 'application/json' })));
   track('logs_exported', { scope: ref ? 'error' : 'all' });
-  return tr('diagnostics.saved', { name, n: r.counts.entries });
+  return tr('diagnostics.saved', { name: WEB ? name : r.path, n: r.counts.entries });
 }
 
 /** Packs this project's feedback for the MOGA team (`export_feedback`): the project, its feedback with what it was
  * given on, the history, the conversations and the log. Shown in its folder on the desktop, downloaded on the web. */
 async function exportFeedback() {
+  const w = here();
   busy.set('feedback');
   try {
-    const r = await op<{ path: string; content?: string; feedback: number }>('export_feedback', {
-      entries: clientLog(),
-      ...(installed() ? { version: installed()!.version } : {}),
-      ...(WEB ? { inline: true } : {}),
-    });
-    const name = r.path.split(/[\\/]/).pop()!;
-    if (WEB) saveFile(name, new Blob([Uint8Array.from(atob(r.content ?? ''), (c) => c.charCodeAt(0))], { type: 'application/zip' }));
-    else await reveal(r.path);
-    feedbackSaved.set(tr('diagnostics.feedback_saved', { name, n: r.feedback }));
+    const dest = await exportDestination();
+    if (!dest) return;
+    const r = await op<{ path: string; content?: string; feedback: number }>(
+      'export_feedback',
+      {
+        ...dest,
+        entries: clientLog(),
+        ...(installed() ? { version: installed()!.version } : {}),
+        ...(WEB ? { inline: true } : {}),
+      },
+      w,
+    );
+    await w.run(() => deliverExport(r.path, () => new Blob([Uint8Array.from(atob(r.content ?? ''), (c) => c.charCodeAt(0))], { type: 'application/zip' })));
+    feedbackSaved.set(tr('diagnostics.feedback_saved', { name: WEB ? fileName(r.path) : r.path, n: r.feedback }));
   } catch (e) {
     problem.set(withRef(e));
   } finally {
@@ -82,7 +96,8 @@ async function exportFeedback() {
 async function exportLog(ref?: string) {
   busy.set(ref ?? 'all');
   try {
-    saved.set(await packLog(ref));
+    const message = await packLog(ref);
+    if (message) saved.set(message);
   } catch (e) {
     problem.set(withRef(e));
   } finally {

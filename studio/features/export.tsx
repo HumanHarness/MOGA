@@ -2,7 +2,7 @@
 // right-click menu for those picked there. The dialog has the settings (part, languages, quality, size, file name); pressing Export pins each composition as it
 // is then (`pin`) and adds one entry per video to the export queue. The queue renders one at a time with MOGA's own `render` as a background job (what the CLI
 // and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; as each renders its pin, the composition stays editable.
-// Once done, the desktop shows the file in its file manager; the web version downloads each video. 上传到云端: export-cloud.tsx.
+// Once done, the desktop shows the saved path with an action to reveal it; the web version downloads each video. 上传到云端: export-cloud.tsx.
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
 import { Scroll, Text, View } from 'nsh';
@@ -12,14 +12,16 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
-import { fileUrl, op, WEB, type Timeline } from '../api';
-import { composition, info, mode, playhead, selection, tabs, tell, timeline } from '../store';
+import { op, WEB, type Timeline } from '../api';
+import { composition, info, mode, playhead, selection, tabs, tellError, timeline } from '../store';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed } from '../scope';
 import { GuideLayer } from './guide';
 import { askPermission, notify } from '../notify';
-import { saveFile } from './save-file';
+import { exportPath } from '../file-url';
+import { deliverExport, fileName } from './export-delivery';
+import { exportDestination } from './folder';
 import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } from './export-deck';
 import { afterRender, type CloudFields } from './export-cloud';
 import {
@@ -250,7 +252,23 @@ const clock = () => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
+const choosing = scoped(false);
+
 async function addToQueue() {
+  if (choosing()) return;
+  const w = here();
+  choosing.set(true);
+  try {
+    const dest = await exportDestination();
+    if (dest) await w.run(() => enqueue(dest.to));
+  } catch (err) {
+    w.run(() => (exportDialog() ? problem.set((err as Error).message) : tellError((err as Error).message, err)));
+  } finally {
+    w.run(() => choosing.set(false));
+  }
+}
+
+async function enqueue(folder?: string) {
   const w = here();
   const names = targets();
   const many = names.length > 1;
@@ -275,45 +293,53 @@ async function addToQueue() {
   const ext = format();
   const ls = langs().map((l) => l || undefined);
   const k = size() === 'half' ? 0.5 : 1;
+  const chosenTheme = theme();
+  const chosenQuality = quality();
+  const encoding = encLine(enc());
+  const encode = encodeInput();
+  const alpha = transparent();
+  const filename = file().trim();
+  const added: Entry[] = [];
   try {
-    const added: Entry[] = [];
     for (const name of names) {
       const d = w.run(() => dimOf(name)) ?? (await op<Timeline>('timeline', { composition: name }, w));
-      const secs = secondsOf(name) || d.duration;
+      const secs = w.run(() => secondsOf(name)) || d.duration;
       // one file per composition: the name typed for one, the composition's own name for several
-      const stem = many ? name : file().trim();
+      const stem = many ? name : filename;
       const split = ls.length > 1;
       for (const l of ls) {
         // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
         // reach these videos
         const pin = (await op<{ pin: string }>('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
-        const out = `out/${stem}${split && l ? '-' + l : ''}.${ext}`;
+        const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
+        const out = folder ? exportPath(folder, file) : `out/${file}`;
         added.push({
           key: ++seq,
           composition: name,
           title: w.run(() => titleOf(name)),
           pin,
-          theme: theme(),
+          theme: chosenTheme,
           lang: l,
-          file: out.slice(4),
+          file,
           part,
           seconds: secs,
           frames: Math.round(secs * d.fps),
-          quality: quality(),
-          encoding: encLine(enc()),
+          quality: chosenQuality,
+          encoding,
           width: even(d.width * k),
           height: even(d.height * k),
           fps: d.fps,
           at: clock(),
           input: {
             composition: pin,
-            theme: theme(),
+            theme: chosenTheme,
             ...where,
-            ...(transparent() ? { transparent: true } : {}),
-            quality: quality(),
-            encode: encodeInput(),
+            ...(alpha ? { transparent: true } : {}),
+            quality: chosenQuality,
+            encode,
             scale: k,
             out,
+            ...(!WEB ? { absolute_out: true } : {}),
             background: true,
           },
           status: 'waiting',
@@ -329,7 +355,8 @@ async function addToQueue() {
       void drain();
     });
   } catch (e) {
-    w.run(() => problem.set((e as Error).message));
+    await Promise.all(added.map(({ pin }) => op('pin', { composition: pin, release: true }, w).catch(() => {})));
+    throw e;
   }
 }
 
@@ -345,11 +372,10 @@ async function drain() {
     queue
       .of(w)()
       .find((x) => x.status === 'waiting');
-  let last: Entry | null = null;
   const finished: Entry[] = [];
   try {
     for (let e = next(); e; e = next()) {
-      last = await w.run(() => runEntry(e!));
+      const last = await w.run(() => runEntry(e!));
       if (last.status === 'done') finished.push(last);
     }
   } finally {
@@ -362,8 +388,6 @@ async function drain() {
       title: tr('notify.export_done'),
       body: finished.length === 1 ? (finished[0].out ?? finished[0].file).split(/[\\/]/).pop()! : tr('notify.export_done_many', { n: finished.length }),
     });
-  // the desktop shows the last file once the queue is done, not a window per video
-  if (last?.status === 'done' && last.out && !WEB) await op('reveal', { path: last.out }, w).catch(() => {});
 }
 
 async function runEntry(e: Entry): Promise<Entry> {
@@ -386,6 +410,8 @@ async function runEntry(e: Entry): Promise<Entry> {
     } else {
       const r = Array.isArray(j.result) ? j.result[0] : j.result;
       const out = r?.out;
+      if (!out) throw new Error(tr('notify.export_failed'));
+      await w.run(() => deliverExport(out));
       p({
         status: 'done',
         done: j.total,
@@ -395,8 +421,7 @@ async function runEntry(e: Entry): Promise<Entry> {
         // one element alone is its own size, not the composition's
         ...(r?.width && r.height ? { width: r.width, height: r.height } : {}),
       });
-      if (out) await w.run(() => delivered(e, out));
-      if (out) afterRender(w, queue.of(w)(), e.key, out, patch);
+      afterRender(w, queue.of(w)(), e.key, out, patch);
     }
   } catch (err) {
     p({ status: 'failed', error: (err as Error).message });
@@ -411,16 +436,6 @@ async function runEntry(e: Entry): Promise<Entry> {
 
 const failed = (e: Entry, error?: string) =>
   void notify('exportFailed', { id: `export:${e.key}`, title: tr('notify.export_failed'), body: error ? `${e.title}: ${error}` : e.title });
-
-async function delivered(e: Entry, out: string) {
-  const w = here();
-  const name = out.split(/[\\/]/).pop()!;
-  if (WEB) {
-    await download(out, name).catch((err: Error) => w.run(() => patch(e.key, { error: err.message })));
-    return w.run(() => tell(tr('export.downloaded', { file: name })));
-  }
-  tell(tr('export.done', { file: name }), { label: tr('export.show'), run: () => void reveal(out) });
-}
 
 export async function stop(e: Entry) {
   if (e.status === 'waiting') {
@@ -444,24 +459,6 @@ export const clearFinished = () => {
   queue.update((q) => q.filter((e) => e.status === 'waiting' || e.status === 'running'));
   files.update((q) => q.filter((e) => e.status === 'running'));
 };
-
-/** Finder, Explorer or the file manager, with the file selected where the system can: MOGA's own `reveal` runs it
- * (the Studio's sandbox runs no programs), and says where the file is if that fails. */
-export const reveal = (out: string) => {
-  const w = here();
-  return op('reveal', { path: out }, w).catch(() => w.run(() => tell(tr('export.saved_at', { path: out }))));
-};
-
-/** A video MOGA in the page wrote, saved as a download: the Studio runs in a frame of trymoga.app, so the page's own
- * document holds the link, to the file's bytes (a plain link to /files/ is a navigation the service worker does not see). */
-export async function download(out: string, name: string) {
-  const dir = info()?.dir ?? '';
-  // the out/ folder is served at /files/
-  const rel = (out.startsWith(dir) ? out.slice(dir.length) : name).replace(/^[\\/]*out[\\/]/, '').replace(/^[\\/]+/, '');
-  const res = await fetch(fileUrl(`files/${rel}`));
-  if (!res.ok) throw new Error(`${res.status}`);
-  saveFile(name, await res.blob());
-}
 
 // ---------------------------------------------------------------- files
 
@@ -492,7 +489,6 @@ export const KIND: Record<FileKind, () => string> = {
   component: () => tr('export.kind_component'),
   project: () => tr('export.kind_project'),
 };
-const nameOf = (out: string) => out.split(/[\\/]/).pop()!;
 /** The next version to pack a component at: the one packed before when nothing changed since, the next patch when
  * something did, 1.0.0 the first time. */
 const nextVersion = (pkg?: { version: string; modified: boolean }) => {
@@ -502,8 +498,21 @@ const nextVersion = (pkg?: { version: string; modified: boolean }) => {
   return [a, b, (c || 0) + 1].join('.');
 };
 
-/** Writes one file: what `kind` names (a composition, an asset or a component tag; nothing for the project). */
-export async function exportFile(kind: FileKind, name = '') {
+export const exportFile = (kind: FileKind, name = '') => exportFiles([{ kind, name }]);
+
+/** A single picker covers the entire library selection. */
+export async function exportFiles(items: { kind: FileKind; name: string }[]) {
+  const w = here();
+  try {
+    const dest = await exportDestination();
+    if (!dest) return;
+    for (const item of items) await w.run(() => writeFileExport(item.kind, item.name, dest));
+  } catch (e) {
+    w.run(() => tellError((e as Error).message, e));
+  }
+}
+
+async function writeFileExport(kind: FileKind, name: string, dest: { to?: string }) {
   const w = here();
   const key = ++seq;
   const title = kind === 'composition' ? titleOf(name) : kind === 'project' ? (info()?.name ?? '') : name;
@@ -524,14 +533,13 @@ export async function exportFile(kind: FileKind, name = '') {
     let out: string;
     let bytes: number | undefined;
     if (kind === 'composition' || kind === 'asset')
-      ({ bundle: out, bytes } = await op<{ bundle: string; bytes?: number }>('export_item', { kind, name, ...(WEB ? { zip: true } : {}) }, w));
+      ({ bundle: out, bytes } = await op<{ bundle: string; bytes?: number }>('export_item', { kind, name, ...dest, ...(WEB ? { zip: true } : {}) }, w));
     else if (kind === 'component') {
       const c = await op<{ package?: { version: string; modified: boolean } }>('list_components', { tag: name }, w);
-      ({ file: out, bytes } = await op<{ file: string; bytes: number }>('pack_component', { tag: name, version: nextVersion(c.package) }, w));
-    } else ({ file: out, bytes } = await op<{ file: string; bytes: number }>('pack_project', {}, w));
-    w.run(() => patchFile(key, { status: 'done', out, bytes, file: nameOf(out) }));
-    if (WEB) await w.run(() => download(out, nameOf(out)));
-    else w.run(() => tell(tr('export.done', { file: nameOf(out) }), { label: tr('export.show'), run: () => void reveal(out) }));
+      ({ file: out, bytes } = await op<{ file: string; bytes: number }>('pack_component', { tag: name, version: nextVersion(c.package), ...dest }, w));
+    } else ({ file: out, bytes } = await op<{ file: string; bytes: number }>('pack_project', dest, w));
+    await w.run(() => deliverExport(out));
+    w.run(() => patchFile(key, { status: 'done', out, bytes, file: fileName(out) }));
   } catch (e) {
     w.run(() => patchFile(key, { status: 'failed', error: (e as Error).message }));
   }
@@ -605,11 +613,11 @@ export function ExportDialog() {
   const toggleLang = (l: string) => langs.update((a) => (a.includes(l) ? (a.length > 1 ? a.filter((x) => x !== l) : a) : [...a, l]));
   const many = () => targets().length > 1;
   const html = () => WEB && !many() && exportKind() === 'deck';
-  const valid = () => (many() || FILE.test(file().trim())) && (html() || typedOk()) && !deckBusy();
+  const valid = () => (many() || FILE.test(file().trim())) && (html() || typedOk()) && !deckBusy() && !choosing();
   const submit = () => {
     if (!valid()) return;
     const name = targets()[0];
-    if (html() && name) return void exportDeck(name, file().trim(), theme(), download, () => exportDialog.set(false), problem.set);
+    if (html() && name) return void exportDeck(name, file().trim(), theme(), () => exportDialog.set(false), problem.set);
     void addToQueue();
   };
   const pickScope = (v: 'this' | 'tabs') => {
@@ -623,7 +631,7 @@ export function ExportDialog() {
   return (
     <Dialog
       open={exportDialog()}
-      onOpenChange={({ open }) => !open && !deckBusy() && exportDialog.set(false)}
+      onOpenChange={({ open }) => !open && !deckBusy() && !choosing() && exportDialog.set(false)}
       accessibilityLabel={tr('export.title')}
       style={dialogBox(520)}
       class="m-auto gap-(--space-5) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
@@ -753,7 +761,13 @@ export function ExportDialog() {
         {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
       </Scroll>
       <View class="flex-row justify-end gap-(--space-2)">
-        <Button label={tr('common.cancel')} variant="text" onPress={() => exportDialog.set(false)} disabled={deckBusy()} testID="export-dialog-cancel" />
+        <Button
+          label={tr('common.cancel')}
+          variant="text"
+          onPress={() => exportDialog.set(false)}
+          disabled={deckBusy() || choosing()}
+          testID="export-dialog-cancel"
+        />
         <Button
           label={html() ? tr(deckBusy() ? 'export.deck_preparing' : 'export.deck_download') : tr(running() ? 'export.add' : 'export.start')}
           icon="download"

@@ -11,6 +11,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { Hint } from '../ui/button';
 import { SPRING } from '../ui/motion';
 import { packLog } from './diagnostics';
+import { exportSuccess, reveal } from './export-delivery';
 import { size } from './imports';
 import { opening } from './projects';
 import { LinearProgress } from '../ui/progress';
@@ -49,9 +50,47 @@ export function Snackbar() {
     // over what it is laid on, raised cards too (Android draws a shadowed view above later siblings without one)
     <View class="absolute inset-x-0 bottom-(--space-6) items-center gap-(--space-3) px-(--space-6)" style={{ pointerEvents: 'box-none', zIndex: 10 }}>
       <ErrorSnack />
+      <ExportSnack />
       <OpeningSnack />
       <NoticeSnack />
     </View>
+  );
+}
+
+function ExportSnack() {
+  const { kept, style } = useSnack(exportSuccess);
+  return (
+    <If when={kept()}>
+      <View
+        class="min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-xl) bg-good py-(--space-2) pr-(--space-2) pl-(--space-4) shadow-lg"
+        style={{ ...style, maxWidth: snackMax() }}
+        testID="export-success"
+      >
+        <Icon name="check" size={20} tone="good-foreground" />
+        <Text class={`shrink ${LABEL} text-good-foreground`} testID="export-success-text">
+          {kept()!.text}
+        </Text>
+        <If when={kept()!.path}>
+          <Press
+            class="h-10 justify-center px-(--space-2)"
+            accessibilityLabel={tr('export.show')}
+            testID="export-success-show"
+            onPress={() => void reveal(kept()!.path!)}
+          >
+            <Text class={`${LABEL} font-semibold text-good-foreground`}>{tr('export.show')}</Text>
+          </Press>
+        </If>
+        <Press
+          class="h-10 w-10 items-center justify-center"
+          accessibilityLabel={tr('diagnostics.notice_close')}
+          tooltip={<Hint>{tr('diagnostics.notice_close')}</Hint>}
+          onPress={() => exportSuccess.set(null)}
+          testID="export-success-close"
+        >
+          <Icon name="x" size={20} tone="good-foreground" />
+        </Press>
+      </View>
+    </If>
   );
 }
 
@@ -159,8 +198,8 @@ function ErrorSnack() {
     const w = here();
     save.set('busy');
     try {
-      await packLog(n.ref);
-      w.run(() => settle('save', 'done'));
+      const saved = await packLog(n.ref);
+      w.run(() => settle('save', saved ? 'done' : 'idle'));
     } catch {
       w.run(() => settle('save', 'failed'));
     }
