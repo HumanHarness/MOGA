@@ -91,6 +91,34 @@ test('the shader grades what is under the element as the twin does, and leaves w
   assert.ok(!lint.issues.some((x: any) => x.rule.startsWith('adjustment/')));
 });
 
+test('an adjustment keeps the motion blur of the elements it grades', async () => {
+  const moving = {
+    id: 'bar',
+    type: 'shape',
+    end: 1,
+    motionBlur: true,
+    props: { x: 80, y: 90, w: 20, h: 40, fill: '#ffffff' },
+    anim: [{ prop: 'x', from: 80, to: 240, at: 0, ease: { linear: 1 } }],
+  };
+  const composition = {
+    version: 2,
+    meta: { width: 320, height: 180, fps: 5, duration: 1, background: '#000000' },
+    elements: [moving],
+  };
+  await run('put_composition', { name: 'shutter', composition });
+  const plain = await still('shutter', 0.4);
+  await run('put_composition', { name: 'graded-shutter', composition });
+  await run('add_adjustment', { composition: 'graded-shutter', saturation: 0 });
+  const graded = await still('graded-shutter', 0.4);
+  // A grey edge on this white bar is the shutter's trail. Desaturating it preserves that edge.
+  const row = (p: PNG) => Array.from({ length: p.width }, (_, x) => p.data[(90 * p.width + x) * 4]!);
+  const ungraded = row(plain);
+  const trail = ungraded.flatMap((v, x) => (v > 20 && v < 235 ? [x] : []));
+  assert.ok(trail.length >= 8, 'the ungraded bar leaves a visible trail');
+  const grey = row(graded);
+  for (const x of trail) assert.ok(Math.abs(grey[x]! - ungraded[x]!) <= 3, `the grade preserves the trail at x=${x}`);
+});
+
 test('a render shows a change of grade on the frame it is keyed on', { timeout: 180000 }, async () => {
   await run('put_composition', { name: 'step', composition: doc() });
   await run('add_adjustment', { composition: 'step', exposure: -4 });

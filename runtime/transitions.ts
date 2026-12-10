@@ -177,32 +177,40 @@ export function groupLook(a: {
   return { tr, op, filter, worldFilter, drift, clip, mask, z, origin, hide, sx: mbx * 0.3, round };
 }
 
-/** A hidden <svg> for filters, added to `root`. */
-export function svgDefs(root: HTMLElement): SVGSVGElement {
-  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  defs.setAttribute('width', '0');
-  defs.setAttribute('height', '0');
-  defs.style.position = 'absolute';
-  root.appendChild(defs);
-  return defs;
+const SVG = 'http://www.w3.org/2000/svg';
+const definitions = new WeakMap<HTMLElement, { svg: SVGSVGElement; filters: Map<string, SVGFilterElement> }>();
+let filterId = 0;
+
+/** Chromium snapshots the contents of a drawable canvas for a grade. Referenced filters must be inside that snapshot. */
+export function stageFilter(parent: HTMLElement, key: string): SVGFilterElement {
+  let defs = definitions.get(parent);
+  if (!defs) {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('width', '0');
+    svg.setAttribute('height', '0');
+    svg.style.position = 'absolute';
+    parent.appendChild(svg);
+    defs = { svg, filters: new Map() };
+    definitions.set(parent, defs);
+  }
+  let filter = defs.filters.get(key);
+  if (!filter) {
+    filter = document.createElementNS(SVG, 'filter');
+    filter.id = `moga-blur-${++filterId}`;
+    defs.svg.appendChild(filter);
+    defs.filters.set(key, filter);
+  }
+  return filter;
 }
 
-/** A moving shot's motion blur: a Gaussian stretched along x (an SVG filter in `defs`), plus a round defocus. */
-export function sceneBlurrer(defs: () => SVGSVGElement, depth: number) {
-  return (se: HTMLDivElement, id: string, sx: number, round: number) => {
-    const keep = se.style.filter.replace(/url\(#tb-[^)]*\)\s*/g, '');
-    if (sx < 0.3 && round < 0.05) return void (se.style.filter = keep);
-    const d = defs();
-    const fid = `tb-${depth}-${id}`.replace(/[^\w-]/g, '_');
-    let f = d.querySelector<SVGFilterElement>('#' + fid);
-    if (!f) {
-      f = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
-      f.id = fid;
-      for (const [k, v] of Object.entries({ x: '-10%', y: '-10%', width: '120%', height: '120%' })) f.setAttribute(k, v);
-      f.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'feGaussianBlur'));
-      d.appendChild(f);
-    }
-    f.firstElementChild!.setAttribute('stdDeviation', `${(sx + round).toFixed(2)} ${round.toFixed(2)}`);
-    se.style.filter = `url(#${fid}) ${keep}`.trim();
-  };
+/** A moving shot's motion blur: a Gaussian stretched along x, plus a round defocus. */
+export function sceneBlur(se: HTMLDivElement, id: string, sx: number, round: number) {
+  if (sx < 0.3 && round < 0.05) return;
+  const f = stageFilter(se.parentElement!, 'transition:' + id);
+  if (!f.firstElementChild) {
+    for (const [k, v] of Object.entries({ x: '-10%', y: '-10%', width: '120%', height: '120%' })) f.setAttribute(k, v);
+    f.appendChild(document.createElementNS(SVG, 'feGaussianBlur'));
+  }
+  f.firstElementChild!.setAttribute('stdDeviation', `${(sx + round).toFixed(2)} ${round.toFixed(2)}`);
+  se.style.filter = `url(#${f.id}) ${se.style.filter}`.trim();
 }
