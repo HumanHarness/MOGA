@@ -108,7 +108,7 @@ const steps: Step[] = [
   // work on every move, memory that climbs) before they reach a PR
   {
     name: 'UI perf',
-    cmd: ['pnpm', 'ui:check'],
+    cmd: ['pnpm', 'ui:check', '--steps', all ? '400' : '80'],
     run: reachesUi(files),
     why: 'no change reaches the Studio or the web version',
     limit: 75 * MIN,

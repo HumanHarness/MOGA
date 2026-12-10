@@ -1,7 +1,9 @@
 name: ui-fuzz
-# On demand, fuzz and budget the web and desktop Studio in Chromium and iPad-sized WebKit. The web
+# Nightly and on demand, fuzz and budget the web and desktop Studio in Chromium and iPad-sized WebKit. The web
 # jobs also generate and play the heavy poster. Each artifact keeps the reports and failing seed's repro.
 on:
+  schedule:
+    - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
       steps:
