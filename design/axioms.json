@@ -370,6 +370,7 @@
         "ops/registry.ts",
         "core/operation-rpc.ts",
         "core/library-rpc.ts",
+        "core/note-rpc.ts",
         "core/timeline-rpc.ts",
         "ops/registry/",
         "ops/operation.ts",
