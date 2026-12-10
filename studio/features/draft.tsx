@@ -24,6 +24,7 @@ export const REF_ICON: Record<Exclude<Ref['kind'], 'layer'>, IconName> = {
   media: 'image',
   composition: 'clapperboard',
   asset: 'shapes',
+  component: 'component',
   scene: 'film',
   track: 'layers',
   example: 'quote',

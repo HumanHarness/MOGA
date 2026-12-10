@@ -4,7 +4,7 @@ import { type IconName } from '../ui/icon';
 import { fileUrl, type Codebase, type Example, type Ref } from '../api';
 import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote } from '../store';
 import { clock, span } from './draft';
-import { localDetail } from './assets';
+import { iconOf, localDetail, refOf, type Row } from './assets-library';
 import { quoteSelection } from './feedback';
 import { elementLook } from './labels';
 import { t as tr } from 'nsh/i18n';
@@ -33,10 +33,8 @@ export type Option = {
 export const codebases = scoped<Codebase[]>([]);
 /** Websites kept for their look (list_sites). */
 export const sites = scoped<{ name: string; url: string; title: string }[]>([]);
-/** Documents brought to read (a PDF, a Word file, notes), as browse lists them. */
-export const documents = scoped<{ name: string; title: string }[]>([]);
-/** The project's lint rules (taste rules), as browse lists them: @ one to talk about it. */
-export const rules = scoped<{ name: string; detail: string }[]>([]);
+/** Items fetched across library folders when @ opens. */
+export const mentionRows = scoped<Row[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
 export type CodeRow = { name: string; title: string; detail: string; isFolder?: boolean };
 export const codeHits = scoped<CodeRow[]>([]);
@@ -66,28 +64,6 @@ export function codeOptions(query: string): Option[] {
         icon: 'globe',
         search: w.url,
         ref: { kind: 'site', id: w.name, label: w.name },
-      });
-  for (const d of documents())
-    if (words.every((x) => `${d.name} ${d.title} 文档 document pdf word`.toLowerCase().includes(x)))
-      out.push({
-        key: 'document:' + d.name,
-        label: d.name,
-        detail: tr('chat.document_detail', { title: d.title }),
-        group: tr('chat.g.assets'),
-        icon: 'file-text',
-        search: d.title,
-        ref: { kind: 'document', id: d.name, label: d.name },
-      });
-  for (const r of rules())
-    if (words.every((x) => `${r.name} ${r.detail} 规则 lint rule`.toLowerCase().includes(x)))
-      out.push({
-        key: 'rule:' + r.name,
-        label: r.name,
-        detail: localDetail(r.detail),
-        group: tr('chat.g.rules'),
-        icon: 'ruler',
-        search: r.detail,
-        ref: { kind: 'rule', id: r.name, label: r.name },
       });
   for (const f of codeHits()) {
     const at = f.name.slice(0, f.name.lastIndexOf('/'));
@@ -216,6 +192,7 @@ export function mentionOptions(query: string): Option[] {
       key: `tab:${t.kind}:${t.name}`,
       label: tabTitle(t.kind, t.name),
       detail: t.kind === 'composition' ? tr('chat.composition') : tr('chat.asset'),
+      search: t.name,
       group: tr('chat.g.tabs'),
       icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
@@ -243,6 +220,19 @@ export function mentionOptions(query: string): Option[] {
       icon: ({ image: 'image', audio: 'music', subtitle: 'type', lut: 'palette' } as const)[m.kind] ?? 'image',
       ref: { kind: 'media', id: m.path, label: m.name },
     });
+  for (const r of mentionRows()) {
+    const ref = refOf(r);
+    if (!ref || (r.kind === 'composition' && tabs().some((t) => t.kind === r.kind && t.name === r.name))) continue;
+    out.push({
+      key: r.kind + ':' + r.name,
+      label: r.title,
+      detail: localDetail(r.detail),
+      search: [r.kind, r.name, r.detail, r.kind === 'document' ? 'pdf word' : r.kind === 'rule' ? 'lint' : '', ...r.tags].join(' '),
+      group: tr(r.kind === 'rule' ? 'chat.g.rules' : 'chat.g.assets'),
+      icon: iconOf(r),
+      ref,
+    });
+  }
   for (const a of info()?.assets ?? [])
     if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
       out.push({ key: 'asset:' + a, label: a, detail: tr('chat.asset'), group: tr('chat.g.assets'), icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });

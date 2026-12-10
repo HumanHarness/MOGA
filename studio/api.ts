@@ -270,32 +270,8 @@ export type Lint = {
   reviews?: number;
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
-export type Ref = {
-  kind:
-    | 'composition'
-    | 'scene'
-    | 'track'
-    | 'layer'
-    | 'asset'
-    | 'example'
-    | 'template'
-    | 'note'
-    | 'reference'
-    | 'media'
-    | 'codebase'
-    | 'code'
-    | 'site'
-    | 'document'
-    | 'token'
-    | 'rule';
-  /** A codebase by its name; a code file as "<codebase>/<path>"; a site or a document by its name. */
-  id: string;
-  scene?: string;
-  composition?: string;
-  label?: string;
-  /** The tab the person had open when writing. */
-  focus?: boolean;
-};
+import type { Ref } from '../core/chat-ref.ts';
+export type { Ref } from '../core/chat-ref.ts';
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }

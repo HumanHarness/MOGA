@@ -9,7 +9,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
-import { elementsAbout, noteOnTag, notesOf } from '../ops/feedback.ts';
+import { elementsAbout, mentionAttrs, noteOnTag, notesOf } from '../ops/feedback.ts';
 import { whereAttrs, whereOf } from '../ops/where.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
@@ -27,6 +27,8 @@ import { timeTurn } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { findElement, migrate } from '../core/core.ts';
+import type { Ref } from '../core/chat-ref.ts';
+export type { Ref } from '../core/chat-ref.ts';
 import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
@@ -62,33 +64,6 @@ const exampleAttrs = (e: Example) =>
   ]
     .filter(Boolean)
     .join(' ');
-/** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
-export type Ref = {
-  kind:
-    | 'composition'
-    | 'scene'
-    | 'track'
-    | 'layer'
-    | 'asset'
-    | 'example'
-    | 'template'
-    | 'note'
-    | 'reference'
-    | 'media'
-    | 'codebase'
-    | 'code'
-    | 'site'
-    | 'document'
-    | 'token'
-    | 'rule';
-  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
-  id: string;
-  scene?: string;
-  /** The composition a note belongs to. */
-  composition?: string;
-  label?: string;
-  focus?: boolean;
-};
 /** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
@@ -401,8 +376,7 @@ export class Chats {
         const n = q.on ? undefined : notesOf(this.project, q.composition).find((x) => x.id === q.id);
         if (q.on || !n) parts.push(q.on ? noteOnTag(this.project, q.on, q.id) : `<note id="${q.id}" composition="${q.composition}"/>`);
         else {
-          const attrs = `id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
-          parts.push(brief ? `<note ${attrs}>${n.text}</note>` : this.pointed('note', attrs, q.composition, n, n.text, n.id));
+          parts.push(this.noteRef('note', q.composition, n, brief));
         }
       } else {
         const e = new Library(this.project).examples().find((x) => x.id === q.id);
@@ -554,6 +528,12 @@ export class Chats {
     });
   }
 
+  private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false): string {
+    const attrs = `id="${n.id}" composition="${composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''}${mentionAttrs(n.mentions)} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
+    const head = tag === 'note' ? attrs : `kind="note" ${attrs}`;
+    return brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id);
+  }
+
   /** One @-mention as the agent reads it: what it is, and what is known about it (its judged examples first). */
   private describeRef(r: Ref, composition?: string): string {
     const tag = r.focus ? 'looking-at' : 'mention';
@@ -562,6 +542,16 @@ export class Chats {
     const verdicts = (es: { id: string; verdict?: string; note: string }[]) =>
       es.map((e) => `\n  <example id="${e.id}" verdict="${e.verdict}">${e.note}</example>`).join('');
     try {
+      if (r.kind === 'component') {
+        const schema = this.project.components()[r.id];
+        if (!schema) return `<${tag} kind="component" id="${esc(r.id)}" unavailable="true"/>`;
+        const element = JSON.stringify({ type: 'component', props: { tag: r.id } });
+        const names = Object.keys(schema.properties);
+        return `<${tag} kind="component" id="${r.id}" ref="component:${r.id}" title="${esc(schema.title ?? r.id)}">
+  ${schema.description ?? ''}
+  Reuse as ${element}.${names.length ? ` Set attrs from: ${names.slice(0, 24).join(', ')}${names.length > 24 ? ', …' : ''}.` : ''} Pass the ref to lookup for the full prop schema.
+</${tag}>`;
+      }
       if (r.kind === 'asset') {
         const a = this.project.get('assets', r.id) as { type?: string; description?: string };
         const es = lib.examples({ asset: r.id });
@@ -638,8 +628,7 @@ export class Chats {
       }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
-        if (n)
-          return `<${tag} kind="note" id="${n.id}" composition="${r.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''} status="${n.status}">${n.text}</${tag}>`;
+        if (n) return this.noteRef(tag, r.composition, n);
       }
     } catch {
       // a mention of something since deleted still says what it was

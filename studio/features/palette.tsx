@@ -25,8 +25,8 @@ import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed } from '../scope';
 import { Segmented } from '../ui/tabs';
 import { GuideLayer } from './guide';
-import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, keyOf, localDetail, type Kind, type Listing, type Media, type Row } from './assets-library';
-import { menuOf, open as openRow, opens, refOf } from './assets-actions';
+import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, keyOf, localDetail, refOf, type Kind, type Listing, type Media, type Row } from './assets-library';
+import { menuOf, open as openRow, opens } from './assets-actions';
 import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
@@ -154,7 +154,7 @@ export function matchScore(fields: string[], query: string): number {
 /** The chips: the library's kinds, and elements after compositions. */
 const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1), 'feedback'];
 /** The chips while picking: only kinds a note can name. */
-const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k === 'composition' || k === 'element' || k === 'asset' || k === 'feedback');
+const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k !== 'skill');
 /** Feedback already given (open comments on the composition in front, good and bad examples), as @ in the chat offers
  * it (chat-mentions.ts feedbackOptions), so the palette finds everything @ can name. */
 function feedbackEntries(): Entry[] {

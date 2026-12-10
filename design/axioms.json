@@ -42,6 +42,7 @@
         "core/migrate.ts",
         "core/eases.ts",
         "core/types.ts",
+        "core/chat-ref.ts",
         "core/labels.ts",
         "ops/labels.ts",
         "core/props.ts",
