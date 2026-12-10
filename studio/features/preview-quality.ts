@@ -6,20 +6,21 @@
 //   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full, the only blur the render's pages bake (ops/registry/bake.ts).
 // - Resolution: the seconds the preview plays baked (studio/features/bake-preview.ts) are made at the size the frame is
 //   shown at, fitted whole on this screen (its device pixels, rounded up to one of core/bake-scale.ts's sizes): an iPad
-//   shows a 1080p film at about 0.7 of it, so it bakes at 0.75. Half halves that again (a quarter of the pixels to paint
-//   and encode). Each is drawn up to the stage's size. Paused, the stage always paints at the size it is shown.
+//   shows a 1080p film at about 0.7 of it, so Full bakes at 0.75. Lower resolutions reduce the bake further and also
+//   reduce the pixels a live code layer is asked to draw, independently of its on-screen size. Export stays full.
 // - Whether the seconds ahead of the playhead bake while it plays (bake-preview.ts; on by default on a Mac, `false` in
 //   `moga.bake-while-playing` turns it off, with no control yet), so each time through plays smoother: on an M3 with
 //   fast blur, MOGA 宣传片 from 0:40 played 32 %, 82 % and 98 % of its frames baked in passes 1 to 3, the slowest
 //   second 35, 54 and 60 fps (46 with it off); with full blur it bakes too slowly to catch up (#679).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
 import { platform, signal, Storage } from 'nsh';
-import { bakeScaleFor } from '../../core/bake-scale.ts';
+import { bakeScaleFor, PREVIEW_SCALES } from '../../core/bake-scale.ts';
 
 export type MotionLevel = 'full' | 'fast' | 'off';
 export const MOTION_LEVELS: readonly MotionLevel[] = ['full', 'fast', 'off'];
-export type Resolution = 'full' | 'half';
-export const RESOLUTIONS: readonly Resolution[] = ['full', 'half'];
+export type Resolution = keyof typeof PREVIEW_SCALES;
+export const RESOLUTIONS = Object.keys(PREVIEW_SCALES) as Resolution[];
+export const previewScale = () => PREVIEW_SCALES[previewResolution()];
 
 /** The web version in WebKit (Safari, and every browser on an iPad or iPhone): the preview's stage shares the page's
  * thread there (no out-of-process frames), so what its blur costs, live or baking, the UI pays. */
@@ -34,7 +35,7 @@ export const previewResolution = signal<Resolution>('full');
  * it is laid out. */
 export const shownShare = signal<() => number | null>(() => null);
 /** The size the preview's seconds are baked at. */
-export const bakeScale = () => bakeScaleFor((shownShare()() ?? 1) * (previewResolution() === 'half' ? 0.5 : 1));
+export const bakeScale = () => bakeScaleFor((shownShare()() ?? 1) * previewScale());
 
 export const bakeWhilePlaying = signal(platform.os === 'macos');
 

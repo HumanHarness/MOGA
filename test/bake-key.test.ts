@@ -48,12 +48,14 @@ test('a second baked with less motion blur or at half size has a name of its own
 });
 
 test('a preview shown smaller bakes at the next size up from it, half halving that; never a size the stage would not know', async () => {
-  const { bakeScaleFor, bakeScaleOf } = await import('../core/bake-scale.ts');
+  const { bakeScaleFor, bakeScaleOf, previewScaleOf } = await import('../core/bake-scale.ts');
   assert.equal(bakeScaleFor(1.4), 1);
   assert.equal(bakeScaleFor(1), 1);
   assert.equal(bakeScaleFor(0.71), 0.75);
   assert.equal(bakeScaleFor(0.71 * 0.5), 0.375);
-  assert.equal(bakeScaleFor(0.05), 0.25);
+  assert.equal(bakeScaleFor(0.05), 0.0625);
   assert.equal(bakeScaleOf(0.75), 0.75);
   assert.equal(bakeScaleOf(0.6), 1);
+  for (const s of [1, 0.5, 0.25, 0.125, 0.0625]) assert.equal(previewScaleOf(s), s);
+  for (const s of [undefined, -1, 0, 0.75, '0.5', Infinity]) assert.equal(previewScaleOf(s), 1);
 });

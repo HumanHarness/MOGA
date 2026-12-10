@@ -19,6 +19,8 @@ export type CodeConfig = {
   fps: number;
   width: number;
   height: number;
+  /** The live preview's width and height multiplier, with dimensions otherwise kept at their logical size. */
+  scale?: number;
   seed: number;
   drive: CodeDrive | 'auto';
   theme: 'light' | 'dark';
@@ -49,7 +51,22 @@ function shim(cfg: CodeConfig) {
     const s = (lo + hi) / 2;
     return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
   };
-  W.MOGA_CODE = { fps: cfg.fps, width: cfg.width, height: cfg.height, seed: cfg.seed, theme: cfg.theme, colors: cfg.colors, t: 0, params: {}, bezier };
+  const previewScale = cfg.scale ?? 1;
+  const pixels = (size: number) => Math.max(1, Math.floor(size * previewScale));
+  W.MOGA_CODE = {
+    fps: cfg.fps,
+    width: previewScale === 1 ? cfg.width : pixels(cfg.width),
+    height: previewScale === 1 ? cfg.height : pixels(cfg.height),
+    logicalWidth: cfg.width,
+    logicalHeight: cfg.height,
+    previewScale,
+    seed: cfg.seed,
+    theme: cfg.theme,
+    colors: cfg.colors,
+    t: 0,
+    params: {},
+    bezier,
+  };
 
   // seeded random (mulberry32)
   let rs = cfg.seed >>> 0 || 1;
@@ -205,8 +222,9 @@ function shim(cfg: CodeConfig) {
   function snap(): ImageBitmap | null {
     const all = [...document.querySelectorAll('canvas')].filter((c) => c.width && c.height);
     if (!all.length) return null;
-    const out = new OffscreenCanvas(Math.max(1, innerWidth), Math.max(1, innerHeight));
+    const out = new OffscreenCanvas(pixels(innerWidth), pixels(innerHeight));
     const g = out.getContext('2d')!;
+    g.scale(out.width / Math.max(1, innerWidth), out.height / Math.max(1, innerHeight));
     for (const c of all) {
       const r = c.getBoundingClientRect();
       try {

@@ -218,7 +218,7 @@ export const BAKE_OPERATIONS: Operation[] = [
           type: 'number',
           enum: [...BAKE_SCALES],
           description:
-            "The size to bake at, a share of the composition's: 1, or smaller for a preview shown smaller or at half resolution. Only 1 bakes without the Mac's WebKit capture.",
+            "The size to bake at, a share of the composition's: 1, or smaller for a preview shown smaller or drawn at a lower preview resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
         views: {
           type: 'integer',
