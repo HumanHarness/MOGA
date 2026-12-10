@@ -4,10 +4,11 @@
 // card's picture box with what is around it showing. The frame, the element's box on it and the composition's size are
 // asked for once per element and theme and kept; until they are in, or when the element is not drawn then, the card
 // shows its kind's icon (or the whole frame when only its box is missing).
-import { View, type JSX } from 'nsh';
-import { op, rpc, outUrl, type Region } from '../api';
+import { signal, View, type JSX, type Signal } from 'nsh';
+import { base, op, rpc, type Region } from '../api';
+import { outPath } from '../file-url';
 import { mode } from '../store';
-import { here, perScope, scoped } from '../scope';
+import { here, perScope } from '../scope';
 import { ask, CutPicture } from './library-cover';
 import { PICTURE_RADIUS } from './library-tile';
 
@@ -37,44 +38,41 @@ export function momentOf(time?: string): number {
 export const whenOf = (e: FoundElement) => e.at ?? momentOf(e.time);
 
 /** The key an element's picture is kept under (wantSoon takes it). */
-export const elementFrameKey = (e: FoundElement) => `element:${e.composition}#${e.in ?? ''}#${e.id}@${whenOf(e)}:${mode()}`;
-const shots = scoped<Record<string, Shot | null>>({});
-const asked = perScope(() => new Set<string>());
+export const elementFrameKey = (e: FoundElement) => JSON.stringify(['element', base(), e.composition, e.in, e.id, whenOf(e), mode()]);
+const shots = perScope(() => new Map<string, Signal<Shot | null | undefined>>());
 
 /** An element's frame and box (asked for the first time this is read; undefined until it is in, null when it has none). */
 export function shotOf(e: FoundElement): Shot | null | undefined {
   const k = elementFrameKey(e);
-  const got = shots()[k];
-  if (got !== undefined || asked().has(k)) return got;
-  asked().add(k);
+  const cache = shots();
+  const got = cache.get(k);
+  if (got) return got();
+  const shot = signal<Shot | null | undefined>(undefined);
+  cache.set(k, shot);
   const w = here();
+  const project = base();
   const theme = mode();
   const t = whenOf(e);
-  const keep = (s: Shot | null) => w.run(() => shots.set({ ...shots(), [k]: s }));
-  ask(k, () =>
-    Promise.all([
-      op<{ width: number; height: number }>('timeline', { composition: e.composition }, w),
-      rpc('elements_at', { composition: e.composition, t }, w).catch(() => ({ elements: [] })),
-      // perf: background (ask: the queue, one at a time while the Studio is quiet)
-      op<{ file: string }[]>('still', { composition: e.composition, theme, t: [t] }, w),
-    ])
-      .then(([tl, at, still]) => {
-        const on = at.elements.filter((x) => x.element === e.id);
-        const box = (on.find((x) => !e.in || x.in === e.in) ?? on[0])?.box;
-        keep(
-          still[0]
-            ? {
-                url: outUrl(still[0].file),
-                w: tl.width,
-                h: tl.height,
-                ...(box ? { box } : {}),
-              }
-            : null,
-        );
-      })
-      .catch(() => keep(null)),
-  );
-  return undefined;
+  ask(k, async () => {
+    if (w.closed || base.of(w)() !== project) {
+      cache.delete(k);
+      return;
+    }
+    try {
+      const [tl, at, still] = await Promise.all([
+        op<{ width: number; height: number }>('timeline', { composition: e.composition }, w),
+        rpc('elements_at', { composition: e.composition, t }, w).catch(() => ({ elements: [] })),
+        // perf: background (ask: the queue, one at a time while the Studio is quiet)
+        op<{ file: string }[]>('still', { composition: e.composition, theme, t: [t] }, w),
+      ]);
+      const on = at.elements.filter((x) => x.element === e.id);
+      const box = (on.find((x) => !e.in || x.in === e.in) ?? on[0])?.box;
+      shot.set(still[0] ? { url: `${project}/${outPath(still[0].file)}`, w: tl.width, h: tl.height, ...(box ? { box } : {}) } : null);
+    } catch {
+      shot.set(null);
+    }
+  });
+  return shot();
 }
 
 /** The element's picture filling its box once `shown`, else `fallback`. */

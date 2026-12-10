@@ -15,7 +15,22 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { op, type Commit, type Unit } from '../api';
-import { active, activeTab, composition, docItem, info, loadVersions, mediaFile, refresh, restoreTo, revision, tabs, tell, timeline, versions } from '../store';
+import {
+  active,
+  activeTab,
+  composition,
+  docItem,
+  info,
+  loadVersions,
+  mediaFile,
+  refresh,
+  restoreTo,
+  reviseProject,
+  tabs,
+  tell,
+  timeline,
+  versions,
+} from '../store';
 import { layerFocus } from './layer-focus';
 import { Chip } from '../ui/chip';
 import { compositionIcon, compositionLabel } from './labels';
@@ -201,7 +216,7 @@ export async function revertChange(c: Commit, s: Scope) {
   const whole = async () => {
     await op('revert', { commit: c.id });
     await w.run(() => {
-      revision.update((n) => n + 1);
+      reviseProject();
       return Promise.all([refresh(), loadVersions()]);
     });
   };
@@ -230,7 +245,7 @@ export async function restoreIn(s: Scope, commit: string, before = false) {
     ...(s.element ? { composition: s.composition, element: s.element } : { paths: [`compositions/${s.composition}.json`] }),
   });
   await w.run(() => {
-    revision.update((n) => n + 1);
+    reviseProject();
     return Promise.all([refresh(), loadVersions()]);
   });
 }

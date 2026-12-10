@@ -39,6 +39,7 @@
     "verify:opfs": "node formal/opfs/check.mjs",
     "verify:stage": "node formal/stage/check.mjs",
     "verify:panel-resize": "node formal/stage/resize.mjs",
+    "verify:covers": "node formal/covers/check.mjs",
     "verify:batch": "node formal/batch/check.mjs",
     "verify:sync": "node formal/sync/check.mjs",
     "verify:frame-plan": "node formal/frame-plan/check.mjs",
