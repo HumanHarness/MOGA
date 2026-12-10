@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
@@ -80,6 +81,11 @@ async function verify() {
     const stage = await browser.newPage({ viewport: { width: c.meta.width, height: c.meta.height } });
     const errors: string[] = [];
     stage.on('pageerror', (e) => errors.push(e.message));
+    // The production stage serves core and runtime. Supply the tracer module only to this test page.
+    const planUrl = base + '/bench/native-render/moga/frame-plan/plan.ts';
+    await stage.route(planUrl, (route) =>
+      route.fulfill({ contentType: 'text/javascript', body: stripTypeScriptTypes(fs.readFileSync(path.join(here, 'plan.ts'), 'utf8')) }),
+    );
     await stage.goto(base + '/runtime/stage.html?composition=cut');
     await stage.evaluate(() => window.ready);
     const code = await browser.newPage();
@@ -94,12 +100,11 @@ async function verify() {
       assert.deepEqual(p, plans[n]);
       checkPlan(p);
       const browserPlan = await stage.evaluate(
-        async ({ sources, revision, n }) => {
-          const moduleUrl = '/bench/native-render/moga/frame-plan/plan.ts';
-          const { planFrame } = await import(moduleUrl);
+        async ({ sources, revision, n, planUrl }) => {
+          const { planFrame } = await import(planUrl);
           return planFrame(window.MOGA.compiled, sources, revision, n);
         },
-        { sources, revision, n },
+        { sources, revision, n, planUrl },
       );
       assert.deepEqual(browserPlan, p, 'page and Node timeline');
       await stage.evaluate((i) => window.renderFrameIndex(i), n);
@@ -154,8 +159,6 @@ async function verify() {
           const layer = document.querySelector('[data-layer="' + clip + '"]');
           const canvas = layer?.querySelector('canvas.footage') as HTMLCanvasElement | null;
           const img = layer?.querySelector('img');
-          const code = document.querySelector('[data-layer="glass"]') as (HTMLElement & { _code: CodeFrame }) | null;
-          if (!code?._code.current) return false;
           if (canvas?.checkVisibility() && Number(canvas.dataset.n) === still) return 'decoded';
           return img?.checkVisibility() && img.complete && img.naturalWidth && new URL(img.src).searchParams.get('n') === String(still) ? 'still' : false;
         },
