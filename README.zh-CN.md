@@ -459,7 +459,8 @@ golden/                   CI 的基准帧
 
 ```bash
 pnpm check:fast   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
-pnpm check        # push 前：再加渲染测试、场景 CI
+pnpm check        # 推送前也运行受变更影响的渲染测试、场景 CI、UI 预算、80 步 fuzz 和海报压力场景
+pnpm ui:check     # 单独复跑 UI 预算、固定种子的 400 步 fuzz 和海报压力场景，需要 NSH 与 FFmpeg
 ```
 
 ## 社区

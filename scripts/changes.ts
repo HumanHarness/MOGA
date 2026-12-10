@@ -7,12 +7,15 @@ import { testFiles } from './tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
-/** Files changed since the merge-base with origin/main, uncommitted and untracked included; null when git cannot say. */
-export function changedFiles(): string[] | null {
-  const git = (...a: string[]) => execFileSync('git', a, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+/** Local checks include the working tree. CI passes the base of the tested merge or push and compares commits. */
+export function changedFiles(ciBase?: string): string[] | null {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   try {
-    const base = git('merge-base', 'HEAD', 'origin/main');
-    return [...git('diff', '--name-only', base).split('\n'), ...git('ls-files', '--others', '--exclude-standard').split('\n')].filter(Boolean);
+    const base = ciBase ?? git('merge-base', 'HEAD', 'origin/main').trim();
+    // Keep both sides of renames and preserve filenames containing whitespace.
+    const tracked = git('diff', '--no-renames', '--name-only', '-z', base, ...(ciBase === undefined ? [] : ['HEAD']), '--');
+    const untracked = ciBase === undefined ? git('ls-files', '--others', '--exclude-standard', '-z') : '';
+    return (tracked + untracked).split('\0').filter(Boolean);
   } catch {
     return null;
   }
@@ -46,11 +49,16 @@ export const SKIP = {
   render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, fastTest, otherExample],
 };
 
-/** What the Studio's UI performance check (scripts/ui-check.ts) reaches: what the web Studio is built from and draws
- * with, the sample project it opens, and the checks themselves. */
-export const UI = [/^studio\//, /^web\//, /^runtime\//, /^core\//, /^ops\//, /^examples\/sample\//, /^bench\/ui-perf\.json$/, /^scripts\/ui-/];
-/** Whether a change to these files reaches the UI performance check (null: git cannot say, so yes). */
-export const reachesUi = (files: string[] | null) => files === null || files.some((f) => UI.some((r) => r.test(f)));
+// Unknown paths may feed the web build, the fixtures or the check itself. Skip only known unrelated files.
+const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//];
+export const reachesUi = (files: string[] | null) => reaches(files, NO_UI);
+export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!design\.md$)/, /^[^/]+\.md$/]);
 
 /** Whether a change to these files can change the step's result (null: git cannot say, so yes). */
 export const reaches = (files: string[] | null, skip: { test: (f: string) => boolean }[]) => files === null || files.some((f) => !skip.some((r) => r.test(f)));
+
+if (import.meta.main) {
+  const files = changedFiles(process.argv[2]);
+  if (files === null) console.error('Cannot compare revisions; running all CI checks.');
+  console.log(`ci=${reachesCi(files)}\nui=${reachesUi(files)}`);
+}
