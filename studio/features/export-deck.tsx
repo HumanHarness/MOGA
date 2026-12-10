@@ -3,6 +3,8 @@ import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
 import { here, scoped } from '../scope';
+import { exportPath } from '../file-url';
+import { exportDestination } from './folder';
 import { deliverExport } from './export-delivery';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
@@ -54,9 +56,13 @@ export async function exportDeck(composition: string, file: string, theme: 'ligh
   problem('');
   const w = here();
   const name = file.toLowerCase().endsWith('.html') ? file : file + '.html';
+  const allowComponents = trusted();
   try {
-    const r = await op<{ out: string }>('export_html', { composition, theme, out: `out/${name}`, allow_components: trusted() }, w);
-    await w.run(() => deliverExport(r.out));
+    const dest = await exportDestination();
+    if (!dest) return;
+    const out = dest.to ? exportPath(dest.to, name) : `out/${name}`;
+    const r = await op<{ out: string }>('export_html', { composition, theme, out, allow_components: allowComponents }, w);
+    await w.run(() => deliverExport(dest.to ? out : r.out));
     w.run(done);
   } catch (error) {
     w.run(() => problem(error instanceof Error ? error.message : String(error)));
