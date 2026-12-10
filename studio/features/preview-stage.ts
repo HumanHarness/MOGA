@@ -56,6 +56,7 @@ export const st = perScope(() => ({
   loadAt: 0,
   /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
   loadSeq: 0,
+  revisionAtLoad: 0,
   /** What the last load asks the stage to show (`target()`), and what the stage has drawn: while they are the same, a
    * new load is a refresh, drawn over the frame on screen with no cover. */
   observedInputs: undefined as string | null | undefined,
@@ -207,6 +208,8 @@ function tuneForLoad(): Tuned | null {
 }
 
 export const ready = scoped(false);
+/** The project revision the current stage has finished drawing. Measurements must come from this version. */
+export const drawnRevision = scoped(0);
 /** The stage has drawn what is shown and loads it again (an edit, a restore, an agent's change, another language or
  * quality): the frame stays on screen meanwhile, and only a refresh slower than REFRESH_QUIET_MS says so, in the
  * preview header (stage-refresh.tsx), never over the frame. */
@@ -494,6 +497,7 @@ export function onMessage(data: string) {
     refreshSlow.set(false);
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
+    drawnRevision.set(st().revisionAtLoad);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'shown') shown();
@@ -570,6 +574,7 @@ export function onMessage(data: string) {
 export function load() {
   const w = here();
   const seq = ++st().loadSeq;
+  st().revisionAtLoad = untracked(revision);
   st().loadAt = Date.now();
   note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
   const l = lang() ? { lang: lang() } : {};
