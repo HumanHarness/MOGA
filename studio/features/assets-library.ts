@@ -17,7 +17,11 @@ import type { Kind, LibraryRow as Row, LibraryListing as Listing, Sort, Order } 
 export type { Imported, Kind, Row, Listing };
 
 /** A local library item in a message. A skill is invoked with / and another project's row is imported first. */
-export const refOf = (r: Row): Ref | null => (r.project || r.kind === 'skill' ? null : { kind: r.kind, id: r.name, label: r.title });
+export const refOf = (r: Row): Ref | null => {
+  if (r.project || r.kind === 'skill') return null;
+  if (r.inline) return { kind: 'scene', id: r.inline.element, composition: r.inline.composition, label: r.title };
+  return { kind: r.kind, id: r.name, label: r.title };
+};
 
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser

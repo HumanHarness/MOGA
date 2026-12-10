@@ -3,6 +3,40 @@
 // level curve. The preview (runtime/sound.ts), the render (ops/sound-mix.ts) and the web export (web/src/audio-mix.ts)
 // mix this one list. Split from core.ts.
 import type { CompiledLayer, CompiledSegment, Sound, Tokens, Value } from './types.ts';
+import { gainAt } from './types.ts';
+
+/** Mix the audible stretch of an instance onto its parent's clock. It is one composition element in the
+ * parent's timeline, so the sounds it contributes carry no directly editable element id there. */
+export function instanceSounds(layer: CompiledLayer, source: Sound[], length: number): Sound[] {
+  const p = layer.props;
+  if (!source.length || !(length > 0) || (p.rate !== undefined && Number(p.rate) !== 1) || layer.anim.some((s) => ['rate', 'start', 'in'].includes(s.prop)))
+    return [];
+  const begin = layer.start + Math.max(0, Number(p.start) || 0);
+  const offset = Math.max(0, Number(p.in) || 0);
+  const sounds: Sound[] = [];
+  for (let zero = begin - (p.loop ? offset % length : offset); zero < layer.end; zero += length) {
+    for (const s of source) {
+      const at = s.at ?? 0;
+      const span = s.dur ?? length - at;
+      const from = Math.max(begin, zero + at);
+      const to = Math.min(layer.end, zero + length, zero + at + span);
+      if (to <= from) continue;
+      const skip = from - (zero + at),
+        dur = to === zero + at + span && skip === 0 ? span : to - from;
+      const out: Sound = { ...s, id: undefined, at: from, dur, in: (s.in ?? 0) + skip };
+      if ((skip > 0.000001 || dur < span - 0.000001) && (s.gain || s.fadeIn || s.fadeOut)) {
+        const value = (t: number) => gainAt(s, t) * Math.min(1, s.fadeIn ? t / s.fadeIn : 1) * Math.min(1, s.fadeOut ? (span - t) / s.fadeOut : 1);
+        const points = [skip, ...(s.gain ?? []).map(([t]) => t), s.fadeIn ?? 0, span - (s.fadeOut ?? 0), skip + dur];
+        out.gain = [...new Set(points.filter((t) => t >= skip && t <= skip + dur))].sort((a, b) => a - b).map((t) => [t - skip, value(t)]);
+        delete out.fadeIn;
+        delete out.fadeOut;
+      }
+      sounds.push(out);
+    }
+    if (!p.loop) break;
+  }
+  return sounds;
+}
 
 /** A prop's value along its keyframes (core.ts keyedAt), handed in so this module does not import core.ts. */
 export type KeyedAt = (segs: CompiledSegment[], base: Value, lt: number, tokens: Tokens, theme: string) => Value;

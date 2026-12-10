@@ -119,6 +119,7 @@ export const AREAS: [string, string[]][] = [
     [
       'new_composition',
       'put_composition',
+      'separate_compositions',
       'put_asset',
       'set_format',
       'set_label',

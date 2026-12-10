@@ -10,6 +10,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { noteAddress, noteAddresses } from './composition-note-addresses.ts';
 import * as MG from '../core/core.ts';
 import type { Asset, Doc, DocV1, Layer, Scene } from '../core/types.ts';
 import type { Example, ListedExample, TemplateKind, TemplateSummary, Verdict } from '../core/library.ts';
@@ -185,10 +186,11 @@ export class Library {
   ): ListedExample[] {
     const d = this.dir('examples');
     if (!fs.existsSync(d)) return [];
+    const addresses = noteAddresses(this.project.dir);
     return fs
       .readdirSync(d)
       .filter((n) => n.endsWith('.json'))
-      .map((n) => asExample(readJSON(path.join(d, n))))
+      .map((n) => noteAddress(asExample(readJSON(path.join(d, n))), addresses))
       .filter(
         (e) =>
           (f.all || isMark(e)) &&
@@ -205,10 +207,10 @@ export class Library {
   example(id: string): Example {
     const f = this.exampleFile(id);
     if (!fs.existsSync(f)) throw new Error(`example ${id} not found`);
-    return asExample(readJSON(f));
+    return noteAddress(asExample(readJSON(f)), noteAddresses(this.project.dir));
   }
   save(e: Example): Example {
-    writeJSON(this.exampleFile(e.id), e);
+    writeJSON(this.exampleFile(e.id), noteAddress(e, noteAddresses(this.project.dir), true));
     return e;
   }
   /** The thing an example was judged on no longer exists (deleted, or a linked video moved): its clip and snapshot remain. */
