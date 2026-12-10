@@ -14,7 +14,7 @@
 import { BAKES, op } from '../api';
 import { composition, mode, playhead, playing, revision, timeline } from '../store';
 import { later, rushWhile } from '../background';
-import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, sharedThread } from './preview-quality';
+import { bakeCache, bakeScale, bakeWhilePlaying, previewEngine, previewMotion, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
 import { baked, baking, startView } from './bake-status';
 import { playingBaked, resume, waiting } from './bake-buffer';
@@ -91,7 +91,8 @@ export function bakeAsShown() {
     revision();
     // 烘焙测试 (bake-bench.ts) starts every second again
     benchRun();
-    if (!name || !tl?.duration) return;
+    // the native engine draws the preview itself: nothing to bake for it
+    if (!name || !tl?.duration || previewEngine() === 'native') return;
     const w = here();
     const gen = (generation.get(w.key) ?? 0) + 1;
     generation.set(w.key, gen);

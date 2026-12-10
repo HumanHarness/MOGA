@@ -206,6 +206,7 @@
         "runtime/app-fetch.ts",
         "runtime/frame-budget.ts",
         "runtime/footage.ts",
+        "runtime/native-engine.ts",
         "runtime/transitions.ts",
         "runtime/depth.ts",
         "runtime/typing.ts",

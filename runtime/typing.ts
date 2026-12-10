@@ -50,3 +50,20 @@ export function paintTyping(e: HTMLElement, l: CompiledLayer, p: Record<string, 
     e.appendChild(rest);
   }
 }
+
+// A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
+// scale, fontWeight) are evaluated for unit i at lt − its delay (stagger per step, from staggerFrom, bent by staggerEase),
+// so one preset gives each unit the same move, one after another.
+export function units(text: string, by: string): string[] {
+  if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
+  return Array.from(text);
+}
+
+// a text layer's font name and the CSS font-family it stands for
+export const FONTS: Record<string, string> = {
+  sans: '',
+  serif: "'Noto Serif', 'Noto Sans SC', serif",
+  mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
+  // M3 Expressive's own face (runtime/m3e.css): a variable font, so fontWeight can move smoothly from 1 to 1000
+  flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
+};

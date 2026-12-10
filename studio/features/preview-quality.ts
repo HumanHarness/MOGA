@@ -13,6 +13,8 @@
 //   fast blur, MOGA 宣传片 from 0:40 played 32 %, 82 % and 98 % of its frames baked in passes 1 to 3, the slowest
 //   second 35, 54 and 60 fps (46 with it off); with full blur it bakes too slowly to catch up (#679).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
+// - Engine (an experiment): the page paints the stage's elements, as always, or the native engine draws the frames
+//   (runtime/native-engine.ts: the Rust painter in wasm, with WebGPU); nothing bakes then.
 import { platform, signal, Storage } from 'nsh';
 import { bakeScaleFor } from '../../core/bake-scale.ts';
 
@@ -37,6 +39,17 @@ export const shownShare = signal<() => number | null>(() => null);
 export const bakeScale = () => bakeScaleFor((shownShare()() ?? 1) * (previewResolution() === 'half' ? 0.5 : 1));
 
 export const bakeWhilePlaying = signal(platform.os === 'macos');
+
+export type Engine = 'page' | 'native';
+export const ENGINES: readonly Engine[] = ['page', 'native'];
+export const previewEngine = signal<Engine>('page');
+export function setPreviewEngine(e: Engine) {
+  previewEngine.set(e);
+  void Storage.setItem('moga.preview-engine', e);
+}
+void Storage.getItem('moga.preview-engine').then((kept) => {
+  if (kept && (ENGINES as readonly string[]).includes(kept)) previewEngine.set(kept as Engine);
+});
 
 export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 20];
 /** GiB of disk the baked seconds may hold. */

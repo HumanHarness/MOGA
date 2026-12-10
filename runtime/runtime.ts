@@ -40,7 +40,7 @@ import { seeded, settled } from './component-ctx.ts';
 import { own, componentError, loadComponents, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter, motionLevel } from './depth.ts';
-import { paintTyping, typedText } from './typing.ts';
+import { FONTS, paintTyping, typedText, units } from './typing.ts';
 import { unzoomed } from './text-zoom.ts';
 import { groundOf } from '../core/ground.ts';
 import { fitNested } from '../core/fit.ts';
@@ -97,22 +97,6 @@ type Theme = 'light' | 'dark';
     (e as HTMLElement & { _blocks?: HTMLElement[] })._blocks = box ? ([...box.children] as HTMLElement[]) : [];
     await Promise.all([...f.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
   }
-
-  // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
-  // scale, fontWeight) are evaluated for unit i at lt − its delay (stagger per step, from staggerFrom, bent by staggerEase),
-  // so one preset gives each unit the same move, one after another.
-  function units(text: string, by: string): string[] {
-    if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
-    return Array.from(text);
-  }
-
-  const FONTS: Record<string, string> = {
-    sans: '',
-    serif: "'Noto Serif', 'Noto Sans SC', serif",
-    mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
-    // M3 Expressive's own face (runtime/m3e.css): a variable font, so fontWeight can move smoothly from 1 to 1000
-    flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
-  };
 
   // a prop as its schema types it ("0.5" from attrs is a number), a token reference as its value in the theme shown
   function propValue(v: unknown, type: string | undefined, C: Compiled): unknown {
@@ -770,7 +754,7 @@ type Theme = 'light' | 'dark';
     const n0 = Math.round(from * fps);
     // open every clip and decode its first frame before the clock starts, as a player buffers before it plays
     await Promise.all(
-      [...new Set(view!.clips())].map(async (key) => {
+      [...new Set(engine ? [] : view!.clips())].map(async (key) => {
         // a nested composition's clips decode at its own frame rate
         const at = key.lastIndexOf('@');
         const f = await openClip(key, at);
@@ -781,7 +765,7 @@ type Theme = 'light' | 'dark';
     playing = true;
     // the first frame of every layer is decoded before the clock starts (at most a few seconds)
     for (let i = 0; i < 100 && gen === playGen; i++) {
-      await renderFrame(n0 / fps);
+      await paint(n0 / fps);
       if (!held) break;
       await new Promise((r) => setTimeout(r, 30));
     }
@@ -805,8 +789,8 @@ type Theme = 'light' | 'dark';
       if (n !== last) {
         last = n;
         // a baked stretch draws its pictures over the page, which is not painted meanwhile (runtime/baked.ts)
-        if (baked.frame(n / fps)) lastT = n / fps;
-        else renderFrame(n / fps);
+        if (!engine && baked.frame(n / fps)) lastT = n / fps;
+        else paint(n / fps);
         onFrame?.(n / fps);
       }
     };
@@ -840,7 +824,7 @@ type Theme = 'light' | 'dark';
       repainting = false;
       if (!scrubbing || playing) return;
       keep();
-      renderFrame(lastT);
+      paint(lastT);
     });
   }
   /** Paints t paused, from decoded frames: the preview's playhead jumped or dragged (protocol.ts scrub). */
@@ -871,7 +855,7 @@ type Theme = 'light' | 'dark';
     if (playing) pause();
     scrubbing = true;
     keep();
-    for (const key of new Set(view!.clips())) {
+    for (const key of new Set(engine ? [] : view!.clips())) {
       if (decoded.has(key)) continue;
       const at = key.lastIndexOf('@');
       openClip(key, at).then((f) => {
@@ -883,7 +867,7 @@ type Theme = 'light' | 'dark';
         repaintSoon();
       });
     }
-    renderFrame(t);
+    paint(t);
   }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function pause() {
@@ -894,7 +878,7 @@ type Theme = 'light' | 'dark';
     if (decoded.size || opening.size) idle = setTimeout(release, IDLE);
     if (!playing) return lastT;
     playing = false;
-    renderFrame(lastT);
+    paint(lastT);
     return lastT;
   }
 
@@ -992,8 +976,12 @@ type Theme = 'light' | 'dark';
     if (!view) return;
     void baked.use(C, th);
     view.style();
-    renderFrame(lastT);
+    paint(lastT);
   }
+
+  // the native engine (runtime/native-engine.ts) draws what plays, scrubs or holds; the page paints only when read
+  let engine: ((t: number) => void) | null = null;
+  const paint = (t: number) => (engine ? void ((lastT = t), (held = 0), engine(t)) : renderFrame(t));
 
   window.renderFrame = renderFrame;
   // frame-exact entry point for renders: frame n is always t = n / fps
@@ -1002,6 +990,8 @@ type Theme = 'light' | 'dark';
   if (diag.on) (window as unknown as { MOGA_DIAG: object }).MOGA_DIAG = { trace: diag.trace, summary: diag.summary };
   window.MOGA = {
     load,
+    setEngine: (e: ((t: number) => void) | null) => void ((engine = e), view && paint(lastT)),
+    time: () => lastT,
     setTheme,
     tune,
     ungrade,

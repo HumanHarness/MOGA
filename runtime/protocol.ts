@@ -33,6 +33,10 @@ export type Stage = {
    * own is decoded. Renders call renderFrame, which waits for stills.
    */
   scrub(t: number): void;
+  /** Hands the frames to another painter (the native engine), or back to the page (null). */
+  setEngine(e: ((t: number) => void) | null): void;
+  /** The time shown. */
+  time(): number;
   /**
    * Values tuned in the Studio and not yet written, by element id and prop ("attr:size", "param:speed"): drawn in place
    * of the document's own at every time from the next paint on, until replaced (null: none). Renders never tune.

@@ -1,6 +1,8 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset, lang?, theme?, motion?, bakeScale?, version?, doc?, tokens?, flat?, seq? }  (doc and tokens inline:
+//   → { type: "load", composition | asset, lang?, theme?, motion?, bakeScale?, version?, doc?, tokens?, flat?, engine?, seq? }
+//                                                            (engine "native": the native engine draws the frames, an
+//                                                            experiment, runtime/native-engine.ts; the page if it cannot)  (doc and tokens inline:
 //                                                            no stage server; flat: an export, layers not composited)   ← { type: "loaded", duration, fps, width, height, seq }
 //                                                            or { type: "error", message, seq }: every load is answered,
 //                                                            and `seq` (echoed) tells the host which load it answers
@@ -58,11 +60,14 @@ import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { setMotionLevel } from './depth.ts';
 import { setBakeScale } from './baked.ts';
+import { engineSwitch as native } from './native-engine.ts';
 import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
 
 type Msg = {
   type: string;
+  /** "load": "native" draws with the native engine (runtime/native-engine.ts) */
+  engine?: string;
   /** "view": the whole frame's size in the web view's pixels (with `x`, `y`: its top left). */
   width?: number;
   height?: number;
@@ -499,6 +504,7 @@ if (window.name !== TAB_STAGE) requestAnimationFrame(watch);
 let follow: { scene: string; layer: string }[] = [];
 function followed() {
   if (video) return [];
+  if (native.on) return native.followed(follow, soloedOut);
   const k = scale();
   const out: { scene: string; layer: string; box: Box; el: HTMLElement }[] = [];
   for (const p of follow) {
@@ -568,6 +574,8 @@ async function handle(m: Msg) {
   }
   // what is under a point or a region is read off the latest frame
   if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) draw();
+  // drawn by the native engine, the page's own elements are painted when read: here, at the time shown
+  if (native.on && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) native.domNow(applySolo);
   if (video && m.type === 'near') return reply({ type: 'near', near: [] });
   if (video && m.type === 'drawn') return reply({ type: 'drawn', drawn: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
@@ -618,6 +626,11 @@ async function handle(m: Msg) {
       loading--;
     }
     t = Math.min(t, window.TOTAL);
+    await native.use(m.engine, {
+      out: () => (solo.length || hidden.length ? soloedOut : undefined),
+      idle: () => !running,
+      failed: (error) => reply({ type: 'engine', engine: 'page', error }),
+    });
     fit();
     const meta = window.MOGA.compiled.meta;
     reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, seq: m.seq });

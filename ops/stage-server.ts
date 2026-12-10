@@ -33,6 +33,9 @@ const MIME: Record<string, string> = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
   '.mp4': 'video/mp4',
   '.m4v': 'video/mp4',
   '.mov': 'video/quicktime',
@@ -41,6 +44,15 @@ const MIME: Record<string, string> = {
   '.woff': 'font/woff',
 };
 const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/'];
+// The native engine (experimental, runtime/native-engine.ts): the painter's wasm and the display list's modules, MOGA's
+// own components, m3e-shape's tables; its fonts (moga/fonts.py, MOGA_NATIVE_FONTS) and what its natives are made of.
+const NATIVE = [
+  '/bench/native-render/moga/',
+  '/bench/native-render/components/',
+  '/bench/native-render/vello/web/page/pkg/',
+  '/examples/sample/components/m3e-shape/',
+];
+const nativeFonts = () => process.env.MOGA_NATIVE_FONTS || '/tmp/moga-fonts';
 
 // The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
 // (no build step). Cached by mtime.
@@ -179,7 +191,28 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice(folder.length + 2))));
     return f.startsWith(root + path.sep) && sendFile(res, f, req.headers.range, true);
   }
-  if (STATIC.some((p) => u.pathname.startsWith(p))) {
+  if (u.pathname.startsWith('/native/fonts/')) {
+    const f = path.join(nativeFonts(), path.basename(u.pathname));
+    return sendFile(res, f) || (res.writeHead(404).end('no such font'), true);
+  }
+  if (u.pathname === '/native/natives.json') {
+    // MOGA's own components (each component.json) and the type scale, for the display list's natives in the page
+    const root = path.join(REPO, 'bench/native-render/components');
+    const components = fs.existsSync(root)
+      ? fs
+          .readdirSync(root)
+          .filter((t) => fs.existsSync(path.join(root, t, 'component.json')))
+          .map((tag) => ({ tag, spec: JSON.parse(fs.readFileSync(path.join(root, tag, 'component.json'), 'utf8')) }))
+      : [];
+    const schema = path.join(REPO, 'examples/sample/components/m3e-shape/schema.json');
+    json(res, 200, {
+      components,
+      css: fs.readFileSync(path.join(REPO, 'runtime/m3e.css'), 'utf8'),
+      shapeSchema: fs.existsSync(schema) ? JSON.parse(fs.readFileSync(schema, 'utf8')) : null,
+    });
+    return true;
+  }
+  if (STATIC.some((p) => u.pathname.startsWith(p)) || NATIVE.some((p) => u.pathname.startsWith(p))) {
     const f = path.join(REPO, path.normalize(u.pathname));
     // three.js is imported by code layers, whose sandboxed pages load it across origins
     return f.startsWith(REPO) && sendFile(res, fromModules(f) || f, undefined, u.pathname.startsWith('/node_modules/three/'));

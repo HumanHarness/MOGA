@@ -1,5 +1,5 @@
-// The preview header's quick choices (studio/features/preview-quality.ts), one button and a panel under it: motion blur
-// and, where the preview bakes (BAKES), resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
+// The preview header's quick choices (studio/features/preview-quality.ts), one button and a panel under it: motion blur,
+// the engine that draws the preview (an experiment) and, where the preview bakes (BAKES), resolution. They sit by the preview, not in Settings, so a heavy shot can be switched and watched again in
 // two presses. The button is filled while any of them is not the default, so a lighter preview never passes for the
 // export.
 import { signal, Text, View, type JSX } from 'nsh';
@@ -9,7 +9,17 @@ import { BAKES } from '../api';
 import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Segmented } from '../ui/tabs';
-import { MOTION_LEVELS, previewMotion, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
+import {
+  ENGINES,
+  MOTION_LEVELS,
+  previewEngine,
+  previewMotion,
+  previewResolution,
+  RESOLUTIONS,
+  setPreviewEngine,
+  setPreviewMotion,
+  setPreviewResolution,
+} from './preview-quality';
 
 function Section(props: { title: string; body: string; children: JSX.Element }) {
   return (
@@ -23,7 +33,7 @@ function Section(props: { title: string; body: string; children: JSX.Element }) 
 
 export function PreviewQuality() {
   const open = signal(false);
-  const changed = () => previewMotion() !== 'full' || (BAKES && previewResolution() !== 'full');
+  const changed = () => previewMotion() !== 'full' || (BAKES && previewResolution() !== 'full') || previewEngine() !== 'page';
   return (
     <Popover
       open={open()}
@@ -50,6 +60,14 @@ export function PreviewQuality() {
             onChange={setPreviewMotion}
             items={MOTION_LEVELS.map((value) => ({ value, label: tr(`preview.motion.${value}`) }))}
             testID="preview-motion"
+          />
+        </Section>
+        <Section title={tr('preview.engine')} body={tr(`preview.engine_item.${previewEngine()}`)}>
+          <Segmented
+            value={previewEngine()}
+            onChange={setPreviewEngine}
+            items={ENGINES.map((value) => ({ value, label: tr(`preview.engine_short.${value}`) }))}
+            testID="preview-engine"
           />
         </Section>
         {!BAKES ? null : (
