@@ -23,18 +23,19 @@ const tab = (): Session | null => {
 /** This web page is a reload of a tab that was in a project (not a link opened in a new tab). */
 export const reloaded = tab()?.getItem(IN_PROJECT) === '1';
 
-// the first window's: a project window opened later starts on its project
-const first = here();
-void Storage.getItem('moga.launcher')
+/** The window this app launch started in, including after another project becomes the oldest open window. */
+export const launchWindow = here();
+/** Resolves once the launch window has read its start-screen preference. */
+export const launcherReady = Storage.getItem('moga.launcher')
   .catch(() => null)
-  .then((v) => launching.of(first).set(v !== 'off' && !reloaded && !incoming.local));
+  .then((v) => launching.of(launchWindow).set(v !== 'off' && !reloaded && !incoming.local));
 effect(() => {
-  const on = launching.of(first)();
+  const on = launching.of(launchWindow)();
   if (on === null) return;
   try {
     tab()?.setItem(IN_PROJECT, on ? '0' : '1');
   } catch {
     /* no storage: every load starts on the start screen */
   }
-  writeAddress(first.run(placeNow));
+  writeAddress(launchWindow.run(placeNow));
 });

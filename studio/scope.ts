@@ -13,6 +13,7 @@
 //
 // State every window shares (settings, the theme, the server, updates) stays a plain signal.
 import { computed, context, effect, signal, untracked, type Accessor, type Signal, type SignalOptions } from 'nsh';
+import { focusedWindow } from 'nsh/desktop';
 
 export type Win = {
   /** Unique for the life of the app (s1, s2, …). */
@@ -31,6 +32,13 @@ export const ScopeContext = context<Win | null>(null);
 /** The open scopes, in the order they opened. */
 export const scopes = signal<Win[]>([]);
 
+// A new desktop window may already have focus before it gets a focus-change event. A floating panel acts on its owner.
+const focusedProject = computed(() => {
+  const focused = focusedWindow();
+  const id = focused?.parent?.id ?? focused?.id;
+  return scopes().find((s) => s.win === id);
+});
+
 const slots = new Map<string, Slots>();
 const defs: ((s: Win) => unknown)[] = [];
 const setups: ((s: Win) => void)[] = [];
@@ -43,6 +51,8 @@ export function here(): Win {
   if (acting) return acting;
   const c = ScopeContext();
   if (c) return c;
+  const focused = untracked(focusedProject);
+  if (focused) return focused;
   if (last && !last.closed) return last;
   return untracked(scopes)[0] ?? boot();
 }

@@ -91,7 +91,7 @@ import { noteActive } from './features/home';
 import { goTo, openLinked, openShared, packProject } from './features/projects';
 import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './features/place';
 import { opensProject } from '../core/place-link.ts';
-import { reloaded } from './launch';
+import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
@@ -401,19 +401,20 @@ async function start(first: Win) {
   // the start screen opens no project behind it: what it shows needs none, and reading one (its compositions, a stage
   // drawing its first composition, its conversations) made opening the app slow, on the web with every project ever
   // opened read into memory first. The project is read once one is opened from it (loadOnEntering)
-  const deferred = await first.run(startScreenFirst);
+  await launcherReady;
+  const deferred = launching.of(first)() === true;
+  if (deferred) first.run(loadOnEntering);
   // a project this MOGA doesn't list (another MOGA's, or one forgotten since) is not asked for at all: every call on it
   // would fail, some where nothing catches it
   const known =
-    !deferred && id
-      ? await op<ProjectEntry[]>('list_projects').then(
+    !first.closed && !deferred && id
+      ? await op<ProjectEntry[]>('list_projects', {}, first).then(
           (l) => l.some((p) => p.id === id && !p.missing),
           () => true,
         )
       : false;
   try {
-    if (deferred) first.run(loadOnEntering);
-    else {
+    if (!first.closed && !deferred) {
       await first.run(() => {
         if (id && known) projectId.set(id);
         return loadProject();
@@ -430,11 +431,10 @@ async function start(first: Win) {
   }
   // a build in the beta opens only for invited people: nothing else is asked over the lock. MOGA started only after
   // the launch (the lock asked for `moga serve`): load what found nothing then
-  if ((await untilUnlocked()) && !deferred)
-    await first.run(async () => {
-      await loadProject();
-      await Promise.all([loadChats(), loadPlugins()]);
-    });
+  if ((await untilUnlocked()) && !deferred && !first.closed) {
+    await first.run(loadProject);
+    await first.run(() => Promise.all([loadChats(), loadPlugins()]));
+  }
   // a link from the site's samples (?open=) goes straight into that project, past the start screen
   if (await first.run(openLinked)) first.run(() => launching.set(false));
   // then the tab, change and time the address names, and from now on the address follows the window
@@ -451,13 +451,6 @@ async function start(first: Win) {
   await reopenWindows();
 }
 
-/** Whether this window opens on the start screen, once launch.ts has read it (null until then). */
-async function startScreenFirst(): Promise<boolean> {
-  const w = here();
-  while (w.run(() => untracked(launching)) === null) await new Promise((r) => setTimeout(r, 20));
-  return w.run(() => untracked(launching)) === true;
-}
-
 /** After a start screen that opened no project: the first time the window leaves it, the project is read, unless the
  * way out already reads one (a project picked there, a new one, the sample: they move the window to it, setting
  * projectId, before this looks). Reached any other way, it is the one MOGA started with, as before. */
@@ -470,9 +463,9 @@ function loadOnEntering() {
     setTimeout(
       () =>
         void w.run(async () => {
-          if (untracked(info) || untracked(projectId)) return;
+          if (w.closed || untracked(info) || untracked(projectId)) return;
           await loadProject();
-          await Promise.all([loadChats(), loadPlugins()]);
+          await w.run(() => Promise.all([loadChats(), loadPlugins()]));
         }),
       0,
     );
@@ -483,7 +476,8 @@ function loadOnEntering() {
 function App() {
   followProject();
   offerNewerVersion();
-  const first = () => scopes()[0] === here();
+  const window = here();
+  const oldestOpen = () => scopes()[0] === window;
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
@@ -541,8 +535,8 @@ function App() {
       <BetaLock />
       {/* what a menu is about to delete or take back, asked first (ui/ask.tsx), in every window */}
       <AskFirst />
-      {/* what is new, and the launch, show in the first window */}
-      <If when={first()}>
+      {/* App-wide dialogs move to the oldest open window when their window closes. */}
+      <If when={oldestOpen()}>
         <ChangelogDialog />
         <MissingDialog />
         <AnalyticsDialog />
@@ -569,10 +563,8 @@ function App() {
       <If when={!phone()}>
         <Snackbar />
       </If>
-      {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}
-      {/* the launch, over everything: the mark, then a zoom through it into the app */}
-      <If when={first()}>
-        <Splash />
+      {window === launchWindow ? <Splash /> : null}
+      <If when={oldestOpen()}>
         {/* the phone app: MOGA itself, in a web view out of sight (in-app.ts) */}
         <InAppMoga />
       </If>
@@ -662,9 +654,7 @@ function ProjectWindow(props: { s: Win }) {
 // the first window's scope (the modules made it as they loaded), with every piece of scoped state made in it now,
 // before anything renders
 settle();
-const first = scopes()[0]!;
-focusScope(first);
-void start(first);
+void start(launchWindow);
 
 startPerf();
 // the preview's seconds baked on this computer while it is quiet (studio/features/bake-preview.ts)

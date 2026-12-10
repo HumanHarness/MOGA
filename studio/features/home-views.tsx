@@ -22,6 +22,8 @@ import { MarketPane } from './market';
 import { myOrgs } from './org-data';
 import { filterProjects, groupByOpened, type Row } from './recent-groups';
 import { openTeamFlow } from './team-flow';
+import { here } from '../scope';
+import { launchWindow } from '../launch';
 import { homeScroll } from './splash';
 
 const TITLE = 'text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground';
@@ -103,6 +105,7 @@ function Projects(props: { rows: Row<ProjectEntry>[]; came: boolean; empty: stri
 
 /** A view that scrolls: its head, then its body. */
 function Page(props: { head: JSX.Element; children: JSX.Element; testID: string }) {
+  const launch = here() === launchWindow;
   return (
     <View class="flex-1" testID={props.testID}>
       {props.head}
@@ -111,7 +114,7 @@ function Page(props: { head: JSX.Element; children: JSX.Element; testID: string 
         contentClass="gap-(--space-8) px-(--space-5) pb-(--space-8)"
         testID="launcher-scroll"
         scrollEventThrottle={16}
-        onScroll={(e) => homeScroll.set(e.offset.y)}
+        onScroll={(e) => launch && homeScroll.set(e.offset.y)}
       >
         {props.children}
       </Scroll>
