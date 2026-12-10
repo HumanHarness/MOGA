@@ -252,7 +252,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
       if (pressing()) return void (wait = setTimeout(fire, 200));
       void Promise.all([near(ls, undefined, at), drawn(at)]).then(([r, all]) =>
         w.run(() => {
-          if (n !== asked) return;
+          if (n !== asked || !r || !all) return;
           found.set(grow ? merged(untracked(found), r) : r);
           seen.set(Object.fromEntries(all.map((d) => [d.element, d])));
           recut();

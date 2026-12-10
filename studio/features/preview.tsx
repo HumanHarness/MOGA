@@ -47,7 +47,7 @@ import { scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
-import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
+import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
@@ -79,7 +79,8 @@ import {
   st,
   stageHtml,
   trace,
-  type Picked,
+  pickAt,
+  stageOwner,
 } from './preview-stage';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
@@ -100,7 +101,7 @@ scopeEffect(() => {
           w.run(() => {
             const now = selection();
             const at = now?.from ?? now?.t ?? 0;
-            if (!now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
+            if (!r || !now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
             selection.set({
               ...now,
               layers: r.layers,
@@ -123,7 +124,9 @@ scopeEffect(() => {
   if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
   st().nowAt = t;
   const w = here();
-  void hit(t, s.region, undefined, s.path).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
+  void hit(t, s.region, undefined, s.path).then((r) =>
+    w.run(() => r && selection()?.region === s.region && +playhead().toFixed(3) === t && regionNow.set(r.boxes)),
+  );
 });
 
 /** The region already picked, drawn over the frame while it is selected. */
@@ -155,14 +158,6 @@ function PickedRegion(props: { width: number }) {
   );
 }
 
-function pickAt(x: number, y: number) {
-  return new Promise<Picked>((resolve) => {
-    st().pickWaiter = resolve;
-    post({ type: 'pick', x, y });
-    setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
-  });
-}
-
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
@@ -176,7 +171,13 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
   const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq }));
-  cleanup(bind(hover.leave));
+  let mounted = true;
+  cleanup(
+    bind(() => {
+      mounted = false;
+      hover.leave();
+    }),
+  );
   const to = signal<{ x: number; y: number } | null>(null);
   // the lasso's outline as it is drawn, in frame pixels
   const trail = signal<[number, number][]>([]);
@@ -191,16 +192,14 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     if (!a || !b) return null;
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
   });
-  // the pick a click asked the stage for, still on its way back
-  let picking: Promise<void> = Promise.resolve();
-  // what the last click landed on, which a double click opens
-  let clicked: { scene: string; layer: string } | null = null;
-  const click = async (x: number, y: number) => {
+  let began = 0;
+  let lastClick: { press: CanvasPress; current: () => boolean; result: ReturnType<typeof click> } | undefined;
+  const click = async (x: number, y: number, current: () => boolean) => {
     const keys = held,
       only = single,
       cycle = alone;
     const r = await pickAt(x / k(), y / k());
-    clicked = r.layers.length ? { scene: r.scene, layer: r.layers[0]!.layer } : null;
+    if (!r || !mounted || !current()) return null;
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
@@ -209,6 +208,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
     });
+    return r.layers[0] && { scene: r.scene, layer: r.layers[0].layer };
   };
   const marquee = async (b: Region, drawn: [number, number][]) => {
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
@@ -216,6 +216,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     const path = drawn.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
     const t = +playhead().toFixed(3);
     const r = await hit(t, region, undefined, path);
+    if (!r) return;
     w.run(() => {
       // what was picked in another tab is left behind: a region here adds only to what this tab shows
       const before = adding ? pickedHere().map((p) => p.layer) : [];
@@ -235,7 +236,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   let lassoing = false;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
-    pressBegins();
+    began = Date.now();
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
@@ -274,9 +275,17 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (!held?.shift && !held?.control && !held?.platform && secondPressAt(a))
-      return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
-    picking = click(a.x, a.y);
+    const press = { ...a, at: began };
+    const previous = lastClick;
+    if (!held?.shift && !held?.control && !held?.platform && previous?.current() && secondPressAt(previous.press, press)) {
+      lastClick = undefined;
+      return void previous.result.then((item) => {
+        if (item && mounted && previous.current()) w.run(() => openLayer(item.scene, item.layer));
+      });
+    }
+    const current = stageOwner();
+    const result = click(a.x, a.y, current);
+    lastClick = held?.shift || held?.control || held?.platform ? undefined : { press, current, result };
   };
   return (
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
@@ -787,4 +796,4 @@ export function PreviewPane() {
   );
 }
 
-export { DocStage, Outlines, PlayBar, StageSkeleton, pickAt, quote, showing, still };
+export { DocStage, Outlines, PlayBar, StageSkeleton, quote, showing, still };
