@@ -61,6 +61,7 @@ function viewCount(): number {
 type Asked = {
   /** A promise holds the next frames back until it settles (the encoder is behind). */
   onFrame: (n: number, w: number, h: number, px: Buffer) => void | Promise<unknown>;
+  pending?: Promise<unknown>;
   resolve: () => void;
   reject: (e: Error) => void;
 };
@@ -77,7 +78,15 @@ class Capture {
   private held = false;
   dead = false;
 
+  readonly identity: string;
+
   constructor(bin: string) {
+    this.identity = [
+      'webkit-rgba-v1',
+      os.release(),
+      crypto.createHash('sha256').update(fs.readFileSync(bin)).digest('hex'),
+      process.env.MOGA_CAPTURE_ZOOM,
+    ].join(':');
     const views = process.env.MOGA_CAPTURE_VIEWS ?? String(viewCount());
     this.proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, MOGA_CAPTURE_VIEWS: views } });
     this.proc.stderr.on('data', () => {});
@@ -135,7 +144,8 @@ class Capture {
         if (!wait) continue;
         this.held = true;
         this.proc.stdout.pause();
-        void Promise.resolve(wait)
+        a.pending = Promise.resolve(wait);
+        void a.pending
           .catch((e: Error) => {
             // the asker gave up (its encoder stopped): the rest of its frames are passed over
             if (this.asked.get(id) !== a) return;
@@ -153,14 +163,37 @@ class Capture {
   /** Paints `frames` of the stage at `url` and hands each one's pixels to onFrame, in order. */
   /** `fit`: the stage is laid out at the composition's size and scaled down whole to width × height. */
   /** `views`: paint with at most this many of its views (all by default). */
-  frames(url: string, width: number, height: number, fit: boolean, frames: number[], views: number | undefined, onFrame: Asked['onFrame']): Promise<void> {
+  frames(
+    url: string,
+    width: number,
+    height: number,
+    fit: boolean,
+    frames: number[],
+    views: number | undefined,
+    onFrame: Asked['onFrame'],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    signal?.throwIfAborted();
     clearTimeout(this.idle);
     this.hold(true);
     const id = ++this.id;
-    const done = new Promise<void>((resolve, reject) => this.asked.set(id, { onFrame, resolve, reject }));
+    let request!: Asked;
+    const done = new Promise<void>((resolve, reject) => {
+      request = { onFrame, resolve, reject };
+      this.asked.set(id, request);
+    });
+    const abort = () => {
+      this.asked.get(id)?.reject(signal!.reason);
+      this.asked.delete(id);
+      if (!this.asked.size) this.close();
+    };
+    signal?.addEventListener('abort', abort, { once: true });
     this.proc.stdin.write(JSON.stringify({ id, url, width, height, fit, frames, ...(views ? { views } : {}) }) + '\n');
-    return done.finally(() => {
-      if (this.asked.size) return;
+    return done.finally(async () => {
+      // A stop can arrive during a cache write. Let its callback dispose its partial file before returning.
+      await request.pending?.catch(() => {});
+      signal?.removeEventListener('abort', abort);
+      if (this.asked.size || this.dead) return;
       // idle, it keeps no MOGA running: a CLI that baked ends at once
       this.hold(false);
       this.idle = setTimeout(() => this.close(), IDLE_MS).unref();
@@ -174,6 +207,7 @@ class Capture {
     }
   }
   close() {
+    this.dead = true;
     clearTimeout(this.idle);
     this.proc.stdin.end();
     this.proc.kill();
