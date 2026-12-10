@@ -7,4 +7,5 @@ check(fileURLToPath(new URL('.', import.meta.url)), 'LibraryCovers', { Shared: '
     expect: { SingleHit: 'ShowsPlayhead violated', ComponentWatch: 'ReloadMatchesDependency violated', ReadOnly: 'pass' },
   },
   { module: 'CompareDocuments', expect: { CompareWeb: 'KeepsNewerVersion violated', LatestDocument: 'pass' } },
+  { module: 'GeometryQueries', expect: { KindOnly: 'ReplyBelongsToSelection violated', KeepWaiter: 'ReplyBelongsToSelection violated', OwnedQuery: 'pass' } },
 ]);

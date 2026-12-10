@@ -155,7 +155,7 @@ export function ElementList() {
     if (t < 0 || !untracked(shown) || !untracked(elementsOpen)) return;
     const n = ++asked;
     clearTimeout(wait);
-    wait = setTimeout(() => void drawn().then((r) => w.run(() => n === asked && boxes.set(r))), 120);
+    wait = setTimeout(() => void drawn().then((r) => w.run(() => n === asked && r && boxes.set(r))), 120);
   });
   cleanup(() => {
     asked++;
