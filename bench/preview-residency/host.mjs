@@ -12,7 +12,8 @@ import { createStageHandler, listen } from '../../ops/stage-server.ts';
 
 const project = path.resolve(process.argv[2]);
 const rounds = Number(process.argv[3] ?? 5);
-const usePointer = process.argv.includes('--pointer');
+const landings = process.argv.includes('--landings');
+const usePointer = landings || process.argv.includes('--pointer');
 const ctx = createContext(project);
 // Serve the original experiment's module for the RGBA control, with the same Stage server and data.
 const segment = stripTypeScriptTypes(execFileSync('git', ['show', '1ce2082f:runtime/baked.ts'], { encoding: 'utf8' }));
@@ -78,7 +79,7 @@ async function journey(scale) {
   const wide = Array.from({ length: 40 }, (_, i) => [0, 120, 30][i % 3] + ((i * 7) % 30));
   await trace('wide', wide);
   // Visit a marker, hold until it is exact, pause briefly to inspect it, then choose the next.
-  // Use new targets so that the first held visit is not preloaded by the rapid bookmark loop.
+  // These targets differ from the rapid bookmark loop. Earlier drags may have displayed some of them.
   const stops = [9, 131, 36, 126];
   for (const [name, seq] of [
     ['holdFirst', stops],
@@ -111,6 +112,42 @@ async function journey(scale) {
   return { loadMs, traces, counts: structuredClone(counts) };
 }
 
+// Start at the frame the hand just released. Web Audio gets a real click in every mode.
+async function playFromHead() {
+  await ask({ type: 'follow', picks: [] }, 'boxes');
+  for (const n of [33, 31, 29, 27]) {
+    await ask({ type: 'frame', t: n / 30, request: n }, 'shown');
+    await settle();
+  }
+  await window.benchPlayGesture();
+  const frames = [],
+    at = [];
+  let exact = 0;
+  const onTime = ({ detail }) => {
+    if (detail.type === 'time') {
+      frames.push(Math.round(detail.t * 30));
+      at.push(performance.now());
+      if (visible()) exact++;
+    }
+  };
+  addEventListener('bench-reply', onTime);
+  const start = performance.now();
+  try {
+    await ask({ type: 'play', t: 27 / 30 }, 'time');
+    await new Promise((r) => setTimeout(r, 900));
+    await ask({ type: 'pause' }, 'paused');
+  } finally {
+    removeEventListener('bench-reply', onTime);
+  }
+  if (frames.length < 2) throw Error('no playback');
+  return {
+    shown: frames.length,
+    immediate: exact,
+    startMs: at[0] - start,
+    skipped: frames.at(-1) - frames[0] + 1 - frames.length,
+    maxInterval: Math.max(...at.slice(1).map((v, i) => v - at[i])),
+  };
+}
 async function verifyPixels({ scale, mode }) {
   await window.ask({ type: 'follow', picks: [] }, 'boxes');
   const hits = counts.hits;
@@ -130,7 +167,7 @@ async function verifyPixels({ scale, mode }) {
 }
 try {
   for (let round = 0; round < rounds; round++)
-    for (const scale of round % 2 ? [1, 0.25] : [0.25, 1]) {
+    for (const scale of landings ? [1] : round % 2 ? [1, 0.25] : [0.25, 1]) {
       const modes = usePointer ? ['segment', 'refs'] : ['segment', 'ram', 'refs'];
       const offset = (round + (scale === 1 ? 1 : 0)) % modes.length;
       for (const mode of [...modes.slice(offset), ...modes.slice(0, offset)]) {
@@ -159,23 +196,28 @@ try {
           page.on('response', (r) => {
             if (r.status() >= 400 && /baked|footage/.test(r.url())) errors.push(r.status() + ' ' + r.url());
           });
+          await page.exposeFunction('benchPlayGesture', () => page.mouse.click(8, 8));
           await page.addInitScript(instrument);
           await page.goto(base + '/runtime/stage.html?frameCache=' + mode);
-          const result = await page.evaluate(usePointer ? pointer : journey, scale);
+          const result = usePointer ? await page.evaluate(pointer, { scale, landings }) : await page.evaluate(journey, scale);
+          if (!usePointer) result.traces.playFromHead = await page.evaluate(playFromHead);
           sample();
           clearInterval(timer);
           result.hashes = await page.evaluate(verifyPixels, { scale, mode });
           assert.deepEqual([...errors, ...result.counts.errors], []);
           assert.ok(result.counts.peakCharge <= 32 * 1024 ** 2 && result.counts.peak <= 96);
           assert.equal(result.counts.hits > 0, mode === 'refs');
-          assert.equal(result.traces.selectedTrim.hits, 0);
+          if (!landings) assert.equal(result.traces.selectedTrim.hits, 0);
           if (!usePointer) assert.equal(result.traces.afterIdle.hits, 0);
           assert.equal(result.counts.reads > 0, mode === 'ram');
           assert.equal(new Set(result.hashes).size, 4);
           const other = rows.find((r) => r.scale === scale);
           if (other) assert.deepEqual(result.hashes, other.hashes);
           rows.push({ round, scale, mode, peakRSS, peakProcesses, vtStartRSS: startRSS.vtRSS, vtPeakRSS, ...result });
-          fs.writeFileSync(usePointer ? 'out/ref-pointer.json' : 'out/ref-host-guarded.json', JSON.stringify(rows, null, 2));
+          fs.writeFileSync(
+            landings ? 'out/ref-landings.json' : usePointer ? 'out/ref-pointer.json' : 'out/ref-host-guarded.json',
+            JSON.stringify(rows, null, 2),
+          );
           console.log(round, scale, mode, peakRSS, peakProcesses, JSON.stringify(result.traces));
         } finally {
           clearInterval(timer);

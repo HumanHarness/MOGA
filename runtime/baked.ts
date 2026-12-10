@@ -40,21 +40,25 @@ export function bakedPlayer(
     bytes -= entry.charge;
     hot.delete(n);
   }
+  function clearHot() {
+    for (const n of hot.keys()) forget(n);
+  }
   function forgetSecond(s: number) {
     for (const n of hot.keys()) if (Math.floor(n / fps) === s) forget(n);
   }
   function remember(n: number, frame: VideoFrame) {
-    // Charge aligned coded dimensions, with headroom over the 1.5 bytes/pixel of 8-bit 4:2:0.
-    // Opaque platform layouts get the RGBA charge. These are accounting units, not a driver memory query.
-    const yuv = frame.format === 'NV12' || frame.format === 'I420';
-    const charge = Math.ceil(frame.codedWidth / 64) * Math.ceil(frame.codedHeight / 64) * 4096 * (yuv ? 2 : 4);
+    // Only charge layouts known for the baked segments. An opaque surface stays with its decoder.
+    if (frame.format !== 'NV12' && frame.format !== 'I420') return;
+    const width = Math.ceil(frame.codedWidth / 64) * 64;
+    const height = Math.ceil(frame.codedHeight / 64) * 64;
+    const charge = width * height * 2; // includes padding and headroom over 1.5 bytes/pixel
     if (!charge || charge > limit) return;
     while (bytes + charge > limit || hot.size >= 96) forget(hot.keys().next().value!);
     try {
       hot.set(n, { frame: frame.clone(), charge });
       bytes += charge;
     } catch {
-      for (const key of hot.keys()) forget(key);
+      clearHot();
       canClone = false;
       limit = 0;
     }
@@ -68,8 +72,9 @@ export function bakedPlayer(
   }
   function release() {
     for (const s of open.keys()) close(s);
-    for (const n of hot.keys()) forget(n);
+    clearHot();
   }
+  addEventListener('pagehide', release);
   function hide() {
     if (drawn !== -1) bakedPlayed();
     drawn = -1;
@@ -198,6 +203,7 @@ export function bakedPlayer(
       const n = Math.round(t * compiled.c.meta.fps);
       wanted = n;
       const s = Math.floor(n / fps);
+      if (playing && hot.size) clearHot();
       // A selected layer still needs its live geometry. Reusing a large composite then pays for both draws.
       const reuse = limit && !playing && canSkipLive;
       const cached = reuse && have.has(keys[s]!) && !unreadable.has(s) ? hot.get(n) : undefined;
@@ -230,8 +236,7 @@ export function bakedPlayer(
       if (canvas.parentNode !== stage) stage.appendChild(canvas);
       const { displayWidth: w, displayHeight: h } = frame;
       if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
-      const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(frame, 0, 0);
+      canvas.getContext('2d')!.drawImage(frame, 0, 0);
       canvas.style.display = '';
       if (drawn === -1) bakedPlaying();
       drawn = n;

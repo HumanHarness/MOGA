@@ -82,6 +82,11 @@ try {
   await page.evaluate(() => MOGA.refreshBake());
   await exact(122);
   await page.waitForFunction(() => counts.live === 0, null, { timeout: 8000 });
+  await exact(8);
+  assert.ok((await count()) > 0);
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  assert.equal(await count(), 0);
+  await exact(122);
   // Failure to acquire a reference turns off admission. Exact segment decoding remains usable.
   await exact(8);
   assert.ok((await count()) > 0);
@@ -93,21 +98,26 @@ try {
   await seek(91); // unpublished second, live fallback remains available
   assert.equal(await visible(), false);
   assert.deepEqual([...errors, ...(await page.evaluate(() => counts.errors))], []);
-  const constrained = await browser.newPage({ userAgent: 'iPhone' });
-  await constrained.addInitScript(instrument);
-  await constrained.addInitScript(() => localStorage.setItem('moga.baked.step', '3'));
-  await constrained.goto(base + '/runtime/stage.html');
-  await constrained.evaluate(async () => {
-    await ask({ type: 'load', composition: 'promo', group: 'world', theme: 'light', motion: 'off', bakeScale: 1, previewScale: 1 }, 'loaded');
-    for (const n of [8, 122, 34, 8]) {
-      await ask({ type: 'frame', t: n / 30, request: n }, 'shown');
-      await settle();
-    }
-  });
-  assert.equal(await constrained.evaluate(() => counts.clones), 0, 'a full-size frame must bypass the reduced phone budget');
-  await constrained.close();
+  for (const kind of ['reduced phone budget', 'opaque surface']) {
+    const constrained = await browser.newPage({ userAgent: kind === 'reduced phone budget' ? 'iPhone' : 'Macintosh' });
+    await constrained.addInitScript(instrument);
+    await constrained.addInitScript((kind) => {
+      if (kind === 'reduced phone budget') localStorage.setItem('moga.baked.step', '3');
+      else Object.defineProperty(VideoFrame.prototype, 'format', { get: () => null });
+    }, kind);
+    await constrained.goto(base + '/runtime/stage.html?frameCache=refs');
+    await constrained.evaluate(async () => {
+      await ask({ type: 'load', composition: 'promo', group: 'world', theme: 'light', motion: 'off', bakeScale: 1, previewScale: 1 }, 'loaded');
+      for (const n of [8, 122, 34, 8]) {
+        await ask({ type: 'frame', t: n / 30, request: n }, 'shown');
+        await settle();
+      }
+    });
+    assert.equal(await constrained.evaluate(() => counts.clones), 0, kind);
+    await constrained.close();
+  }
   console.log(
-    'PASS: constrained budget, edit, published and missing detail, index withdrawal, short read + republication, idle release, clone failure, missing segment.',
+    'PASS: constrained budget and opaque surfaces, edit, published and missing detail, index withdrawal, short read + republication, idle and pagehide release, clone failure, missing segment.',
   );
 } finally {
   await browser.close();

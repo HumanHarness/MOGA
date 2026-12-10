@@ -1,5 +1,9 @@
 # Composite frame residency experiment
 
+The decoded-frame follow-up uses the Stage host and a separate 60 Hz pointer clock. [Runs and measurements](references.md)
+
+The RGBA, disk and renderer instructions below refer to commit `b7223bcd`.
+
 Base: the scrub state machine in #918 at `6146c31b`. The opt-in Stage query
 `frameCache=ram` retains exact, previously displayed composite pixels under
 a 32 MiB LRU budget. `frameCache=ram-small` uses 8 MiB. A normal Stage URL
