@@ -27,7 +27,8 @@ Seek(to) ==
 Drive ==
     /\ phase = "drive"
     /\ IF want = shown
-       THEN /\ phase' = "handoff" /\ flight' = Empty
+       THEN /\ phase' = IF LoseWake THEN "handoff" ELSE "idle"
+            /\ flight' = Empty
        ELSE /\ phase' = "pending" /\ flight' = want
     /\ UNCHANGED <<want, shown, retired, stopped, badWrite>>
 
@@ -39,11 +40,10 @@ Reply ==
     /\ phase' = "drive" /\ flight' = Empty /\ retired' = FALSE
     /\ UNCHANGED <<want, stopped>>
 
-\* The final comparison and relinquishing ownership must not strand a newer
-\* want. The old implementation cleared running in a later finally microtask.
+\* Only the old implementation cleared running in a later finally microtask.
 Handoff ==
     /\ phase = "handoff"
-    /\ phase' = IF LoseWake \/ shown = want THEN "idle" ELSE "drive"
+    /\ phase' = "idle"
     /\ UNCHANGED <<want, shown, flight, retired, stopped, badWrite>>
 
 Stop == /\ ~stopped /\ stopped' = TRUE
