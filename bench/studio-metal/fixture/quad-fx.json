@@ -1,0 +1,161 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "quad-fx",
+    "width": 3840,
+    "height": 2160,
+    "fps": 60,
+    "duration": 76,
+    "background": "#182232"
+  },
+  "elements": [
+    {
+      "id": "v0",
+      "type": "video",
+      "start": 0,
+      "end": 76,
+      "props": {
+        "src": "media:track0",
+        "in": 0,
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "fit": "cover",
+        "radius": 88,
+        "blur": 0,
+        "opacity": 0.9,
+        "muted": true
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -4,
+          "to": 4,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "from": 0.91,
+          "to": 1.03,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "v1",
+      "type": "video",
+      "start": 0,
+      "end": 76,
+      "props": {
+        "src": "media:track1",
+        "in": 7,
+        "x": 2880,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "fit": "cover",
+        "radius": 88,
+        "blur": 2,
+        "opacity": 0.9,
+        "muted": true
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -3,
+          "to": 3,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "from": 0.91,
+          "to": 1.03,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "v2",
+      "type": "video",
+      "start": 0,
+      "end": 76,
+      "props": {
+        "src": "media:track2",
+        "in": 13,
+        "x": 960,
+        "y": 1620,
+        "w": 1920,
+        "h": 1080,
+        "fit": "cover",
+        "radius": 88,
+        "blur": 5,
+        "opacity": 0.9,
+        "muted": true
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -2,
+          "to": 2,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "from": 0.91,
+          "to": 1.03,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "v3",
+      "type": "video",
+      "start": 0,
+      "end": 76,
+      "props": {
+        "src": "media:track3",
+        "in": 19,
+        "x": 2880,
+        "y": 1620,
+        "w": 1920,
+        "h": 1080,
+        "fit": "cover",
+        "radius": 88,
+        "blur": 9,
+        "opacity": 0.9,
+        "muted": true
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -1,
+          "to": 1,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "from": 0.91,
+          "to": 1.03,
+          "at": 0,
+          "dur": 76,
+          "ease": "linear"
+        }
+      ]
+    }
+  ]
+}
