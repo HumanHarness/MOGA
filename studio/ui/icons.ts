@@ -88,6 +88,7 @@ import scan from '../icons/scan.svg';
 import crop from '../icons/crop.svg';
 import film from '../icons/film.svg';
 import layers from '../icons/layers.svg';
+import layersPlus from '../icons/layers-plus.svg';
 import box from '../icons/box.svg';
 import clapperboard from '../icons/clapperboard.svg';
 import plus from '../icons/plus.svg';
@@ -290,6 +291,7 @@ export const ICONS = {
   crop: crop,
   film: film,
   layers: layers,
+  'layers-plus': layersPlus,
   box: box,
   clapperboard: clapperboard,
   plus: plus,

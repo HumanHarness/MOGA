@@ -2,6 +2,7 @@
 // The app tints them from theme tokens. Add a name here, run `node scripts/studio-icons.ts`, commit the SVGs.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 export const ICONS = [
@@ -95,6 +96,7 @@ export const ICONS = [
   'crop',
   'film',
   'layers',
+  'layers-plus',
   'box',
   'clapperboard',
   'plus',
@@ -224,7 +226,7 @@ for (const name of ICONS) {
   const file = path.join(REPO, 'node_modules/lucide-react/dist/esm/icons', name + '.mjs');
   // a renamed icon's old name is a module that re-exports the new one
   const alias = /from '\.\/(.+?\.mjs)'/.exec(fs.readFileSync(file, 'utf8'));
-  const mod = await import(alias ? path.join(path.dirname(file), alias[1]!) : file);
+  const mod = await import(pathToFileURL(alias ? path.join(path.dirname(file), alias[1]!) : file).href);
   const nodes = (mod.__iconData.node as [string, Record<string, string>][])
     .map(
       ([tag, attrs]) =>

@@ -11,6 +11,7 @@ import { Picker } from '../ui/select';
 import { spot } from '../ui/spot';
 import { IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
+import { iconOfComposition } from '../ui/labels';
 import { KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
 export { docTitle, isSound, KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
 import { active, closeOtherTabs, closeTab, closeTabsRight, info, mention, openTab, references, switchTab, tabs, tell, type Tab } from '../store';
@@ -148,8 +149,12 @@ export const listNeeds = () => listContent() + listFoot() + 2;
 
 export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = {}) {
   const items = computed(() => [
-    { value: 'new:composition', title: tr('preview.new_composition') },
-    ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `${tr('preview.kind.composition')} · ${c.title}` })),
+    { value: 'new:composition', title: tr('preview.new_composition'), icon: 'layers-plus' as const },
+    ...(info()?.compositions ?? []).map((c) => ({
+      value: `composition:${c.name}`,
+      title: `${tr('preview.kind.composition')} · ${c.title}`,
+      icon: iconOfComposition(c.icon),
+    })),
     ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `${tr('preview.kind.asset')} · ${a}` })),
     ...references().map((r) => ({ value: `reference:${r.path}`, title: `${tr('preview.reference')} · ${r.name}` })),
   ]);

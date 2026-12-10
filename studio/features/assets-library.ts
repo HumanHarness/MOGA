@@ -4,7 +4,7 @@
 import { Storage, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
-import { LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
+import { DEFAULT_ICON, LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
 import { rpc, type Ref } from '../api';
 import { examples, templates } from '../store';
 import { beforeProject } from '../before-project';
@@ -99,7 +99,7 @@ export const inkOf = (r: Row): Tone => (r.label && (LABELS as readonly string[])
 export const KIND_NAME = (k: Kind) => tr(`library.kind.${k}`);
 export const KIND_TITLE = (k: Kind) => tr(`library.kinds.${k}`);
 export const KIND_ICON: Record<Kind, IconName> = {
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   asset: 'shapes',
   component: 'component',
   reference: 'video',
