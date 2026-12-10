@@ -304,6 +304,15 @@ if (process.argv.includes('--nested')) {
   });
   await run('put_composition', { name: 'reel', composition: film(L('样片', 'Reel'), [full('shot-two', 'shot-two', 4), full('shot-one', 'shot-one', 0)]) });
 }
+// The revert-row test compares edits made after the Studio upgrade, at the paths it can revert today.
+if (process.argv.includes('--review-changes')) {
+  await run('separate_compositions', {});
+  for (const [fontSize, message] of [
+    [220, L('缩小结尾标志', 'Reduce the end logo')],
+    [280, L('再放大结尾标志', 'Enlarge the end logo again')],
+  ] as const)
+    await registry.run('set_props', { composition: 'endcard', element: 'logo', props: { fontSize }, message }, outsider);
+}
 await clipsSettled();
 await ctx.renderer.close();
 console.log(dir);

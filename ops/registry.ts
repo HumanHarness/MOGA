@@ -3041,25 +3041,23 @@ export const OPERATIONS: Operation[] = [
     positional: ['from', 'to'],
     run: (ctx, i) => history.diff(ctx.project, i.from, i.to, i.path),
   },
-  {
-    name: 'changes',
+  rpcOperation('changes', {
     fr: 'FR1',
     description:
       'What a change did, element by element, for a person to keep or take back each one (as a code review keeps or takes back each hunk): from..to (to defaults to now; commit= alone is that one commit) grouped into units, one per element, nested composition, composition settings, asset or file, each with its field changes, where it is on the timeline (start, end, at: a moment to look at it), what the files hold now (after, before = taken back, moved = changed since) and what the person decided (accepted, rolled_back, with the note their feedback became). An agent turn is from the version the reply started at to its last commit. history and pending_changes give the commits; diff shows the raw file changes.',
-    input: review.CHANGES_INPUT,
     positional: ['from', 'to'],
     run: (ctx, i) => {
       const r = stretch(ctx, i);
-      const c = review.changes(ctx.project, r.from, r.to, undefined, { plays: i.plays === true });
+      const { basis, ...c } = review.changes(ctx.project, r.from, r.to, undefined, { plays: i.plays === true });
       // what the change was based on, in brief: a title and a line for each ref, and which elements it shaped
-      if (!c.basis) return c;
+      if (!basis) return c;
       const said = refs.describeAll(
         ctx,
-        c.basis.map((b) => b.ref),
+        basis.map((b) => b.ref),
       );
-      return { ...c, basis: c.basis.map((b, k) => ({ ...said[k]!, units: b.units, commits: b.commits })) };
+      return { ...c, basis: basis.map((b, k) => ({ ...said[k]!, units: b.units, commits: b.commits })) };
     },
-  },
+  }),
   {
     name: 'lookup',
     fr: 'FR1',
@@ -3083,20 +3081,12 @@ export const OPERATIONS: Operation[] = [
       return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
     },
   },
-  {
-    name: 'pending_changes',
+  rpcOperation('pending_changes', {
     fr: 'FR1',
     description:
       "What agents changed that no one has looked at yet, newest first: each batch is one agent's run of commits (a reply in a MOGA conversation, or an agent connected over MCP or the CLI, named by its program in client) up to anyone else's commit, with from..to for changes and review_change and the units still waiting for a decision. all=true lists decided batches too. Pass a batch's from and to to changes to see what it did field by field.",
-    input: {
-      type: 'object',
-      properties: {
-        limit: { type: 'integer', minimum: 1, default: 20, description: 'Most batches to return' },
-        all: { type: 'boolean', description: 'Also list batches already decided' },
-      },
-    },
     run: (ctx, i) => review.batches(ctx.project, { limit: i.limit ?? 20, pending: !i.all }),
-  },
+  }),
   {
     name: 'edit_change',
     fr: 'FR1',
@@ -3132,37 +3122,12 @@ export const OPERATIONS: Operation[] = [
       return { changed };
     },
   },
-  {
-    name: 'review_change',
+  rpcOperation('review_change', {
     fr: 'FR1',
     description:
       "Keep or take back elements of a change (units from history with commit or from..to; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays (only the fields the change touched, each to its value before it; an element it added goes, one it removed comes back); recorded as one commit, so undo puts it back; the feedback it answered opens again. A field a later edit changed again is left as it is and answered in conflicts (its value before, after and now), unless force=true writes it back too; changes lists them per unit beforehand. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
-    input: {
-      type: 'object',
-      required: ['decision'],
-      properties: {
-        from: { type: 'string' },
-        to: { type: 'string' },
-        commit: { type: 'string' },
-        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from history (c:teaser/endcard/logo); default every unit' },
-        decision: { enum: ['accept', 'rollback'] },
-        feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
-        tune: {
-          type: 'array',
-          description:
-            "accept only: values the person tuned before keeping it, each a path inside a field the unit changed (/elements/logo/props/fontSize) and its value. Written as one commit; where it differs from the agent's value it is told to the agent: on the thread of the feedback the element answered, or else as a resolved note on the element",
-          items: {
-            type: 'object',
-            required: ['unit', 'path', 'value'],
-            properties: { unit: { type: 'string' }, path: { type: 'string' }, value: {} },
-          },
-        },
-        clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept change with the feedback it answers' },
-        force: { type: 'boolean', default: false, description: 'rollback only: also write back the fields a later edit changed again (conflicts)' },
-      },
-    },
     run: async (ctx, i) => {
       const r = stretch(ctx, i);
       const all = review.changes(ctx.project, r.from, r.to);
@@ -3174,7 +3139,7 @@ export const OPERATIONS: Operation[] = [
       });
       if (i.decision === 'accept') {
         // tuned first, as a commit of the person's own: what is kept is the agent's change with the person's values
-        const tune = (i.tune ?? []) as { unit: string; path: string; value: unknown }[];
+        const tune = i.tune ?? [];
         const tuned = tune.length
           ? await history.around(
               ctx.project,
@@ -3255,10 +3220,18 @@ export const OPERATIONS: Operation[] = [
           }
         const done = elementHistory.rollback(ctx.project, all.from, all.to, ids, { force: i.force === true, notes });
         const fb = review.settle(ctx.project, all.from, all.to, done.reverted, 'rolled_back', i.feedback);
-        return { decision: 'rolled_back', units: done.reverted, files: done.files, skipped: done.skipped, conflicts: done.conflicts, notes, ...feedbackOf(fb) };
+        return {
+          decision: 'rolled_back' as const,
+          units: done.reverted,
+          files: done.files,
+          skipped: done.skipped,
+          conflicts: done.conflicts,
+          notes,
+          ...feedbackOf(fb),
+        };
       });
     },
-  },
+  }),
   {
     name: 'show',
     fr: 'FR1',

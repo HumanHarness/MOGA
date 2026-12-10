@@ -27,7 +27,7 @@ export type DiffStatus = Unit['status'];
 export const DIFF_LOOK: Record<DiffStatus, Label> = { changed: 'amber', added: 'green', removed: 'red' };
 
 /** The element a unit is about, by the id the element list and the stage know it by: a layer, or a nested composition. */
-const elementOf = (u: Unit) => (u.kind === 'layer' ? u.layer : u.kind === 'scene' ? u.scene : undefined);
+const elementOf = (u: Unit) => (u.kind === 'layer' ? u.layer : undefined);
 /** The step's unit for each element of the composition shown, by id; empty outside compare mode. */
 export const diffUnits = scopedComputed(() => {
   const out = new Map<string, Unit>();

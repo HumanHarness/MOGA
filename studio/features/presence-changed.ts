@@ -4,7 +4,7 @@
 // what (Claude Code · 标题改粗). It fades as store.ts's `landed` keeps it (LANDED_MS). A person's own change in this
 // Studio shows nothing: they saw it as they made it.
 import { clientName } from '../../core/clients.ts';
-import { op, type Commit } from '../api';
+import { rpc, type Commit } from '../api';
 import { composition } from '../store';
 import { landed } from '../landed';
 import { here, perScope, scoped } from '../scope';
@@ -20,7 +20,7 @@ function unitsOf(c: Commit) {
   if (got || !c.parent || asked().has(c.id)) return got ?? [];
   asked().add(c.id);
   const w = here();
-  void op<{ units: { kind: string; composition?: string; layer?: string }[] }>('changes', { from: c.parent, to: c.id })
+  void rpc('changes', { from: c.parent, to: c.id }, w)
     .then((x) => x.units.filter((u) => u.kind === 'layer' && u.layer))
     .catch(() => [])
     .then((units) => w.run(() => layersBy.set({ ...layersBy(), [c.id]: units })));

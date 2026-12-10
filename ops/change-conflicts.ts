@@ -4,10 +4,10 @@
 import type { FieldChange } from './history.ts';
 import { valueAt } from './trail.ts';
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+import type { Conflict } from '../core/change-review.ts';
+export type { Conflict } from '../core/change-review.ts';
 
-/** A field of a change edited again since: before and after the change, and what the files hold now. */
-export type Conflict = { path: string; before: unknown; after: unknown; now: unknown };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The fields of a unit a later edit changed again, in `doc` (the file as it is now). */
 export function conflictsIn(u: { fields: FieldChange[] }, doc: unknown): Conflict[] {

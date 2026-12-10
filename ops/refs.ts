@@ -27,26 +27,8 @@ import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
-export const REF_KINDS = [
-  'rule',
-  'taste',
-  'feedback',
-  'commit',
-  'composition',
-  'asset',
-  'template',
-  'reference',
-  'media',
-  'skill',
-  'token',
-  'component',
-  'site',
-  'codebase',
-  'document',
-] as const;
-export type RefKind = (typeof REF_KINDS)[number];
-/** A ref in a few words: enough to show it as a chip, or to choose whether to open it. */
-export type RefBrief = { ref: string; kind: RefKind; id: string; title: string; summary?: string; tags?: string[] };
+import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
+export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 
 /** A summary is one line: long text is cut at about this many characters. */
 export const SUMMARY = 140;

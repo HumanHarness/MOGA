@@ -143,7 +143,7 @@ function PartChip(props: { p: Part<Unit> }) {
     <Chip
       size="sm"
       label={label}
-      icon={unitIcon(p.units.find((u) => u.kind === 'scene') ?? p.units[0]!)}
+      icon={unitIcon(p.units[0]!)}
       count={p.units.length > 1 ? String(p.units.length) : undefined}
       selected={here()}
       onPress={
