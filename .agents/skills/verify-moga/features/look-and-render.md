@@ -34,6 +34,8 @@ Preview resolution: `node scripts/tests.ts render test/stage-load.test.ts` exerc
 
 Proof: the answer names the file, the file exists under `$RUN/project/out/`, and you looked at it. For a render, run the same preview twice and check `cached` > 0 the second time.
 
+Browser export: run `node scripts/tests.ts web test/web-stage-isolation.test.ts`. The same three-second film is exported cold, again unchanged, then with its middle second edited. Count the stage’s actual captures and compare all decoded pixels and PTS against a fresh browser context. Changing the scale or replacing the source clip at the same path must repaint the affected frames. Set `MOGA_EXPORT_EVIDENCE` to a directory to keep the movies and per-frame hashes. The tab keeps up to 64 MiB or 8,192 losslessly compressed pictures in its current engine. Export rebuilds the sound track and encodes the movie each time. Code, HTML, project components and visual inputs whose bytes cannot be identified use the regular paint path.
+
 Baked preview: run `node scripts/tests.ts render test/bake-resolution.test.ts`. A parent composition can keyframe its nested element’s source time. Editing the sampled second of the child must rebake the parent second that shows it. Decode the edited parent segment and compare every frame with a bake from an empty segment and render-frame cache.
 
 Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.

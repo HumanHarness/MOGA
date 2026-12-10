@@ -28,6 +28,7 @@ import { ENCODE_DEFAULTS, scaleCrop, type Crop, type Encode } from '../../ops/en
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Stage, type Theme } from './stage.ts';
 import type { Encoded, Pixels } from './stage-doc.ts';
+import { exportFrames, exportMedia } from './export-frames.ts';
 import { say } from './words.ts';
 import { hasPage, page } from './page-link.ts';
 import { mixParts, type Mix, type Part } from './audio-mix.ts';
@@ -54,10 +55,11 @@ export type ExportOptions = {
   /** Stages already open with this target (a bake's, kept from one second to the next, several painting frames side by
    * side): used as they are and left open. */
   pages?: Stage[];
+  reuseFrames?: boolean;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
-export type ExportResult = { blob: Blob; ext: 'mp4' | 'webm'; width: number; height: number; frames: number; seconds: number };
+export type ExportResult = { blob: Blob; ext: 'mp4' | 'webm'; width: number; height: number; frames: number; cached: number; seconds: number };
 
 /** WebCodecs encodes to a bitrate, not a constant quality: a set bitrate is used as it is; a CRF becomes one, about
  * 6 Mbps for 1080p30 at CRF 18 (Mediabunny's high quality), halving for every 6 more; without either, final's or
@@ -72,13 +74,17 @@ function bitrateOf(e: Encode, pixels: number, fps: number, draft: boolean) {
 const sharedThread = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
 
 export async function exportVideo(project: Project, tg: Target, o: ExportOptions = {}): Promise<ExportResult> {
-  const pages = o.pages?.length ? o.pages : [await StagePage.open(project, tg, o.theme, { motion: o.motion })];
+  const compiled = o.reuseFrames ? project.compiled(tg) : undefined;
+  const media = compiled && exportMedia(compiled);
+  const pages = o.pages?.length ? o.pages : [await StagePage.open(project, tg, o.theme, { motion: o.motion, fingerprintMedia: media })];
   const page = pages[0];
   const K = pages.length;
   const t0 = performance.now();
   try {
     const { width, height, fps, duration } = page.meta;
     const scale = o.scale ?? Math.min(1, (o.height ?? 1080) / height);
+    const hashes = page.meta.mediaHashes ?? {};
+    const cache = compiled && media?.every((src) => hashes[src]) ? exportFrames(compiled, project.dir, scale, !!o.alpha, hashes, o.theme) : undefined;
     // encoders want even sides
     const size = bakeSize(width, height, scale);
     const cut = o.crop ? scaleCrop(o.crop, scale, width, height) : { x: 0, y: 0, w: size.width, h: size.height };
@@ -102,7 +108,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const first = o.range?.fromFrame ?? 0;
     const total = Math.max(1, (o.range?.toFrame ?? Math.round(duration * fps)) - first);
     // the sound track, mixed as the desktop mixes it (ops/render.ts mixSounds): every audio element over the range
-    const sounds = o.silent ? [] : ((project.compiled(tg).meta.sounds ?? []) as Sound[]);
+    const sounds = o.silent ? [] : (((compiled ?? project.compiled(tg)).meta.sounds ?? []) as Sound[]);
     const mix = sounds.length ? await mixSounds(project.dir, sounds, first / fps, total / fps) : null;
     const audioCodec =
       mix && (await getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus', 'vorbis'], { numberOfChannels: 2, sampleRate: mix.sampleRate }));
@@ -115,7 +121,8 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     // 80 a 1080p frame). Two are asked ahead; the stage paints them one after the other (stage-bridge.ts).
     const ask = (n: number) => {
       // frame by frame across the stages, each painting in its own process
-      const p = pages[(n - first) % K].pixels(n, scale, o.alpha);
+      const paint = () => pages[(n - first) % K].pixels(n, scale, o.alpha);
+      const p = cache ? cache.pixels(n, paint, () => !page.errors.length && !o.signal?.aborted) : paint();
       p.catch(() => {}); // awaited below; one asked for ahead and left when the export fails is no unhandled rejection
       return p;
     };
@@ -152,7 +159,15 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     await output.finalize();
     const buf = (output.target as BufferTarget).buffer!;
     const ext = mp4 ? 'mp4' : 'webm';
-    return { blob: new Blob([buf], { type: `video/${ext}` }), ext, width: W, height: H, frames: total, seconds: (performance.now() - t0) / 1000 };
+    return {
+      blob: new Blob([buf], { type: `video/${ext}` }),
+      ext,
+      width: W,
+      height: H,
+      frames: total,
+      cached: cache?.hits ?? 0,
+      seconds: (performance.now() - t0) / 1000,
+    };
   } finally {
     if (!o.pages?.length) await page.close();
   }
@@ -205,7 +220,7 @@ export async function encodeInStages(
   video.close();
   await output.finalize();
   const buf = (output.target as BufferTarget).buffer!;
-  return { blob: new Blob([buf], { type: 'video/mp4' }), ext: 'mp4', width: W, height: H, frames: total, seconds: (performance.now() - t0) / 1000 };
+  return { blob: new Blob([buf], { type: 'video/mp4' }), ext: 'mp4', width: W, height: H, frames: total, cached: 0, seconds: (performance.now() - t0) / 1000 };
 }
 
 const same = (a: ArrayBuffer, b: ArrayBuffer) => {

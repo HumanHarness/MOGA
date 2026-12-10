@@ -4,7 +4,7 @@ import type { Project, Target } from '../../ops/project.ts';
 import { inlineMedia, mediaPaths } from './inline.ts';
 
 export type Theme = 'light' | 'dark';
-export type StageMeta = { duration: number; fps: number; width: number; height: number };
+export type StageMeta = { duration: number; fps: number; width: number; height: number; mediaHashes?: Record<string, string> };
 /** A picture as its RGBA pixels, row after row (ImageData's layout). */
 export type Pixels = { width: number; height: number; data: ArrayBuffer };
 
@@ -35,6 +35,8 @@ export type StagePayload = {
   tokens: unknown;
   base?: string;
   media?: string[];
+  /** A formal export identifies the exact media blobs handed to this stage before reusing their pictures. */
+  fingerprintMedia?: string[];
   motion?: string;
   /** Set for a preview bake. The output's pixel size is chosen separately when capturing frames. */
   previewScale?: number;

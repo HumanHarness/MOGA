@@ -35,8 +35,8 @@ export class StagePage implements Stage {
   }
 
   /** Opens a stage off screen at the composition's size times scale, loaded with the target. */
-  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number; motion?: string } = {}): Promise<Stage> {
-    return StagePage.show({ ...stagePayload(project, tg, theme), motion: o.motion }, o);
+  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number; motion?: string; fingerprintMedia?: string[] } = {}): Promise<Stage> {
+    return StagePage.show({ ...stagePayload(project, tg, theme), motion: o.motion, fingerprintMedia: o.fingerprintMedia }, o);
   }
 
   /**
@@ -101,6 +101,19 @@ export class StagePage implements Stage {
       }),
     );
     if (Object.keys(files).length) await this.ask({ moga: 'files', files });
+    const mediaHashes: Record<string, string> = {};
+    if (globalThis.crypto?.subtle) {
+      for (const rel of payload.fingerprintMedia ?? []) {
+        const file = files[rel];
+        if (file) {
+          try {
+            mediaHashes[rel] = await mediaHash(file);
+          } catch {
+            // Identifying the file is optional. Its absence from the map makes this export paint every frame.
+          }
+        }
+      }
+    }
     const loaded = this.until('loaded', 20000);
     // flat: frames are pictured one at a time, so the layers need no compositing layers of their own (memory)
     this.frame.contentWindow!.postMessage(
@@ -117,6 +130,7 @@ export class StagePage implements Stage {
     );
     const m = await loaded;
     return {
+      mediaHashes,
       duration: m.duration as number,
       fps: m.fps as number,
       width: m.width as number,
@@ -280,6 +294,18 @@ type Reply = {
 /** The stage page's HTML, fetched once per page. */
 let html: Promise<string> | null = null;
 const stageHtml = () => (html ??= fetch(stageUrl()).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`stage page: ${r.status}`)))));
+
+/** Identify the exact blob handed to this stage. Fixed-size chunks bound scratch memory for large clips. */
+async function mediaHash(file: Blob) {
+  const chunk = 4 * 1024 * 1024;
+  const hashes = new Uint8Array(Math.ceil(file.size / chunk) * 32);
+  for (let at = 0; at < file.size; at += chunk) {
+    const part = await file.slice(at, at + chunk).arrayBuffer();
+    hashes.set(new Uint8Array(await crypto.subtle.digest('SHA-256', part)), (at / chunk) * 32);
+  }
+  const digest = await crypto.subtle.digest('SHA-256', hashes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 /** A picture of a frame as PNG bytes. */
 export async function canvasPng(c: HTMLCanvasElement | OffscreenCanvas): Promise<Uint8Array> {
