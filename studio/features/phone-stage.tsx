@@ -2,6 +2,7 @@
 // what the open tab plays, whatever section or the conversation is under it. It has no play bar: a swipe sideways moves
 // through time (the area's width is the whole film), and a tap plays or pauses. While 批注 is open a tap picks the
 // element under it instead, outlined as on the desktop's preview, and the swipe still scrubs.
+import { DEFAULT_ICON } from '../ui/labels';
 import { cleanup, computed, signal, Text, View, WebView, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -145,7 +146,7 @@ export function PhoneStage(props: { picking: boolean; small?: boolean }) {
 /** The area when nothing plays: a picture or a sound shown there, a text a press away from its own page, or nothing open. */
 function Rest(): JSX.Element {
   return (
-    <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+    <If when={showing()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
       <If when={docItem()} else={<MediaStage path={mediaFile()} />}>
         <View class="flex-1 items-center justify-center px-(--space-6)">
           <Press
