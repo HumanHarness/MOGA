@@ -259,6 +259,7 @@
       "level": 4,
       "modules": [
         "ops/render.ts",
+        "ops/native-video.ts",
         "ops/frame-keys.ts",
         "ops/render-jobs.ts",
         "ops/render-outputs.ts",

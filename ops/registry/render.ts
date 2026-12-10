@@ -12,6 +12,7 @@ import { groundOf, isClear } from '../../core/ground.ts';
 import type { Job, Progress, VideoResult } from '../render.ts';
 import { S, background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
+import { nativeVideosE } from '../native-video.ts';
 import { BAKE_OPERATIONS } from './bake.ts';
 import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 
@@ -71,6 +72,12 @@ export const RENDER_OPERATIONS: Operation[] = [
         },
         scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
+        engine: {
+          enum: ['page', 'native'],
+          default: 'page',
+          description:
+            'Experimental. page: each frame painted by the stage page (Chromium), as always. native: drawn on the GPU by the native engine (bench/native-render), several times faster; whole frames at full size only, no code layers',
+        },
         out: { type: 'string' },
         background: S.background,
       },
@@ -154,7 +161,7 @@ export const RENDER_OPERATIONS: Operation[] = [
         }));
         return all ? out : out[0];
       };
-      const program = (onFrame?: Progress) => ctx.renderer.videosE(items, onFrame);
+      const program = (onFrame?: Progress) => (i.engine === 'native' ? nativeVideosE(ctx.project, items, onFrame) : ctx.renderer.videosE(items, onFrame));
       const outs = items.map((x) => x.options.out);
       // over MCP every render is a job, waited for while the call can wait (asJob)
       if (background(ctx, i) || ctx.surface === 'mcp') {
