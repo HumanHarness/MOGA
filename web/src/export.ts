@@ -84,7 +84,8 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const { width, height, fps, duration } = page.meta;
     const scale = o.scale ?? Math.min(1, (o.height ?? 1080) / height);
     const hashes = page.meta.mediaHashes ?? {};
-    const cache = compiled && media?.every((src) => hashes[src]) ? exportFrames(compiled, project.dir, scale, !!o.alpha, hashes, o.theme) : undefined;
+    const cache =
+      compiled && media && Object.keys(media).every((src) => hashes[src]) ? exportFrames(compiled, project.dir, scale, !!o.alpha, hashes, o.theme) : undefined;
     // encoders want even sides
     const size = bakeSize(width, height, scale);
     const cut = o.crop ? scaleCrop(o.crop, scale, width, height) : { x: 0, y: 0, w: size.width, h: size.height };

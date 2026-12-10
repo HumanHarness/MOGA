@@ -217,48 +217,57 @@ test('web export reuses unchanged frames after a one-second edit and matches an 
       await p.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true);
       return p;
     };
-    const importClip = async (p: Page, name = 'app.webm') => {
-      const data = fs.readFileSync(path.join(repo, 'examples/sample/media', name)).toString('base64');
+    const sample = (name: string) => fs.readFileSync(path.join(repo, 'examples/sample/media', name)).toString('base64');
+    const importFile = async (p: Page, name: string, data: string) => {
       const r = await p.evaluate(
-        async (data) =>
+        async ({ name, data }) =>
           (
             await fetch('/api/ops/import_file', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ name: 'source.webm', data, replace: true }),
+              body: JSON.stringify({ name, data, replace: true }),
             })
           ).json(),
-        data,
+        { name, data },
       );
       assert.ok(r.ok, r.error);
     };
-    const assign = (p: Page, edited: boolean) =>
-      p.evaluate(async (edit) => {
-        const fills = ['#dd1100', edit ? '#eecd11' : '#00cc55', '#0055ff'];
-        const composition = {
-          version: 2,
-          meta: { width: 320, height: 180, fps: 12, duration: 3, background: '#222222' },
-          elements: [
-            { id: 'footage', type: 'video', start: 0, end: 3, props: { src: '/media/source.webm', x: 160, y: 90, w: 320, h: 180, volume: 0, rate: 0.375 } },
-            ...fills.map((fill, s) => ({
-              id: 'box' + s,
-              type: 'shape',
-              start: s,
-              end: s + 1,
-              props: { x: 60, y: 90, w: 80, h: 80, fill },
-              anim: [{ prop: 'x', from: 60, to: 260, dur: 1, ease: 'linear' }],
-            })),
-          ],
-        };
-        const r = await (
-          await fetch('/api/ops/put_composition', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name: 'cut', composition }),
-          })
-        ).json();
-        if (!r.ok) throw new Error(r.error);
-      }, edited);
+    const assign = (p: Page, edited: boolean, image = false) =>
+      p.evaluate(
+        async ({ edit, image }) => {
+          const fills = ['#dd1100', edit ? '#eecd11' : '#00cc55', '#0055ff'];
+          const composition = {
+            version: 2,
+            meta: { width: 320, height: 180, fps: 12, duration: 3, background: '#222222' },
+            elements: [
+              {
+                id: 'footage',
+                type: image ? 'image' : 'video',
+                start: 0,
+                end: 3,
+                props: { src: image ? '/media/photo.webp' : '/media/source.webm', x: 160, y: 90, w: 320, h: 180, volume: 0, rate: 0.375 },
+              },
+              ...fills.map((fill, s) => ({
+                id: 'box' + s,
+                type: 'shape',
+                start: s,
+                end: s + 1,
+                props: { x: 60, y: 90, w: 80, h: 80, fill },
+                anim: [{ prop: 'x', from: 60, to: 260, dur: 1, ease: 'linear' }],
+              })),
+            ],
+          };
+          const r = await (
+            await fetch('/api/ops/put_composition', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ name: 'cut', composition }),
+            })
+          ).json();
+          if (!r.ok) throw new Error(r.error);
+        },
+        { edit: edited, image },
+      );
     const render = async (p: Page, label: string, rendered: number, cached: number, scale = 1) => {
       const r = await p.evaluate(
         async ({ label, scale }) => {
@@ -308,14 +317,14 @@ test('web export reuses unchanged frames after a one-second edit and matches an 
       return frames.map((f) => f.hash);
     };
     const page = await open();
-    await importClip(page);
+    await importFile(page, 'source.webm', sample('app.webm'));
     await assign(page, false);
     const first = await render(page, 'cold', 36, 0);
     assert.deepEqual(await render(page, 'repeat', 0, 36), first);
     await assign(page, true);
     const edit = await render(page, 'edit', 12, 24);
     const clean = await open();
-    await importClip(clean);
+    await importFile(clean, 'source.webm', sample('app.webm'));
     await assign(clean, true);
     assert.deepEqual(edit, await render(clean, 'edited-cold', 36, 0));
     assert.equal(new Set(first).size, 36);
@@ -324,13 +333,25 @@ test('web export reuses unchanged frames after a one-second edit and matches an 
       first.map((_, i) => i >= 12 && i < 24),
     );
     await render(page, 'half', 36, 0, 0.5);
-    await importClip(page, 'studio-take.webm');
+    await importFile(page, 'source.webm', sample('studio-take.webm'));
     const replaced = await render(page, 'replaced', 36, 0);
     assert.ok(
       replaced.every((h, i) => h !== edit[i]),
       'the changed source appeared in every frame',
     );
     assert.deepEqual(await render(page, 'replaced-repeat', 0, 36), replaced);
+    await importFile(page, 'photo.webp', sample('coffee.webp'));
+    await assign(page, true, true);
+    const still = await render(page, 'still', 36, 0);
+    assert.deepEqual(await render(page, 'still-repeat', 0, 36), still);
+    // A two-frame APNG under the same filename. Its clock belongs to the image element.
+    await importFile(
+      page,
+      'photo.webp',
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAAxJREFUeJxj+M/AAAADAQEAyf6S7wAAABpmY1RMAAAAAQAAAAEAAAABAAAAAAAAAAAAAQAKAADBDNoEAAAAEGZkQVQAAAACeJxjYGD4DwABAwEAaL/t9AAAAABJRU5ErkJggg==',
+    );
+    await render(page, 'animated', 36, 0);
+    await render(page, 'animated-repeat', 36, 0);
   } finally {
     await browser.close();
   }

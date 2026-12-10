@@ -3,7 +3,7 @@
 import { fingerprint } from '../../core/bake-key.ts';
 import { frameKeyer } from '../../core/frame-keyer.ts';
 import type { Compiled, CompiledLayer } from '../../core/types.ts';
-import type { Pixels } from './stage-doc.ts';
+import type { ExportMedia, Pixels } from './stage-doc.ts';
 
 const maxFrames = 8192;
 const budget = 64 * 1024 * 1024;
@@ -15,9 +15,9 @@ const mediaOf = (l: CompiledLayer) => /^\.?\/?(media\/.+)$/.exec(String(l.props.
 
 /** Which immutable media the stage needs to identify for this export. Undefined means paint every request:
  * scripts can carry state across seeks, and a mutable stylesheet, LUT or remote URL has no content identity. */
-export function exportMedia(c: Compiled): string[] | undefined {
+export function exportMedia(c: Compiled): ExportMedia | undefined {
   if (typeof CompressionStream === 'undefined' || typeof DecompressionStream === 'undefined') return;
-  const files = new Set<string>();
+  const files: ExportMedia = {};
   const externalCss = /(?:url|image|image-set|cross-fade)\s*\(|\\|\/\*/i;
   for (const f of [c, ...Object.values(c.nested ?? {})]) {
     if (f.meta.fonts?.length || externalCss.test(JSON.stringify([f.meta.background, f.tokens, f.groups]))) return;
@@ -27,10 +27,10 @@ export function exportMedia(c: Compiled): string[] | undefined {
       if (l.type !== 'video' && l.type !== 'image') continue;
       const src = mediaOf(l);
       if (!src || l.anim.some((s) => s.prop === 'src')) return;
-      files.add(src);
+      if (l.type === 'image' || !files[src]) files[src] = l.type;
     }
   }
-  return [...files];
+  return files;
 }
 
 export function exportFrames(c: Compiled, dir: string, scale: number, alpha: boolean, mediaHashes: Record<string, string>, theme = c.meta.theme) {
