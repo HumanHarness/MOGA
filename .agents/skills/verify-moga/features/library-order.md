@@ -5,6 +5,7 @@
 - `browse { sort, order }`: `default` (kind by kind, as the project keeps them), `name`, `duration` (compositions, videos, and sounds measured with ffprobe), `created`, `modified` (a component folder changed when any file in it last did). `order` is `asc` or `desc`; times start newest first, names A→Z, lengths shortest first. Items without the value (a picture's length, a token's times) go last either way.
 - Each item kept in a file carries `created` and `modified` (ms).
 - Studio: the library's filter menu has a 排序 section (类型, 名称, 时长, 创建时间, 修改时间) and 升序/降序 once one is picked; a non-default order shows as a chip under the search whose × goes back to 类型. Kept across launches (`moga.library-sort`).
+- A composition with no icon chosen shows three stacked layers in its library row and preview tab. New composition uses layers with a plus in the library and the open-tab menu.
 - Opening an item from the library (its button or a double click) shows the preview panel if it was hidden or behind another tab.
 
 ## How to get to it (user POV)
