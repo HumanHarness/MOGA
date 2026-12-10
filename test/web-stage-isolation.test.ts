@@ -398,7 +398,17 @@ test('a changed Web preview second redraws just its edited frame and matches a c
               meta: { width: 96, height: 64, duration: 3, fps: 30, background: '#111111' },
               elements: [
                 { id: 'back', type: 'shape', props: { x: 40, y: 25, w: 50, h: 30, fill: '#665544' } },
-                { id: 'mark', type: 'shape', start: '45f', end: '46f', props: { x: edited ? 24 : 64, y: 32, w: 18, h: 14, fill: '#22dd44' } },
+                {
+                  id: 'mark',
+                  type: 'shape',
+                  props: { x: 64, y: 32, w: 18, h: 14, fill: '#22dd44' },
+                  anim: edited
+                    ? [
+                        { prop: 'x', at: '44f', from: 64, to: 24, ease: 'linear', dur: 1 / 30 },
+                        { prop: 'x', at: '45f', from: 24, to: 64, ease: 'linear', dur: 1 / 30 },
+                      ]
+                    : [],
+                },
               ],
             },
           });
