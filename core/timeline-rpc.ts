@@ -18,6 +18,7 @@ export const timeFields = {
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
   reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (search kind reference)' },
+  t: { type: 'number', minimum: 0, description: 'Time in seconds' },
   time: {
     type: ['number', 'string'],
     minimum: 0,

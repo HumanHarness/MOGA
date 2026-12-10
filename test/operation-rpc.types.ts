@@ -38,3 +38,53 @@ function invalidFrameQueries(base: string) {
   void requestOperation(base, 'elements_at', { asset: 'card', t: 0, to: 1, near: ['title'] });
 }
 void invalidFrameQueries;
+
+async function judgedExamples(base: string) {
+  const said = { verdict: 'good', note: 'The title lands on the beat' } as const;
+  const region = { x: 1, y: 2, w: 10, h: 20 };
+  const mark = await (
+    await requestOperation(base, 'mark_example', {
+      ...said,
+      scope: 'element',
+      composition: 'main',
+      element: 'title',
+      from: 1,
+      to: 2,
+      message: 'Keep the title',
+    })
+  ).json();
+  if (mark.ok) {
+    mark.result.verdict.toUpperCase();
+    mark.result.layer?.toLowerCase();
+    // @ts-expect-error listing supplies the address
+    void mark.result.address;
+    // @ts-expect-error only get_example returns the snapshot
+    void mark.result.snapshot;
+    // @ts-expect-error the stored element id is called layer
+    void mark.result.element;
+  }
+  void requestOperation(base, 'mark_example', { ...said, scope: 'asset', asset: 'title' });
+  void requestOperation(base, 'mark_example', { ...said, scope: 'reference', reference: 'media/film.mp4', from: 1, to: 2, region });
+  void requestOperation(base, 'mark_example', { ...said, scope: 'frame', composition: 'main', t: 0, elements: ['title'], region });
+  // @ts-expect-error a verdict needs words
+  void requestOperation(base, 'mark_example', { verdict: 'bad', scope: 'composition', composition: 'main' });
+  // @ts-expect-error an element judgement needs the element
+  void requestOperation(base, 'mark_example', { ...said, scope: 'element', composition: 'main' });
+  // @ts-expect-error a track judgement needs the track
+  void requestOperation(base, 'mark_example', { ...said, scope: 'track', composition: 'main' });
+  // @ts-expect-error a reference judgement needs the video path
+  void requestOperation(base, 'mark_example', { ...said, scope: 'reference', composition: 'main' });
+  // @ts-expect-error an asset judgement names only an asset
+  void requestOperation(base, 'mark_example', { ...said, scope: 'asset', asset: 'title', composition: 'main' });
+  // @ts-expect-error a circled frame needs a complete rectangle
+  void requestOperation(base, 'mark_example', { ...said, scope: 'frame', composition: 'main', region: { x: 0, y: 0 } });
+  const removed = await (await requestOperation(base, 'remove_example', { id: 'x1234', basis: ['taste'] })).json();
+  if (removed.ok) {
+    removed.result.removed.toLowerCase();
+    // @ts-expect-error removal returns only the removed id
+    void removed.result.id;
+  }
+  // @ts-expect-error removal needs an id
+  void requestOperation(base, 'remove_example', {});
+}
+void judgedExamples;

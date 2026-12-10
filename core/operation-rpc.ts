@@ -10,7 +10,8 @@ import {
   type TimeStretch,
 } from './timeline-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
-import type { ExampleSummary, Media, Reference, TemplateSummary } from './library.ts';
+import { exampleInputs, type MarkTarget } from './example-rpc.ts';
+import type { ExampleSummary, JudgedExample, Media, Reference, TemplateSummary } from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -39,6 +40,7 @@ const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
   ...libraryInputs,
+  ...exampleInputs,
   ...noteInputs,
   search: elementSearchInput,
   elements_at: elementsAtInput,
@@ -119,6 +121,8 @@ export type RpcResults = LibraryResults &
     add_note: Note;
     feedback_state: { waiting: { client?: string }[]; read: string[] };
     hand_feedback: { handed: number; ids: string[] };
+    mark_example: Omit<JudgedExample, 'snapshot' | 'address'>;
+    remove_example: { removed: string };
     list_examples: ExampleSummary[];
     list_templates: TemplateSummary[];
     list_media: Media[];
@@ -136,7 +140,7 @@ type Inputs = {
   [K in RpcName]: keyof (typeof rpcInputs)[K]['properties'] extends never
     ? Record<string, never>
     : FromSchema<(typeof rpcInputs)[K] & { additionalProperties: false }, { keepDefaultedPropertiesOptional: true }> &
-        (K extends 'set_param' | 'add_note' | NoteThreadOperation | Exclude<keyof LibraryResults, 'browse'>
+        (K extends 'set_param' | 'add_note' | keyof typeof exampleInputs | NoteThreadOperation | Exclude<keyof LibraryResults, 'browse'>
           ? { message?: string; feedback?: string[]; basis?: string[] }
           : unknown);
 };
@@ -151,17 +155,19 @@ type TimelineTarget =
       to?: never;
     });
 export type RpcInput<N extends RpcName> = Inputs[N] &
-  (N extends 'timeline'
-    ? TimelineTarget & ({ t?: never } | FrameTime | FrameTimes | TimeStretch)
-    : N extends 'elements_at'
-      ? ElementTarget & (FrameTime | FrameTimes | TimeStretch)
-      : N extends 'list_notes'
-        ? Partial<NoteTarget>
-        : N extends 'add_note'
-          ? AddNoteTarget
-          : N extends NoteThreadOperation | 'feedback_state'
-            ? NoteTarget
-            : unknown);
+  (N extends 'mark_example'
+    ? MarkTarget & { note: string }
+    : N extends 'timeline'
+      ? TimelineTarget & ({ t?: never } | FrameTime | FrameTimes | TimeStretch)
+      : N extends 'elements_at'
+        ? ElementTarget & (FrameTime | FrameTimes | TimeStretch)
+        : N extends 'list_notes'
+          ? Partial<NoteTarget>
+          : N extends 'add_note'
+            ? AddNoteTarget
+            : N extends NoteThreadOperation | 'feedback_state'
+              ? NoteTarget
+              : unknown);
 export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string };
 export type OperationsApp = Hono<
   {},

@@ -31,7 +31,6 @@ export const S = {
   fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
   theme: { type: 'string', enum: ['light', 'dark'] },
-  t: { type: 'number', minimum: 0, description: 'Time in seconds' },
   element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
   lang: {
     type: 'string',

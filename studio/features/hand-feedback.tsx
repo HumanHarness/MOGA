@@ -12,7 +12,7 @@ import { Segmented } from '../ui/tabs';
 import { ListRow } from '../ui/list';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 import { here, scoped, type Win } from '../scope';
-import { op, rpc, type Note } from '../api';
+import { rpc, type Note } from '../api';
 import { composition, noteAt, quote, refresh, shownNotes, timeline } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
@@ -56,7 +56,7 @@ export async function handFeedback(to: To, ids?: string[]) {
 }
 async function drop(id: string) {
   const w = here();
-  await op('remove_example', { id });
+  await rpc('remove_example', { id }, w);
   await w.run(refresh);
 }
 

@@ -5,7 +5,8 @@ import { track } from './consent';
 import { askShare } from './feedback-share';
 import { batch, effect, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
-import { type Ref, type Region, type Timeline } from '../api';
+import type { RpcInput } from '../../core/operation-rpc.ts';
+import { rpc, type Ref, type Region, type Timeline } from '../api';
 import {
   active,
   asset,
@@ -14,7 +15,10 @@ import {
   noteOn,
   reference,
   sendSaid,
-  markExample,
+  extras,
+  refer,
+  refresh,
+  type Rating,
   mention,
   openTab,
   playhead,
@@ -508,6 +512,49 @@ export const canSubmit = scopedComputed(() => {
 
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
 export const judge = (v: 'good' | 'bad' | null) => writing.set(v ?? 'note');
+
+function markInput(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating): RpcInput<'mark_example'> {
+  const said = { verdict, note, ...extras(rating) };
+  const video = reference();
+  if (video) {
+    const from = sel.from ?? sel.t ?? playhead();
+    return {
+      ...said,
+      scope: 'reference',
+      reference: video,
+      ...(sel.to !== undefined && sel.to > from ? { from: +from.toFixed(3), to: +sel.to.toFixed(3) } : { t: +from.toFixed(3) }),
+      region: sel.region,
+    };
+  }
+
+  const film = composition();
+  const element = sel.layer ?? sel.scene;
+  const where = { region: sel.region, t: sel.t, from: sel.from, to: sel.to, element, elements: sel.layers, track: sel.track };
+  if (!film && (sel.scope === 'composition' || sel.scope === 'frame')) return { ...said, ...where, scope: 'asset', asset: asset() };
+  if (sel.scope === 'layer' || sel.scope === 'scene') {
+    // A whole element needs no stretch. For part of it the library also records its local seconds.
+    if (sel.scope === 'layer' && where.from !== undefined) {
+      const p = timeline()
+        ?.tracks.flatMap((x) => x.parts)
+        .find((x) => x.scene === sel.scene && x.layer === sel.layer);
+      if (p && where.from <= p.start + 1e-3 && (where.to ?? where.from) >= p.end - 1e-3) {
+        where.from = undefined;
+        where.to = undefined;
+      }
+    }
+    return { ...said, ...where, scope: 'element', composition: film, element: sel.scope === 'layer' ? sel.layer : sel.scene };
+  }
+  if (sel.scope === 'track') return { ...said, ...where, scope: 'track', composition: film, track: sel.track };
+  return { ...said, ...where, scope: sel.scope, composition: film };
+}
+
+async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
+  const w = here();
+  const e = await rpc('mark_example', markInput(sel, verdict, note, rating), w);
+  await w.run(refresh);
+  if (rating.quote !== false) w.run(() => refer({ kind: 'example', id: e.id }));
+  return e;
+}
 
 /** A mark on elements picked on one frame (no stretch dragged out) is about that moment of them. */
 const markedAt = (s: Selection): Selection =>

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { noteAddress, noteAddresses } from './composition-note-addresses.ts';
 import * as MG from '../core/core.ts';
 import type { Asset, Doc, DocV1, Layer, Scene } from '../core/types.ts';
-import type { Example, ListedExample, TemplateKind, TemplateSummary, Verdict } from '../core/library.ts';
+import type { Example, JudgedExample, ListedExample, TemplateKind, TemplateSummary, Verdict } from '../core/library.ts';
 export type { Example, Region, Scope, TemplateKind, Verdict } from '../core/library.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
@@ -253,7 +253,7 @@ export class Library {
   }
 
   /** Make an example from a judgement: resolves the target, snapshots it and fingerprints the element. */
-  make(input: Omit<Example, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'author'> & { author?: string }): Example {
+  make(input: Omit<JudgedExample, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'author'> & { author?: string }): JudgedExample {
     // scope scene and a scene field are the old way to name a nested composition
     const i = asExample(input as Example) as typeof input;
     const assets = this.project.assets();
@@ -325,7 +325,7 @@ export class Library {
       case 'track':
         return judgeTrack();
     }
-    function judgeElement(): Example {
+    function judgeElement(): JudgedExample {
       const kl = i.layer ? MG.layerOf(c, i.layer) : undefined;
       const l = kl && all.find((x) => x.id === kl.id);
       if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
@@ -349,7 +349,7 @@ export class Library {
         hash: fingerprint(layerLook(l, assets)),
       };
     }
-    function judgeTrack(): Example {
+    function judgeTrack(): JudgedExample {
       if (!i.track) throw new Error('scope track needs track (an asset name, or an element id)');
       const parts = MG.layersOf(c)
         .filter((k) => trackOf(all.find((x) => x.id === k.id)!) === i.track)

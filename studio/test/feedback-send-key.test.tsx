@@ -3,7 +3,7 @@
 // test/composer-ime.test.tsx; the toolbar needs the stage, which only the web target has.) nsh test --target web
 // test/feedback-send-key.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
-import { pickOnFrame, SEEDED } from './place';
+import { quiet } from './place';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const settings = (send: 'enter' | 'mod-enter') => JSON.stringify({ ui: 'zh-CN', send });
@@ -23,7 +23,8 @@ async function toolbar(send: 'enter' | 'mod-enter', colorScheme: 'light' | 'dark
     },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
-  await pickOnFrame(app, SEEDED.cta);
+  await quiet(app);
+  await app.press('id:element-row-intro');
   await app.waitFor('id:toolbar-draft', { timeout: 5000 });
   return app;
 }
@@ -71,6 +72,10 @@ for (const verdict of ['good', 'bad'] as const)
     await app.waitUntil(() => app.value('id:toolbar-draft') === '');
     expect(marks().length).toBe(1);
     const body = JSON.parse(marks()[0]!.body!);
+    expect(body.scope).toBe('element');
+    expect(body.element).toBe('intro');
+    expect(body.layer).toBeUndefined();
+    expect(body.held).toBe(true);
     expect(body.verdict).toBe(verdict);
     expect(body.note).toBe('看这个动作');
   }, 60000);

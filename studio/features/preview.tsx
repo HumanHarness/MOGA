@@ -101,7 +101,13 @@ scopeEffect(() => {
           w.run(() => {
             const now = selection();
             const at = now?.from ?? now?.t ?? 0;
-            if (!r || !now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
+            if (
+              !r ||
+              now?.scope !== 'frame' ||
+              !now.region ||
+              `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key
+            )
+              return;
             selection.set({
               ...now,
               layers: r.layers,
