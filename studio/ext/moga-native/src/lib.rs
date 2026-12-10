@@ -138,7 +138,7 @@ mod platform {
         made: None,
     });
 
-    fn this_process_windows() -> Vec<HWND> {
+    pub(super) fn this_process_windows() -> Vec<HWND> {
         unsafe extern "system" fn each(hwnd: HWND, out: LPARAM) -> BOOL {
             let mut pid = 0u32;
             unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };

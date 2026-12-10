@@ -1,6 +1,11 @@
 //! Explorer can show the executable's icon for a group even after WM_SETICON changed
 //! the window's icon. Give the group its own icon resource and refresh its visible buttons.
-use std::{env, fs, io, path::PathBuf};
+use std::{
+    cell::Cell,
+    env, fs, io,
+    os::windows::ffi::OsStringExt,
+    path::{Path, PathBuf},
+};
 use windows::Win32::{
     Foundation::{HWND, PROPERTYKEY},
     Storage::EnhancedStorage::{
@@ -8,20 +13,23 @@ use windows::Win32::{
         PKEY_AppUserModel_RelaunchDisplayNameResource, PKEY_AppUserModel_RelaunchIconResource,
     },
     System::Com::{
-        CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, StructuredStorage::PROPVARIANT,
+        CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READWRITE,
+        StructuredStorage::PROPVARIANT,
     },
     UI::{
         Shell::{
-            GetCurrentProcessExplicitAppUserModelID, ITaskbarList,
+            FOLDERID_Programs, GetCurrentProcessExplicitAppUserModelID, IShellLinkW, ITaskbarList,
+            KF_FLAG_DEFAULT,
             PropertiesSystem::{
                 IPropertyStore, PSCoerceToCanonicalValue, SHGetPropertyStoreForWindow,
             },
-            TaskbarList,
+            SHCNE_UPDATEITEM, SHCNF_FLUSHNOWAIT, SHCNF_PATHW, SHChangeNotify, SHGetKnownFolderPath,
+            SLGP_RAWPATH, ShellLink, TaskbarList,
         },
-        WindowsAndMessaging::{GW_OWNER, GetWindow, IsWindowVisible},
+        WindowsAndMessaging::{GW_OWNER, GetWindow, IsWindowVisible, KillTimer, SetTimer},
     },
 };
-use windows::core::Result;
+use windows::core::{BSTR, HSTRING, Interface, PCWSTR, Result};
 
 /// A single-image ICO: one directory entry followed by its 256 px PNG.
 fn icon_file(id: &str, png: &[u8]) -> io::Result<PathBuf> {
@@ -66,6 +74,113 @@ fn group_icon(hwnd: HWND, id: &str, command: &str, resource: &str) -> Result<()>
     }
 }
 
+/// Inno creates exactly Programs/<executable stem>.lnk for the per-user installation.
+/// Load that existing link only. Preserve custom artwork and verify its target and identity.
+fn update_start_link(exe: &Path, id: &str, icon: &Path) -> Result<bool> {
+    unsafe {
+        let programs = SHGetKnownFolderPath(&FOLDERID_Programs, KF_FLAG_DEFAULT, None)?;
+        let dir = std::ffi::OsString::from_wide(programs.as_wide());
+        CoTaskMemFree(Some(programs.0.cast()));
+        let Some(file) = exe
+            .with_extension("lnk")
+            .file_name()
+            .map(|s| PathBuf::from(dir).join(s))
+        else {
+            return Ok(false);
+        };
+        if !fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+            return Ok(false);
+        }
+        let file = HSTRING::from(file.as_os_str());
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let persist: IPersistFile = link.cast()?;
+        persist.Load(&file, STGM_READWRITE)?;
+        let store: IPropertyStore = link.cast()?;
+        if BSTR::try_from(&store.GetValue(&PKEY_AppUserModel_ID)?)?.to_string() != id {
+            return Ok(false);
+        }
+        let mut buf = vec![0; 32768];
+        link.GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)?;
+        let path = |buf: &[u16]| {
+            PathBuf::from(std::ffi::OsString::from_wide(
+                &buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())],
+            ))
+        };
+        let Some(target) = path(&buf).canonicalize().ok() else {
+            return Ok(false);
+        };
+        if exe.canonicalize().ok().as_ref() != Some(&target) {
+            return Ok(false);
+        }
+        let mut index = 0;
+        link.GetIconLocation(&mut buf, &mut index)?;
+        let old = path(&buf);
+        let managed = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default())
+            .join("app.moga.studio")
+            .join("icons");
+        if index != 0
+            || (!old.as_os_str().is_empty() && old != exe && old.parent() != Some(&managed))
+            || old == icon
+        {
+            return Ok(false);
+        }
+        link.SetIconLocation(&HSTRING::from(icon.as_os_str()), 0)?;
+        persist.Save(PCWSTR::null(), true)?;
+        SHChangeNotify(
+            SHCNE_UPDATEITEM,
+            SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+            Some(file.as_ptr().cast()),
+            None,
+        );
+        Ok(true)
+    }
+}
+
+fn refresh(windows: &[windows_sys::Win32::Foundation::HWND], apply: impl Fn(HWND)) {
+    unsafe {
+        let Ok(taskbar): Result<ITaskbarList> =
+            CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER)
+        else {
+            return;
+        };
+        if taskbar.HrInit().is_err() {
+            return;
+        }
+        let projects: Vec<_> = windows
+            .iter()
+            .copied()
+            .map(HWND)
+            .filter(|&hwnd| GetWindow(hwnd, GW_OWNER).is_err())
+            .collect();
+        let detached: Vec<_> = projects
+            .iter()
+            .copied()
+            .filter(|&hwnd| IsWindowVisible(hwnd).as_bool() && taskbar.DeleteTab(hwnd).is_ok())
+            .collect();
+        for hwnd in projects {
+            apply(hwnd);
+        }
+        for hwnd in detached {
+            let _ = taskbar.AddTab(hwnd);
+        }
+    }
+}
+
+// Explorer indexes Start menu shortcut changes asynchronously. Reset the UI-thread timer on
+// each change; keep every button visible while waiting, and enumerate live windows when it fires.
+thread_local! { static REFRESH_TIMER: Cell<usize> = const { Cell::new(0) }; }
+
+unsafe extern "system" fn refresh_indexed_link(_: HWND, _: u32, id: usize, _: u32) {
+    if REFRESH_TIMER.get() != id {
+        return;
+    }
+    unsafe {
+        let _ = KillTimer(None, id);
+    }
+    REFRESH_TIMER.set(0);
+    refresh(&super::platform::this_process_windows(), |_| {});
+}
+
 pub fn update(windows: &[windows_sys::Win32::Foundation::HWND], icon: Option<(&str, &[u8])>) {
     let Ok(exe) = env::current_exe() else { return };
     let resource = match icon {
@@ -75,8 +190,6 @@ pub fn update(windows: &[windows_sys::Win32::Foundation::HWND], icon: Option<(&s
         },
         None => exe.clone(),
     };
-    let resource = format!("{},0", resource.display());
-    let command = format!("\"{}\"", exe.display());
     unsafe {
         let Ok(id) = GetCurrentProcessExplicitAppUserModelID() else {
             return;
@@ -84,33 +197,16 @@ pub fn update(windows: &[windows_sys::Win32::Foundation::HWND], icon: Option<(&s
         let name = id.to_string();
         CoTaskMemFree(Some(id.0.cast()));
         let Ok(name) = name else { return };
-        let Ok(taskbar): Result<ITaskbarList> =
-            CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER)
-        else {
-            return;
-        };
-        if taskbar.HrInit().is_err() {
-            return;
+        if update_start_link(&exe, &name, &resource).unwrap_or(false) {
+            let timer = SetTimer(None, REFRESH_TIMER.get(), 8000, Some(refresh_indexed_link));
+            if timer != 0 {
+                REFRESH_TIMER.set(timer);
+            }
         }
-        // Owned panels share their project window's button.
-        let projects: Vec<_> = windows
-            .iter()
-            .copied()
-            .map(HWND)
-            .filter(|&hwnd| GetWindow(hwnd, GW_OWNER).is_err())
-            .collect();
-        // Explorer keeps the group's old artwork while any button is still in it.
-        let detached: Vec<_> = projects
-            .iter()
-            .copied()
-            .filter(|&hwnd| IsWindowVisible(hwnd).as_bool() && taskbar.DeleteTab(hwnd).is_ok())
-            .collect();
-        for hwnd in projects {
+        let command = format!("\"{}\"", exe.display());
+        let resource = format!("{},0", resource.display());
+        refresh(windows, |hwnd| {
             let _ = group_icon(hwnd, &name, &command, &resource);
-        }
-        // Restore every detached button even if a property write failed.
-        for hwnd in detached {
-            let _ = taskbar.AddTab(hwnd);
-        }
+        });
     }
 }

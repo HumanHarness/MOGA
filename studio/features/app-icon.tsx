@@ -3,7 +3,7 @@
 // The pictures are drawn by scripts/app-icons.ts; the Studio's own Rust (ext/moga-native, linked on macOS and Windows)
 // puts one on the Dock or the windows while MOGA runs. Elsewhere the setting is not offered.
 import { cleanup, effect, Image, platform, signal, Storage, Text, View, type ImageAsset } from 'nsh';
-import { Tray, Window } from 'nsh/desktop';
+import { Tray, Window, windows } from 'nsh/desktop';
 import { here } from '../scope';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -80,15 +80,24 @@ export function installAppIcon() {
   });
   const focus = () => Window.get(here().win)?.focus();
   let shown: string | undefined;
+  let projectWindows: string | undefined;
   effect(() => {
     const api = native();
     if (api === undefined) return;
     const id = iconFor(appIcon());
-    if (id === shown) return;
-    shown = id;
-    if (platform.os === 'windows') {
+    const projects =
+      platform.os === 'windows'
+        ? windows()
+            .filter((w) => !w.parent)
+            .map((w) => w.id)
+            .join('\n')
+        : '';
+    if (id === shown && projects === projectWindows) return;
+    projectWindows = projects;
+    if (platform.os === 'windows' && id !== shown) {
       Tray.set({ icon: PICTURES[id], tooltip: 'MOGA', onClick: focus, menu: [{ label: 'MOGA', onSelect: focus }, { role: 'quit' }] });
     }
+    shown = id;
     void api?.AppIcon.set(id).then((ok) => {
       if (ok) appIconSupported.set(true);
     });
