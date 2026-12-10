@@ -12,7 +12,9 @@ import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
 import { capture, stopCapture } from '../capture-mac.ts';
-import { bakeSeconds, bakeSegmentKeyer, opaqueBake } from '../../core/bake-key.ts';
+import { feedBakeFrames, frameWriterBudget, pruneBakeFrames, type BakeCounts } from '../bake-frames.ts';
+import { frameKeys } from '../frame-keys.ts';
+import { bakeFrameKeyer, bakeSeconds, bakeSegmentKeyer, opaqueBake } from '../../core/bake-key.ts';
 import { BAKE_SCALES, PREVIEW_SCALES, bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
 import { S } from './inputs.ts';
 import { pagesFor } from '../memory.ts';
@@ -46,7 +48,7 @@ export function encode(
   fps: number,
   out: string,
   signal: AbortSignal | undefined,
-  feed: (write: (b: Buffer) => Promise<void>) => Promise<void>,
+  feed: (write: (b: Buffer) => Promise<void>, signal: AbortSignal) => Promise<void>,
 ): Promise<void> {
   const args = ['-v', 'error', '-y', ...input, ...encodeArgs(pixels)];
   args.push('-pix_fmt', 'yuv420p', '-g', String(fps), '-an', '-movflags', '+faststart', '-f', 'mp4', out);
@@ -57,12 +59,16 @@ export function encode(
       killSignal: 'SIGKILL',
       signal,
     });
+    const stopped = new AbortController();
+    const feedSignal = signal ? AbortSignal.any([signal, stopped.signal]) : stopped.signal;
     let err = '';
     let failed: Error | undefined;
     ff.stderr.on('data', (d) => (err += d));
     // On Windows the output file stays locked until ffmpeg exits, including when cancellation kills it.
     ff.on('error', (e) => (failed = e));
-    ff.on('close', (code) => {
+    ff.on('close', async (code) => {
+      stopped.abort();
+      await feeding;
       if (failed) reject(failed);
       else if (code !== 0) reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`));
       else resolve();
@@ -74,7 +80,7 @@ export function encode(
     const write = (b: Buffer) =>
       new Promise<void>((resolve, reject) => {
         const gone = () => reject(new Error('ffmpeg ended'));
-        if (signal?.aborted || ff.stdin.destroyed) return gone();
+        if (feedSignal.aborted || ff.stdin.destroyed) return gone();
         if (ff.stdin.write(b)) return resolve();
         const settle = (ok: boolean) => {
           ff.stdin.off('drain', drained);
@@ -87,7 +93,7 @@ export function encode(
         ff.stdin.once('drain', drained);
         ff.stdin.once('close', closed);
       });
-    feed(write).then(
+    const feeding = feed(write, feedSignal).then(
       () => ff.stdin.end(),
       (e) => {
         failed ??= e;
@@ -97,8 +103,30 @@ export function encode(
   });
 }
 
-/** The stage's pages, one version of a composition each: moga-capture loads its views again for a new one. */
-const versions = new WeakMap<object, number>();
+// The Studio may ask for one second per operation. A stable pin URL lets its capture views stay loaded.
+// Keep one recent revision per project, plus any older pins still being read by an overlapping bake.
+type PreviewPin = { source: Compiled; composition: string; readers: number };
+const latestPin = new WeakMap<Context['project'], PreviewPin>();
+function holdPin(project: Context['project'], target: BakeTarget, source: Compiled) {
+  let pin = latestPin.get(project);
+  if (pin?.source !== source) {
+    if (!project.isPinned(target.composition) && project.compiled(target) !== source) throw new Error('composition changed before capture');
+    const composition = project.pin(target.composition, target.lang);
+    if (pin && !pin.readers) project.unpin(pin.composition);
+    pin = { source, composition, readers: 0 };
+    latestPin.set(project, pin);
+  }
+  pin.readers++;
+  return {
+    composition: pin.composition,
+    release() {
+      if (!--pin.readers && latestPin.get(project) !== pin) project.unpin(pin.composition);
+    },
+  };
+}
+
+// Two project contexts served at the same base URL can both have a pin called film@1.
+const versions = new WeakMap<Compiled, number>();
 let version = 0;
 
 /** Where moga-capture paints a composition's stage, and at what size. */
@@ -112,18 +140,20 @@ async function stagePage(ctx: Context, c: Compiled, target: BakeTarget, theme: s
   return { url: `${await ctx.renderer.stage()}/runtime/stage.html?${q}`, W, H };
 }
 
-/** Bakes frames [from, to) of the stage with moga-capture (ops/capture-mac.ts) into `out`; false where it cannot run. */
-async function bakeCaptured(
-  ctx: Context,
-  c: Compiled,
-  target: BakeTarget,
-  theme: string,
-  how: BakeLook & { views?: number },
-  from: number,
-  to: number,
-  out: string,
-  told: (done: number) => void = () => {},
-): Promise<boolean> {
+type DesktopSecond = BakeLook & {
+  from: number;
+  to: number;
+  out: string;
+  theme: 'light' | 'dark';
+  views?: number;
+  told: (done: number) => void;
+  counts: BakeCounts;
+};
+type NativeCache = { fresh: boolean; key: (n: number) => string; stored: (bytes: number) => void };
+
+/** Bakes a pinned second with moga-capture, or returns false to restart the whole encode with Chromium. */
+async function bakeCaptured(ctx: Context, c: Compiled, target: BakeTarget, how: DesktopSecond, cache: NativeCache): Promise<boolean> {
+  const { from, to, out, theme, counts, told } = how;
   const cap = capture();
   if (!cap) return false;
   const { url, W, H } = await stagePage(ctx, c, target, theme, how);
@@ -131,11 +161,35 @@ async function bakeCaptured(
   const frames = Array.from({ length: to - from }, (_, k) => from + k);
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
   try {
-    await encode(input, W * H, fps, out, ctx.signal, (write) =>
-      cap.frames(url, W, H, how.scale !== 1, frames, how.views, (n, w, h, px) => {
-        if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
-        told(n - from + 1);
-        return write(px);
+    const renderKeys = frameKeys(c, frames, { theme, scale: how.scale, quality: 97, alpha: true, dir: ctx.project.dir, preview: how });
+    counts.encodes++;
+    await encode(input, W * H, fps, out, ctx.signal, (write, signal) =>
+      feedBakeFrames({
+        dir: path.join(path.dirname(out), 'frames'),
+        backend: cap.identity,
+        keys: frames.map((n, i) => renderKeys[i] + cache.key(n)),
+        from,
+        size: W * H * 4,
+        fresh: cache.fresh,
+        stored: cache.stored,
+        signal,
+        counts,
+        write,
+        told,
+        capture: (missing, got) =>
+          cap.frames(
+            url,
+            W,
+            H,
+            how.scale !== 1,
+            missing,
+            how.views,
+            (n, w, h, px) => {
+              if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
+              return got(n, px);
+            },
+            signal,
+          ),
       }),
     );
     return true;
@@ -145,6 +199,47 @@ async function bakeCaptured(
     stopCapture();
     return false;
   }
+}
+
+async function bakeRendered(ctx: Context, c: Compiled, target: BakeTarget, how: DesktopSecond) {
+  const { from, to, out, theme, counts, told, scale } = how;
+  const fps = Math.round(c.meta.fps);
+  // lossless frames (PNG) from the render's own pipeline and frame cache, then one encode
+  const r = await ctx.renderer.run(
+    ctx.renderer.renderToCache(target, {
+      range: {
+        fromFrame: from,
+        toFrame: to,
+        from: from / fps,
+        to: to / fps,
+        frames: to - from,
+      },
+      theme,
+      scale,
+      preview: how,
+      quality: 97,
+      workers: pagesFor(os.cpus().length >= 8 ? 4 : 2),
+      alpha: true,
+      // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
+      onFrame: (done) => told(Math.floor(done * 0.9)),
+    }),
+    ctx.signal,
+  );
+  counts.drawn += r.rendered;
+  counts.reused += r.cached;
+  // Chromium rounds fractional pixel dimensions to a pixel; match the even dimensions of the other encoders.
+  const { width, height } = bakeSize(c.meta.width, c.meta.height, scale);
+  const input = ['-f', 'image2pipe', '-framerate', String(fps), '-i', '-', '-vf', `scale=${width}:${height},setsar=1`];
+  counts.encodes++;
+  await encode(input, width * height, fps, out, ctx.signal, async (write) => {
+    let k = 0;
+    const n = r.files.length,
+      drawn = Math.floor(n * 0.9);
+    for (const f of r.files) {
+      await write(await fs.promises.readFile(f));
+      told(drawn + Math.floor((++k * (n - drawn)) / n));
+    }
+  });
 }
 
 /** The web version's renderer bakes a second itself (web/src/render.ts). */
@@ -188,11 +283,14 @@ const BUDGET = 2 * 2 ** 30;
 const TAB_BUDGET = 2 ** 30;
 
 /** Removes the segments least recently baked or asked for until out/baked/ is within its budget, never one of `keep`. */
-export function prune(dir: string, keep: Set<string>, budget = BUDGET) {
+export function prune(dir: string, keep: Set<string>, budget = BUDGET, withFrames = false) {
   const all = fs
     .readdirSync(dir)
     .filter((f) => f.endsWith('.mp4'))
-    .map((f) => ({ f, ...fs.statSync(path.join(dir, f)) }))
+    .flatMap((f) => {
+      const stat = fs.statSync(path.join(dir, f), { throwIfNoEntry: false });
+      return stat ? [{ f, size: stat.size, mtimeMs: stat.mtimeMs }] : [];
+    })
     .sort((a, b) => a.mtimeMs - b.mtimeMs);
   let total = all.reduce((n, x) => n + x.size, 0);
   let removed = false;
@@ -203,6 +301,8 @@ export function prune(dir: string, keep: Set<string>, budget = BUDGET) {
     removed = true;
     total -= x.size;
   }
+  // Retain playable seconds ahead of optional lossless inputs when they compete for space.
+  if (withFrames && pruneBakeFrames(path.join(dir, 'frames'), Math.max(0, budget - total)).removed) removed = true;
   return removed;
 }
 
@@ -345,6 +445,17 @@ export const BAKE_OPERATIONS: Operation[] = [
       const touched = new Set<string>();
       const keys: Record<number, string> = {};
       const opaque = opaqueBake(c, i.group);
+      const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
+      const counts = { drawn: 0, reused: 0, encodes: 0 };
+      const budget = i.keep ? i.keep * 2 ** 30 : BUDGET;
+      const framesDir = path.join(dir, 'frames');
+      let frameKey: ((n: number) => string) | undefined;
+      const cache: NativeCache = {
+        fresh: !!i.fresh,
+        stored: frameWriterBudget(framesDir, budget),
+        key: (n) => (frameKey ??= bakeFrameKeyer(c, theme, previewScale))(n),
+      };
+      let pinned: ReturnType<typeof holdPin> | undefined;
       let pruned = false;
       let skipped = 0,
         baked = 0,
@@ -372,9 +483,6 @@ export const BAKE_OPERATIONS: Operation[] = [
           const tmp = `${file}.${process.pid}.${++nextPartial}.part`;
           const told = progressOf(ctx, i.composition, s, to - from, i.request);
           try {
-            // the web version: the tab's stage draws, the engine's worker encodes (web/src/render.ts bakeSecond), motion
-            // blur as the preview draws it (full, fast or off), so a preview with less of it bakes too
-            const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
             if (inTab) {
               if (
                 !(await inTab(target, {
@@ -393,40 +501,11 @@ export const BAKE_OPERATIONS: Operation[] = [
                 skipped++;
                 continue;
               }
-            } else if (!(await bakeCaptured(ctx, c, target, theme, { ...look, scale, views: i.views }, from, to, tmp, told))) {
-              // lossless frames (PNG) from the render's own pipeline and frame cache, then one encode
-              const r = await ctx.renderer.run(
-                ctx.renderer.renderToCache(target, {
-                  range: {
-                    fromFrame: from,
-                    toFrame: to,
-                    from: from / fps,
-                    to: to / fps,
-                    frames: to - from,
-                  },
-                  theme: i.theme,
-                  scale,
-                  preview: look,
-                  quality: 97,
-                  workers: pagesFor(os.cpus().length >= 8 ? 4 : 2),
-                  alpha: true,
-                  // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
-                  onFrame: (done) => told(Math.floor(done * 0.9)),
-                }),
-                ctx.signal,
-              );
-              // Chromium rounds fractional pixel dimensions to a pixel; match the even dimensions of the other encoders.
-              const { width, height } = bakeSize(c.meta.width, c.meta.height, scale);
-              const input = ['-f', 'image2pipe', '-framerate', String(fps), '-i', '-', '-vf', `scale=${width}:${height},setsar=1`];
-              await encode(input, width * height, fps, tmp, ctx.signal, async (write) => {
-                let k = 0;
-                const n = r.files.length,
-                  drawn = Math.floor(n * 0.9);
-                for (const f of r.files) {
-                  await write(await fs.promises.readFile(f));
-                  told(drawn + Math.floor((++k * (n - drawn)) / n));
-                }
-              });
+            } else {
+              // Every stage in this bake reads the same revision, even if the project changes while an encoder waits.
+              pinned ??= holdPin(ctx.project, target, c);
+              const how = { ...look, scale, theme, views: i.views, from, to, out: tmp, counts, told };
+              if (!(await bakeCaptured(ctx, c, pinned, how, cache))) await bakeRendered(ctx, c, pinned, how);
             }
             ctx.signal?.throwIfAborted();
             fs.renameSync(tmp, file);
@@ -441,8 +520,8 @@ export const BAKE_OPERATIONS: Operation[] = [
         }
       } finally {
         // what was baked before a stop counts too
-        const keep = i.keep ? i.keep * 2 ** 30 : BUDGET;
-        pruned = prune(dir, touched, (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond ? Math.min(keep, TAB_BUDGET) : keep);
+        pinned?.release();
+        pruned = prune(dir, touched, inTab ? Math.min(budget, TAB_BUDGET) : budget, !inTab);
         writeIndex(dir);
       }
       return {
@@ -455,6 +534,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         baked,
         kept,
         skipped,
+        ...(!inTab ? counts : {}),
         ...(i.keys ? { keys } : {}),
         ...(pruned ? { pruned } : {}),
         ms: Date.now() - t0,
