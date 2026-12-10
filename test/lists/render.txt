@@ -9,6 +9,7 @@ test/crop-render.test.ts
 test/depth-render.test.ts
 test/descriptions.test.ts
 test/follow-box.test.ts
+test/frame-key-render.test.ts
 test/golden.test.ts
 test/grade-render.test.ts
 test/ground-render.test.ts

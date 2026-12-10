@@ -21,12 +21,14 @@ export type EncodeJob = {
   height: number;
   bitrate: number;
   quantizer: number | null;
+  /** Lossless preview frames available at each offset; null requests a new capture. */
+  pictures?: (Blob | null)[];
 };
 /** A frame encoded: key frame or not, its time and length (µs) and its bytes (AVC, length-prefixed). */
 export type EncodedPacket = { key: boolean; t: number; d: number; data: ArrayBuffer };
 
 /** Frames encoded in the stage: their packets in order and the decoder's description (avcC). */
-export type Encoded = { packets: EncodedPacket[]; description?: ArrayBuffer };
+export type Encoded = { pictures?: { n: number; blob: Blob }[]; packets: EncodedPacket[]; description?: ArrayBuffer };
 
 /** What a stage is loaded with: the document and tokens, where its project is served in the tab (`/p/<id>`, or '' for
  * the one the tab started with) and the media/… files it names, which the page hands to its sandboxed stage. */
