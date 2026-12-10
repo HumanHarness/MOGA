@@ -14,8 +14,9 @@ import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
-import type { Grader, Param, Stop, keysOf } from './params.ts';
-import type { Tokens, Doc } from './types.ts';
+import type { ElementParams } from './params.ts';
+export type { ElementParams } from './params.ts';
+import type { Doc } from './types.ts';
 
 /** set_param's fit argument. */
 const FIT_INPUT = {
@@ -87,22 +88,6 @@ export const rpcInputs = {
     },
   },
 } as const;
-
-export type ElementParams = {
-  element: string;
-  name?: string;
-  type: string;
-  tag?: string;
-  start: number;
-  end: number;
-  fps: number;
-  theme?: string;
-  params: (Param & { stops?: Stop[] })[];
-  keys?: ReturnType<typeof keysOf>;
-  tokens?: Tokens;
-  now?: Record<string, unknown>;
-  graded?: Grader[];
-};
 
 export type RpcResults = LibraryResults & {
   timeline: TimelineResult;

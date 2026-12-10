@@ -39,7 +39,8 @@ export function pickUnderPointer() {
   const part = untracked(timeline)
     ?.tracks.flatMap((t) => t.parts)
     .find((p) => p.layer === h.layer);
-  if (part) pickLayer(part.scene, h.layer, h.box);
+  const group = untracked(timeline)?.compositions?.find((g) => g.id === h.layer);
+  if (part || group) pickLayer(part?.scene ?? group?.parent ?? '', h.layer, h.box);
 }
 
 /** What the menu offers for what is picked now (or the frame, with nothing picked). */

@@ -57,14 +57,14 @@ export function begin(r: Run, width: number, height: number, scale: number): Can
   return g;
 }
 
-/** Places g at an element's box as its node would be: at (x, y), turned and scaled about its centre. */
+/** Places g at the element's box with its local anchor at (x, y), as its node would be. */
 export function place(g: CanvasRenderingContext2D, s: number, p: Record<string, any>, w: number, h: number) {
   g.setTransform(s, 0, 0, s, 0, 0);
   g.translate(p.x, p.y);
   if (p.rotate) g.rotate((p.rotate * Math.PI) / 180);
   const k = p.scale ?? 1;
   if (k !== 1) g.scale(k, k);
-  g.translate(-w / 2, -h / 2);
+  g.translate(-(p.anchorX ?? w / 2), -(p.anchorY ?? h / 2));
 }
 
 /** Whether an element can be drawn into its run's canvas this frame, as far as its own props go. */

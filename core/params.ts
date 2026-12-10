@@ -2,9 +2,26 @@
 // component's schema.json), as one list of five kinds: number, color, boolean, text, choice. And their keyframes read
 // back as stops ({ t, v, ease }, what edit_elements' keyframes take), with the moments any of them has a stop at: the
 // keyframes A, B, C a person steps through. Nothing new is stored: the stops are the element's anim segments.
+import { anchorValue } from './placement.ts';
 import { easeSpec } from './core.ts';
 import { isShapeKind, SHAPE_KINDS, SHAPE_REST } from './shapes.ts';
 import type { Compiled, CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
+
+export type ElementParams = {
+  element: string;
+  name?: string;
+  type: string;
+  tag?: string;
+  start: number;
+  end: number;
+  fps: number;
+  theme?: string;
+  params: (Param & { stops?: Stop[] })[];
+  keys?: ReturnType<typeof keysOf>;
+  tokens?: Tokens;
+  now?: Record<string, unknown>;
+  graded?: Grader[];
+};
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
 export const PARAM_TYPES: ParamType[] = ['number', 'color', 'boolean', 'text', 'choice'];
@@ -333,7 +350,19 @@ const TRANSFORMED = new Set(['shape', 'rect', 'text', 'image', 'video', 'compone
 function transformParams(layer: CompiledLayer): Param[] {
   const props = layer.props as Record<string, unknown>;
   const n = (k: string, d: number) => (typeof props[k] === 'number' ? (props[k] as number) : d);
-  const out: Param[] = [];
+  // A polyline in depth is drawn point by point from a world-space origin, without a local box.
+  const anchors = Array.isArray(props.points) ? [] : (['anchorX', 'anchorY'] as const);
+  const out: Param[] = anchors.map((prop) => ({
+    name: prop,
+    prop,
+    label: prop === 'anchorX' ? 'Anchor X' : 'Anchor Y',
+    type: 'number',
+    step: 1,
+    unit: 'px',
+    value: anchorValue(prop, props),
+    keyable: true,
+    group: 'transform',
+  }));
   if (!layer.path?.length)
     out.push(
       { name: 'x', prop: 'x', label: 'X', type: 'number', step: 1, unit: 'px', value: n('x', 960), keyable: true, group: 'transform' },
@@ -367,7 +396,7 @@ function transformParams(layer: CompiledLayer): Param[] {
       group: 'transform',
     },
   );
-  if (layer.type === 'composition')
+  if (layer.type === 'composition' && typeof props.composition === 'string')
     out.push(
       { name: 'in', prop: 'in', label: 'In', type: 'number', min: 0, step: 0.1, unit: 's', value: n('in', 0), keyable: false, group: 'timing' },
       { name: 'rate', prop: 'rate', label: 'Speed', type: 'number', min: 0.1, max: 4, step: 0.05, value: n('rate', 1), keyable: false, group: 'timing' },
@@ -398,12 +427,15 @@ export function elementParams(
   // rather than by its own keyframes is left out, as it cannot be keyframed here without fighting the preset)
   if (layer.id !== '@camera' && TRANSFORMED.has(layer.type))
     for (const t of transformParams(layer))
-      if ((keyed.get(t.prop)?.length ?? 0) === (count.get(t.prop) ?? 0) && !params.some((p) => p.prop === t.prop || p.name === t.name)) params.push(t);
-  for (const [prop, n] of count) {
+      if ((keyed.get(t.prop)?.length ?? 0) === (count.get(t.prop) ?? 0) && !params.some((p) => p.prop === t.prop))
+        params.push(params.some((p) => p.name === t.name) ? { ...t, name: `transform:${t.prop}` } : t);
+  // Extra tracks have no schema order. Saving a keyframe rewrites its segments at the end of anim.
+  for (const prop of [...count.keys()].sort()) {
+    if ((prop === 'anchorX' || prop === 'anchorY') && Array.isArray(layer.props.points)) continue;
     if (!canFitProp(prop) || params.some((p) => p.prop === prop || p.name === prop)) continue;
     if (layer.path?.length && (prop === 'x' || prop === 'y')) continue;
     const track = keyed.get(prop);
-    if (track?.length !== n) continue;
+    if (!track || track.length !== count.get(prop)) continue;
     const value = layer.props[prop] ?? track[0]?.from;
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     const stops = stopsOf(track, value, fps, tokens);

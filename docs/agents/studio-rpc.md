@@ -8,7 +8,7 @@ The library batch covers `browse`, `make_folder`, `move_to_folder`, `rename_fold
 
 The frame inspection batch migrates both `elements_at` consumers. Single times, lists of times and stretches have distinct result types. At base `b75f00cc` this leaves 264 product calls and 36 fixtures.
 
-The timeline batch migrates all seven `timeline` calls, including the overview, crop inspection, both cover readers and export sizing. At base `93ee7c6b`, 257 product calls and 36 fixtures remain.
+The timeline batch migrates all seven `timeline` calls, including the overview, crop inspection, both cover readers and export sizing. At base `52c9928d`, including the nested composition editor, 259 product calls and 36 fixtures remain.
 
 | Slice                             | What to migrate and verify                                                                                                                                                                                                                                  |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

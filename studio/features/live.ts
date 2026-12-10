@@ -5,6 +5,7 @@
 import { effect } from 'nsh';
 import { base, op, working, type Chat } from '../api';
 import { here, perScope } from '../scope';
+import { paramWrites } from '../timeline-read';
 import { asset, chat, composition, follow, openTab, refresh, revision, tabs, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { dropMissing } from './drop-gone';
@@ -87,6 +88,7 @@ function changed(file: string) {
     );
   } else redraw(f);
   // a token made, set or deleted: the tokens panel, the presets and the tuned values read them again
+  if (f === 'moga.json' || f.startsWith('assets/') || f.startsWith('media/luts/')) paramWrites.update((n) => n + 1);
   if (f.startsWith('tokens') || f === 'moga.json') reloadTokens();
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
   const made = /^compositions\/([^/]+)\.json$/.exec(f);

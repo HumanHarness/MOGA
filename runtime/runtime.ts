@@ -9,18 +9,19 @@ import { Runs, paintRun, type Painter } from './batch.ts';
 import { clipPainter } from './clip-video.ts';
 import { layerWindows, LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
 import { compile, layerProps, groupsAt, groupOf, layerLive, layersOf, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
+import { groupTransform } from '../core/compiled-layers.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { previewScaleOf } from '../core/bake-scale.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, served, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
-import { FONTS, finishStage, onlyCodeParams, prepareStage, StageLoads, within } from './stage-load.ts';
-import { drawsPath, params, pathOf, propsOf, tune, ungrade, ungraded } from './props.ts';
+import { FONTS, finishStage, onlyPaintValues, prepareStage, StageLoads, within } from './stage-load.ts';
+import { anchorOffset, drawsPath, hasTune, params, pathOf, propsOf, tune, ungrade, ungraded, viewedGroup, viewGroup } from './props.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
-import { groupLook, sceneBlur, stageFilter } from './transitions.ts';
+import { applyGroupLook, frameLook, stageFilter } from './transitions.ts';
 import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
 import { own, componentError, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
@@ -31,11 +32,6 @@ import { groundOf } from '../core/ground.ts';
 import { fitNested } from '../core/fit.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
-/**
- * How a video layer's clip is asked of the stage server: a path in the project ("/media/a.mp4" as "media/a.mp4"), or
- * a video linked where it is, by its absolute path (POSIX "/Users/…", Windows "C:\…"), which the server tells apart by
- * the project's links (ops/stage-server.ts). Paths under the project's own folders keep the leading slash off.
- */
 type Element_ = HTMLElement & { renderAt?: (t: number, props?: Record<string, unknown>, ctx?: Record<string, unknown>) => void };
 type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame; _box?: string };
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
@@ -69,6 +65,8 @@ type Theme = 'light' | 'dark';
   let scale = 1;
   const batching = () => liveLoad && playing && !document.documentElement.classList.contains('flat');
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
+    // A tune addresses an id in the open composition. A referenced composition can use the same id.
+    const viewProps = depth ? layerProps : propsOf;
     const nodes = new Map<string, LayerEl>(),
       // the marks of texts and shapes not built yet (nodeOf)
       later = new Map<string, Comment>(),
@@ -247,14 +245,14 @@ type Theme = 'light' | 'dark';
       const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
       const w = p.w || 0,
         h = p.h || 0;
-      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})`;
+      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})${anchorOffset(p)}`;
       e.style.opacity = String(clamp(p.opacity));
       // clip: the layer shows only inside a rounded box (clipX, clipY: its centre, clipW, clipH, clipR; world px), as a
       // ripple stays inside the button it spreads across. The box stays put while the layer itself moves or scales.
       if (p.clipW && p.clipH) {
         const s = p.scale || 1,
-          lx = p.x - w / 2,
-          ly = p.y - h / 2;
+          lx = p.x - (p.anchorX ?? w / 2),
+          ly = p.y - (p.anchorY ?? h / 2);
         const at = (v: number, c: number) => c + (v - c) / s;
         const top = at(p.clipY - p.clipH / 2, p.y) - ly,
           left = at(p.clipX - p.clipW / 2, p.x) - lx,
@@ -328,7 +326,7 @@ type Theme = 'light' | 'dark';
         // an outline (a ring, a frame, a line drawing): stroke is its colour, strokeWidth its px, drawn inside the box
         e.style.boxSizing = 'border-box';
         e.style.border = p.stroke ? `${p.strokeWidth ?? 2}px solid ${p.stroke}` : '';
-        if (p.shadow) e.style.boxShadow = '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)';
+        e.style.boxShadow = p.shadow ? '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)' : '';
       } else if (l.type === 'html') {
         // the piece keeps its own size and layout; w (when given) scales it, keeping its proportions
         const native = Number(e.dataset.w) || w;
@@ -542,19 +540,10 @@ type Theme = 'light' | 'dark';
       else park(se);
     }
 
-    // the group after this one, whose transition in is this one's way out
-    const next = (g: CompiledGroup): CompiledGroup | undefined => {
-      if (g.parent === null) return undefined;
-      const sibs = C.groups
-        .find((x) => x.id === g.parent)!
-        .children.filter((x) => x.group !== undefined)
-        .map((x) => x.group!);
-      const id = sibs[sibs.indexOf(g.id) + 1];
-      return id === undefined ? undefined : C.groups.find((x) => x.id === id);
-    };
-
     function paint(t: number) {
-      const live = groupsAt(C, t);
+      const opened = !depth && liveLoad ? viewedGroup(C) : null;
+      const groups = groupsAt(C, t);
+      const live = opened ? groups.filter(({ group }) => opened.path.has(group.id) || opened.contents.has(group.id)) : groups;
       const ids = new Set(live.map((x) => x.group.id));
       for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
       // a shared group out of its window: its elements, which sit in another group's world, go with it
@@ -565,39 +554,24 @@ type Theme = 'light' | 'dark';
             if (e) hideScene(g.id, e);
           }
       const cams = new Map<string, Cam | null>();
-      live.forEach(({ group: scene, lt, pin, inType, pout, outType }) => {
+      live.forEach((frame) => {
+        const { group: scene, lt } = frame;
         // a shared group is seen through the camera of the space it shares, and has no frame of its own to paint
         if (scene.shared) return paintLayers(scene, cams.get(spaceOf(C, scene).id) ?? null, t);
         const se = sceneEls.get(scene.id)!;
         unpark(se);
         se.style.display = '';
         se.style.visibility = '';
-        const look = groupLook({
-          inType,
-          outType,
-          pin,
-          pout,
-          W: C.meta.width,
-          H: C.meta.height,
-          fps: C.meta.fps,
-          inDur: scene.transition?.dur || 0.001,
-          outDur: next(scene)?.transition?.dur || 0.001,
-        });
-        se.style.filter = look.filter;
-        for (const w of worldEls.get(scene.id)!) w.style.filter = look.worldFilter;
-        se.style.clipPath = look.clip;
-        se.style.webkitMaskImage = look.mask;
-        se.style.maskImage = look.mask;
-        se.style.zIndex = look.z;
-        se.style.transformOrigin = look.origin;
-        se.style.backfaceVisibility = look.hide;
-        sceneBlur(se, scene.id, look.sx, look.round);
-        se.style.transform = look.tr;
-        se.style.opacity = String(look.op);
+        const localFrame = opened?.path.has(scene.id);
+        const ancestor = localFrame && opened!.id !== scene.id;
+        const look = frameLook(C, frame, localFrame);
+        const placement = scene.transform ?? (!depth && hasTune(scene.id) ? groupTransform(C, scene) : undefined);
+        const p = placement && !localFrame ? viewProps(placement, lt, C, theme) : undefined;
+        applyGroupLook(se, worldEls.get(scene.id)!, scene.id, look, p, C);
         // the composition paints its ground ("transparent" paints none); a group only the one it names
         const ground = scene.background || (scene.parent === null ? groundOf(C.meta.background) : '');
-        (grounds.get(scene.id) ?? se).style.background = ground && resolve(ground, C.tokens, theme);
-        const cam = cameraAt(scene, lt, t);
+        (grounds.get(scene.id) ?? se).style.background = ancestor ? '' : ground && resolve(ground, C.tokens, theme);
+        const cam = localFrame && opened!.camera !== scene.id ? null : cameraAt(scene, lt, t);
         cams.set(scene.id, cam);
         // a flat group inside a depth space is drawn at the depth of life size
         const outer = scene.parent === null ? null : cams.get(scene.parent);
@@ -611,19 +585,38 @@ type Theme = 'light' | 'dark';
     }
     function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number, prev: Cam | null = null) {
       const owed = runs.frame(scene.id, batching());
+      let measured: Map<string, Record<string, any>> | undefined;
+      function cardProps(card: CompiledLayer) {
+        const cached = measured?.get(card.id);
+        if (cached) return cached;
+        const own = t - card.start;
+        const p = viewProps(card, own, C, theme);
+        const intrinsic = card.type === 'text' || card.type === 'html' || card.type === 'component';
+        if (intrinsic && ((!p.w && p.anchorX != null) || ((!p.h || card.type === 'text') && p.anchorY != null))) {
+          // A text or component can size itself. Read its local box at this frame even if its follower is listed first.
+          paintNode(card, p, own, cam, prev);
+          const e = nodeOf(card);
+          const css = getComputedStyle(e);
+          p.w = parseFloat(css.width) || 0;
+          p.h = parseFloat(css.height) || 0;
+          if (!layerLive(card, scene, t)) park(e);
+          (measured ??= new Map()).set(card.id, p);
+        }
+        return p;
+      }
       visitLayers(scene, t, (l) => {
         if (l.type === 'adjustment') {
           // outside its window, or left out by a solo or hide (props.ts ungraded), the pass draws what is under it as it is
           nodes.get(l.id)!.style.display = 'none';
           const live = layerLive(l, scene, t) && !ungraded(l.id);
-          const p = live ? propsOf(l, t - l.start, C, theme) : {};
+          const p = live ? viewProps(l, t - l.start, C, theme) : {};
           passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
           return;
         }
         // outside its own window, or unseen in it (no opacity, no scale), it is gone (a code layer stays in layout, see
         // hideScene): out of the page, and a text or a shape not even built (runtime/window-dom.ts)
         const own = t - l.start;
-        const p = layerLive(l, scene, t) ? onCard(l, propsOf(l, own, C, theme), scene.layers, (m) => propsOf(m, t - m.start, C, theme)) : null;
+        const p = layerLive(l, scene, t) ? onCard(l, viewProps(l, own, C, theme), scene.layers, cardProps) : null;
         if (!p || (l.type !== 'code' && (p.opacity <= 0.001 || p.scale <= 0.001))) {
           const e = nodes.get(l.id);
           if (l.type === 'code') e!.style.visibility = 'hidden';
@@ -744,7 +737,7 @@ type Theme = 'light' | 'dark';
       if (n !== last) {
         last = n;
         // a baked stretch draws its pictures over the page, which is not painted meanwhile (runtime/baked.ts)
-        if (baked.frame(n / fps)) lastT = n / fps;
+        if (!viewedGroup(C) && baked.frame(n / fps)) lastT = n / fps;
         else renderFrame(n / fps);
         onFrame?.(n / fps);
       }
@@ -846,7 +839,8 @@ type Theme = 'light' | 'dark';
   const paintClip = clipPainter((p) => pending.push(p));
   const baked = bakedPlayer(stage, local, () => scale);
   function renderFrame(t: number): Promise<void> | void {
-    if (!playing) baked.stop(t);
+    if (liveLoad && viewedGroup(C)) baked.stop();
+    else if (!playing) baked.stop(t);
     lastT = t;
     pending = [];
     held = 0;
@@ -880,7 +874,7 @@ type Theme = 'light' | 'dark';
       const next = compile(doc, tokens);
       step();
       const nextScale = previewScaleOf(previewScale);
-      const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && scale === nextScale && onlyCodeParams(C, next);
+      const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && scale === nextScale && onlyPaintValues(C, next);
       const prepared = reuse ? null : await prepareStage(next, local);
       if (!load.prepared()) return;
       if (prepared) {
@@ -937,6 +931,7 @@ type Theme = 'light' | 'dark';
     setBakeScale: baked.setScale,
     setTheme,
     tune,
+    viewGroup,
     keep(ids: string[]) {
       kept = new Set(ids);
     },

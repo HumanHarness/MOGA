@@ -185,6 +185,7 @@ test('a shared composition element stands its shot where it is placed: x and y m
         ],
       },
       { id: 'bare', type: 'shape', props: { w: 10, h: 10, fill: '#000' } },
+      { id: 'flat', type: 'composition', elements: [{ id: 'label', type: 'text', props: { text: 'Hi' } }] },
     ],
   };
   const world = {
@@ -209,6 +210,7 @@ test('a shared composition element stands its shot where it is placed: x and y m
     ],
   );
   assert.deepEqual(at(far['far-bare']), [3000, 1000, -500]);
+  assert.deepEqual(at(far['far-flat']), [3960, 1540, -500]);
   // placed at the centre, as every shared composition element so far: nothing moves
   assert.deepEqual(at(home['home-card']), [600, 540, 100]);
   assert.deepEqual(at(home['home-bare']), [undefined, undefined, undefined]);

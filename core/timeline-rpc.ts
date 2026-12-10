@@ -1,3 +1,4 @@
+import type { ElementParams } from './params.ts';
 import type { NearBox } from './near.ts';
 import type { Time, Origin, Layer, Note } from './types.ts';
 
@@ -79,6 +80,11 @@ export const timelineInput = {
     t: { ...elementsAtInput.properties.t, description: 'A time, or a list of times: what is on screen then' },
     to: { ...timeFields.time, description: 'End of a stretch from t' },
     element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
+    paramsFor: {
+      type: 'string',
+      description:
+        'Include editable values for the first direct elements of this inline composition (empty string: top level). Read an omitted element with element_params.',
+    },
     region: elementsAtInput.properties.region,
     ...timeFields.near,
   },
@@ -126,7 +132,7 @@ export type TimelineTrack = {
   component?: string;
   /** A group (an inline composition): its own colour label and icon, as a hit has them. */
   group?: { label?: string; icon?: string };
-  parts: { in: string; element: string; name?: string; start: number; end: number }[];
+  parts: { sound?: boolean; in: string; element: string; name?: string; start: number; end: number }[];
 };
 
 export type TimelineOverview = {
@@ -142,8 +148,22 @@ export type TimelineOverview = {
   fps: number;
   width: number;
   height: number;
+  camera?: boolean;
+  rowParams?: Record<string, ElementParams>;
+  elementOrder?: string[];
+  sequenceTiming?: Record<string, string | null>;
   /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
-  compositions: { id: string; parent: string | null; start: number; end: number; transition: string; label?: string; icon?: string }[];
+  compositions: {
+    camera?: boolean;
+    shared?: boolean;
+    id: string;
+    parent: string | null;
+    start: number;
+    end: number;
+    transition: string;
+    label?: string;
+    icon?: string;
+  }[];
   /** composition: the composition a nested layer shows (null for any other track). */
   tracks: TimelineTrack[];
   examples: Example[];

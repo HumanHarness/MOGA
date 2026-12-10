@@ -3,14 +3,26 @@
 // Pure: the caller brings the hash, the key of everything every frame shares (head) and what a group's files stamp.
 import * as MG from './core.ts';
 import { focusRefs } from './depth.ts';
-import type { Compiled, CompiledGroup } from './types.ts';
+import { placementKey } from './placement.ts';
+import type { Compiled, CompiledGroup, CompiledLayer } from './types.ts';
+
+const isAnchor = (prop: string) => prop === 'anchorX' || prop === 'anchorY';
+const hasAnchor = (l: CompiledLayer) => l.props.anchorX !== undefined || l.props.anchorY !== undefined || l.anim.some((s) => isAnchor(s.prop));
 
 // what a group paints, whatever time it is placed at: its elements with their windows counted from its start
 export const sceneKey = (s: CompiledGroup) => {
-  const { start: _a, end: _b, startFrame: _c, endFrame: _d, index: _e, children: _f, layers, ...paint } = s;
+  const { start: _a, end: _b, startFrame: _c, endFrame: _d, index: _e, children: _f, transform: _transform, layers, ...paint } = s;
   return {
     ...paint,
-    layers: layers.map(({ start: _s, end: _n, startFrame, endFrame, ...l }) => ({ ...l, from: startFrame - s.startFrame, to: endFrame - s.startFrame })),
+    layers: layers.map((layer) => {
+      const { start: _s, end: _n, startFrame, endFrame, ...l } = layer;
+      if (hasAnchor(layer)) {
+        const { anchorX: _x, anchorY: _y, ...props } = l.props;
+        l.props = props;
+        l.anim = l.anim.filter((s) => !isAnchor(s.prop));
+      }
+      return { ...l, from: startFrame - s.startFrame, to: endFrame - s.startFrame };
+    }),
   };
 };
 
@@ -29,9 +41,9 @@ export type Keying = {
 
 /** A group's visible elements change at their start and end frames. Hash their documents and file stamps once per
  * such window, even when the playhead visits its frames out of order. */
-function groupKeys(k: Compiled, g: CompiledGroup, o: Keying): (frame: number) => string {
+function groupKeys(k: Compiled, g: CompiledGroup, o: Keying) {
   const edges = [...new Set(g.layers.flatMap((l) => (l.endFrame < g.endFrame ? [l.startFrame, l.endFrame] : [l.startFrame])))].sort((a, b) => a - b);
-  const windows = new Map<number, string>();
+  const windows = new Map<number, { hash: string; anchored: CompiledLayer[] }>();
   const byId = new Map(g.layers.map((l) => [l.id, l]));
   // A fixed element's stacking, an adjustment's world and a run of components depend on DOM positions even when a
   // neighbour is hidden. Inline groups also sit among the elements in this order.
@@ -53,7 +65,7 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying): (frame: number) =>
         }),
       )
     : undefined;
-  return (frame) => {
+  return (frame: number) => {
     let lo = 0,
       hi = edges.length;
     while (lo < hi) {
@@ -71,7 +83,7 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying): (frame: number) =>
       const parts = [sceneKey(group), ...(o.extra?.(group) ?? [])];
       if (placed || (partial && structural)) parts.push(order);
       if (focus) parts.push(focus);
-      key = o.hash(parts);
+      key = { hash: o.hash(parts), anchored: selected.filter(hasAnchor) };
       windows.set(lo, key);
     }
     return key;
@@ -89,6 +101,18 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
     const hashes = new Map(k.groups.map((s) => [s.id, groupKeys(k, s, o)]));
     const head = k === c ? o.head : o.nestedHead(k);
     const memo = new Map<number, string>();
+    const cards = new Set(k.groups.flatMap((s) => s.layers.flatMap((l) => (l.card ? [l.card] : []))));
+    const anchorsOn = (anchored: CompiledLayer[], t: number) =>
+      anchored.map((l) => {
+        // A card can still position attached elements outside its own window. They move relative to its resting pose.
+        const card = cards.has(l.id);
+        const p = MG.layerProps(l, t - l.start, k, theme);
+        return [l.id, p.anchorX, p.anchorY, ...(card ? [l.props.anchorX, l.props.anchorY] : [])];
+      });
+    // An inline composition's placement is sampled on its own clock. Its first keyframe can leave an initial
+    // stretch at the identity: those frames still match a bake made before the transform existed.
+    const placement = (g: CompiledGroup, lt: number) =>
+      g.transform ? placementKey(MG.layerProps(g.transform, lt, k, theme), k.meta.width, k.meta.height) : [];
     const fades = new Map<CompiledGroup['layers'][number], CompiledGroup['layers'][number]>();
     // a nested composition counts on a frame where it can be seen: its opacity, keyframes included, above 0 there or a
     // frame either side (a camera's motion blur averages the element over its shutter, up to a frame either way)
@@ -102,7 +126,8 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         if (!fade) fades.set(l, (fade = { ...l, props: { opacity: l.props.opacity }, anim: l.anim.filter((s) => s.prop === 'opacity'), path: undefined }));
         const seen = [t, t - 1 / kfps, t + 1 / kfps].some((x) => Number(MG.layerProps(fade, x - l.start, k, theme).opacity ?? 1) > 0);
         if (!seen) return [];
-        const ct = MG.nestedTime(l.props, t - l.start, child);
+        const lt = t - l.start;
+        const ct = MG.nestedTime(MG.layerProps(l, lt, k, theme), lt, child);
         const at = ct === null ? null : Math.round(ct * child.meta.fps);
         return [[l.id, at === null ? null : open.has(child) ? l.props.composition : keyer(child)(at)]];
       });
@@ -113,16 +138,21 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         const t = n / kfps;
         v = o.hash([
           head,
-          MG.groupsAt(k, t).map((x) => [
-            hashes.get(x.group.id)!(n),
-            layerKeys(x.group, t),
-            x.group.index,
-            Math.round(x.lt * kfps),
-            x.pin,
-            x.inType,
-            x.pout,
-            x.outType,
-          ]),
+          MG.groupsAt(k, t).map((x) => {
+            const { hash, anchored } = hashes.get(x.group.id)!(n);
+            return [
+              hash,
+              layerKeys(x.group, t),
+              x.group.index,
+              Math.round(x.lt * kfps),
+              x.pin,
+              x.inType,
+              x.pout,
+              x.outType,
+              ...placement(x.group, x.lt),
+              ...anchorsOn(anchored, t),
+            ];
+          }),
         ]);
         open.delete(k);
         memo.set(n, v);
