@@ -107,6 +107,7 @@ import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
+import type { VisibleFrame, VisibleStretch } from '../core/timeline-rpc.ts';
 import { nearIn, withPlace } from './registry/place.ts';
 import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 
@@ -2604,28 +2605,10 @@ export const OPERATIONS: Operation[] = [
         );
     },
   },
-  {
-    name: 'elements_at',
+  rpcOperation('elements_at', {
     fr: 'FR4',
     description:
       'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. With near, the other elements drawn nearest to the named ones, each with its gap. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
-    input: {
-      type: 'object',
-      required: ['t'],
-      properties: {
-        composition: S.composition,
-        asset: S.asset,
-        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }] },
-        to: { ...S.time, description: 'End of a stretch from t (seconds, "80f" or "4b"): what is on screen at any time in it' },
-        region: {
-          type: 'object',
-          required: ['x', 'y', 'w', 'h'],
-          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
-          description: 'Only elements overlapping this rectangle, in composition pixels',
-        },
-        ...S.near,
-      },
-    },
     positional: ['composition', 't'],
     run: async (ctx, i) => {
       needTarget(i);
@@ -2668,7 +2651,7 @@ export const OPERATIONS: Operation[] = [
           to: +(b / c.meta.fps).toFixed(3),
           compositions: [...new Set(seen.flatMap((s) => s.groups))],
           elements: overStretch(frames, c.meta.fps, seen).map(judged),
-        };
+        } satisfies VisibleStretch;
       }
       const frames = (Array.isArray(i.t) ? i.t : [i.t]).map((t: number | string) => clamp(toFrame(ctx, i, t)));
       const seen = await layersAt(
@@ -2677,15 +2660,16 @@ export const OPERATIONS: Operation[] = [
         frames.map((f) => f / c.meta.fps),
         i.region,
       );
-      const one = (f: number, r: (typeof seen)[number]) => ({
-        t: +(f / c.meta.fps).toFixed(3),
-        frame: f,
-        compositions: r.groups,
-        elements: i.near ? nearIn(r.layers, i.near, c.meta, i.max).map(({ l, gap }) => ({ ...judged(l), gap })) : r.layers.map(judged),
-      });
+      const one = (f: number, r: (typeof seen)[number]) =>
+        ({
+          t: +(f / c.meta.fps).toFixed(3),
+          frame: f,
+          compositions: r.groups,
+          elements: i.near ? nearIn(r.layers, i.near, c.meta, i.max).map(({ l, gap }) => ({ ...judged(l), gap })) : r.layers.map(judged),
+        }) satisfies VisibleFrame;
       return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
     },
-  },
+  }),
   {
     name: 'still',
     fr: 'FR4',

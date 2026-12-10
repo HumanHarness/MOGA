@@ -1,3 +1,4 @@
+import { elementsAtInput, timeFields, type VisibleFrame, type VisibleStretch, type FrameTime, type FrameTimes, type TimeStretch } from './timeline-rpc.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -19,11 +20,12 @@ const FIT_INPUT = {
   },
 } as const;
 
-const composition = { type: 'string', description: 'Composition name (file in compositions/ without .json)' } as const;
+const { composition } = timeFields;
 const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
   ...libraryInputs,
+  elements_at: elementsAtInput,
   set_param: {
     type: 'object',
     required: ['composition', 'element'],
@@ -92,6 +94,7 @@ export type ElementParams = {
 };
 
 export type RpcResults = LibraryResults & {
+  elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
   element_params: ElementParams;
   set_param: Doc & { fitted?: number; missed_by?: number };
   info: ProjectInfo;
@@ -108,7 +111,8 @@ type Inputs = {
   [K in RpcName]: FromSchema<(typeof rpcInputs)[K] & { additionalProperties: false }, { keepDefaultedPropertiesOptional: true }> &
     (K extends 'set_param' | Exclude<keyof LibraryResults, 'browse'> ? { message?: string; feedback?: string[]; basis?: string[] } : unknown);
 };
-export type RpcInput<N extends RpcName> = Inputs[N];
+type ElementTarget = { composition: string; asset?: never } | { asset: string; composition?: never };
+export type RpcInput<N extends RpcName> = Inputs[N] & (N extends 'elements_at' ? ElementTarget & (FrameTime | FrameTimes | TimeStretch) : unknown);
 export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string };
 export type OperationsApp = Hono<
   {},

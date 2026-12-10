@@ -6,6 +6,8 @@ The first batch covers eight operations: `element_params`, `set_param`, `info`, 
 
 The library batch covers `browse`, `make_folder`, `move_to_folder`, `rename_folder`, `remove_folder` and `tag`. At base `0c1472b5` this migrates 13 product calls and one fixture, leaving 266 product calls and 36 fixtures.
 
+The frame inspection batch migrates both `elements_at` consumers. Single times, lists of times and stretches have distinct result types. At base `b75f00cc` this leaves 264 product calls and 36 fixtures. The enclosing `timeline` operation is a later slice.
+
 | Slice                             | What to migrate and verify                                                                                                                                                                                                                                  |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Element controls                  | Read `element_params`, write `set_param`, then read the new values in the same window. Typecheck a missing element and an absent result field. Exercise errors, cancellation, keyframes and one write on release.                                           |
