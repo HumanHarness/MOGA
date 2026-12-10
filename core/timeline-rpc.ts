@@ -1,3 +1,4 @@
+import type { ExampleSummary, Scope as ExampleScope } from './library.ts';
 import type { ElementParams } from './params.ts';
 import type { NearBox } from './near.ts';
 import type { Time, Origin, Layer, Note } from './types.ts';
@@ -90,38 +91,14 @@ export const timelineInput = {
   },
 } as const;
 
-export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset' | 'reference';
-export type Example = {
-  id: string;
-  verdict?: 'good' | 'bad';
+// The Studio also displays marks from older servers and marks just made, before their address is listed.
+export type Scope = ExampleScope | 'scene';
+export type Example = Omit<ExampleSummary, 'scope' | 'address' | 'gone' | 'author'> & {
   scope: Scope;
-  composition?: string;
-  asset?: string;
   scene?: string;
-  track?: string;
-  layer?: string;
-  t?: number;
-  from?: number;
-  to?: number;
-  region?: NearBox;
-  layers?: string[];
-  /** A reference video's path, for a mark on one. */
-  reference?: string;
-  note: string;
-  mentions?: string[];
-  /** Where it sits as one path: teaser/endcard/logo, teaser@6.2s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s. */
   address?: string;
-  /** Marked handled (resolved) or open again by a person (set_note_status); unset: as its verdict says. */
-  status?: 'open' | 'resolved';
-  still?: string;
-  /** The judged stretch as it looked then (a small MP4) and a strip of its frames; kept after fixes and deletes. */
-  clip?: string;
-  strip?: string;
-  /** What it was judged on is gone (deleted, or a linked video moved); the clip and snapshot remain. */
   gone?: boolean;
-  guard?: { rule: string; how?: string };
-  promoted?: { asset?: string; template?: string };
-  createdAt: string;
+  author?: string;
 };
 export type TimelineTrack = {
   track: string;

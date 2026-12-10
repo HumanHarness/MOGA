@@ -204,7 +204,7 @@ export type Media = RpcResults['list_media'][number];
 export type Reference = RpcResults['list_references'][number];
 /** A product codebase linked to the project (list_codebases). */
 export type Codebase = { name: string; path: string; missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
-export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
+export type Template = RpcResults['list_templates'][number];
 export type Lint = {
   errors: number;
   warnings: number;
