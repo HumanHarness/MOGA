@@ -204,7 +204,7 @@ function projectFiles(project: string): [string, string][] {
       if (n === 'out' || n === 'node_modules' || n.startsWith('.')) continue;
       const p = path.join(d, n);
       if (fs.statSync(p).isDirectory()) walk(p);
-      else out.push([path.relative(root, p), fs.readFileSync(p).toString('base64')]);
+      else out.push([path.relative(root, p).split(path.sep).join('/'), fs.readFileSync(p).toString('base64')]);
     }
   };
   walk(root);

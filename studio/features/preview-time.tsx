@@ -1,13 +1,13 @@
 // Moving time in the preview: the play bar under the frame (with the row of what was said over its track, and how
 // time moves in its hint), and on the empty space around the frame a sideways drag, or a tap that plays and pauses.
-import { signal, Text, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
+import { computed, signal, Text, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Hint } from '../ui/button';
 import { Slider } from '../ui/scrub';
 import { inContent } from '../ui/zoom';
 import { dragCursor } from '../ui/cursors';
 import { bind } from '../scope';
-import { barWheel, isWhole, keep, panBy, pinchView, shownView, timeSpeed, type Span, type TimeZoom } from './time-view';
+import { barWheel, isWhole, keep, panBy, pinchView, sameSpan, shownView, timeSpeed, type Span, type TimeZoom } from './time-view';
 import { TOUCH } from '../ui/touch';
 import { spot, type Drag } from '../ui/spot';
 import { composition, playhead, playing, stamp } from '../store';
@@ -63,7 +63,14 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
   const width = signal(0);
   // a layer's tab: the bar runs over its element's stretch only; zoomed in, over the window shown (time-view.ts)
   const full = () => fullRange(props.d);
-  const view = () => shownView(timeZoom(), full(), playhead());
+  // Only a change of window moves the keyframes along the bar. Playback within it moves the playhead alone.
+  const view = computed(
+    () => {
+      const zoom = timeZoom();
+      return zoom ? shownView(zoom, full(), playhead()) : full();
+    },
+    { equals: sameSpan },
+  );
   const from = () => view().from;
   const end = () => view().to;
   const frame = (t: number) => onFrame(t, props.d, previewTime.fps());
