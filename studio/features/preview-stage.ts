@@ -5,7 +5,7 @@ import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
 import type { PreviewCamera } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB } from '../api';
-import { answerAsk, filesFor, handsDoc } from './stage-asks';
+import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import {
   asset,
   composition,
@@ -17,7 +17,7 @@ import {
   selection,
   timeline,
   duration,
-  revision,
+  previewRevision,
   tell,
   type ElementPick,
   tellError,
@@ -61,6 +61,7 @@ export const st = perScope(() => ({
   observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
+  componentTags: null as Set<string> | null,
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   hitWaiter: null as ((r: Hit) => void) | null,
   pickWaiter: null as ((r: Picked) => void) | null,
@@ -177,7 +178,7 @@ export function untune(written?: Promise<boolean>): Promise<void> {
     return Promise.resolve();
   }
   const w = here();
-  const r = untracked(revision);
+  const r = untracked(previewRevision);
   return new Promise<void>((back) => {
     void written.then((ok) =>
       w.run(() => {
@@ -186,7 +187,7 @@ export function untune(written?: Promise<boolean>): Promise<void> {
         s.back.push(back);
         const own = st();
         // the write's reload is already with the stage (it carried this tune): the document now says the same
-        if (!ok || (untracked(revision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
+        if (!ok || (untracked(previewRevision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
         s.ends = true;
         // a write that reloads nothing here (another composition's file) still lets the stage go back to the document
         setTimeout(() => w.run(() => (s.ends && s.over === over ? untuneNow(s) : back())), 3000);
@@ -216,11 +217,17 @@ export const refreshSlow = scoped(false);
 export const REFRESH_QUIET_MS = 1000;
 /** What the preview asks its stage to show; the same target loaded again is a refresh. */
 const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? ''}`;
+/** Unknown inputs (loading, an older stage or a comparison) conservatively follow every component edit. */
+export function usesStageComponent(tag: string): boolean {
+  const own = st();
+  return comparing() || own.drawnKey !== target() || (own.componentTags?.has(tag) ?? true);
+}
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
   own.lastView = null;
   own.drawnKey = '';
+  own.componentTags = null;
   clearTimeout(own.refreshTimer);
   refreshing.set(false);
   refreshSlow.set(false);
@@ -459,7 +466,7 @@ scopeEffect(() => {
 });
 
 export function onMessage(data: string) {
-  let m: { type: string; t?: number; request?: number; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
+  let m: { type: string; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
@@ -487,6 +494,7 @@ export function onMessage(data: string) {
     clearTimeout(st().slowTimer);
     slow.set(false);
     st().drawnKey = st().loadKey;
+    st().componentTags = m.seq !== undefined && Array.isArray(m.componentTags) ? new Set(m.componentTags) : null;
     // a page starts with the frame filling it: zoomed in, it is told where the frame is (preview-zoom.tsx)
     sendView();
     clearTimeout(st().refreshTimer);
@@ -496,8 +504,10 @@ export function onMessage(data: string) {
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'shown') shown(m.request, m.t);
-  else if (m.type === 'baked-second') {
+  } else if (m.type === 'shown') {
+    const { request, t } = m as { request?: number; t?: number };
+    shown(request, t);
+  } else if (m.type === 'baked-second') {
     const { second, key, ok } = m as unknown as { second: number; key: string; ok: boolean };
     decodedSecond(second, key, ok);
   } else if (m.type === 'progress') {
@@ -580,6 +590,7 @@ export function load() {
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
   own.loadKey = untracked(target);
+  own.componentTags = null;
   clearTimeout(own.slowTimer);
   slow.set(false);
   loadProgress.set(null);
@@ -603,10 +614,7 @@ export function load() {
     const ref = reference();
     if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
-    const rel = ref.replace(/^\.?\//, '');
-    return void fetch(`${server}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
-      .then(async (r) => (r.ok ? ((await r.json()) as { stamp: string }).stamp : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((stamp) => filesFor({ [rel]: stamp }, own.handed, server))
+    return void referenceFiles(server, ref, own.handed)
       .then((files) =>
         w.run(() => {
           if (seq !== own.loadSeq) return;
@@ -624,14 +632,7 @@ export function load() {
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
-  fetch(`${server}/api/stage?${q}`)
-    .then(async (r) => ({
-      status: r.status,
-      body: (await r.json()) as { doc?: unknown; bakeDoc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string },
-    }))
-    .then(async ({ status, body }) => {
-      return { status, body, files: await filesFor(body.media ?? {}, own.handed, server) };
-    })
+  stageDocument(server, q, own.handed)
     // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
     .then(({ status, body, files }) =>
       w.run(() => {
@@ -647,7 +648,7 @@ export function load() {
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), revision()]);
+  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), previewRevision()]);
   const own = st();
   // An inline composition has a tab of its own, but uses the same stage document.
   if (own.observedInputs === inputs) return;

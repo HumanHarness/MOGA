@@ -256,3 +256,43 @@ test('a zoomed stage follows both dimensions of its mask even before resize is d
     }
   });
 });
+test('a queued region query measures the requested frame and leaves the playhead picture in place', async (t) => {
+  fs.writeFileSync(
+    path.join(dir, 'compositions/query.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 320, height: 180, fps: 30 },
+      elements: [
+        { id: 'first', type: 'shape', start: 0, end: 1, props: { x: 160, y: 90, w: 120, h: 80, fill: '#dd3333' } },
+        { id: 'second', type: 'shape', start: 1, end: 2, props: { x: 160, y: 90, w: 120, h: 80, fill: '#3366dd' } },
+      ],
+    }),
+  );
+  await step(t, () => page.goto(stage));
+  await load(t, 'query');
+  const ask = (msg: object, want: string) =>
+    step(t, () =>
+      page.evaluate(
+        ({ msg, want }) =>
+          new Promise<{ layers?: string[] }>((resolve) => {
+            Object.assign(window, {
+              nsh: {
+                postMessage(data: string) {
+                  const reply = JSON.parse(data);
+                  if (reply.type === want) resolve(reply);
+                },
+              },
+            });
+            postMessage(JSON.stringify(msg), '*');
+          }),
+        { msg, want },
+      ),
+    );
+  await ask({ type: 'frame', t: 1.5 }, 'shown');
+  const before = PNG.sync.read(await page.screenshot());
+  const hit = await ask({ type: 'hit', t: 0.5, region: { x: 0, y: 0, w: 320, h: 180 } }, 'hit');
+  assert.deepEqual(hit.layers, ['first']);
+  assert.equal(diff(before, PNG.sync.read(await page.screenshot())), 0);
+  const current = await ask({ type: 'hit', region: { x: 0, y: 0, w: 320, h: 180 } }, 'hit');
+  assert.deepEqual(current.layers, ['second']);
+});

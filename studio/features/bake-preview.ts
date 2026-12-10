@@ -13,7 +13,7 @@
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
 import { untracked } from 'nsh';
 import { BAKES, base, op } from '../api';
-import { composition, lang, mode, playhead, playing, revision, timeline } from '../store';
+import { composition, lang, mode, playhead, playing, previewRevision, timeline } from '../store';
 import { later, rushWhile } from '../background';
 import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, previewScale, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
@@ -100,7 +100,7 @@ export function bakeAsShown() {
     const group = openGroup() || '';
     const span = layerSpan();
     const filtered = !group && !!(looking().layers.length || looking().hidden.length);
-    const document = JSON.stringify([base(), name, language, revision(), group]);
+    const document = JSON.stringify([base(), name, language, previewRevision(), group]);
     // 烘焙测试 (bake-bench.ts) starts every second again
     benchRun();
     if (!name || !tl?.duration || filtered) {
