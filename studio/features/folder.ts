@@ -17,7 +17,7 @@ export type FolderPick = ProjectEntry | null | 'unavailable';
 /** Asks for a project folder and opens it. Throws what opening it says (no moga.json in it). */
 export async function pickProjectFolder(): Promise<FolderPick> {
   if (WEB) return pickInBrowser();
-  const dir = await askSystem();
+  const dir = await askSystem(tr('launcher.open_prompt'));
   if (dir === 'unavailable' || dir === null) return dir;
   return op<ProjectEntry>('open_project', { dir }).catch((e: Error) => {
     throw /no moga\.json/.test(e.message) ? new Error(tr('launcher.not_project')) : e;
@@ -28,13 +28,22 @@ export async function pickProjectFolder(): Promise<FolderPick> {
 
 /** Asks the system for any folder (one to keep projects in, the Home's 添加文件夹): its path, null when cancelled, or
  * unavailable where nothing can ask (the web version, Linux, a MOGA on another computer). */
-export const pickFolder = (): Promise<string | null | 'unavailable'> => (WEB ? Promise.resolve('unavailable') : askSystem());
+export const pickFolder = (): Promise<string | null | 'unavailable'> => (WEB ? Promise.resolve('unavailable') : askSystem(tr('launcher.open_prompt')));
+
+/** Local desktop exports ask once before any file is written or composition pinned. */
+export async function exportDestination(): Promise<{ to?: string } | null> {
+  if (WEB || !localEngine() || (proc.platform !== 'macos' && proc.platform !== 'windows')) return {};
+  const dir = await askSystem(tr('export.choose_folder'));
+  if (dir === 'unavailable') throw new Error(tr('export.picker_failed'));
+  return dir === null ? null : { to: dir };
+}
+
+const localEngine = () => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(server());
 
 /** The folder picked as an absolute path; null when cancelled; unavailable where the system cannot be asked, or where
  * MOGA runs on another computer (a path picked here means nothing there). */
-async function askSystem(): Promise<string | null | 'unavailable'> {
-  if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(server())) return 'unavailable';
-  const prompt = tr('launcher.open_prompt');
+async function askSystem(prompt: string): Promise<string | null | 'unavailable'> {
+  if (!localEngine()) return 'unavailable';
   // the dialog waits for the person: no deadline but an hour's
   const long = { timeoutMs: 3_600_000 };
   try {

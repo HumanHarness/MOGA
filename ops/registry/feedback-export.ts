@@ -46,13 +46,14 @@ export const FEEDBACK_EXPORT_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR7',
     description:
-      "Pack this project's feedback for the MOGA team, for a beta tester to send: one zip with the whole project (project.moga: compositions, history, conversations, every piece of feedback with its still and clip), each composition's feedback as a trail (what was said, each fix, the verdict on it), the model calls of its conversations and the log of the last days (secrets and the home folder taken out). Nothing is uploaded. Returns the file's path, its URL under /files/, its size and how much feedback it holds; with inline, its bytes as base64 too.",
+      "Pack this project's feedback for the MOGA team, for a beta tester to send: one zip with the whole project (project.moga: compositions, history, conversations, every piece of feedback with its still and clip), each composition's feedback as a trail (what was said, each fix, the verdict on it), the model calls of its conversations and the log of the last days (secrets and the home folder taken out). Nothing is uploaded. Returns the file's path, its URL under /files/ for the default destination, its size and how much feedback it holds; with inline, its bytes as base64 too.",
     input: {
       type: 'object',
       properties: {
         hours: { type: 'number', minimum: 1, maximum: 168, default: 168, description: 'How many hours of the log to include' },
         version: { type: 'string', description: "The app's version, as the app knows it" },
         entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
+        to: { type: 'string', minLength: 1, description: 'Destination folder for the export' },
         inline: { type: 'boolean', default: false, description: "Also return the file's bytes, base64 (the web app saves them as a download)" },
       },
     },
@@ -88,13 +89,13 @@ export const FEEDBACK_EXPORT_OPERATIONS: Operation[] = [
       files['project.moga'] = packProject(p.dir);
       const bytes = zipSync(files, { level: 6, mtime: new Date(1980, 0, 2) });
       const name = `moga-feedback-${p.name.replace(/[\\/:*?"<>|\s]/g, '-')}-${exportedAt.replace(/[:.]/g, '-')}.zip`;
-      const dir = path.join(ctx.outDir, 'feedback');
+      const dir = i.to ? path.resolve(p.dir, i.to) : path.join(ctx.outDir, 'feedback');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, name);
       fs.writeFileSync(file, bytes);
       return {
         path: file,
-        url: `/files/feedback/${name}`,
+        ...(!i.to ? { url: `/files/feedback/${name}` } : {}),
         bytes: bytes.length,
         feedback: all.length,
         ...(i.inline ? { content: base64(bytes) } : {}),

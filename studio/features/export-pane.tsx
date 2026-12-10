@@ -12,6 +12,7 @@ import { spot } from '../ui/spot';
 import { Empty } from '../ui/surface';
 import { here, scoped } from '../scope';
 import { composition, info, mode, timeline } from '../store';
+import { reveal } from './export-delivery';
 import { aspect, Offer } from './export-offer';
 import { CloudAction, cloudLine } from './export-cloud';
 import {
@@ -30,7 +31,6 @@ import {
   queue,
   renderNow,
   retry,
-  reveal,
   stop,
   titleOf,
   waiting,
@@ -248,7 +248,7 @@ function FileRow(props: { f: FileEntry }) {
       </View>
       <View class="flex-1 gap-(--space-1)">
         <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f().file}</Text>
-        <Text class={`truncate ${small}`}>{line()}</Text>
+        <Text class={`truncate ${small}`}>{!WEB && f().out ? f().out : line()}</Text>
       </View>
       <If when={f().status === 'done' && !WEB && !!f().out}>
         <IconButton icon="folder-open" label={tr('export.show')} size="sm" onPress={() => void reveal(f().out!)} testID={`export-file-show-${props.f.key}`} />

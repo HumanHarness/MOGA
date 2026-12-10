@@ -26,6 +26,8 @@ export function fingerprint(v: unknown): string {
 export function bakeFrameKeyer(c: Compiled, theme: string): (n: number) => string {
   const own = c.doc.components || {};
   const drawn = (s: CompiledGroup) => [
+    // A grade now captures motion blur inside its canvas. Discard the old sharp frames of graded groups.
+    ...(s.layers.some((l) => l.type === 'adjustment') ? ['graded-blur-v2'] : []),
     [...new Set(s.layers.filter((l) => l.type === 'component').map((l) => String(l.props.tag)))].map((tag) => [tag, own[tag]?.v, own[tag]?.props]),
   ];
   const m = c.meta;

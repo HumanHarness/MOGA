@@ -14,6 +14,8 @@ import { LinearProgress } from '../ui/progress';
 import { askName } from '../ui/ask';
 import { op, WEB, type ProjectEntry } from '../api';
 import { spot } from '../ui/spot';
+import { here } from '../scope';
+import { launchWindow } from '../launch';
 import { homeLogo, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
 import { account, Avatar, requireSignIn } from './account';
 import { homeAccountLabel, homeAccountState } from './home-account';
@@ -115,6 +117,7 @@ function Who() {
 }
 
 export function HomeSidebar(props: { all: ProjectEntry[]; onNew: () => void; onOpen: () => void; opening?: boolean; back?: JSX.Element }) {
+  const launch = here() === launchWindow;
   const count = (pred: (p: ProjectEntry) => boolean) => props.all.filter(pred).length;
   const elsewhere = computed(() => count((p) => !p.folder && !p.missing));
   const line = () => mine();
@@ -124,9 +127,9 @@ export function HomeSidebar(props: { all: ProjectEntry[]; onNew: () => void; onO
       <View class="flex-row items-center gap-(--space-3) pl-(--space-2)">
         {/* the launch's tile, its proportions and colours, so the glide lands on it; hidden until the launch is over */}
         <View
-          ref={(r: ViewRef) => homeLogo.set(r)}
+          ref={(r: ViewRef) => launch && homeLogo.set(r)}
           class="items-center justify-center bg-primary-container"
-          style={{ width: TILE, height: TILE, borderRadius: TILE * TILE_RADIUS, opacity: splashDone() ? 1 : 0 }}
+          style={{ width: TILE, height: TILE, borderRadius: TILE * TILE_RADIUS, opacity: !launch || splashDone() ? 1 : 0 }}
           testID="launch-logo"
         >
           <LogoMark size={TILE * MARK_SHARE} playing={() => false} />

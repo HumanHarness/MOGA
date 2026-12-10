@@ -20,7 +20,7 @@ import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
-import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
+import { groupLook, sceneBlur, stageFilter } from './transitions.ts';
 import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
 import { own, componentError, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
@@ -442,22 +442,14 @@ type Theme = 'light' | 'dark';
     // it moved while the shutter was open, so the faster it moves the longer the streak, and at rest it is sharp. The
     // shutter is open for motionBlur degrees of the frame (180 by default) ending on this frame; the streak is a
     // directional blur (the layer averaged along its move, runtime/depth.ts streakFilter) on top of any blur it already has.
-    let defs: SVGSVGElement | null = null;
     function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam, prev: Cam | null) {
       const angle = motionLevel() === 'off' ? 0 : prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
       // a shutter of 0 (or the preview's motion blur off) draws no streak, a camera's move included
       const [dx, dy] = angle ? streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height) : [0, 0];
       if (Math.hypot(dx, dy) < 1) return;
-      defs ??= svgDefs(root);
-      const id = `mb-${depth}-${l.id}`.replace(/[^\w-]/g, '_');
-      let f = defs.querySelector<SVGFilterElement>('#' + id);
-      if (!f) {
-        f = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
-        f.id = id;
-        defs.appendChild(f);
-      }
+      const f = stageFilter(e.parentElement!, 'motion:' + l.id);
       // the streak's region is a fraction of the box: a text sized by its content has no w and h (an unknown box cost a second a letter on an iPad)
-      if (streakFilter(f, dx, dy, Number(p.w) || e.offsetWidth, Number(p.h) || e.offsetHeight)) e.style.filter = `url(#${id}) ${e.style.filter}`.trim();
+      if (streakFilter(f, dx, dy, Number(p.w) || e.offsetWidth, Number(p.h) || e.offsetHeight)) e.style.filter = `url(#${f.id}) ${e.style.filter}`.trim();
     }
 
     function paintFootage(e: LayerEl, p: Record<string, any>, lt: number) {
@@ -559,7 +551,6 @@ type Theme = 'light' | 'dark';
       const id = sibs[sibs.indexOf(g.id) + 1];
       return id === undefined ? undefined : C.groups.find((x) => x.id === id);
     };
-    const sceneBlur = sceneBlurrer(() => (defs ??= svgDefs(root)), depth);
 
     function paint(t: number) {
       const live = groupsAt(C, t);

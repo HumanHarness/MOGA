@@ -108,6 +108,12 @@ test('a project packed as one .moga file opens as a new project, the same either
   fs.writeFileSync(path.join(ctx.project.dir, 'out', 'big.mp4'), 'x');
   const packed = await run('pack_project', {});
   assert.ok(packed.file.endsWith('.moga') && fs.existsSync(packed.file) && packed.bytes > 0);
+  const to = path.join(ctx.project.dir, '客户 Finals');
+  const chosen = await run('pack_project', { to });
+  assert.equal(chosen.file, path.join(to, path.basename(packed.file)));
+  assert.deepEqual(fs.readFileSync(chosen.file), fs.readFileSync(packed.file));
+  await run('pack_project', { to });
+  assert.deepEqual(fs.readFileSync(chosen.file), fs.readFileSync(packed.file));
   const data = fs.readFileSync(packed.file).toString('base64');
   const a = await run('open_pack', { data });
   const b = await run('open_pack', { path: packed.file });
