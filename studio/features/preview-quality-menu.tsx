@@ -35,7 +35,7 @@ const percent = (n: number) => `${+(100 * n).toFixed(2)}%`;
 
 export function PreviewQuality(props: { compact?: boolean }) {
   const open = signal(false);
-  const changed = () => previewMotion() !== 'full' || previewResolution() !== 'full';
+  const changed = () => previewMotion() !== 'full' || (previewResolution() ?? 'full') !== 'full';
   const details = () => (BAKES ? bakeDetails() : null);
   const size = () => `${details()!.width} × ${details()!.height}`;
   const result = () => tr('preview.bake_dimensions', { size: size(), scale: percent(details()!.scale) });

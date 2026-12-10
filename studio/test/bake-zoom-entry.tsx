@@ -1,5 +1,6 @@
 import { keymap, mount, signal, View } from 'nsh';
 import { holdWhile } from '../background';
+import { projectId } from '../api';
 import { composition, playhead, timeline } from '../store';
 import { bakeAsShown } from '../features/bake-preview';
 import { baked, bakeView } from '../features/bake-status';
@@ -7,6 +8,7 @@ import { PlayBar, setTimeView, timeFull } from '../features/preview-time';
 import { previewZoom } from '../features/preview-zoom';
 import { pickFrame, setSpan } from '../features/feedback';
 
+projectId.set('test-zoom');
 composition.set('film');
 // At 800 × 500, adding the zoom row used to take this frame across the half-resolution boundary.
 timeline.set({ composition: 'film', asset: null, duration: 20, fps: 30, width: 800, height: 900, tracks: [], scenes: [], examples: [], notes: [] });

@@ -187,9 +187,12 @@ a code element include its drawing-buffer scale. Switching back to a preview set
 seconds. The Studio restores the last known ranges immediately and checks them against the files on disk with
 `bake_status` before queuing missing seconds.
 
-The preview header shows the encoded dimensions. They follow the whole frame fitted in device pixels, capped at the
-composition's size, multiplied by the chosen resolution and rounded up to a supported bake scale. Panel drags apply
-the new scale on release. Zooming the time axis changes which part of the baked ranges is visible.
+Each composition keeps one preview resolution on this device, keyed by project ID and composition name. Its first
+measured preview uses the largest of Full, 1/2, 1/4, 1/8 and 1/16 that fits both panel dimensions in device pixels
+(1/16 for a smaller panel). An existing device-wide choice supplies the initial tier for compositions without
+a saved choice. Resizing, zooming and playing keep the tier. Choosing another in the preview header saves it.
+The live code drawing buffers and baked seconds use that scale directly. The header shows the encoded dimensions,
+rounded to even pixels. Exports use full drawing detail.
 
 The stage fills the panel throughout a panel drag. Letting go leaves its displayed geometry in place. A zoomed
 preview sends the zoom, centre and film aspect ratio. The stage fits the picture against both dimensions of its
