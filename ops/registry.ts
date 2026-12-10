@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject } from 'ajv';
-import { setRunner, type In, type Operation } from './operation.ts';
+import { rpcOperation, setRunner, type In, type Operation } from './operation.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
 import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
@@ -439,12 +439,10 @@ function measuredOf(c: Compiled, element?: string): { in: string; element: strin
 
 export const OPERATIONS: Operation[] = [
   // ------------------------------------------------------------------ read
-  {
-    name: 'info',
+  rpcOperation('info', {
     fr: 'FR1',
     description:
       'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => ({
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
@@ -471,7 +469,7 @@ export const OPERATIONS: Operation[] = [
       // what came from elsewhere (media still to come, the project package it was opened from), the cover and about set by hand
       ...projects.cameFromAndSet(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config),
     }),
-  },
+  }),
   {
     name: 'list_assets',
     fr: 'FR1',
@@ -3002,58 +3000,41 @@ export const OPERATIONS: Operation[] = [
       };
     },
   },
-  {
-    name: 'list_projects',
+  rpcOperation('list_projects', {
     fr: 'FR1',
     description:
       'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name, and from ({ package, version }) for one opened from a project package; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
-    input: { type: 'object', properties: {} },
     run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
-  },
-  {
-    name: 'working_projects',
+  }),
+  rpcOperation('working_projects', {
     fr: 'FR1',
     description:
       'The projects the AI is answering in on this server right now, however the turn was started (a window, another window, MCP, the HTTP API): id and folder each. Read from memory, so cheap to ask often; the Studio asks every few seconds to mark them on its windows.',
-    input: { type: 'object', properties: {} },
     run: () => workingFolders().map((dir) => ({ id: projects.idOf(dir), dir })),
-  },
-  {
-    name: 'open_project',
+  }),
+  rpcOperation('open_project', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description: 'Remember a project folder (one with moga.json) and mark it opened now; returns its id.',
-    input: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
     positional: ['dir'],
     run: (_ctx, i) => projects.openProject(i.dir),
-  },
-  {
-    name: 'indexed_folders',
+  }),
+  rpcOperation('indexed_folders', {
     fr: 'FR1',
     description:
       'The folders this person keeps projects in (a synced drive, a shared disk): every project in one lists with search kind project (found: that folder) without being opened first, so work continues on another computer from the files alone.',
-    input: { type: 'object', properties: {} },
     run: () => projects.indexedFolders(),
-  },
-  {
-    name: 'index_folder',
+  }),
+  rpcOperation('index_folder', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       'Index a folder this person keeps projects in (a synced drive, a shared disk), so search kind project lists every project in it without opening each; remove=true stops indexing it (its files stay). Kept in the MOGA home, not in a project; indexing a folder twice changes nothing. Returns the indexed folders.',
-    input: {
-      type: 'object',
-      required: ['dir'],
-      properties: {
-        dir: { type: 'string', description: 'Absolute path of the folder' },
-        remove: { type: 'boolean', default: false, description: 'Stop indexing dir instead' },
-      },
-    },
     positional: ['dir'],
     run: (_ctx, i) => projects.indexFolder(i.dir, i.remove),
-  },
+  }),
   {
     name: 'export_project',
     writes: true,

@@ -4,7 +4,7 @@
 // kept; offline, opening it says it needs the internet.
 import { signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, type ProjectEntry } from '../api';
+import { rpc, type ProjectEntry } from '../api';
 import { info, switchProject, timeline, uiLocale, tellError } from '../store';
 import { here } from '../scope';
 import { openProjectFromHub } from './imports';
@@ -47,7 +47,7 @@ export async function openSample(): Promise<boolean> {
   sampling.set(true);
   const w = here();
   try {
-    const mine = (await op<ProjectEntry[]>('list_projects')).find((p) => isSample(p.name) && fromOfficialSample(p) && !p.missing);
+    const mine = (await rpc('list_projects', {})).find((p) => isSample(p.name) && fromOfficialSample(p) && !p.missing);
     const p = mine ?? (await openProjectFromHub({ name: officialSample(), title: sampleName() }, { as: sampleName(), offline: tr('guide.sample_offline') }));
     if (!p) return false;
     await w.run(() => switchProject(p.id));

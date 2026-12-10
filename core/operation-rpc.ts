@@ -1,0 +1,118 @@
+// JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
+import type { ProjectEntry, ProjectInfo } from './project-info.ts';
+import type { FromSchema } from 'json-schema-to-ts';
+import type { Hono } from 'hono';
+import type { Grader, Param, Stop, keysOf } from './params.ts';
+import type { Tokens, Doc } from './types.ts';
+
+/** set_param's fit argument. */
+const FIT_INPUT = {
+  type: 'object',
+  description: "Smooth a run of a number's keyframes into fewer: count (or tolerance) of them kept, each curve a fitted speed curve",
+  properties: {
+    from: { type: 'number', minimum: 0, description: "The run's first keyframe (seconds from the element's start); default the first" },
+    to: { type: 'number', minimum: 0, description: "The run's last keyframe; default the last" },
+    count: { type: 'integer', minimum: 2, description: 'How many keyframes the run keeps, its first and last included (default 3)' },
+    tolerance: { type: 'number', exclusiveMinimum: 0, description: "Instead of count: as few as keep within this much of the old motion (the value's unit)" },
+    smooth: { type: 'boolean', description: 'false: the speed may change at a kept keyframe (a closer fit, a kink there). Default true' },
+  },
+} as const;
+
+const composition = { type: 'string', description: 'Composition name (file in compositions/ without .json)' } as const;
+const empty = { type: 'object', properties: {} } as const;
+
+export const rpcInputs = {
+  set_param: {
+    type: 'object',
+    required: ['composition', 'element'],
+    properties: {
+      composition,
+      element: { type: 'string', description: 'The element id or name' },
+      name: { type: 'string', description: 'The value by the name its page or component reads it (element_params name)' },
+      names: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With t and to: several values, their keyframes at t moved together' },
+      value: { description: 'Its value: a number, a colour (a token like "{md.sys.color.primary}" or #hex), true or false, a text or one of its options' },
+      t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: set the keyframe there" },
+      remove: { type: 'boolean', description: 'With t: take the keyframe at t away' },
+      to: { type: 'number', minimum: 0, description: "With t: move the keyframe at t to this moment (seconds from the element's start)" },
+      ease: {
+        description:
+          'With t (or ts): the curve into the keyframe: [x1, y1, x2, y2], "linear", a spring token, { bounce, dur }, a named curve ("outBack(1.7)") or an ease token',
+      },
+      split: { type: 'boolean', description: 'With t and no value: add a keyframe at t holding the value there, the motion unchanged' },
+      ts: {
+        type: 'array',
+        items: { type: 'number', minimum: 0 },
+        minItems: 1,
+        description: "With ease: several keyframes' moments (seconds from the element's start), each eased the same, in one change",
+      },
+      fit: FIT_INPUT,
+    },
+  },
+  info: empty,
+  list_projects: empty,
+  working_projects: empty,
+  open_project: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
+  indexed_folders: empty,
+  index_folder: {
+    type: 'object',
+    required: ['dir'],
+    properties: {
+      dir: { type: 'string', description: 'Absolute path of the folder' },
+      remove: { type: 'boolean', default: false, description: 'Stop indexing dir instead' },
+    },
+  },
+  element_params: {
+    type: 'object',
+    required: ['composition', 'element'],
+    properties: {
+      composition,
+      element: { type: 'string', description: 'The element id or name' },
+      t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: answer each value there too (now)" },
+      stops: { type: 'boolean', description: 'false: leave out every stop and the keys (with t, just each value there: a small answer for a long baked path)' },
+    },
+  },
+} as const;
+
+export type ElementParams = {
+  element: string;
+  name?: string;
+  type: string;
+  tag?: string;
+  start: number;
+  end: number;
+  fps: number;
+  theme?: string;
+  params: (Param & { stops?: Stop[] })[];
+  keys?: ReturnType<typeof keysOf>;
+  tokens?: Tokens;
+  now?: Record<string, unknown>;
+  graded?: Grader[];
+};
+
+export type RpcResults = {
+  element_params: ElementParams;
+  set_param: Doc & { fitted?: number; missed_by?: number };
+  info: ProjectInfo;
+  list_projects: (ProjectEntry & { working?: boolean })[];
+  working_projects: { id: string; dir: string }[];
+  open_project: ProjectEntry;
+  indexed_folders: string[];
+  index_folder: string[];
+};
+
+export type RpcName = keyof typeof rpcInputs;
+// Keep additional properties compatible over the wire. Studio authors use the declared property names.
+type Inputs = {
+  [K in RpcName]: FromSchema<(typeof rpcInputs)[K] & { additionalProperties: false }, { keepDefaultedPropertiesOptional: true }> &
+    (K extends 'set_param' ? { message?: string; feedback?: string[]; basis?: string[] } : unknown);
+};
+export type RpcInput<N extends RpcName> = Inputs[N];
+export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string };
+export type OperationsApp = Hono<
+  {},
+  {
+    [N in RpcName as `/${N}`]: {
+      $post: { input: { json: RpcInput<N> }; output: Reply<RpcResults[N]>; outputFormat: 'json'; status: 200 | 400 };
+    };
+  }
+>;

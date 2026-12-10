@@ -25,7 +25,7 @@ import { DiagnosticsPage } from './diagnostics';
 import { BetaPage, beta, betaBuild } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
-import { op, server, DEFAULT_SERVER, WEB } from '../api';
+import { rpc, op, server, DEFAULT_SERVER, WEB } from '../api';
 import { defaultEngine, engineLabel, engines, info, lang, loadProject, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { section, settingsOpen, type Section } from './settings-open';
@@ -166,7 +166,7 @@ function Folders() {
     const d = draft().trim();
     if (!d) return;
     try {
-      indexed.set(await op<string[]>('index_folder', { dir: d }));
+      indexed.set(await rpc('index_folder', { dir: d }));
       draft.set('');
       problem.set('');
     } catch (e) {
@@ -183,7 +183,7 @@ function Folders() {
             icon="x"
             label={tr('settings.unindex', { folder: f })}
             size="sm"
-            onPress={async () => indexed.set(await op<string[]>('index_folder', { dir: f, remove: true }))}
+            onPress={async () => indexed.set(await rpc('index_folder', { dir: f, remove: true }))}
             testID={`unindex-${f}`}
           />
         </View>

@@ -4,7 +4,7 @@
 // else), 我的云端, 云端成品 (the videos renders sent to the cloud) and each organization's space. The words typed in the sidebar's search list what matches whatever is
 // picked. Each window keeps its own (a window, and later a tab, is a Home of its own).
 import { signal } from 'nsh';
-import { op } from '../api';
+import { rpc } from '../api';
 import { scoped } from '../scope';
 import { account } from './account';
 
@@ -18,7 +18,7 @@ export const homeQuery = scoped('');
 /** The folders this person keeps projects in, as indexed_folders says (one list for every window: they share the server). */
 export const indexed = signal<string[]>([]);
 export const loadIndexed = () =>
-  op<string[]>('indexed_folders').then(
+  rpc('indexed_folders', {}).then(
     (l) => indexed.set(l),
     () => {},
   );

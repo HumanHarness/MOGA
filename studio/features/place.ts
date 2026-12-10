@@ -5,7 +5,7 @@
 // when it came from a link, and carries on in the browser.
 import { openUrl, signal, UrlScheme } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, projectId, WEB, type ProjectEntry } from '../api';
+import { rpc, projectId, WEB, type ProjectEntry } from '../api';
 import { activeTab, info, launching, loadVersions, openTab, playhead, tell, tellError, versions } from '../store';
 import { here } from '../scope';
 import { DESKTOP_LINK, opensProject, parsePlace, placeHref, type Place } from '../../core/place-link.ts';
@@ -59,7 +59,7 @@ export function writeAddress(p: Place) {
 export async function goToPlace(p: Place): Promise<boolean> {
   const w = here();
   if (!opensProject(p)) return false;
-  const list = await op<ProjectEntry[]>('list_projects', {}, w).catch(() => [] as ProjectEntry[]);
+  const list = await rpc('list_projects', {}, w).catch(() => [] as ProjectEntry[]);
   const local = p.local && list.some((e) => e.id === p.local && !e.missing) ? p.local : '';
   try {
     if (local) {

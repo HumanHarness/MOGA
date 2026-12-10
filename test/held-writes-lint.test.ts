@@ -11,7 +11,7 @@ const check = (files: Record<string, string>) =>
   ).map((f) => `${f.file}:${f.line} ${f.message}`);
 
 test("a held control's onChange may not write, directly, through the file's functions or another file's", () => {
-  const writer = "import { op } from '../api';\nexport function setParam(v: number) {\n  return op('set_param', { value: v });\n}\n";
+  const writer = "import { rpc } from '../api';\nexport function setParam(v: number) {\n  return rpc('set_param', { value: v });\n}\n";
   assert.deepEqual(
     check({
       'studio/features/params.ts': writer,

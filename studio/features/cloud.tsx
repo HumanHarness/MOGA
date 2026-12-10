@@ -16,7 +16,7 @@ import { LinearProgress } from '../ui/progress';
 import { Picture } from '../ui/surface';
 import { fraction, hubJob, openProjectFromHub, size, status, stopJob, type Job } from './imports';
 import { concentric } from '../ui/shape';
-import { op, WEB, type ProjectEntry } from '../api';
+import { rpc, op, WEB, type ProjectEntry } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
@@ -294,7 +294,7 @@ export function ProjectShelves(props: {
   };
   const openMine = (p: OwnCard) => {
     if (!p.dir) return void open(p.id);
-    void op<ProjectEntry>('open_project', { dir: p.dir }).then(
+    void rpc('open_project', { dir: p.dir }).then(
       (e) => props.enter(e.id),
       (e: Error) => tellError(e.message, e),
     );

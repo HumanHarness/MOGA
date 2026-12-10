@@ -5,51 +5,21 @@
 // A, B, C. A value set lands where it rests, or, for one that has keyframes, on its keyframe at the playhead (a new one
 // where there is none; set_param), so the agent and the person edit the same keyframes.
 import { signal, Storage, untracked } from 'nsh';
-import { op } from '../api';
+import { rpc } from '../api';
 import { here, perScope, scoped, scopedComputed } from '../scope';
 import { playhead, playing, revision, tell } from '../store';
 import { LABELS, type Label } from '../ui/labels';
-import type { Tokens } from '../../core/types.ts';
+import type { ElementParams, RpcInput } from '../../core/operation-rpc.ts';
+export type { ParamType, Stop } from '../../core/params.ts';
+import type { Stop } from '../../core/params.ts';
 import { valueFocus } from './adjusted';
 import { nowOf } from './param-now';
 import { paramLooks, rowFollows, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 
-export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
-export type Stop = { t: number; v: unknown; ease?: unknown };
-export type Param = {
-  name: string;
-  prop: string;
-  label: string;
-  type: ParamType;
-  min?: number;
-  max?: number;
-  step?: number;
-  unit?: string;
-  options?: string[];
-  description?: string;
-  value: unknown;
-  keyable: boolean;
-  stops?: Stop[];
-};
-/** element_params' answer: the element's place on its composition's clock, its values and the keyframes they make. */
-export type Params = {
-  element: string;
-  type: string;
-  tag?: string;
-  start: number;
-  end: number;
-  fps: number;
-  params: Param[];
-  keys: { t: number; values: Record<string, unknown> }[];
-  now?: Record<string, unknown>;
-  /** The composition's theme and the tokens the stops name: what the values between keyframes are worked out in. */
-  theme?: string;
-  tokens?: Tokens;
-  /** The adjustment elements that grade it on screen, nearest first (core/params.ts gradersOf). */
-  graded?: { id: string; name?: string; lut?: string; start: number; end: number }[];
-};
+export type Param = ElementParams['params'][number];
+export type Params = ElementParams & { keys: NonNullable<ElementParams['keys']> };
 
 /** Counts the values set here: what was asked for before one is asked for again (the file's change follows). */
 const mine = signal(0);
@@ -86,8 +56,8 @@ function drive(w: Want | null): ParamsSync<Params> {
     const { seq, want } = next;
     h.seq = seq;
     const win = here();
-    void op<Params>('element_params', { composition: want.composition, element: want.element }, win).then(
-      (a) => win.run(() => settle(h, answer(h.st, seq, a))),
+    void rpc('element_params', { composition: want.composition, element: want.element }, win).then(
+      (a) => win.run(() => settle(h, answer(h.st, seq, { ...a, keys: a.keys ?? [] }))),
       (e: Error) => win.run(() => settle(h, fail(h.st, seq, e?.message ?? String(e)))),
     );
   }
@@ -281,12 +251,12 @@ export type Target = { composition: string; layer: string };
 /** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (a
  * new version of the values here, so nothing shows the old value in between). `name` is the value drawn as being set
  * meanwhile. Resolves true once written and read again, false when it failed (said). */
-function change(input: Record<string, unknown>, name: string, v?: unknown, f: Target | null = valueFocus()): Promise<boolean> {
+function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, name: string, v?: unknown, f: Target | null = valueFocus()): Promise<boolean> {
   if (!f) return Promise.resolve(false);
   const w = here();
   if (v !== undefined) draft.set({ ...draft(), [name]: v });
   const at = { composition: f.composition, element: f.layer };
-  return op('set_param', { ...at, ...input }, w)
+  return rpc('set_param', { ...at, ...input }, w)
     .then(() =>
       w.run(() => {
         mine.set(mine() + 1);
