@@ -138,7 +138,11 @@ const twice = (e: Tap, k: string) => e.clickCount > 0 && (secondPress(`library:$
 
 /** A row or card with its menu: a right click on the desktops and the web, a held finger on a touch screen. */
 function WithMenu(props: { r: Row; children: JSX.Element }) {
-  return <RightMenu items={menuOf(props.r)}>{props.children}</RightMenu>;
+  return (
+    <RightMenu items={menuOf(props.r)} onControlClick={(keys) => pressPick(props.r, keys)}>
+      {props.children}
+    </RightMenu>
+  );
 }
 
 function ItemRow(props: { r: Row }) {

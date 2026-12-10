@@ -200,8 +200,8 @@ export function timelineOf(t: TimelineOverview): Timeline {
   };
 }
 export type { ProjectInfo as Info, ShareView } from '../core/project-info.ts';
-export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle' | 'lut'; bytes: number };
-export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
+export type Media = RpcResults['list_media'][number];
+export type Reference = RpcResults['list_references'][number];
 /** A product codebase linked to the project (list_codebases). */
 export type Codebase = { name: string; path: string; missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
 export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };

@@ -2,6 +2,7 @@
 // the web, where that does nothing, and on touch screens (a finger held: an iPad, a phone), the same items drawn by the
 // app around what was pressed, with the same separators, submenus and shortcuts. A view gets one with `RightMenu` (around it) or `menuOn` (its onContextMenu, the
 // desktop's only: pair it with RightMenu on the web).
+import type { Held } from './held';
 import { keymap, platform, signal, Text, View, type JSX, type Signal, type ViewStyle } from 'nsh';
 import { ContextMenu, MenuItem as MenuRow, MenuSeparator, Submenu } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
@@ -151,6 +152,8 @@ export function menuOpener(): MenuOpener {
  * hears it open and close (a tooltip keeps away meanwhile). An empty menu opens nothing. */
 export function RightMenu(props: {
   items: () => MenuEntries;
+  /** The wrapped item handles Ctrl-click as a selection gesture. */
+  onControlClick?: (keys: Held) => void;
   children: JSX.Element;
   class?: string;
   /** Where it sits, for one placed by hand (a tick on the play bar). */
@@ -174,13 +177,26 @@ export function RightMenu(props: {
     };
     if (props.opener) props.opener.pop = () => show();
     return (
-      <View class={props.class ?? 'min-w-0'} style={props.style} onContextMenu={(e) => show(e.pagePosition)} testID={props.testID}>
+      <View
+        class={props.class ?? 'min-w-0'}
+        style={props.style}
+        onContextMenu={(e) => {
+          // AppKit delivers Control + primary click as a context menu instead of a press.
+          if (platform.os === 'macos' && props.onControlClick && e.pointerType === 'mouse' && e.modifiers.control) return props.onControlClick(e.modifiers);
+          show(e.pagePosition);
+        }}
+        testID={props.testID}
+      >
         {props.children}
       </View>
     );
   }
+  const control = WEB && props.onControlClick ? signal(false) : undefined;
   return (
     <ContextMenu
+      disabled={control?.()}
+      onMouseLeave={control ? () => control.set(false) : undefined}
+      onMouseMove={control ? (e) => control.set(e.modifiers.control) : undefined}
       class={props.class ?? 'min-w-0'}
       style={props.style}
       popupClass={POPUP}
