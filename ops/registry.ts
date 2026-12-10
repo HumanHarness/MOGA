@@ -84,7 +84,7 @@ import * as elementHistory from './element-history.ts';
 import { reminder } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
-import { labelRows, labelsOf, nestedOf, sequenceTiming, type Labelled } from './labels.ts';
+import { labelRows, labelsOf, nestedOf, elementLayout, type Labelled } from './labels.ts';
 import { mediaLater } from './media-later.ts';
 import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
@@ -1219,7 +1219,7 @@ export const OPERATIONS: Operation[] = [
         width: c.meta.width,
         height: c.meta.height,
         compositions: nestedOf(c),
-        ...(raw ? sequenceTiming(raw) : {}),
+        ...(raw ? elementLayout(raw) : {}),
         ...(c.groups.find((g) => g.parent === null)?.camera ? { camera: true } : {}),
         // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
         tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],

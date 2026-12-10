@@ -105,12 +105,9 @@ function stepKeys(s: () => Scrub) {
   };
 }
 /** What screen readers hear of a value, and the increment and decrement they offer. */
-function adjustable(s: () => Scrub, label: string, text?: string) {
-  const x = s();
+function adjustable(s: () => Scrub) {
   return {
     role: 'adjustable' as const,
-    accessibilityLabel: label,
-    accessibilityValue: { min: x.min, max: x.max, now: x.value, text: text ?? fmt(x.value, x.step) },
     accessibilityActions: [{ name: 'increment' }, { name: 'decrement' }],
     onAccessibilityAction: ({ actionName }: { actionName: string }) => {
       const y = s();
@@ -262,7 +259,9 @@ export function Slider(
       class={`${lg ? 'h-11' : 'h-7'} min-w-0 flex-1 justify-center rounded-(--radius-xs) focus-visible:bg-surface-container-high`}
       focusable
       onKeyDown={stepKeys(s)}
-      {...adjustable(s, props.label, props.text)}
+      {...adjustable(s)}
+      accessibilityLabel={props.label}
+      accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: props.text ?? fmt(props.value, props.step) }}
       onLayout={(e) => width.set(e.bounds.size.width)}
       style={props.time ? { cursor: scrubCursor(held()) } : undefined}
       onStartShouldSetResponder={() => true}
@@ -416,7 +415,9 @@ export function NumberField(props: Scrub & { label: string; changed?: boolean; d
       {...drag.props}
       focusable
       onKeyDown={stepKeys(s)}
-      {...adjustable(s, props.label)}
+      {...adjustable(s)}
+      accessibilityLabel={props.label}
+      accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: display() }}
       class={`${box} justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
       // dragged across, it steps: the sideways arrows, as a scrubby field's
       style={{ cursor: VALUE_DRAG }}

@@ -14,7 +14,7 @@ import { previewScaleOf } from '../core/bake-scale.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, served, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
-import { FONTS, finishStage, onlyCodeParams, prepareStage, StageLoads, within } from './stage-load.ts';
+import { FONTS, finishStage, onlyPaintValues, prepareStage, StageLoads, within } from './stage-load.ts';
 import { drawsPath, params, pathOf, propsOf, tune, ungrade, ungraded } from './props.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
@@ -327,7 +327,7 @@ type Theme = 'light' | 'dark';
         // an outline (a ring, a frame, a line drawing): stroke is its colour, strokeWidth its px, drawn inside the box
         e.style.boxSizing = 'border-box';
         e.style.border = p.stroke ? `${p.strokeWidth ?? 2}px solid ${p.stroke}` : '';
-        if (p.shadow) e.style.boxShadow = '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)';
+        e.style.boxShadow = p.shadow ? '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)' : '';
       } else if (l.type === 'html') {
         // the piece keeps its own size and layout; w (when given) scales it, keeping its proportions
         const native = Number(e.dataset.w) || w;
@@ -880,7 +880,7 @@ type Theme = 'light' | 'dark';
       const next = compile(doc, tokens);
       step();
       const nextScale = live ? previewScaleOf(previewScale) : 1;
-      const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && scale === nextScale && onlyCodeParams(C, next);
+      const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && scale === nextScale && onlyPaintValues(C, next);
       const prepared = reuse ? null : await prepareStage(next, local);
       if (!load.prepared()) return;
       if (prepared) {

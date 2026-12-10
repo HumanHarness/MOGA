@@ -321,6 +321,65 @@ test('saving a live code keyframe keeps its already-painted frame and accepts th
   }
 });
 
+test('trimming a layer, adding and editing a Y keyframe, and undoing it preserve the painted view', async () => {
+  const { page } = await host();
+  try {
+    const doc = sourceDoc(1);
+    const layer = doc.elements[0]!;
+    const key = (value: number) => ({ prop: 'y', from: value, to: value, at: 0 });
+    const revisions = [
+      layer,
+      { ...layer, end: 1.8 },
+      { ...layer, end: 1.8, anim: [key(90)] },
+      { ...layer, end: 1.8, anim: [key(120)] },
+      { ...layer, end: 1.8, anim: [key(90)] },
+    ];
+    const el = page.frameLocator('#stage').locator('[data-layer=rig]');
+    for (const [i, edited] of revisions.entries()) {
+      await sendStage(page, { type: 'load', composition: 'lifecycle', seq: i + 1, doc: { ...doc, elements: [edited] }, tokens: {} });
+      await loadedStage(page, i + 1);
+      if (i === 0) await el.locator('iframe').evaluate((f) => f.setAttribute('data-painted', '1'));
+      assert.equal(await el.locator('iframe').getAttribute('data-painted'), '1');
+      const y = await el.evaluate((node) => (node as HTMLElement).style.transform);
+      assert.match(y, i === 3 ? /120px/ : /90px/);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('a second live edit while the first is painting keeps the mounted code frame', async () => {
+  const { page } = await host();
+  try {
+    const html = codeHtml.replace(
+      'document.documentElement.dataset.turn = params.turn;',
+      `document.documentElement.dataset.turn = params.turn;
+      if (Number(params.turn) === 2) return new Promise(resolve => { window.finishSeek = resolve; });`,
+    );
+    const edit = (turn: number) => sendStage(page, { type: 'load', composition: 'lifecycle', seq: turn, doc: sourceDoc(turn, html), tokens: {} });
+    await edit(1);
+    await loadedStage(page, 1);
+    const frame = page.frameLocator('#stage').locator('[data-layer=rig] iframe');
+    await frame.evaluate((el) => el.setAttribute('data-painted', '1'));
+    await edit(2);
+    await shownTurn(page, 2);
+    await edit(3);
+    // The superseding request can install before this older seek settles.
+    const stage = page.frame({ url: /runtime\/stage.html/ })!;
+    await stage.waitForFunction(() => (window as any).MOGA.compiled.doc.elements[0].props['param:turn'] === 3);
+    assert.equal(await frame.getAttribute('data-painted'), '1');
+    await page
+      .frameLocator('#stage')
+      .frameLocator('[data-layer=rig] iframe')
+      .locator('html')
+      .evaluate(() => (window as any).finishSeek());
+    await loadedStage(page, 3);
+    await shownTurn(page, 3);
+  } finally {
+    await page.close();
+  }
+});
+
 test('structural replacements dispose sandbox listeners and cancel old seek deadlines', async () => {
   const { page } = await host();
   try {

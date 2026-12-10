@@ -3,7 +3,7 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { track } from './consent';
 import { askShare } from './feedback-share';
-import { effect, untracked } from 'nsh';
+import { batch, effect, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type Ref, type Region, type Timeline } from '../api';
 import {
@@ -97,8 +97,10 @@ export function openLayer(scene: string, layer: string) {
   if (c) {
     const t = playhead(),
       g = timeline()?.compositions?.find((g) => g.id === layer);
-    openTab({ kind: 'doc', name: `layer:${c}#${g?.parent ?? scene}#${layer}` });
-    if (g) seek(t >= g.start && t < g.end ? t : g.start);
+    batch(() => {
+      openTab({ kind: 'doc', name: `layer:${c}#${g?.parent ?? scene}#${layer}` });
+      if (g) seek(t >= g.start && t < g.end ? t : g.start);
+    });
   }
 }
 // element ids are unique in a composition, so an element is the same pick whichever scene the press named it in

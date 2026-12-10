@@ -21,6 +21,9 @@ export const openGroup = scopedComputed(() => {
   if (!f) return '';
   return timeline()?.compositions?.some((g) => g.id === f.layer) ? f.layer : null;
 });
+// Siblings keep their place in the document while their timing changes.
+export const elementOrder = scopedComputed(() => new Map((timeline()?.elementOrder ?? []).map((id, i) => [id, i])));
+export const elementIndex = (id: string) => elementOrder().get(id) ?? Infinity;
 export const directElements = scopedComputed(() => {
   const tl = timeline(),
     parent = openGroup();
@@ -29,7 +32,7 @@ export const directElements = scopedComputed(() => {
   const layers = tl.tracks.flatMap((t) =>
     t.parts.filter((p) => (p.parent ?? p.scene) === parent).map((p) => ({ layer: p.layer, scene: p.scene, start: p.start })),
   );
-  return [...groups, ...layers].sort((a, b) => a.start - b.start);
+  return [...groups, ...layers].sort((a, b) => elementIndex(a.layer) - elementIndex(b.layer));
 });
 /** The layer's tab shows its source instead of the element playing. */
 export const layerSource = scoped(false);

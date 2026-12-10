@@ -1,12 +1,12 @@
 // Prepare a live stage document without changing the currently visible view.
 import { layersOf } from '../core/core.ts';
-import type { Compiled, Doc, Layer } from '../core/types.ts';
+import type { Camera, Compiled, Doc, Layer } from '../core/types.ts';
 import { loadCubes } from './adjust.ts';
 import { loadFonts } from './fonts-load.ts';
 import { loadComponents } from './own-components.ts';
 
 type Phase = 'Preparing' | 'Prepared' | 'Replacing' | 'WaitingFirstPaint' | 'Showing' | 'Failed';
-type Load = { phase: Phase };
+type Load = { phase: Phase; keptView?: boolean };
 
 /** One owner may install or acknowledge a stage. Playing and seeking may change during that load without
  * changing its ownership. A newer load can take ownership in any phase, including first paint. */
@@ -25,10 +25,11 @@ export class StageLoads {
     };
     return {
       current,
-      canReuse: () => this.visible?.phase === 'Showing',
+      canReuse: () => this.visible?.phase === 'Showing' || (this.visible?.phase === 'WaitingFirstPaint' && this.visible.keptView === true),
       prepared: () => move('Preparing', 'Prepared'),
       replacing: () => move('Prepared', 'Replacing'),
       installed: () => {
+        load.keptView = load.phase === 'Prepared';
         if (!move('Prepared', 'WaitingFirstPaint') && !move('Replacing', 'WaitingFirstPaint')) return false;
         this.visible = load;
         return true;
@@ -41,7 +42,45 @@ export class StageLoads {
   }
 }
 
-const param = (key: string) => key.startsWith('param:');
+// These values are read again by paintLayer, without building a DOM node or acquiring media.
+const paintedProps = new Set([
+  'x',
+  'y',
+  'z',
+  'tiltX',
+  'tiltY',
+  'rotate',
+  'scale',
+  'opacity',
+  'blur',
+  'fill',
+  'radius',
+  'stroke',
+  'strokeWidth',
+  'shadow',
+  'clipX',
+  'clipY',
+  'clipW',
+  'clipH',
+  'clipR',
+  'draw',
+  'drawStart',
+  'typed',
+  'color',
+  'fontSize',
+  'attrs',
+  'zoom',
+  'focus',
+  'aperture',
+  'roll',
+  'exposure',
+  'contrast',
+  'saturation',
+  'temperature',
+  'tint',
+  'lutMix',
+]);
+const paintedProp = (key: string) => paintedProps.has(key) || key.startsWith('param:') || key.startsWith('attr:');
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
@@ -56,42 +95,54 @@ function fields(a: object, b: object, skip: ReadonlySet<string>): boolean {
   return true;
 }
 
-/** Only the values a code page reads (defaults and keyframes), not its box, source, components, or media.
- * Compare the actual JSON values, without serializing copies of potentially large inlined code and media.
- * Identical documents still reload: a refresh can mean a project file changed at the same path. */
-export function onlyCodeParams(old: Compiled, next: Compiled): boolean {
+// Compare values without copying the potentially large inlined code and media. An identical document may be a
+// request to reopen project files at the same paths. Structural and resource changes still prepare a fresh view.
+export function onlyPaintValues(old: Compiled, next: Compiled): boolean {
   let changed = false;
-  const docs = new Set(['elements', 'precomps']);
-  const groups = new Set(['elements']);
-  const codeFields = new Set(['elements', 'props', 'anim']);
-  const layer = (a: Layer, b: Layer, assets: Doc['assets']): boolean => {
-    const isCode = (a.type ?? (a.use && assets?.[a.use]?.type)) === 'code';
-    if (!fields(a, b, isCode ? codeFields : groups)) return false;
-    if (isCode) {
-      const x = a.props ?? {},
-        y = b.props ?? {};
-      const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
-      for (const k of keys) {
-        if (same(x[k], y[k])) continue;
-        if (!param(k)) return false;
-        changed = true;
-      }
-      const aa = a.anim ?? [],
-        bb = b.anim ?? [];
+  const docs = new Set(['elements', 'precomps', 'meta', 'camera']);
+  const meta = new Set(['duration', 'sounds']);
+  const soundTimes = new Set(['at', 'dur']);
+  const timing = ['start', 'end', 'dur', 'attach'] as const;
+  const paintFields = new Set(['props', 'anim']);
+  const layerFields = new Set(['elements', 'camera', ...paintFields, ...timing]);
+  const paint = (a: Camera, b: Camera): boolean => {
+    const x = a.props ?? {},
+      y = b.props ?? {};
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
+      if (same(x[k], y[k])) continue;
+      if (!paintedProp(k)) return false;
+      changed = true;
+    }
+    const aa = a.anim ?? [],
+      bb = b.anim ?? [];
+    if (!same(aa, bb)) {
       if (
         !same(
-          aa.filter((key) => !param(key.prop)),
-          bb.filter((key) => !param(key.prop)),
+          aa.filter((k) => !paintedProp(k.prop)),
+          bb.filter((k) => !paintedProp(k.prop)),
         )
       )
         return false;
-      changed ||= !same(aa, bb);
+      changed = true;
     }
-    return layers(a.elements, b.elements, assets);
+    return true;
   };
-  const layers = (a: Layer[] = [], b: Layer[] = [], assets: Doc['assets']): boolean => a.length === b.length && a.every((l, i) => layer(l, b[i]!, assets));
+  const camera = (a?: Camera, b?: Camera) => a === b || (!!a && !!b && fields(a, b, paintFields) && paint(a, b));
+  const layer = (a: Layer, b: Layer): boolean => {
+    if (Array.isArray(a.elements) !== Array.isArray(b.elements) || !fields(a, b, layerFields)) return false;
+    changed ||= timing.some((k) => !same(a[k], b[k]));
+    return paint(a, b) && camera(a.camera, b.camera) && layers(a.elements, b.elements);
+  };
+  const layers = (a: Layer[] = [], b: Layer[] = []): boolean => a.length === b.length && a.every((l, i) => layer(l, b[i]!));
   const doc = (a: Doc, b: Doc): boolean => {
-    if (!fields(a, b, docs) || !layers(a.elements, b.elements, a.assets)) return false;
+    if (!fields(a, b, docs) || !fields(a.meta ?? {}, b.meta ?? {}, meta) || !camera(a.camera, b.camera) || !layers(a.elements, b.elements)) return false;
+    const sounds = a.meta?.sounds ?? [],
+      otherSounds = b.meta?.sounds ?? [];
+    if (!same(sounds, otherSounds)) {
+      if (sounds.length !== otherSounds.length || !sounds.every((sound, i) => fields(sound, otherSounds[i]!, soundTimes))) return false;
+      changed = true;
+    }
+    changed ||= !same(a.meta?.duration, b.meta?.duration);
     const x = a.precomps ?? {},
       y = b.precomps ?? {};
     return Object.keys(x).length === Object.keys(y).length && Object.keys(x).every((k) => !!y[k] && doc(x[k]!, y[k]!));

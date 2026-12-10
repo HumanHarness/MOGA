@@ -177,6 +177,7 @@ export type Timeline = {
   height: number;
   /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
   camera?: boolean;
+  elementOrder?: string[];
   sequenceTiming?: Record<string, string | null>;
   compositions?: { camera?: boolean; id: string; parent: string | null; start: number; end: number; transition: string; label?: string; icon?: string }[];
   scenes: { id: string; start: number; end: number; transition: string; label?: string; icon?: string }[];

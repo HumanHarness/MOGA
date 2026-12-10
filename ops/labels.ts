@@ -30,16 +30,18 @@ export function nestedOf(c: Compiled) {
 }
 
 // A sequence determines its parts' starts. An attachment measures its offset from another part.
-export function sequenceTiming(doc: Doc) {
+export function elementLayout(doc: Doc) {
+  const elementOrder: string[] = [];
   const parts: Record<string, string | null> = Object.create(null);
   function visit(elements: Layer[], sequence?: boolean) {
     for (const element of elements) {
+      elementOrder.push(element.id);
       if (sequence) parts[element.id] = element.attach?.to ?? null;
       if (element.elements) visit(element.elements, element.sequence);
     }
   }
   visit(doc.elements ?? [], doc.sequence);
-  return Object.keys(parts).length ? { sequenceTiming: parts } : {};
+  return { elementOrder, ...(Object.keys(parts).length ? { sequenceTiming: parts } : {}) };
 }
 
 type Row = Labelled & { kind: string; name: string; media?: string; project?: { id: string } };

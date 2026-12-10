@@ -7,7 +7,7 @@ import { composition, refresh, tellError, timeline } from '../store';
 import { NumberField } from '../ui/scrub';
 import { openGroup } from './layer-focus';
 
-type Field = 'start' | 'end' | 'duration';
+type Field = 'start' | 'end';
 type WindowProps = { element: string; start: number; end: number; sound?: boolean };
 
 function TimeField(props: {
@@ -67,7 +67,7 @@ export function ElementTiming(props: WindowProps) {
       tl = timeline();
     if (!name || !tl) return;
     const s = field === 'start' ? n : start(),
-      e = field === 'end' ? n : field === 'duration' ? s + n : end();
+      e = field === 'end' ? n : end();
     if (s < 0 || e <= s || !Number.isSafeInteger(n)) return;
     const ticks = (v: number) => v + 'f';
     const anchor = binding();
@@ -100,16 +100,12 @@ export function ElementTiming(props: WindowProps) {
     <View class="gap-(--space-1) px-(--space-2) py-(--space-1)">
       <TimeField field="start" label={tr('timeline.from')} frames={start()} fps={fps()} min={0} max={end() - 1} locked={binding() === null} save={save} />
       <TimeField field="end" label={tr('timeline.end')} frames={end()} fps={fps()} min={start() + 1} max={Number.MAX_SAFE_INTEGER} locked={false} save={save} />
-      <TimeField
-        field="duration"
-        label={tr('curve.duration')}
-        frames={end() - start()}
-        fps={fps()}
-        min={1}
-        max={Number.MAX_SAFE_INTEGER}
-        locked={false}
-        save={save}
-      />
+      <View class="flex-row items-center gap-(--space-2)">
+        <Text class="flex-1 text-(length:--type-body-small) text-muted-foreground">{tr('curve.duration')}</Text>
+        <Text class="tabular-nums text-muted-foreground" testID="timing-duration">
+          {+((end() - start()) / fps()).toFixed(3)} s
+        </Text>
+      </View>
     </View>
   );
 }

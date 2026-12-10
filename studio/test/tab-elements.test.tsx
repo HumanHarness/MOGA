@@ -36,7 +36,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.submit('id:clock');
       await app.wait(500);
 
-      // the composition's own elements, by when they start; nothing from inside a nested one
+      // the composition's own elements, in document order; nothing from inside a nested one
       const ids = ['demo-title', 'demo-card', 'demo-shot', 'demo-inner'];
       for (const id of ids) expect(app.shows(`id:element-row-${id}`)).toBe(true);
       expect(app.shows('id:element-row-demo-inner-card')).toBe(false);
@@ -97,11 +97,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       const seconds = (field: string) => Number(app.accessibility(`id:timing-${field}`)?.value);
       expect(seconds('start')).toBe(0);
       expect(seconds('end')).toBe(2);
-      await app.press('id:timing-duration');
-      await app.clear('id:timing-duration-input');
-      await app.type('id:timing-duration-input', '1.5');
-      await app.submit('id:timing-duration-input');
-      await app.waitUntil(() => seconds('end') === 1.5, {timeout:5000});
+      expect(app.shows('id:timing-duration')).toBe(true);
+      await app.press('id:timing-end');
+      await app.clear('id:timing-end-input');
+      await app.type('id:timing-end-input', '1.5');
+      await app.submit('id:timing-end-input');
+      await app.waitUntil(() => seconds('end') === 1.5, { timeout: 5000 });
       expect(seconds('start')).toBe(0);
 
       await app.press('id:tab-handle-composition-list-demo');
