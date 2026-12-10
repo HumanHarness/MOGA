@@ -17,7 +17,7 @@ import {
   selection,
   timeline,
   duration,
-  revision,
+  previewRevision,
   tell,
   type ElementPick,
   tellError,
@@ -61,6 +61,7 @@ export const st = perScope(() => ({
   observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
+  componentTags: null as Set<string> | null,
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   hitWaiter: null as ((r: Hit) => void) | null,
   pickWaiter: null as ((r: Picked) => void) | null,
@@ -177,7 +178,7 @@ export function untune(written?: Promise<boolean>): Promise<void> {
     return Promise.resolve();
   }
   const w = here();
-  const r = untracked(revision);
+  const r = untracked(previewRevision);
   return new Promise<void>((back) => {
     void written.then((ok) =>
       w.run(() => {
@@ -186,7 +187,7 @@ export function untune(written?: Promise<boolean>): Promise<void> {
         s.back.push(back);
         const own = st();
         // the write's reload is already with the stage (it carried this tune): the document now says the same
-        if (!ok || (untracked(revision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
+        if (!ok || (untracked(previewRevision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
         s.ends = true;
         // a write that reloads nothing here (another composition's file) still lets the stage go back to the document
         setTimeout(() => w.run(() => (s.ends && s.over === over ? untuneNow(s) : back())), 3000);
@@ -216,11 +217,17 @@ export const refreshSlow = scoped(false);
 export const REFRESH_QUIET_MS = 1000;
 /** What the preview asks its stage to show; the same target loaded again is a refresh. */
 const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? ''}`;
+/** Unknown inputs (loading, an older stage or a comparison) conservatively follow every component edit. */
+export function usesStageComponent(tag: string): boolean {
+  const own = st();
+  return comparing() || own.drawnKey !== target() || (own.componentTags?.has(tag) ?? true);
+}
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
   own.lastView = null;
   own.drawnKey = '';
+  own.componentTags = null;
   clearTimeout(own.refreshTimer);
   refreshing.set(false);
   refreshSlow.set(false);
@@ -459,7 +466,7 @@ scopeEffect(() => {
 });
 
 export function onMessage(data: string) {
-  let m: { type: string; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
+  let m: { type: string; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
@@ -487,6 +494,7 @@ export function onMessage(data: string) {
     clearTimeout(st().slowTimer);
     slow.set(false);
     st().drawnKey = st().loadKey;
+    st().componentTags = m.seq !== undefined && Array.isArray(m.componentTags) ? new Set(m.componentTags) : null;
     // a page starts with the frame filling it: zoomed in, it is told where the frame is (preview-zoom.tsx)
     sendView();
     clearTimeout(st().refreshTimer);
@@ -577,6 +585,7 @@ export function load() {
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
   own.loadKey = untracked(target);
+  own.componentTags = null;
   clearTimeout(own.slowTimer);
   slow.set(false);
   loadProgress.set(null);
@@ -641,7 +650,7 @@ export function load() {
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), revision()]);
+  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), previewRevision()]);
   const own = st();
   // An inline composition has a tab of its own, but uses the same stage document.
   if (own.observedInputs === inputs) return;

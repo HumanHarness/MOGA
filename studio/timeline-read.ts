@@ -1,8 +1,17 @@
+import { batch } from 'nsh';
 import { base, rpc, timelineOf } from './api';
 import { perScope, scoped, scopedComputed } from './scope';
 
 /** Project inputs changed. A local parameter edit also invalidates the values immediately, before the watcher. */
 export const revision = scoped(0);
+/** What the visible stage and its bake depend on. Project panels still follow every revision. */
+export const previewRevision = scoped(0);
+export function reviseProject(redraw = true) {
+  batch(() => {
+    revision.update((n) => n + 1);
+    if (redraw) previewRevision.update((n) => n + 1);
+  });
+}
 export const paramWrites = scoped(0);
 export const paramsVersion = scopedComputed(() => JSON.stringify([base(), revision(), paramWrites()]));
 const requests = perScope(() => ({ latest: 0 }));

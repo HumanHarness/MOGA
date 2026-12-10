@@ -1,6 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type Signal, type ViewRef } from 'nsh';
 import { viewable } from '../in-app';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -9,7 +9,7 @@ import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { fileUrl, rpc, op, outUrl, working, type Codebase } from '../api';
+import { base, fileUrl, rpc, op, outUrl, working, type Codebase } from '../api';
 import {
   chat,
   error,
@@ -637,21 +637,21 @@ function Composer() {
 }
 
 /** Frames of compositions asked for a preview: by composition and time, the still's path once rendered. */
-const stills = scoped<Record<string, string>>({});
-const asked = perScope(() => new Set<string>());
+const stills = perScope(() => new Map<string, Signal<string | undefined>>());
 function stillOf(composition: string, t: number): string | undefined {
   // in the Studio's own light or dark, as the preview shows it
   const theme = mode();
-  const k = `${composition}@${t.toFixed(2)}:${theme}`;
-  if (!asked().has(k)) {
-    asked().add(k);
-    const update = stills.update;
-    // perf: once per still (asked, by composition, time and theme)
-    void op<{ file: string }[]>('still', { composition, theme, t: [t] })
-      .then(([f]) => f && update((all) => ({ ...all, [k]: f.file })))
-      .catch(() => undefined);
-  }
-  return stills()[k];
+  const k = JSON.stringify([base(), composition, t, theme]);
+  const cache = stills();
+  const got = cache.get(k);
+  if (got) return got();
+  const file = signal<string | undefined>(undefined);
+  cache.set(k, file);
+  // perf: once per still (by project, composition, time and theme)
+  void op<{ file: string }[]>('still', { composition, theme, t: [t] })
+    .then(([f]) => file.set(f?.file))
+    .catch(() => undefined);
+  return file();
 }
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 /** What a draft looks like, when it is something to see (a picture's address, '' when it is not): a mark's frame, an
@@ -691,20 +691,24 @@ function previewOf(d: Draft): string {
 /** Over the words, the things one can see that go along (images, videos, frames of compositions), one row that
  * scrolls sideways when there are more than fit; the rest (an element, a skill, a file of code) is its chip alone. */
 function Previews(props: { drafts: Draft[] }) {
-  const seen = computed(() => props.drafts.map((d) => ({ d, p: previewOf(d) })).filter((x) => x.p));
+  const hasPictures = computed(() => props.drafts.some((d) => !!previewOf(d)));
   return (
-    <If when={seen().length}>
+    <If when={hasPictures()}>
       <Scroll horizontal class="px-(--space-1) pt-(--space-1)" contentClass="flex-row gap-(--space-2)" testID="draft-previews">
-        {seen().map(({ d, p }) => (
-          <View
-            class="w-24 overflow-hidden rounded-(--radius) bg-surface-container-high"
-            style={{ aspectRatio: 16 / 9 }}
-            tooltip={lookOf(d, examples(), shownNotes()).label}
-            testID="draft-preview"
-          >
-            <Image src={viewable(p)} class="absolute inset-0 h-full w-full object-cover" />
-          </View>
-        ))}
+        <Each of={props.drafts} key={keyOf}>
+          {(d) => (
+            <If when={previewOf(d())}>
+              <View
+                class="w-24 overflow-hidden rounded-(--radius) bg-surface-container-high"
+                style={{ aspectRatio: 16 / 9 }}
+                tooltip={lookOf(d(), examples(), shownNotes()).label}
+                testID="draft-preview"
+              >
+                <Image src={viewable(previewOf(d()))} class="absolute inset-0 h-full w-full object-cover" />
+              </View>
+            </If>
+          )}
+        </Each>
       </Scroll>
     </If>
   );

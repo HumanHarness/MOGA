@@ -10,7 +10,7 @@ import { op } from '../api';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
 import { Icon, type IconName } from '../ui/icon';
-import { info, notice, refresh, revision, tell } from '../store';
+import { info, notice, refresh, revision, reviseProject, tell } from '../store';
 import { tellError } from '../error-notice';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { sendBytes } from './imports';
@@ -106,7 +106,7 @@ const ICON: Record<MissingFile['kind'], IconName> = { video: 'film', image: 'ima
 async function settled(w: ReturnType<typeof here>, m: MissingFile, said: string) {
   await w.run(refresh);
   w.run(() => {
-    revision.update((n) => n + 1);
+    reviseProject();
     tell(said);
   });
 }

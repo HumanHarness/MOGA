@@ -212,6 +212,7 @@ export class Renderer extends EventEmitter {
           range,
           scale,
           draft: fast,
+          reuseFrames: true,
           encode,
           alpha,
           crop,
@@ -230,8 +231,8 @@ export class Renderer extends EventEmitter {
           fromFrame: range.fromFrame,
           toFrame: range.toFrame,
           frames: r.frames,
-          rendered: r.frames,
-          cached: 0,
+          rendered: r.frames - r.cached,
+          cached: r.cached,
           seconds: r.seconds,
         });
         before += r.frames;
