@@ -1,4 +1,4 @@
-import type { Region } from '../api';
+import type { Box as Region } from '../../runtime/region.ts';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
