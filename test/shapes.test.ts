@@ -73,10 +73,11 @@ test("a shape's kind and its values are tuned and keyframed like any other", asy
     },
   });
   const names = async () => (await run('element_params', { composition: 'c', element: 'mark' })).params.map((p: { name: string }) => p.name);
+  const transform = ['anchorX', 'anchorY', 'x', 'y', 'scale', 'rotate', 'opacity'];
   // a box: its kind (none), corner radius and paint
-  assert.deepEqual(await names(), ['kind', 'radius', 'fill', 'stroke', 'strokeWidth', 'x', 'y', 'scale', 'rotate', 'opacity']);
+  assert.deepEqual(await names(), ['kind', 'radius', 'fill', 'stroke', 'strokeWidth', ...transform]);
   await run('set_param', { composition: 'c', element: 'mark', name: 'kind', value: 'star' });
-  assert.deepEqual(await names(), ['kind', 'sides', 'inner', 'radius', 'fill', 'stroke', 'strokeWidth', 'x', 'y', 'scale', 'rotate', 'opacity']);
+  assert.deepEqual(await names(), ['kind', 'sides', 'inner', 'radius', 'fill', 'stroke', 'strokeWidth', ...transform]);
   await assert.rejects(run('set_param', { composition: 'c', element: 'mark', name: 'kind', value: 'blob' }));
   // its points step from 5 to 8, its inner radius breathes
   await run('set_param', { composition: 'c', element: 'mark', name: 'sides', value: 5, t: 0 });
@@ -92,7 +93,7 @@ test("a shape's kind and its values are tuned and keyframed like any other", asy
   );
   // an ellipse has no sides and no corners
   await run('set_param', { composition: 'c', element: 'mark', name: 'kind', value: 'ellipse' });
-  assert.deepEqual(await names(), ['kind', 'fill', 'stroke', 'strokeWidth', 'x', 'y', 'scale', 'rotate', 'opacity']);
+  assert.deepEqual(await names(), ['kind', 'fill', 'stroke', 'strokeWidth', ...transform]);
   // and the document's props know them (lint, edit_elements)
   for (const k of ['kind', 'sides', 'inner']) assert.ok(TYPE_PROPS.shape.includes(k));
 });
