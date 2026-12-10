@@ -224,13 +224,15 @@
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
+        "runtime/host-view.ts",
         "runtime/reference.ts",
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
         "core/near.ts",
         "core/place-link.ts",
         "core/element-colors.ts",
-        "ops/stage-server.ts"
+        "ops/stage-server.ts",
+        "ops/stage-query.ts"
       ],
       "dependsOn": ["DP1"]
     },

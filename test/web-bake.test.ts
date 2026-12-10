@@ -184,3 +184,79 @@ test('a preview with motion blur fast or off bakes its seconds too, at its own s
   }
   await page.close();
 });
+
+test('two code resolutions at one encoded size keep their own pictures and reuse them when switching back', { timeout: 180_000 }, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    const results = await page.evaluate(async () => {
+      const op = async (name: string, input: object) => {
+        const res = await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+        const reply = await res.json();
+        if (!reply.ok) throw new Error(reply.error);
+        return reply.result;
+      };
+      const name = 'bake-code-detail';
+      const html = `<canvas id="drawing" style="width:100%;height:100%"></canvas><script>
+        const {width, height} = MOGA_CODE;
+        drawing.width = width; drawing.height = height;
+        const ctx = drawing.getContext('2d');
+        window.seek = () => { ctx.fillStyle = width === 160 ? '#ff0000' : '#0000ff'; ctx.fillRect(0, 0, width, height); };
+      </script>`;
+      await op('put_composition', {
+        name,
+        composition: {
+          version: 2,
+          meta: { width: 320, height: 180, fps: 4, duration: 1 },
+          elements: [{ id: 'draw', type: 'code', start: 0, end: 1, props: { html, x: 160, y: 90, w: 320, h: 180 } }],
+        },
+      });
+      const index = async (): Promise<string[]> => (await (await fetch('/baked/index.json', { cache: 'no-store' })).json()).segments;
+      const settings = { composition: name, scale: 0.25 };
+      const colors: number[][] = [];
+      const sizes: number[][] = [];
+      let previous = new Set<string>();
+      for (const previewScale of [0.5, 0.25]) {
+        const bake = await op('bake', { ...settings, previewScale });
+        if (bake.baked !== 1) throw new Error(JSON.stringify(bake));
+        const keys = await index();
+        const key = keys.find((k) => !previous.has(k))!;
+        previous = new Set(keys);
+        const clip = await (await fetch('/footage?src=out/baked/' + key + '.mp4&fps=4&index')).json();
+        const bytes = await (await fetch('/baked/' + key + '.mp4')).arrayBuffer();
+        const sample = clip.samples[0];
+        await new Promise<void>((ok, fail) => {
+          const decoder = new VideoDecoder({
+            output(frame) {
+              const ctx = new OffscreenCanvas(frame.displayWidth, frame.displayHeight).getContext('2d')!;
+              ctx.drawImage(frame, 0, 0);
+              colors.push(Array.from(ctx.getImageData(frame.displayWidth / 2, frame.displayHeight / 2, 1, 1).data));
+              sizes.push([frame.displayWidth, frame.displayHeight]);
+              frame.close();
+            },
+            error: fail,
+          });
+          decoder.configure({ codec: clip.codec, description: Uint8Array.from(atob(clip.description), (c) => c.charCodeAt(0)) });
+          decoder.decode(new EncodedVideoChunk({ type: 'key', data: bytes.slice(sample.o, sample.o + sample.s), timestamp: 0 }));
+          decoder.flush().then(() => {
+            decoder.close();
+            ok();
+          }, fail);
+        });
+      }
+      return { sizes, colors, again: await op('bake', { ...settings, previewScale: 0.5 }) };
+    });
+    assert.deepEqual(results.sizes, [
+      [80, 46],
+      [80, 46],
+    ]);
+    const [red, blue] = results.colors;
+    assert.ok(red![0]! > 220 && red![2]! < 30, String(red));
+    assert.ok(blue![2]! > 220 && blue![0]! < 30, String(blue));
+    assert.equal(results.again.kept, 1);
+    assert.equal(results.again.baked, 0);
+  } finally {
+    await page.close();
+  }
+});

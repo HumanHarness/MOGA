@@ -24,18 +24,20 @@ import { here } from '../scope';
 import { composition, playhead, playing, selection, timeline } from '../store';
 import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
-import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
+import { DIFF_LOOK, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
 import { secondPress } from './double-press';
 import { elementsOf, openLayer, opensLayer, pickLayer, pickScene, toggleLayer } from './feedback';
 import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
+import { layoutDragging } from '../ui/collapse';
 import { layerFocus } from './layer-focus';
 import { adjusted } from './adjusted';
 import { ElementValues } from './param-rows';
 import { LookButton } from './visibility';
 import { missingOf, openMissing } from './missing';
 import { iconOfTrack, trackLabel } from './labels';
-import { colorsOf, drawn, hovered, type Near } from './preview-stage';
+import { colorsOf, drawn, type Near } from './preview-stage';
+import { beginHover, clearHover, diffHovered, showHover } from './element-hover';
 import { peek } from './peek';
 import { rowSweep } from './row-sweep';
 import { ColorDots } from '../ui/color-dots';
@@ -117,8 +119,7 @@ export function ElementList() {
   cleanup(() => {
     asked++;
     clearTimeout(wait);
-    hovered.set(null);
-    diffHovered.set(null);
+    clearHover();
   });
   // where the row's element is drawn on the frame shown (none: it is not on this frame)
   const drawnRow = (id: string) => {
@@ -128,16 +129,16 @@ export function ElementList() {
   // the mouse: the row under it is outlined; a finger: held on a row, then slid, the outline follows it
   const peekOf = (r: Row) => peek(() => drawnRow(r.id));
   // in compare mode the frames are its own: the row rested or held on is outlined there in its change's colour
-  const stress = (id: string | null) => diffHovered.set(id && diffStatus().has(id) ? id : null);
+  const stress = (id: string | null) => diffHovered.set(id && !layoutDragging() && diffStatus().has(id) ? id : null);
   const sweep = rowSweep({
     ids: () => rows().map((r) => r.id),
     onPeek: (id) => {
-      hovered.set(id ? drawnRow(id) : null);
+      showHover(beginHover(), id ? drawnRow(id) : null);
       stress(id);
     },
   });
   const open = (r: Row) => {
-    hovered.set(null);
+    clearHover();
     openLayer('', r.id);
   };
   // a press adds the row's element to what is picked (again: takes it out), as a click on it on the frame does; a
@@ -158,7 +159,7 @@ export function ElementList() {
   // the menu opening on a row is about that row: picked alone first, unless it is picked already
   const pickForMenu = (r: Row) => {
     if (r.removed || picked().has(r.id)) return;
-    hovered.set(null);
+    clearHover();
     if (r.inline) pickScene(r.id);
     else pickLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
   };

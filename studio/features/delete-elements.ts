@@ -7,7 +7,7 @@ import { op } from '../api';
 import { here } from '../scope';
 import { composition, loadProject, refresh, selection, tell, tellError, type Selection } from '../store';
 import { picksOf } from './feedback';
-import { hovered } from './preview-stage';
+import { clearHover } from './element-hover';
 
 /** The element ids a delete would take out of the composition: the picked elements, or the nested composition picked. */
 export function deletable(s: Selection | null | undefined): string[] {
@@ -32,7 +32,7 @@ export async function deletePicked() {
     return w.run(() => tellError((e as Error).message, e));
   }
   w.run(() => {
-    hovered.set(null);
+    clearHover();
     selection.set(null);
     tell(ids.length > 1 ? tr('menu.library.deleted_n', { n: ids.length }) : tr('menu.library.deleted', { name: ids[0]! }), {
       label: tr('shortcut.undo'),

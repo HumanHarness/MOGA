@@ -49,29 +49,40 @@ export function stepZoom(z: number, dir: 1 | -1) {
  */
 export function frame(room: Size, film: Size, view: View) {
   const a = film.width > 0 && film.height > 0 ? film : { width: 16, height: 9 };
-  const fit = Math.max(0, Math.min(room.width / a.width, room.height / a.height));
   const zoom = clampZoom(view.zoom);
-  const w = a.width * fit * zoom;
-  const h = a.height * fit * zoom;
-  const mw = Math.floor(Math.min(room.width, w));
-  // across, the centre may move only as far as keeps the frame over the whole mask
-  const cx = w > mw + 0.5 ? clamp(view.centre.x, mw / 2 / w, 1 - mw / 2 / w) : 0.5;
+  // The web view has an integer viewport. Keep both fitted dimensions inside its zoomed mask so the
+  // stage can recover the fitted scale from that viewport even when only the film's bottom edge shows.
+  if (zoom > 1) room = { width: Math.floor(room.width), height: Math.floor(room.height) };
+  const fit = Math.max(0, Math.min(room.width / a.width, room.height / a.height));
+  const fitW = a.width * fit,
+    fitH = a.height * fit;
+  const w = fitW * zoom,
+    h = fitH * zoom;
+  const maskSize = (available: number, visible: number, whole: number) =>
+    Math.min(Math.floor(available), Math.max(Math.floor(visible), zoom > 1 ? Math.ceil(whole) : 0));
+  const mw = maskSize(room.width, w, fitW);
   // down, the frame's top (`t`, the body's points) is at or above the body's top, and as much of the frame shows as
   // at 1× (`a.height * fit`)
   const mid = room.height / 2;
-  const t = clamp(mid - view.centre.y * h, Math.min(0, a.height * fit - h), 0);
-  const top = Math.max(0, t);
-  const mh = Math.floor(Math.max(0, Math.min(room.height, t + h) - top));
+  const t = clamp(mid - view.centre.y * h, fitH - h, 0);
+  const mh = maskSize(room.height, t + h, fitH);
+  // At a zoom barely above 1×, rounding the mask up can add a fraction of a pixel. Fill that pixel too.
+  const cover = zoom > 1 && w && h ? Math.max(1, mw / w, mh / h) : 1;
+  const width = w * cover,
+    height = h * cover;
+  const cx = width > mw + 0.5 ? clamp(view.centre.x, mw / 2 / width, 1 - mw / 2 / width) : 0.5;
+  const x = mw / 2 - cx * width;
+  const y = clamp(mid - view.centre.y * height, Math.min(0, mh - height), 0);
   return {
     mask: {
       left: Math.floor((room.width - mw) / 2),
-      top,
+      top: 0,
       width: mw,
       height: mh,
     },
-    image: { x: mw / 2 - cx * w, y: t - top, width: w, height: h },
-    view: { zoom, centre: { x: cx, y: h > a.height * fit + 0.5 ? (mid - t) / h : 0.5 } },
-    pannable: w > mw + 0.5 || h > a.height * fit + 0.5,
+    image: { x, y, width, height },
+    view: { zoom, centre: { x: cx, y: h > fitH + 0.5 ? (mid - y) / height : 0.5 } },
+    pannable: width > mw + 0.5 || height > fitH + 0.5,
   };
 }
 

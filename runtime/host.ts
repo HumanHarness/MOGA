@@ -1,6 +1,6 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset, lang?, theme?, motion?, bakeScale?, previewScale?, version?, doc?, tokens?, flat?, seq? }
+//   → { type: "load", composition | asset, lang?, theme?, motion?, bakeScale?, previewScale?, version?, doc?, tokens?, flat?, baking?, seq? }
 //     Inline doc/tokens avoid a stage server; flat is an export. The current load replies with loaded (duration, fps,
 //     width, height) or error (message), echoing seq. A reference load instead takes reference and optional inline src;
 //     its video uses the decoder clock, replying with time and ended.
@@ -8,6 +8,7 @@
 //   → { type: "files", files: { <media/…>: dataUrl } }      the web version's media, once per page: kept as blob: URLs,
 //                                                            which the media paths of every document loaded after name
 //   → { type: "frame", t }                                   paints time t (and stops playing)
+//   → { type: "view", camera?, bakeScale? } fits the frame and picks the baked seconds for its size
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
@@ -19,7 +20,7 @@
 //                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
-//   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
+//   → { type: "pick", x, y, hover?, seq? }                  ← { type: "pick", hover, seq?, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
 //   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box }] } now and
 //                                                            after every frame drawn; while playing, each "time" carries
@@ -54,8 +55,9 @@ import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
+import { fitView, paintedView } from './host-view.ts';
+import type { PreviewCamera } from './protocol.ts';
 import { setMotionLevel } from './depth.ts';
-import { setBakeScale } from './baked.ts';
 import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
 
@@ -64,6 +66,9 @@ type Msg = {
   /** "view": the whole frame's size in the web view's pixels (with `x`, `y`: its top left). */
   width?: number;
   height?: number;
+  /** The Studio viewport these coordinates were measured in. */
+  viewportWidth?: number;
+  camera?: PreviewCamera;
   composition?: string;
   asset?: string;
   reference?: string;
@@ -82,13 +87,10 @@ type Msg = {
   motion?: string;
   /** The size its baked seconds are made at: one of BAKE_SCALES (core/bake-scale.ts, runtime/baked.ts). */
   bakeScale?: number;
-  /** The live preview's backing buffer scale; flat exports always load without it. */
+  /** The backing buffer scale of a live preview or its baked seconds. */
   previewScale?: number;
-  /**
-   * An export, which pictures frames one at a time instead of playing them: each layer is painted into the stage
-   * instead of getting a compositing layer of its own. The same picture in a fraction of the memory (a phone's web view
-   * is killed at around 1.5 GB), at no cost to a still frame; playing would repaint more each frame.
-   */
+  baking?: boolean;
+  /** A frame captured individually: paint layers into the stage to limit memory in exports and baked previews. */
   flat?: boolean;
   t?: number;
   /** A hit's or near's last frame: the layers in the region (or near the pick) on any frame from `t` to it. */
@@ -147,23 +149,7 @@ function colorsNow() {
   return colors;
 }
 
-// the stage is drawn at composition size; in a host it fills the web view's width. On Android WebView an unscaled
-// 1920 px #stage expands `innerWidth` up to 4× the WebView's own width while `clientWidth` stays the real width.
-const viewWidth = () => document.documentElement.clientWidth || innerWidth;
-/** Zoomed in, the web view is only the part of the frame that shows, so the page draws (and keeps pictures of) no more
- * than that: where the whole frame is in it (its top left and size, the view's pixels). Width 0: the frame fills the
- * view, as always. */
-let view = { x: 0, y: 0, width: 0, height: 0 };
-function fit() {
-  // a reference video fills the frame's box, wherever that is
-  if (video)
-    video.style.cssText = view.width
-      ? `position:fixed;left:${view.x}px;top:${view.y}px;width:${view.width}px;height:${view.height}px;object-fit:contain;background:#000`
-      : 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000';
-  const stage = document.getElementById('stage');
-  if (!stage || !window.MOGA?.compiled) return;
-  stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${scale()})`;
-}
+const fit = () => fitView(video);
 addEventListener('resize', fit);
 visualViewport?.addEventListener('resize', fit);
 
@@ -179,7 +165,6 @@ let tuned: Record<string, Record<string, unknown>> | null = null;
 let loadGen = 0,
   loading = -1;
 let referenceLoad: AbortController | undefined;
-const scale = () => (view.width || viewWidth()) / window.MOGA.compiled.meta.width;
 /** Whether a nested composition shows nothing at the time shown: past its end (no loop or hold) its box stays laid out
  * but its picture is gone (runtime.ts hides its `.precomp`), so picking, nearby and outlines never find it there. */
 function ended(l: HTMLElement) {
@@ -295,7 +280,7 @@ function backToFront<T>(items: T[], el: (x: T) => HTMLElement) {
  * nested composition what it draws in that box. So an outline frames the element itself as it changes, not only as
  * it moves. Null when nothing of it shows.
  */
-function drawnBox(l: HTMLElement, k: number): Box | null {
+function drawnBox(l: HTMLElement, view: ReturnType<typeof paintedView>): Box | null {
   if (ended(l)) return null;
   const r = l.getBoundingClientRect();
   let L = r.left,
@@ -331,6 +316,7 @@ function drawnBox(l: HTMLElement, k: number): Box | null {
     B = Math.min(B, c.bottom);
   }
   if (R - L < 0.5 || B - T < 0.5) return null;
+  const k = view.scale;
   return { x: (L - view.x) / k, y: (T - view.y) / k, w: (R - L) / k, h: (B - T) / k };
 }
 /** Whether a layer is left out of what is drawn (a layer's tab draws only its element; the eye hides one): picking
@@ -346,13 +332,13 @@ function aboutOf(l: HTMLElement): { text?: string; size?: [number, number] } {
 }
 /** Every element drawn on the frame shown (in a nested composition that shows), with its box and where it is. */
 function drawnNow() {
-  const k = scale();
+  const view = paintedView();
   const drawn: { element: string; scene: string; box: Box; text?: string; size?: [number, number] }[] = [];
   for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer;
     if (!name || soloedOut(name) || !visible(l) || drawn.some((d) => d.element === name)) continue;
     if (l.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
-    const box = drawnBox(l, k);
+    const box = drawnBox(l, view);
     if (box) drawn.push({ element: name, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box, ...aboutOf(l) });
   }
   return drawn;
@@ -494,14 +480,14 @@ if (window.name !== TAB_STAGE) requestAnimationFrame(watch);
 let follow: { scene: string; layer: string }[] = [];
 function followed() {
   if (video) return [];
-  const k = scale();
+  const view = paintedView();
   const out: { scene: string; layer: string; box: Box; el: HTMLElement }[] = [];
   for (const p of follow) {
     // element ids are unique in a composition; p.scene (its group) is kept for the caller
     const l = document.querySelector<HTMLElement>(`[data-layer="${CSS.escape(p.layer)}"]`);
     if (l?.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
     if (!l || !visible(l)) continue;
-    const box = drawnBox(l, k);
+    const box = drawnBox(l, view);
     if (box) out.push({ ...p, box, el: l });
   }
   // back to front: the outline of an element in front, and its name, are drawn over those behind it
@@ -550,6 +536,7 @@ async function handle(m: Msg) {
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
   const ticket = m.type === 'load' ? ++loadGen : loadGen;
   if (m.type === 'load') {
+    window.MOGA.setBakeScale(m.bakeScale);
     referenceLoad?.abort();
     if (m.reference) {
       const controller = new AbortController();
@@ -578,11 +565,11 @@ async function handle(m: Msg) {
   if (video && m.type === 'near') return reply({ type: 'near', near: [] });
   if (video && m.type === 'drawn') return reply({ type: 'drawn', drawn: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
-    return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
+    return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, seq: m.seq, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
   // where the frame is in this page: it moves and zooms the stage, or a reference video in its place (fit)
   if (m.type === 'view') {
-    view = { x: Number(m.x) || 0, y: Number(m.y) || 0, width: Number(m.width) || 0, height: Number(m.height) || 0 };
-    return fit();
+    if (m.bakeScale !== undefined) window.MOGA.setBakeScale(m.bakeScale);
+    return fitView(video, m);
   }
   if (video && m.type !== 'load') return;
   if (m.type === 'load') {
@@ -609,7 +596,6 @@ async function handle(m: Msg) {
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     document.documentElement.classList.toggle('flat', !!m.flat);
     setMotionLevel(m.motion);
-    setBakeScale(m.bakeScale);
     if (m.tune !== undefined) tuned = m.tune;
     window.MOGA.tune(tuned);
     loading = ticket;
@@ -617,9 +603,9 @@ async function handle(m: Msg) {
       await window.MOGA.load(doc, tokens, {
         wait: CLIP_WAIT,
         live: true,
-        previewScale: m.flat ? undefined : m.previewScale,
+        previewScale: m.flat && !m.baking ? undefined : m.previewScale,
         at: t,
-        previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.bakeScale, m.previewScale]),
+        previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.previewScale]),
         isCurrent: () => ticket === loadGen,
         progress: (done, total) => reply({ type: 'progress', done, total, seq: m.seq }),
       });
@@ -682,12 +668,12 @@ async function handle(m: Msg) {
     if (loading !== loadGen && !running) drawSoon();
   } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the layers under a point, topmost first, each with its box in composition pixels
-    const k = scale();
+    const view = paintedView();
     const found: { layer: string; box: Box; scene: string }[] = [];
-    for (const el of document.elementsFromPoint(view.x + m.x * k, view.y + m.y * k)) {
+    for (const el of document.elementsFromPoint(view.x + m.x * view.scale, view.y + m.y * view.scale)) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
       if (!l?.dataset.layer || found.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l)) continue;
-      const box = drawnBox(l, k);
+      const box = drawnBox(l, view);
       // a nested composition with a clear ground is under the point only where it draws: elsewhere the shot beneath shows
       const off = l.classList.contains('composition') && box && (m.x < box.x || m.x > box.x + box.w || m.y < box.y || m.y > box.y + box.h);
       if (box && !off) found.push({ layer: l.dataset.layer, box, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '' });
@@ -696,7 +682,7 @@ async function handle(m: Msg) {
     const meta = window.MOGA.compiled.meta;
     const ordered = groundsLast(found, { w: meta.width, h: meta.height });
     const scene = ordered[0]?.scene ?? '';
-    reply({ type: 'pick', hover: !!m.hover, scene, layers: ordered.map(({ layer, box }) => ({ layer, box })) });
+    reply({ type: 'pick', hover: !!m.hover, seq: m.seq, scene, layers: ordered.map(({ layer, box }) => ({ layer, box })) });
   } else if (m.type === 'near') {
     // what is drawn nearest to the picked elements (core/near.ts): the selection toolbar offers it, on the note's own
     // time (`t`, or `t` to `to`), not the playhead's: a note is about its moment or its stretch wherever play goes
@@ -715,12 +701,12 @@ async function handle(m: Msg) {
     // Studio's element list outlines the one under the pointer
     const at = typeof m.t === 'number' && Math.abs(m.t - t) > 1e-6 ? m.t : null;
     if (at !== null) window.renderFrame(at);
-    const k = scale();
+    const view = paintedView();
     const groups: { element: string; scene: string; box: Box }[] = [];
     for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
       const id = g.dataset.group;
       if (!id || soloedOut(id) || g.style.display === 'none' || !visible(g) || groups.some((d) => d.element === id)) continue;
-      const box = drawnBox(g, k);
+      const box = drawnBox(g, view);
       if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
     }
     const drawn = [...drawnNow(), ...groups];
@@ -730,7 +716,7 @@ async function handle(m: Msg) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
     const meta = window.MOGA.compiled.meta;
-    const k = viewWidth() / meta.width;
+    const view = paintedView();
     /** The layers the region picks on the frame shown now (runtime/region.ts), each with its box. */
     const inRegion = () => {
       const found: { layer: string; box: Box; el: HTMLElement }[] = [];
@@ -744,7 +730,7 @@ async function handle(m: Msg) {
           if (!l.dataset.layer || soloedOut(l.dataset.layer)) continue;
           const cs = getComputedStyle(l);
           if (cs.opacity === '0' || cs.visibility === 'hidden') continue;
-          const b = drawnBox(l, k);
+          const b = drawnBox(l, view);
           if (!b) continue;
           const seen = onFrame(b, meta.width, meta.height);
           if (seen && picks(seen, r, path) && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))

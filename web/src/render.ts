@@ -247,6 +247,7 @@ export class Renderer extends EventEmitter {
       theme?: Theme;
       motion?: string;
       scale: number;
+      previewScale?: number;
       fromFrame: number;
       toFrame: number;
       out: string;
@@ -270,7 +271,7 @@ export class Renderer extends EventEmitter {
     };
     arm();
     let r: Awaited<ReturnType<typeof exportVideo>>;
-    const held = this.bakeStages(target, o.theme, o.motion);
+    const held = this.bakeStages(target, o.theme, o.motion, o.previewScale);
     let broken = false;
     try {
       const { pages = [] } = await Promise.race([held, stalled]);
@@ -337,8 +338,8 @@ export class Renderer extends EventEmitter {
    * of another document a bake is not using are closed: one set at a time, unless two bakes (another theme, motion or
    * composition: the preview's and a bake asked for) run at once, when each keeps its own; taking the other's (one slot,
    * replaced while a bake waited for its stage) painted the other document (black on an iPad) or a stage it closed. */
-  private async bakeStages(target: Target, theme: Theme | undefined, motion: string | undefined): Promise<Baking> {
-    const payload = { ...stagePayload(this.project, target, theme), motion };
+  private async bakeStages(target: Target, theme: Theme | undefined, motion: string | undefined, previewScale = 1): Promise<Baking> {
+    const payload = { ...stagePayload(this.project, target, theme), motion, previewScale };
     const key = JSON.stringify(payload);
     let b = this.bakings.get(key);
     if (!b) {

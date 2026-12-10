@@ -8,7 +8,7 @@ import { op } from '../api';
 import { here } from '../scope';
 import { composition, info, loadProject, openComposition, refresh, selection, tell, tellError } from '../store';
 import { picksOf } from './feedback';
-import { hovered } from './preview-stage';
+import { clearHover } from './element-hover';
 
 /** The element ids 预合成 would move: the picked elements, when every one is the composition's own. */
 export function precomposable(): string[] {
@@ -44,7 +44,7 @@ export async function precomposePicked() {
     return w.run(() => tellError((e as Error).message, e));
   }
   w.run(() => {
-    hovered.set(null);
+    clearHover();
     selection.set(null);
     tell(tr('menu.preview.precomposed', { name }), {
       label: tr('menu.preview.open'),

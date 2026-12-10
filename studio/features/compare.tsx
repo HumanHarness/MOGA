@@ -26,7 +26,8 @@ import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
 import { changeRanges } from './change-ranges';
-import { comparing, DIFF_LOOK, diffHovered, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
+import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
+import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));

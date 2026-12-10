@@ -3,7 +3,7 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
+import { cleanup, computed, createMotion, effect, Scroll, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { keyLabel, step } from '../shortcuts';
@@ -60,7 +60,9 @@ import { MediaChip, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
+import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
+import { canvasHover, hovered } from './element-hover';
 import {
   SLOW_MS,
   copyDiagnosis,
@@ -68,12 +70,10 @@ import {
   followed,
   followList,
   hit,
-  hovered,
   loadProgress,
   picksKey,
   post,
   ready,
-  sendView,
   retry,
   slow,
   st,
@@ -163,13 +163,6 @@ function pickAt(x: number, y: number) {
   });
 }
 
-/** Which component is under the pointer, asked at most every 50 ms. */
-function hover(at: { x: number; y: number }, k: number) {
-  if (playing() || Date.now() - st().hoverAt < 50) return;
-  st().hoverAt = Date.now();
-  post({ type: 'pick', x: at.x / k, y: at.y / k, hover: true });
-}
-
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
@@ -182,6 +175,8 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   const w = here();
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
+  const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq }));
+  cleanup(bind(hover.leave));
   const to = signal<{ x: number; y: number } | null>(null);
   // the lasso's outline as it is drawn, in frame pixels
   const trail = signal<[number, number][]>([]);
@@ -282,8 +277,11 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
       <View
         class="absolute inset-0"
         // a middle-button drag moves a zoomed-in picture, wherever on the frame it starts (preview-zoom.tsx)
-        onMouseMove={bind((e) => props.zoom?.middle(e) || (!from() && hover(e.position, k())))}
-        onMouseLeave={() => hovered.set(null)}
+        onMouseMove={bind((e) => {
+          if (layoutDragging() || props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          hover.move(e.position.x, e.position.y);
+        })}
+        onMouseLeave={bind(hover.leave)}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
         // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
         // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
@@ -440,7 +438,7 @@ function CopyNote() {
   );
 }
 
-function Toolbar() {
+function Toolbar(props: { compactQuality: boolean }) {
   // the format is changed in Settings: the header keeps the title and its tools at the right end, export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
@@ -463,7 +461,7 @@ function Toolbar() {
       <PreviewTools on={!!composition() && !still() && !comparing()} />
       {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
       <If when={composition() && !still()}>
-        <PreviewQuality />
+        <PreviewQuality compact={props.compactQuality} />
         <CheckCount />
       </If>
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
@@ -655,7 +653,7 @@ export function PreviewPane() {
   const around = dragTime(frameWidth, () => showing(), takeKeys);
   return (
     <Panel id={PREVIEW} testID="panel-preview">
-      <Toolbar />
+      <Toolbar compactQuality={rowWidth() < ROW_WORDS} />
       <CopyNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
@@ -676,9 +674,7 @@ export function PreviewPane() {
               <View
                 class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind(
-                  (e) => (room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }), sendView()),
-                )}
+                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }))}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
@@ -687,7 +683,7 @@ export function PreviewPane() {
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>
-                      <ZoomedFrame zoom={zoom} stage={<StageFrame size={zoom.shown().mask} gliding={zoom.gliding} />}>
+                      <ZoomedFrame zoom={zoom} stage={<StageFrame gliding={zoom.gliding} />}>
                         <PickedRegion width={shown().image.width} />
                         <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
                         <Outlines width={shown().image.width} />

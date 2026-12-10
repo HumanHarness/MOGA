@@ -23,6 +23,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Sound } from '../../core/types.ts';
+import { bakeSize } from '../../core/bake-scale.ts';
 import { ENCODE_DEFAULTS, scaleCrop, type Crop, type Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Stage, type Theme } from './stage.ts';
@@ -79,9 +80,8 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const { width, height, fps, duration } = page.meta;
     const scale = o.scale ?? Math.min(1, (o.height ?? 1080) / height);
     // encoders want even sides
-    const cut = o.crop
-      ? scaleCrop(o.crop, scale, width, height)
-      : { x: 0, y: 0, w: Math.round((width * scale) / 2) * 2, h: Math.round((height * scale) / 2) * 2 };
+    const size = bakeSize(width, height, scale);
+    const cut = o.crop ? scaleCrop(o.crop, scale, width, height) : { x: 0, y: 0, w: size.width, h: size.height };
     const W = cut.w;
     const H = cut.h;
     const e = o.encode ?? {};
@@ -170,8 +170,7 @@ export async function encodeInStages(
 ): Promise<ExportResult> {
   const t0 = performance.now();
   const { width, height, fps } = pages[0].meta;
-  const W = Math.round((width * o.scale) / 2) * 2;
-  const H = Math.round((height * o.scale) / 2) * 2;
+  const { width: W, height: H } = bakeSize(width, height, o.scale);
   const first = o.range.fromFrame;
   const total = Math.max(1, o.range.toFrame - first);
   // the rate control Mediabunny's high quality gives exportVideo: a quantizer where the encoder takes one, else a bitrate

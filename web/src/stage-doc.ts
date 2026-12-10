@@ -30,7 +30,15 @@ export type Encoded = { packets: EncodedPacket[]; description?: ArrayBuffer };
 /** What a stage is loaded with: the document and tokens, where its project is served in the tab (`/p/<id>`, or '' for
  * the one the tab started with) and the media/… files it names, which the page hands to its sandboxed stage. */
 /** motion: how motion blur is drawn (runtime/depth.ts), full when left out. */
-export type StagePayload = { doc: { meta?: { width?: number; height?: number } }; tokens: unknown; base?: string; media?: string[]; motion?: string };
+export type StagePayload = {
+  doc: { meta?: { width?: number; height?: number } };
+  tokens: unknown;
+  base?: string;
+  media?: string[];
+  motion?: string;
+  /** Set for a preview bake. The output's pixel size is chosen separately when capturing frames. */
+  previewScale?: number;
+};
 
 /** Where a project is served in the tab: set by the engine (moga.ts), which knows which project it started with. */
 let baseOf: (dir: string) => string = () => '';

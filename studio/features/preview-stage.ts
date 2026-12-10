@@ -3,6 +3,7 @@
 // composition, theme and time the app shows, playback, and asking it what is in a region. Split from preview.tsx.
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
+import type { PreviewCamera } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB } from '../api';
 import { answerAsk, handsDoc } from './stage-asks';
 import { base64 } from './base64';
@@ -37,7 +38,7 @@ import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
-import { layoutDragging } from '../ui/collapse';
+import { showHover } from './element-hover';
 import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
@@ -70,7 +71,6 @@ export const st = perScope(() => ({
   unionKey: '',
   unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
   nowAt: -1,
-  hoverAt: 0,
   /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -107,12 +107,11 @@ export const post = (m: object) => {
 };
 
 /** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
-export const stageFrame = scoped<(() => { x: number; y: number; width: number; height: number }) | null>(null);
+export const stageFrame = scoped<(() => { camera?: PreviewCamera }) | null>(null);
 /** Tells the stage page where the frame is (host.ts "view"): zoomed in, it costs no more pictures than the whole one. */
-export function sendView() {
-  if (layoutDragging()) return; // a panel's edge dragged, the stage keeps its size until let go (stage-frame.tsx)
+function sendView() {
   const f = stageFrame()?.();
-  if (f) post({ type: 'view', ...f });
+  if (f) post({ type: 'view', ...f, bakeScale: bakeScale() });
 }
 
 /**
@@ -419,7 +418,6 @@ scopeEffect(() => {
 // background work (library covers) waits while the preview loads what it shows: the composition a person opened comes
 // first, and a cover's stage loads the same scripts and fonts at the same time
 holdWhile(() => !!st().web && !comparing() && !!trace() && (!ready() || refreshing()) && !failed());
-export const hovered = scoped<{ layer: string; box: Region } | null>(null);
 /** Each element's main colours in the theme shown, as the stage reads them from its props after every load and theme
  * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
 export const colorsOf = scoped<Record<string, string[]>>({});
@@ -578,7 +576,7 @@ export function onMessage(data: string) {
   else if (m.type === 'drawn') st().drawnWaiter?.(((m as { drawn?: Near[] }).drawn ?? []) as Near[]);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
-    if (r.hover) hovered.set(r.layers[0] ?? null);
+    if (r.hover) showHover(m.seq, r.layers[0] ?? null);
     else st().pickWaiter?.(r);
   }
 }
@@ -605,7 +603,7 @@ export function load() {
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
-    post({ ...m, tune: tuneForLoad() });
+    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad() });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -630,7 +628,7 @@ export function load() {
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), bakeScale: bakeScale(), previewScale: previewScale(), ...l, seq };
+  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
   if (!handsDoc()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
@@ -661,11 +659,13 @@ scopeEffect(() => {
   lang();
   previewMotion();
   previewScale();
-  bakeScale();
   revision();
   reload();
 });
 scopeEffect(() => post({ type: 'theme', theme: mode() }));
+scopeEffect(() => {
+  if (ready()) sendView();
+});
 // how loud it is heard: the listening volume, told again to each new page once it has loaded
 scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
@@ -675,7 +675,11 @@ scopeEffect(() => {
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
-  if (!ready() || playing()) return frameReset();
+  if (playing()) {
+    frameReset();
+    return watch();
+  }
+  if (!ready()) return frameReset();
   drawFrame(playhead(), (t) => post({ type: 'frame', t }), !untracked(reference));
 });
 
@@ -789,11 +793,3 @@ export function drawn(at?: { from: number; to?: number }) {
   st().hits = r;
   return r;
 }
-
-/** A region circled on the frame and stretched over time: what is in it on any frame of the stretch goes with it
- * (computed again as an end moves), and on the frame shown, what is in it now is outlined. */
-
-// frames are sampled while the stage plays (studio/perf.ts): the probe runs no frame loop while the app is idle
-scopeEffect(() => {
-  if (playing()) return watch();
-});

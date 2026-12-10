@@ -15,6 +15,7 @@ import { KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
 export { docTitle, isSound, KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
 import { active, closeOtherTabs, closeTab, closeTabsRight, info, mention, openTab, references, switchTab, tabs, tell, type Tab } from '../store';
 import { dragAt, draggingTab, dropAt } from '../panels';
+import { clearHover } from './element-hover';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
 import { TabPeek } from './tab-card';
@@ -254,6 +255,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
       grant: (e) => {
         const t = tabs()[i];
         if (!t) return;
+        clearHover();
         draggingTab.set({ icon: tabIcon(t), title: title(t) });
         dragged.set(i);
         dragAt.set({ x: e.pageX, y: e.pageY });

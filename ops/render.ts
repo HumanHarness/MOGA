@@ -15,6 +15,7 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:chil
 import type { Browser, Page } from 'playwright';
 import { Effect, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
+import { stageQuery, type StagePreview } from './stage-query.ts';
 import { MG, type Project, type Target } from './project.ts';
 import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
 import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type FrozenPart } from './site-style.ts';
@@ -154,9 +155,10 @@ export class Renderer extends JobRunner {
   private warm = new Map<string, { page: StagePage; timer: ReturnType<typeof setTimeout> }>();
   private shown = new WeakMap<Page, { key: string; compiled: Compiled; media: string }>();
 
-  async page(target: Target, theme?: Theme, { scale = 1 }: { scale?: number } = {}): Promise<StagePage> {
+  async page(target: Target, theme?: Theme, { scale = 1, preview }: { scale?: number; preview?: StagePreview } = {}): Promise<StagePage> {
     const c = this.project.compiled(target);
-    const key = JSON.stringify([target.asset ?? null, target.composition ?? null, target.lang ?? null, theme ?? null, scale]);
+    const q = stageQuery(target, theme, preview);
+    const key = JSON.stringify([q.toString(), scale]);
     const media = mediaStamp(this.project.dir);
     const kept = this.warm.get(key);
     if (kept) {
@@ -166,7 +168,7 @@ export class Renderer extends JobRunner {
       const ok = was?.media === media && !kept.page.errors.length && !kept.page.isClosed();
       if (ok && was.compiled === c) return kept.page;
       // changed since: the page loads the new version itself, as the preview does after every edit
-      if (ok && (await this.reload(kept.page, target, theme, c))) {
+      if (ok && (await this.reload(kept.page, q, theme, c, preview))) {
         this.shown.set(kept.page, { key, compiled: c, media });
         return kept.page;
       }
@@ -183,9 +185,6 @@ export class Renderer extends JobRunner {
     })) as StagePage;
     p.errors = [];
     p.on('pageerror', (e) => p.errors.push(e.message));
-    const q = new URLSearchParams(target.asset !== undefined ? { asset: target.asset } : { composition: target.composition });
-    if (theme) q.set('theme', theme);
-    if (target.lang) q.set('lang', target.lang);
     await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
     // flat: no compositing layer per layer, whose tiles Chromium keeps or lowers: a frame is the same whatever came before
     await p.evaluate(() => (document.documentElement.classList.add('flat'), window.ready));
@@ -194,19 +193,17 @@ export class Renderer extends JobRunner {
     return p;
   }
   // Loads the target as it is now into a stage page that showed an earlier version of it; false when it could not.
-  private async reload(p: StagePage, target: Target, theme: Theme | undefined, c: Compiled): Promise<boolean> {
+  private async reload(p: StagePage, q: URLSearchParams, theme: Theme | undefined, c: Compiled, preview?: StagePreview): Promise<boolean> {
     try {
       const v = p.viewportSize();
       if (v?.width !== c.meta.width || v?.height !== c.meta.height) await p.setViewportSize({ width: c.meta.width, height: c.meta.height });
-      const q = new URLSearchParams(target.asset !== undefined ? { asset: target.asset } : { composition: target.composition });
-      if (target.lang) q.set('lang', target.lang);
       await p.evaluate(
-        async ({ q, theme }) => {
+        async ({ q, theme, previewScale }) => {
           const { doc, tokens } = await fetch('../api/stage?' + q).then((r) => r.json());
           if (theme) doc.meta = { ...doc.meta, theme };
-          await window.MOGA.load(doc, tokens);
+          await window.MOGA.load(doc, tokens, { previewScale });
         },
-        { q: q.toString(), theme: theme ?? null },
+        { q: q.toString(), theme: theme ?? null, previewScale: preview?.previewScale },
       );
       return !p.errors.length;
     } catch {
@@ -254,9 +251,9 @@ export class Renderer extends JobRunner {
 
   // ---------------------------------------------------------------- resources (Effect)
   // A stage page, closed when the scope ends. scale < 1 renders the same layout at fewer pixels.
-  pageR(target: Target, theme?: Theme, scale = 1): Effect.Effect<StagePage, RenderError, Scope.Scope> {
+  pageR(target: Target, theme?: Theme, scale = 1, preview?: StagePreview): Effect.Effect<StagePage, RenderError, Scope.Scope> {
     return Effect.acquireRelease(
-      attempt('open stage page', () => this.page(target, theme, { scale })),
+      attempt('open stage page', () => this.page(target, theme, { scale, preview })),
       (p) => Effect.promise(() => this.release(p)),
     );
   }
@@ -268,21 +265,20 @@ export class Renderer extends JobRunner {
     theme: Theme | undefined,
     scale: number,
     alpha = false,
+    preview?: StagePreview,
   ): Effect.Effect<(n: number, quality: number) => Promise<Buffer>, RenderError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const grab = yield* Effect.acquireRelease(
         Effect.promise(async () => {
           const base = await this.stage();
           const c = this.project.compiled(target);
-          const q = new URLSearchParams(target.asset !== undefined ? { asset: target.asset } : { composition: target.composition });
-          if (theme) q.set('theme', theme);
-          if (target.lang) q.set('lang', target.lang);
+          const q = stageQuery(target, theme, preview);
           return scale === 1 ? openGrabber(`${base}/runtime/stage.html?${q}`, c.meta.width, c.meta.height, alpha).catch(() => null) : null;
         }),
         (g) => Effect.promise(() => g?.close() ?? Promise.resolve()),
       );
       if (grab) return (n: number, quality: number) => grab.frame(n, quality);
-      const p = yield* this.pageR(target, theme, scale);
+      const p = yield* this.pageR(target, theme, scale, preview);
       return async (n: number, quality: number) => {
         await p.evaluate(([x, m]) => ((document.documentElement.style.background = m), window.renderFrameIndex(x)), [n, alpha ? '' : MATTE] as const);
         return alpha ? p.screenshot({ type: 'png', omitBackground: true }) : p.screenshot({ type: 'jpeg', quality });
@@ -343,6 +339,7 @@ export class Renderer extends JobRunner {
       workers: number;
       /** frames as PNGs that keep their transparency */
       alpha?: boolean;
+      preview?: StagePreview;
       onFrame?: Progress;
       /** each frame's file as it is ready (k counts from the range's first frame), cached ones first */
       onFile?: (k: number, file: string) => void;
@@ -373,7 +370,7 @@ export class Renderer extends JobRunner {
         let mine = -1;
         return Effect.scoped(
           Effect.gen({ self: this }, function* () {
-            const grab = yield* this.grabberR(target, o.theme, o.scale, !!o.alpha);
+            const grab = yield* this.grabberR(target, o.theme, o.scale, !!o.alpha, o.preview);
             for (let i = mine >= 0 ? mine : next++; i < todo.length; i = next++) {
               mine = i;
               const { n: f, key } = todo[i];

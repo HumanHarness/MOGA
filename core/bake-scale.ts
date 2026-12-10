@@ -10,5 +10,14 @@ export const previewScaleOf = (s: unknown): number => (Object.values(PREVIEW_SCA
 /** `s` if it is one of BAKE_SCALES, else 1. */
 export const bakeScaleOf = (s: unknown): number => (BAKE_SCALES.includes(s as number) ? (s as number) : 1);
 
-/** The smallest of BAKE_SCALES at least `share` (1 past the largest). */
-export const bakeScaleFor = (share: number): number => [...BAKE_SCALES].reverse().find((s) => s >= share - 1e-6) ?? 1;
+/** Fit the whole composition without enlarging it, apply the chosen resolution, then round up to a bake size. */
+export function bakeScaleFor(shownShare: number, resolution = 1): number {
+  const target = Math.min(1, shownShare) * resolution;
+  return [...BAKE_SCALES].reverse().find((s) => s >= target - 1e-6) ?? 1;
+}
+
+/** Encoders need an even number of pixels on each side, including when a small composition is shown at 1/16. */
+export function bakeSize(width: number, height: number, scale: number) {
+  const even = (n: number) => Math.max(2, Math.round((n * scale) / 2) * 2);
+  return { width: even(width), height: even(height) };
+}

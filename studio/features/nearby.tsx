@@ -22,7 +22,8 @@ import { LABEL, PASS } from '../ui/floating';
 import { pressing, working } from '../background';
 import { here } from '../scope';
 import { elementsOf, span, toggleLayer } from './feedback';
-import { drawn, hovered, near, type Near } from './preview-stage';
+import { drawn, near, type Near } from './preview-stage';
+import { clearHover } from './element-hover';
 import { peek } from './peek';
 import { elementIcon, elementLabel } from './labels';
 import { op, outUrl, viewable, type Region } from '../api';
@@ -280,7 +281,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     ask(ls, grow, { from, to });
   });
   const press = (n: Card) => {
-    hovered.set(null);
+    clearHover();
     // taken out of the pick, a card the row did not offer stays where it is: it joins the offered ones, first
     if (untracked(picked).has(n.element) && !untracked(found).some((x) => x.element === n.element))
       found.set([{ ...n, box: n.box ?? { x: 0, y: 0, w: 0, h: 0 }, gap: 0 }, ...untracked(found)]);
@@ -295,7 +296,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     cutAsked++;
     clearTimeout(cutWait);
     still.stop();
-    hovered.set(null);
+    clearHover();
   });
   // the row takes its own touches (no PASS, unlike the toolbar's other views): iPad Safari never scrolls an overflowing
   // view with pointer-events none, even when the finger lands on a card inside it (WebKit bug 183870), and turning it on
