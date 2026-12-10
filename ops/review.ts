@@ -5,6 +5,7 @@
 // other elements keep what the agent did; it is a commit of its own and can be undone. What a person decided is
 // kept in history/reviews.jsonl, last word wins. Any version can be shown on the stage, so before and after are seen
 // as pictures, not only as values.
+import type { Batch, FeedbackLink, Place, Unit } from '../core/change-review.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Asset, Attempt, Doc, Tuned } from '../core/types.ts';
@@ -15,69 +16,11 @@ import { statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
 import { MG, type Project } from './project.ts';
 import { playsOf, wholeOf, type Play } from './plays.ts';
-import { conflictsIn, type Conflict } from './change-conflicts.ts';
+import { conflictsIn } from './change-conflicts.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
 export type Version = string;
-/** Where an element is on a version's timeline: shown from start to end, coming in at enter, landed at at; clear is when
- * the composition it is in has finished its transition in (before it, the frame is still the one going out). */
-export type Place = { start: number; end: number; enter: number; at: number; clear?: number };
-export type Unit = {
-  /** Stable within a from..to range: c:<composition>/[<nested composition>/]<element>, c:<composition>, a:<asset>, f:<file>. */
-  id: string;
-  file: string;
-  /** layer: an element (or a composition nested inline, which is one too). */
-  kind: 'layer' | 'composition' | 'asset' | 'file';
-  composition?: string;
-  asset?: string;
-  /** The nested composition the element is in (none: the composition itself). */
-  scene?: string;
-  /** The element's id. */
-  layer?: string;
-  /** Where the element is in the document (a JSON Pointer through ids). */
-  path?: string;
-  /** Added or removed by the change (a whole layer, scene, asset or file), or changed in place. */
-  status: 'added' | 'removed' | 'changed';
-  fields: FieldChange[];
-  /**
-   * What kind of change it is, which decides how to compare it: added (nothing before), removed (nothing after),
-   * restyled (the same moment looks different: lay one over the other), retimed (it moved in time: play each side
-   * from its own entrance), or both.
-   */
-  change: 'added' | 'removed' | 'restyled' | 'retimed' | 'both';
-  /** Where it is in each version: the scene's span, when it comes in, and a moment it has landed. */
-  before?: Place;
-  after?: Place;
-  /** Where it is on the timeline (seconds), in the version that shows it (after, or before for a removal). */
-  start?: number;
-  end?: number;
-  /** A moment to look at it: where it has come in and settled. */
-  at?: number;
-  /** What the files hold now: what the change made (after), what was there before (before: taken back), or neither. */
-  now: 'after' | 'before' | 'moved';
-  decision?: 'accepted' | 'rolled_back';
-  /** The feedback a person gave when taking it back: the note it became. */
-  note?: string;
-  /** An element that went from one nested composition to another (like a renamed file in a code diff): the one it was in. */
-  was?: { scene: string };
-  /** Where the film plays differently for it, on the clock both versions play on (ops/plays.ts); asked for with `plays`. */
-  plays?: Play[];
-  /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
-  feedback?: FeedbackLink[];
-  /** The fields a later edit changed again (now neither what the change made nor what was there before): taking the
-   * element back skips them unless forced (rollback). */
-  conflicts?: Conflict[];
-};
-/** A piece of feedback a change answers, with enough to show it beside the change. */
-export type FeedbackLink = {
-  id: string;
-  text: string;
-  status: 'open' | 'resolved';
-  verdict?: 'good' | 'bad';
-  author: string;
-  /** The composition it was said on (where review_note marks it resolved). */
-  composition?: string;
-};
+export type { Batch, FeedbackLink, Place, Unit } from '../core/change-review.ts';
 
 const fileOf = (u: { kind: string; composition?: string; asset?: string; file: string }) => u.file;
 const rel = (kind: 'compositions' | 'assets', name: string) => `${kind}/${name}.json`;
@@ -331,21 +274,6 @@ function playsOfUnit(p: Project, from: Version, to: Version, u: Unit, cache: Com
   }
 }
 
-/** The `changes` operation's input (ops/registry.ts). */
-export const CHANGES_INPUT = {
-  type: 'object' as const,
-  properties: {
-    from: { type: 'string', description: 'Commit to start from' },
-    to: { type: 'string', description: 'Commit to end at (default: now)' },
-    commit: { type: 'string', description: 'One commit alone' },
-    plays: {
-      type: 'boolean',
-      description:
-        'Also say where each unit plays differently (plays: stretches of seconds on the clock both versions play on, each added, removed or changed); empty when it plays the same',
-    },
-  },
-};
-
 /** What changed from one version to another, element by element, with what a person decided about each. `plays` also
  * samples where each one plays differently (the compare tab's play bar), which costs a pass over its frames. */
 export function changes(p: Project, from: string, to: Version = 'now', compiled: Compiled = new Map(), o: { plays?: boolean } = {}) {
@@ -390,7 +318,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
     from: fromId,
     to: toId,
     units: [...units.values()]
-      .map((u) => {
+      .map((u): Unit => {
         const doc = current(fileOf(u));
         const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
@@ -413,7 +341,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
           ...(conflicts.length ? { conflicts } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
           ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
-        } as Unit;
+        };
       })
       .sort(
         (a, b) =>
@@ -552,21 +480,6 @@ export function label(u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' |
 
 // ---- batches: an agent's run of commits, reviewed as one change (a reply in MOGA's conversation, or what an agent
 // connected over MCP or the CLI did between two things anyone else did)
-export type Batch = {
-  from: string;
-  to: string;
-  at: string;
-  /** Who: in a MOGA conversation (chat and turn), or an agent outside it (its program and surface). */
-  by: { chat: string; message: string } | null;
-  client?: string;
-  surface?: string;
-  /** Its commits and what each said it did, oldest first. */
-  commits: string[];
-  messages: string[];
-  units: number;
-  /** Units no one has decided on yet and still as the agent left them. */
-  pending: Unit[];
-};
 const NOT_WORK = new Set(['undo', 'redo', 'revert', 'restore', 'review_change', 'edit_change', 'start', 'outside', 'snapshot']);
 const keyOf = (a: history.Author) => (a.by ? `turn:${a.by.chat}/${a.by.message}` : a.session ? `session:${a.session}` : `${a.surface ?? ''}:${a.client ?? ''}`);
 /** The agent's batches, newest first: each run of commits by one agent turn or connection, broken by anyone else's. */

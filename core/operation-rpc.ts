@@ -10,6 +10,8 @@ import {
   type TimeStretch,
 } from './timeline-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
+import { changeInputs, type ChangeRange, type ReviewDecision } from './change-rpc.ts';
+import type { Accepted, Batch, Changes, RolledBack } from './change-review.ts';
 import { exampleInputs, type MarkTarget } from './example-rpc.ts';
 import type { ExampleSummary, JudgedExample, Media, Reference, TemplateSummary } from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
@@ -39,6 +41,7 @@ const { composition } = timeFields;
 const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
+  ...changeInputs,
   ...libraryInputs,
   ...exampleInputs,
   ...noteInputs,
@@ -111,6 +114,9 @@ export const rpcInputs = {
 
 export type RpcResults = LibraryResults &
   Record<NoteThreadOperation, Note> & {
+    changes: Changes;
+    pending_changes: Batch[];
+    review_change: Accepted | RolledBack;
     search: ElementHit[];
     timeline: TimelineResult;
     elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
@@ -155,6 +161,7 @@ type TimelineTarget =
       to?: never;
     });
 export type RpcInput<N extends RpcName> = Inputs[N] &
+  (N extends 'changes' ? ChangeRange : N extends 'review_change' ? ChangeRange & ReviewDecision & { message?: string } : unknown) &
   (N extends 'mark_example'
     ? MarkTarget & { note: string }
     : N extends 'timeline'

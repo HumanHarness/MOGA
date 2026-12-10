@@ -7,9 +7,9 @@ import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { placementKey } from '../core/placement.ts';
 import { MG } from './project.ts';
 
-export type PlayStatus = 'added' | 'removed' | 'changed';
-/** A stretch of the shared clock (seconds, from inclusive, to exclusive) where the element plays differently. */
-export type Play = { from: number; to: number; status: PlayStatus };
+import type { Play } from '../core/change-review.ts';
+export type { Play } from '../core/change-review.ts';
+export type PlayStatus = Play['status'];
 
 /** What one element is on screen at time t (seconds of its composition), as data: null where it is not shown. */
 type Look = (t: number) => string | null;

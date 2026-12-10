@@ -1,5 +1,6 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, TimelineOverview, TimelineReply } from '../core/timeline-rpc.ts';
+import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
@@ -82,6 +83,8 @@ export function rpc<Q extends RpcInput<'timeline'>>(
   s?: Win,
   signal?: AbortSignal,
 ): Promise<TimelineReply<Q>>;
+export function rpc(name: 'review_change', input: RpcInput<'review_change'> & { decision: 'accept' }, s?: Win, signal?: AbortSignal): Promise<Accepted>;
+export function rpc(name: 'review_change', input: RpcInput<'review_change'> & { decision: 'rollback' }, s?: Win, signal?: AbortSignal): Promise<RolledBack>;
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameTime, s?: Win, signal?: AbortSignal): Promise<VisibleFrame>;
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameTimes, s?: Win, signal?: AbortSignal): Promise<VisibleFrame[]>;
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & TimeStretch, s?: Win, signal?: AbortSignal): Promise<VisibleStretch>;
@@ -286,40 +289,7 @@ export type Commit = {
   synced?: boolean;
 };
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
-/** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
-/** clear: when the composition it is in has finished its transition in (ops/review.ts). */
-export type Place = { start: number; end: number; enter: number; at: number; clear?: number };
-/** One element a change touched (ops/review.ts): a layer, a scene, a composition's settings, an asset or a file. */
-export type Unit = {
-  id: string;
-  file: string;
-  kind: 'layer' | 'scene' | 'composition' | 'asset' | 'file';
-  composition?: string;
-  asset?: string;
-  scene?: string;
-  layer?: string;
-  status: 'added' | 'removed' | 'changed';
-  /** How to compare it: nothing before, nothing after, the same moment looks different, it moved in time, or both. */
-  change: 'added' | 'removed' | 'restyled' | 'retimed' | 'both';
-  before?: Place;
-  after?: Place;
-  fields: FieldChange[];
-  start?: number;
-  end?: number;
-  at?: number;
-  now: 'after' | 'before' | 'moved';
-  decision?: 'accepted' | 'rolled_back';
-  note?: string;
-  /** A layer moved here from another scene: the scene it was in. */
-  was?: { scene: string };
-  /** Where the film plays differently for it, on the clock both sides play on (ops/plays.ts): none when it plays the same. */
-  plays?: { from: number; to: number; status: 'added' | 'removed' | 'changed' }[];
-  /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
-  feedback?: FeedbackLink[];
-  /** Fields a later edit changed again: taking the element back leaves them as they are unless forced (ops/review.ts). */
-  conflicts?: { path: string; before: unknown; after: unknown; now: unknown }[];
-};
-export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
+export type { Batch, Changes, FeedbackLink, Place, Unit, Basis } from '../core/change-review.ts';
 /** One change an agent made for a piece of feedback, and what the person made of it. */
 export type Attempt = {
   at: string;
@@ -334,38 +304,8 @@ export type Attempt = {
   /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
   fixed?: boolean;
 };
-export type Changes = { from: string; to: string; units: Unit[]; basis?: Basis[] };
-/**
- * What a change was based on, as the agent named it (`basis` on its operations): a rule, the taste, a piece of
- * feedback, an earlier change… (ops/refs.ts), in brief, with the elements it shaped and the commits that named it.
- */
-export type Basis = {
-  ref: string;
-  kind: 'rule' | 'taste' | 'feedback' | 'commit' | 'composition' | 'asset' | 'template' | 'reference' | 'media' | 'skill';
-  id: string;
-  title: string;
-  summary?: string;
-  tags?: string[];
-  /** It is not there any more (a deleted asset). */
-  gone?: true;
-  units: string[];
-  commits: string[];
-};
 /** A ref in full (lookup): its brief, and what it holds. */
 export type RefDetail = Omit<Basis, 'units' | 'commits'> & { detail: Record<string, unknown> | undefined };
-/** One agent's run of changes that waits for a look: a reply in a conversation here, or an agent outside (MCP, CLI). */
-export type Batch = {
-  from: string;
-  to: string;
-  at: string;
-  by: { chat: string; message: string } | null;
-  client?: string;
-  surface?: string;
-  commits: string[];
-  messages: string[];
-  units: number;
-  pending: Unit[];
-};
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
 /** An orchestrator reads the project and hands the work to assignments (agent/orchestrate.ts); an assignment names its
  * orchestrator (parent) and works in a mode (compose, edit; none is design). */

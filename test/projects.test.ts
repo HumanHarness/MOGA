@@ -165,6 +165,67 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       assert.equal(head(other.project)?.id, before);
     });
 
+    await t.test('a window reviews its agent version, keeps its linked feedback and rolls back a conflicting field', async () => {
+      const target = { composition: 'teaser', element: 'headline' };
+      const note = await (await requestOperation(scoped, 'add_note', { ...target, t: 0, text: 'Move the title' })).json();
+      assert.ok(note.ok);
+      const props = (x: number) => ({ ...target, props: { x } });
+      await registry.run('set_props', props(301), other);
+      const from = head(other.project)!.id;
+      await registry.run('set_props', { ...props(355), feedback: [note.result.id], basis: ['taste'] }, { ...other, surface: 'mcp', client: 'codex' });
+      const commit = head(other.project)!.id;
+      const changes = await (await requestOperation(scoped, 'changes', { from, to: commit, plays: true })).json();
+      assert.ok(changes.ok);
+      const unit = changes.result.units[0]!;
+      assert.ok(unit.plays?.length);
+      assert.equal(unit.layer, target.element);
+      assert.equal(unit.feedback?.[0]?.id, note.result.id);
+      assert.equal(changes.result.basis?.[0]?.kind, 'taste');
+      const legacy = await fetch(`${scoped}/api/ops/changes`, { method: 'POST', body: JSON.stringify({ commit, plays: true }) });
+      assert.deepEqual(await legacy.json(), changes);
+      const pending = await (await requestOperation(scoped, 'pending_changes', {})).json();
+      assert.ok(pending.ok && pending.result.some((b) => b.to === commit && b.pending[0]?.id === unit.id));
+      const wrong = await (await requestOperation(base, 'review_change', { commit, decision: 'accept' })).json();
+      assert.ok(!wrong.ok && wrong.ref);
+      const accepted = await (await requestOperation(scoped, 'review_change', { commit, decision: 'accept', clip: false })).json();
+      assert.deepEqual(accepted, { ok: true, result: { decision: 'accepted', units: [unit.id], answered: [note.result.id] } });
+      assert.equal(head(other.project)?.id, commit);
+      const all = await (await requestOperation(scoped, 'pending_changes', { all: true, limit: 1 })).json();
+      assert.ok(all.ok && all.result[0]?.to === commit && all.result[0].pending.length === 0);
+
+      await registry.run('set_props', props(390), other);
+      const later = head(other.project)!.id;
+      const back = { commit, decision: 'rollback' } as const;
+      const conflict = await (await requestOperation(scoped, 'review_change', back)).json();
+      assert.ok(conflict.ok && conflict.result.decision === 'rolled_back');
+      assert.deepEqual(conflict.result.units, []);
+      assert.deepEqual(conflict.result.conflicts, [{ unit: unit.id, path: unit.fields[0]!.path, before: 301, after: 355, now: 390 }]);
+      assert.equal(head(other.project)?.id, later);
+      const config = path.join(other.project.dir, 'moga.json');
+      const saved = fs.readFileSync(config, 'utf8');
+      try {
+        fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(saved), view: { publisher: 'MOGA' } }));
+        const denied = await (await requestOperation(scoped, 'review_change', { ...back, force: true })).json();
+        assert.ok(!denied.ok && denied.ref && denied.error.includes('nothing in it can be changed'));
+      } finally {
+        fs.writeFileSync(config, saved);
+      }
+      const reason = 'Restore the title position';
+      const forced = await (await requestOperation(scoped, 'review_change', { ...back, force: true, feedback: reason })).json();
+      assert.ok(forced.ok && forced.result.decision === 'rolled_back');
+      assert.deepEqual(forced.result.conflicts, []);
+      assert.deepEqual(forced.result.units, [unit.id]);
+      assert.equal(forced.result.notes[unit.id], note.result.id);
+      assert.deepEqual(forced.result.reopened, [note.result.id]);
+      const latest = head(other.project)!;
+      assert.equal(latest.op, 'review_change');
+      assert.equal(latest.parent, later);
+      const result = await (await requestOperation(scoped, 'changes', { commit })).json();
+      assert.ok(result.ok && result.result.units[0]?.now === 'before' && result.result.units[0]?.decision === 'rolled_back');
+      const notes = await (await requestOperation(scoped, 'list_notes', { composition: target.composition })).json();
+      assert.ok(notes.ok && notes.result.find((n) => n.id === note.result.id)?.thread?.at(-1)?.text === reason);
+    });
+
     await t.test('judging and removing an example respect the window, write permissions and feedback history', async () => {
       const input = { scope: 'element', element: 'headline', composition: 'teaser', verdict: 'good', note: 'Clear @title', still: false } as const;
       const before = head(other.project)?.id;

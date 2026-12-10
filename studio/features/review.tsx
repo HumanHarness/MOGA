@@ -3,14 +3,14 @@
 // reply's edits one by one (compare-edits.tsx) and the elements they touched; a person keeps one (接受), takes it back
 // alone (回滚: everything else the reply did stays), or takes it back and says why (退回并说明): the reason becomes a bad
 // note on the element and goes to the agent, which tries again. Nothing here edits: the agent edits, a person judges.
-import { DEFAULT_ICON, iconOfComposition } from '../ui/labels';
+import { DEFAULT_ICON } from '../ui/labels';
 import { compositionIcon, elementLook } from './labels';
-import { computed, effect, Storage, Text, View } from 'nsh';
+import { computed, effect, Storage, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
-import { op, rpc, type Batch, type Changes, type FeedbackLink, type Message, type Turn, type Unit } from '../api';
+import { base, rpc, type Batch, type Changes, type FeedbackLink, type Message, type Turn, type Unit } from '../api';
 import {
   active,
   activeTab,
@@ -38,13 +38,12 @@ export const changes = scoped<Record<string, Changes>>({});
 export const keyOf = (from: string, to: string) => `${from}..${to}`;
 export async function loadChanges(from: string, to: string) {
   const w = here();
-  const c = await op<Changes>('changes', { from, to, plays: true }).catch(() => null);
+  const c = await rpc('changes', { from, to, plays: true }, w).catch(() => null);
   if (c) w.run(() => changes.set({ ...changes(), [keyOf(from, to)]: c }));
   return c;
 }
 
 export const KIND_ICON: Record<Exclude<Unit['kind'], 'layer'>, IconName> = {
-  scene: DEFAULT_ICON,
   composition: DEFAULT_ICON,
   asset: 'shapes',
   file: 'sticky-note',
@@ -55,15 +54,10 @@ export const KIND_ICON: Record<Exclude<Unit['kind'], 'layer'>, IconName> = {
 export function unitIcon(u: Unit): IconName {
   if (u.kind === 'layer') return elementLook(u.layer!, u.composition).icon;
   if (u.kind === 'composition') return compositionIcon(u.composition);
-  if (u.kind === 'scene') {
-    const s = timeline()?.scenes.find((x) => x.id === u.scene);
-    if (s) return iconOfComposition(s.icon);
-  }
   return KIND_ICON[u.kind];
 }
 export function unitName(u: Unit) {
   if (u.kind === 'layer') return u.layer!;
-  if (u.kind === 'scene') return tr('review.scene', { name: u.scene! });
   if (u.kind === 'composition') return tr('review.composition', { name: u.composition! });
   if (u.kind === 'asset') return u.asset!;
   return u.file.replace(/^.*\//, '');
@@ -243,7 +237,7 @@ export const batches = scoped<Batch[]>([]);
 export const pendingLoaded = scoped(false);
 export async function loadPending() {
   const w = here();
-  const b = await op<Batch[]>('pending_changes', {}).catch(() => null);
+  const b = await rpc('pending_changes', {}, w).catch(() => null);
   if (b)
     w.run(() => {
       batches.set(b);
@@ -277,7 +271,7 @@ async function after(from: string, to: string) {
 }
 export async function accept(from: string, to: string, units: Unit[]) {
   const w = here();
-  const r = await op<{ answered?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
+  const r = await rpc('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' }, w);
   await w.run(() => Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length ? [refresh()] : [])]));
   // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark;
   // not over the start screen, though: the changes kept by themselves as a project opens are the project's behind it,
@@ -339,10 +333,10 @@ export function ForFeedback(props: { u: Unit; from: string; to: string }) {
  * later edit changed again is left as it is, unless `force`; the notice says how many were. */
 export async function rollback(from: string, to: string, units: Unit[], o: { force?: boolean } = {}) {
   const w = here();
-  const r = await op<{ conflicts?: unknown[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'rollback', force: !!o.force });
+  const r = await rpc('review_change', { from, to, units: units.map((u) => u.id), decision: 'rollback', force: !!o.force }, w);
   await w.run(() => after(from, to));
   const names = units.map(unitName).join(tr('common.list_sep'));
-  const kept = r.conflicts?.length ?? 0;
+  const kept = r.conflicts.length;
   w.run(() => tell(kept ? tr('review.toast_rolled_back_kept', { names, n: kept }) : tr('review.toast_rolled_back', { names })));
 }
 
@@ -350,9 +344,11 @@ export async function rollback(from: string, to: string, units: Unit[], o: { for
 // as soon as their batches are known (a reply here is kept when it finishes, in its own card)
 const outsideAsked = new Set<string>();
 scopeEffect(() => {
+  const project = untracked(base);
   for (const b of batches()) {
-    const sure = b.by ? [] : b.pending.filter((u) => !outsideAsked.has(`${b.to}/${u.id}`));
-    for (const u of sure) outsideAsked.add(`${b.to}/${u.id}`);
+    const key = (u: Unit) => `${project}/${b.to}/${u.id}`;
+    const sure = b.by ? [] : b.pending.filter((u) => !outsideAsked.has(key(u)));
+    for (const u of sure) outsideAsked.add(key(u));
     if (sure.length) void accept(b.from, b.to, sure);
   }
 });

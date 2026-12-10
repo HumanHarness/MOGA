@@ -1,4 +1,5 @@
 // Compile-only tests run by pnpm typecheck.
+import { rpcOperation } from '../ops/operation.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 
 async function elementParams(base: string) {
@@ -88,3 +89,53 @@ async function judgedExamples(base: string) {
   void requestOperation(base, 'remove_example', {});
 }
 void judgedExamples;
+
+async function changeReview(base: string) {
+  const range = { from: 'c1', to: 'c2' };
+  const changes = await (await requestOperation(base, 'changes', { ...range, plays: true })).json();
+  if (changes.ok) {
+    changes.result.units[0]?.plays?.map((p) => p.from);
+    changes.result.basis?.map((b) => b.title);
+    // @ts-expect-error conflicts on a unit name the field, not the unit again
+    void changes.result.units[0]?.conflicts?.[0]?.unit;
+  }
+  const batches = await (await requestOperation(base, 'pending_changes', { all: true, limit: 1 })).json();
+  if (batches.ok) {
+    batches.result[0]?.pending.map((u) => u.feedback?.map((f) => f.text));
+    // @ts-expect-error units counts the whole batch; pending contains the units still waiting
+    batches.result[0]?.units.map(() => true);
+  }
+  const review = await (await requestOperation(base, 'review_change', { commit: 'c2', decision: 'rollback', feedback: 'Too large', force: true })).json();
+  if (review.ok && review.result.decision === 'rolled_back') {
+    review.result.conflicts.map((c) => [c.unit, c.path, c.before, c.after, c.now]);
+    review.result.reopened?.map((id) => id);
+    // @ts-expect-error a rollback can reopen feedback; only acceptance can answer it
+    void review.result.answered;
+  } else if (review.ok && review.result.decision === 'accepted') {
+    review.result.answered?.map((id) => id);
+    review.result.tuned?.map((t) => t.person);
+    // @ts-expect-error only a rollback reports the fields left in place
+    void review.result.conflicts;
+  }
+  // @ts-expect-error a change needs a starting commit or a single commit
+  void requestOperation(base, 'changes', { to: 'c2' });
+  // @ts-expect-error a review needs the person's decision
+  void requestOperation(base, 'review_change', range);
+  // @ts-expect-error force applies to a rollback
+  void requestOperation(base, 'review_change', { ...range, decision: 'accept', force: true });
+  // @ts-expect-error a tuned value needs its field path
+  void requestOperation(base, 'review_change', { ...range, decision: 'accept', tune: [{ unit: 'c:main/title', value: 10 }] });
+  // @ts-expect-error a rollback reason is text
+  void requestOperation(base, 'review_change', { ...range, decision: 'rollback', feedback: ['f1'] });
+}
+void changeReview;
+
+function incompleteReviewHandler() {
+  rpcOperation('review_change', {
+    fr: 'FR1',
+    description: 'Take back the changed fields',
+    // @ts-expect-error a rollback reply must carry the conflicts it left in place
+    run: () => ({ decision: 'rolled_back', units: [], files: [], skipped: [], notes: {} }),
+  });
+}
+void incompleteReviewHandler;
