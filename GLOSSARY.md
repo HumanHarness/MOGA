@@ -15,12 +15,15 @@ A project's own few lines on what it is for and who it is for, set in its settin
 _Avoid_: description (that is what someone wrote after looking at an item), summary, metadata
 
 **Composition**:
-A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
+A video with its own size, frame rate, length and elements. Every composition is independent and has one entry in the project's library. Several elements can show the same composition.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
 Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
-_Avoid_: precomp (the result is a composition), grouping (a group is a composition written inline)
+_Avoid_: precomp (the result is a composition), grouping
+
+**Composition instance**:
+An element that shows a composition inside another. Its placement and timing belong to the parent. Its contents belong to the composition it shows.
 
 **Anchor point** (锚点):
 The point of an element that its position (`x`, `y`) places in the composition that holds it. Rotation and scale act around this point. Each axis (`anchorX`, `anchorY`) is measured in pixels from the element box's top-left corner and defaults to the midpoint of that axis. Each can have its own keyframes.

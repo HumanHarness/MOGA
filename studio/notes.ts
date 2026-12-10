@@ -1,6 +1,6 @@
 // Comments as the Studio writes and answers them, on whatever the tab in front shows: its composition, or the library
 // item it is on (noteOn: an asset, a reference video, a picture or sound, a rule, skill or code file). Split from store.ts.
-import { op, type Note, type Region } from './api';
+import { op, rpc, type Region } from './api';
 import { composition, extras, noteAt, noteOn, refer, refresh, type Rating } from './store';
 import { here } from './scope';
 
@@ -12,7 +12,7 @@ export async function addNote(
 ) {
   const [w, on, item] = [here(), composition(), noteOn()];
   // on anything else the tab shows, the item itself: its own seconds (none for what has no time) and pixels, no elements
-  const n = await op<Note>(
+  const n = await rpc(
     'add_note',
     on
       ? {
@@ -34,6 +34,7 @@ export async function addNote(
           text,
           ...extras(rating),
         },
+    w,
   );
   await w.run(refresh);
   if (rating.quote !== false) w.run(() => refer(on ? { kind: 'note', composition: on, id: n.id } : { kind: 'note', composition: '', on: item, id: n.id }));

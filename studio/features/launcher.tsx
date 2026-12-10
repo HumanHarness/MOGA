@@ -31,7 +31,7 @@ import { account, loadAccount } from './account';
 import { byOpened, withCloud } from './recent-groups';
 import { loadActivity } from './home';
 import { launchNote } from './launch-menus';
-import { all, allCame, enter, leave, listAsks } from './home-data';
+import { all, allCame, enter, leave, reload } from './home-data';
 import { freshCover } from './home-cards';
 import { homeQuery, homeView, loadIndexed, type HomeView } from './home-nav';
 import { HomeSidebar } from './home-sidebar';
@@ -94,17 +94,8 @@ function Page() {
   // on a phone's start)
   const showing = computed(() => launching() && reachable() !== false);
   effect(() => {
-    const set = all.set;
-    const came = allCame.set;
-    // an answer older than the one shown is dropped, and a failed one leaves the list as it is: on a phone the first ask
-    // goes before the engine page has answered and can come back after a later one, or fail
     if (showing()) {
-      const asks = listAsks();
-      const n = ++asks.asked;
-      void rpc('list_projects', {}).then(
-        (l) => n > asks.shown && ((asks.shown = n), set(l), came(true)),
-        () => came(true),
-      );
+      void reload();
       void loadIndexed();
       untracked(coverLeft);
     }

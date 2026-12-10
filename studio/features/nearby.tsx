@@ -14,7 +14,7 @@
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { asset, composition, mode, playing, selection, stamp, timeline } from '../store';
+import { asset, composition, lang, mode, playing, selection, stamp, timeline } from '../store';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
@@ -22,11 +22,11 @@ import { LABEL, PASS } from '../ui/floating';
 import { pressing, working } from '../background';
 import { here } from '../scope';
 import { elementsOf, span, toggleLayer } from './feedback';
-import { drawn, near, type Near } from './preview-stage';
+import { drawn, drawnRevision, near, type Near } from './preview-stage';
 import { clearHover } from './element-hover';
 import { peek } from './peek';
 import { elementIcon, elementLabel } from './labels';
-import { op, outUrl, viewable, type Region } from '../api';
+import { base, op, outUrl, viewable, type Region } from '../api';
 
 /** The element's name as the Studio shows it: its own name when it has one, else its id. */
 const nameOf = (layer: string) => {
@@ -131,16 +131,19 @@ function frameStill(onIn: () => void) {
   let key = '';
   let asked = 0;
   let wait: ReturnType<typeof setTimeout> | undefined;
-  const ask = (t: number) => {
+  const ask = (t: number, version: number) => {
     const target = untracked(composition) ? { composition: untracked(composition) } : untracked(asset) ? { asset: untracked(asset) } : null;
     const theme = untracked(mode);
-    const k = target ? `${JSON.stringify(target)}@${t}:${theme}` : '';
+    const language = untracked(lang);
+    const k = target ? JSON.stringify([base(), target, t, theme, language, version]) : '';
     if (k === key) return;
     key = k;
     const n = ++asked;
     clearTimeout(wait);
-    if (!target) return url.set('');
-    const had = madeNow().stills.get(k);
+    url.set('');
+    if (!target) return;
+    const cache = madeNow().stills;
+    const had = cache.get(k);
     if (had) return void (url.set(had), onIn());
     // drawing a still is a whole frame drawn by a stage, which in WebKit shares the UI's thread (about 1.5 s for a heavy
     // frame on an iPad): not while the UI is worked (the stretch's start or end dragged, the playhead scrubbed or stepped
@@ -149,8 +152,8 @@ function frameStill(onIn: () => void) {
       if (n !== asked) return;
       if (working()) return void (wait = setTimeout(fire, 200));
       // perf: at rest (not while working(); kept per frame in madeNow)
-      void op<{ file: string }[]>('still', { ...target, theme, t: [t] }, w)
-        .then((r) => w.run(() => n === asked && (r[0]?.file && madeNow().stills.set(k, r[0].file), url.set(r[0]?.file ?? ''), onIn())))
+      void op<{ file: string }[]>('still', { ...target, theme, t: [t], cover: true, ...(language ? { lang: language } : {}) }, w)
+        .then((r) => w.run(() => n === asked && (r[0]?.file && cache.set(k, r[0].file), url.set(r[0]?.file ?? ''), onIn())))
         .catch(() => w.run(() => n === asked && url.set('')));
     };
     wait = setTimeout(fire, 200);
@@ -193,7 +196,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
         ...seen()[k.layer],
         scene: k.scene,
         element: k.layer,
-        box: s?.boxes?.[k.layer] ?? (s?.layer === k.layer ? s.box : undefined) ?? seen()[k.layer]?.box,
+        box: seen()[k.layer]?.box ?? s?.boxes?.[k.layer] ?? (s?.layer === k.layer ? s.box : undefined),
       }));
     return [...own, ...found()];
   });
@@ -201,23 +204,29 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   // each card's picture, cut from the still (cut_still): element → its URL. An element is cut once, from the still taken
   // when the pick changed; a card the row offers later is cut then, from that same still
   const cuts = signal<Record<string, string>>({});
+  let cutFile = '';
+  let measured = false;
   let cutAsked = 0;
   let cutWait: ReturnType<typeof setTimeout> | undefined;
   const recut = () => {
     const file = untracked(still.url);
     const f = { w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 };
-    const had = untracked(cuts);
+    const had = cutFile === file ? untracked(cuts) : {};
     // a card whose box is from a later frame of the stretch than its start is not on the still: its icon stays
     const from = untracked(span).from;
     const on = untracked(cards).filter((c) => c.box && !had[c.element] && (c.t === undefined || Math.abs(c.t - from) < 1e-3));
     const n = ++cutAsked;
     clearTimeout(cutWait);
-    if (!file || !on.length) return;
+    if (!file || !measured || !on.length) return;
     // a card cut before (this still, this box) shows its picture at once; only the rest are cut
     const m = madeNow().cuts;
-    const keyOf = (c: Card) => `${file}|${c.element}|${JSON.stringify(c.box)}`;
+    const server = base();
+    const keyOf = (c: Card) => JSON.stringify([server, file, c.element, c.box]);
     const old = Object.fromEntries(on.flatMap((c) => (m.has(keyOf(c)) ? [[c.element, m.get(keyOf(c))!]] : [])));
-    if (Object.keys(old).length) cuts.set({ ...had, ...old });
+    if (Object.keys(old).length) {
+      cutFile = file;
+      cuts.set({ ...had, ...old });
+    }
     const want = on.filter((c) => !old[c.element]);
     if (!want.length) return;
     const fire = () => {
@@ -228,9 +237,11 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
       void op<{ file: string }[]>('cut_still', { file, of: f.w, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
         (r) =>
           w.run(() => {
+            if (n !== cutAsked || base() !== server) return;
             const got = want.flatMap((c, i) => (r[i] ? [[c.element, outUrl(r[i].file)] as const] : []));
             want.forEach((c, i) => r[i] && m.set(keyOf(c), outUrl(r[i].file)));
-            if (n === cutAsked) cuts.set({ ...untracked(cuts), ...Object.fromEntries(got) });
+            cutFile = file;
+            cuts.set({ ...had, ...old, ...Object.fromEntries(got) });
           }),
         () => {},
       );
@@ -240,7 +251,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   let asked = 0;
   let wait: ReturnType<typeof setTimeout> | undefined;
   // the pick a card's own press made, at the time the row was asked about: that one grows the row instead of replacing it
-  let kept = { key: '', when: '', from: -1, theme: '' };
+  let kept = { key: '', when: '', source: '', version: -1 };
   let carding = false;
   const ask = (ls: string[], grow: boolean, at: { from: number; to: number }) => {
     const n = ++asked;
@@ -255,6 +266,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
           if (n !== asked || !r || !all) return;
           found.set(grow ? merged(untracked(found), r) : r);
           seen.set(Object.fromEntries(all.map((d) => [d.element, d])));
+          measured = true;
           recut();
         }),
       );
@@ -271,12 +283,26 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     const theme = mode();
     if (playing()) return;
     const when = `${from}|${to}`;
-    if (theme !== kept.theme || from !== kept.from) cuts.set({});
-    if (k && (k !== kept.key || from !== kept.from || theme !== kept.theme)) still.ask(from);
-    if (k === kept.key && when === kept.when) return void (kept.theme = theme);
+    const source = JSON.stringify([base(), composition(), asset(), from, theme, lang()]);
+    const version = drawnRevision();
+    if (k === kept.key && when === kept.when && source === kept.source && version === kept.version) return;
+    // Boxes and a still can arrive in either order. Retire the old crops as soon as their frame changes,
+    // and wait for the measurements for this selection before using even a cached still.
+    measured = false;
+    if (source !== kept.source || version !== kept.version) {
+      cutAsked++;
+      clearTimeout(cutWait);
+      // Keep the picture during a same-frame refresh. A content-addressed still keeps the existing crop
+      // if the frame is unchanged and replaces it when the new picture is ready.
+      if (source !== kept.source) {
+        cutFile = '';
+        cuts.set({});
+      }
+    }
+    if (k) still.ask(from, version);
     const ls = untracked(layers);
-    const grow = carding && when === kept.when;
-    kept = { key: k, when, from, theme };
+    const grow = carding && when === kept.when && source === kept.source;
+    kept = { key: k, when, source, version };
     if (!ls.length) return void (asked++, found.set([]));
     ask(ls, grow, { from, to });
   });
@@ -303,32 +329,46 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   // only once the cards overflow is not enough there either (bug 218533). Its empty end no longer moves the toolbar.
   return (
     <Scroll horizontal contentClass="gap-(--space-2) px-(--space-6)" testID="toolbar-cards">
-      {dealt(cards(), cardW, props.rows ?? 1).map((row, i) => (
-        <View class="flex-row gap-(--space-2)" style={PASS} onLayout={i === 0 ? (e) => props.onRowH?.(e.bounds.size.height) : undefined}>
-          {row.map((n) => (
-            <PickCard card={n} on={picked().has(n.element)} alone={picks().length < 2} picture={cuts()[n.element] ?? ''} onPress={() => press(n)} />
-          ))}
-        </View>
-      ))}
+      <Each of={dealt(cards(), cardW, props.rows ?? 1)} key={(_, i) => i}>
+        {(row, i) => (
+          <View class="flex-row gap-(--space-2)" style={PASS} onLayout={i() === 0 ? (e) => props.onRowH?.(e.bounds.size.height) : undefined}>
+            <Each of={row()} key={(card) => card.element}>
+              {(card) => (
+                <PickCard
+                  card={card}
+                  on={picked().has(card().element)}
+                  alone={picks().length < 2}
+                  picture={cuts()[card().element] ?? ''}
+                  onPress={() => press(card())}
+                />
+              )}
+            </Each>
+          </View>
+        )}
+      </Each>
     </Scroll>
   );
 }
 
 /** One element as a card: its picture at the note's start (its icon when it is drawn only later in the stretch), its
  * name and what it holds; picked, on the primary colour. */
-function PickCard(props: { card: Card; on: boolean; alone: boolean; picture: string; onPress: () => void }) {
+function PickCard(props: { card: () => Card; on: boolean; alone: boolean; picture: string; onPress: () => void }) {
   const n = props.card;
-  const name = nameOf(n.element);
-  const p = peek(() => (n.box ? { layer: n.element, box: n.box } : null));
+  const id = n().element;
+  const name = () => nameOf(id);
+  const p = peek(() => {
+    const box = n().box;
+    return box ? { layer: id, box } : null;
+  });
   const frame = () => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 });
-  const cut = () => cutOf(n.box ?? { x: 0, y: 0, w: frame().w, h: frame().h }, frame());
-  const about = () => aboutOf(n.element, n);
+  const cut = () => cutOf(n().box ?? { x: 0, y: 0, w: frame().w, h: frame().h }, frame());
+  const about = () => aboutOf(id, n());
   // the card in its kind's colour, as its box on the preview and its row in the element list; picked, on the primary
-  const look = () => LOOK[elementLabel(n.element)];
+  const look = () => LOOK[elementLabel(id)];
   // the last one picked stays: its press would close the toolbar. No tooltip: the card says it all, and one open over
   // the row kept Escape from letting the pick go
   const fixed = () => props.on && props.alone;
-  const hint = () => (fixed() ? name : tr(props.on ? 'toolbar.nearby_remove' : 'toolbar.nearby_add', { name }));
+  const hint = () => (fixed() ? name() : tr(props.on ? 'toolbar.nearby_remove' : 'toolbar.nearby_add', { name: name() }));
   return (
     <View {...p.hover}>
       <Button
@@ -338,26 +378,26 @@ function PickCard(props: { card: Card; on: boolean; alone: boolean; picture: str
         accessibilityLabel={hint()}
         class={`gap-(--space-2) rounded-(--radius) p-(--space-2) ${props.on ? 'bg-primary' : `${look().fillSoft} hover:${look().fill}`}`}
         style={{ width: cut().w + 8, cursor: fixed() ? undefined : POINTER }}
-        testID={`toolbar-${props.on ? 'selected' : 'nearby'}-${n.element}`}
+        testID={`toolbar-${props.on ? 'selected' : 'nearby'}-${id}`}
       >
         <View class="items-center justify-center overflow-hidden rounded-(--radius-sm) bg-surface-container-highest" style={{ height: TALL, ...LABEL }}>
-          <If when={props.picture && n.box} else={<Icon name={elementIcon(n.element)} size={20} tone={LOOK[elementLabel(n.element)].ink} />}>
-            <Image src={viewable(props.picture)} style={{ width: cut().w, height: TALL }} testID={`toolbar-card-picture-${n.element}`} />
+          <If when={!!props.picture && !!n().box} else={<Icon name={elementIcon(id)} size={20} tone={LOOK[elementLabel(id)].ink} />}>
+            <Image src={viewable(props.picture)} style={{ width: cut().w, height: TALL }} testID={`toolbar-card-picture-${id}`} />
           </If>
         </View>
         <View class="min-w-0 px-(--space-1)" style={LABEL}>
           {/* its kind's icon by its name, as the element list, the preview's tabs and the path above draw it */}
           <View class="min-w-0 flex-row items-center gap-(--space-1)">
-            <Icon name={elementIcon(n.element)} size={14} tone={props.on ? 'primary-foreground' : look().ink} />
+            <Icon name={elementIcon(id)} size={14} tone={props.on ? 'primary-foreground' : look().ink} />
             <Text
               class={`min-w-0 shrink truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${props.on ? 'text-primary-foreground' : look().on}`}
             >
-              {name}
+              {name()}
             </Text>
           </View>
           <Text
             class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${props.on ? 'text-primary-foreground opacity-80' : `${look().on} opacity-80`}`}
-            testID={`toolbar-card-about-${n.element}`}
+            testID={`toolbar-card-about-${id}`}
           >
             {about() || ' '}
           </Text>

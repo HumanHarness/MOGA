@@ -1,5 +1,5 @@
 // Colour labels and composition icons, as After Effects labels its layers: every kind of element and asset has a
-// fixed colour, and a composition takes one of eight labels and one of sixteen icons (meta.label, meta.icon; an
+// fixed colour, and a composition takes a label and an icon (meta.label, meta.icon; an
 // inline composition's own label and icon), set by whoever makes it. The Studio colours what shows it: icons, timeline
 // bars, tabs, the pick box. The colours are M3 Expressive's seed tokens (studio-theme.ts writes them as `label-*`).
 
@@ -9,6 +9,7 @@ export type Label = (typeof LABELS)[number];
 
 /** The icons a composition can take (Lucide names). */
 export const COMPOSITION_ICONS = [
+  'layers',
   'clapperboard',
   'film',
   'sparkles',
@@ -30,7 +31,7 @@ export type CompositionIcon = (typeof COMPOSITION_ICONS)[number];
 
 /** A composition's label and icon when none is set. */
 export const DEFAULT_LABEL: Label = 'blue';
-export const DEFAULT_ICON: CompositionIcon = 'clapperboard';
+export const DEFAULT_ICON: CompositionIcon = 'layers';
 
 /**
  * Each kind of element or asset's own colour, fixed. Red belongs to no kind, so it never reads as a bad judgement

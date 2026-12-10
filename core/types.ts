@@ -301,6 +301,45 @@ export type Note = {
   toChat?: boolean;
   mark?: boolean;
 };
+/** One element feedback points at. */
+export type WhereElement = {
+  id: string;
+  /** Its kind (text, image, video, component, composition…). */
+  type: string;
+  name?: string;
+  /** JSON Pointer to it in compositions/<composition>.json, what edit_elements and JSON Patch take. */
+  pointer: string;
+  /** The nested compositions it sits in, outermost first ([] at the composition's top level). */
+  nesting: string[];
+  /** Its stretch on the film's clock (seconds). */
+  start: number;
+  end: number;
+};
+
+export type Where = {
+  composition: string;
+  /** The checkpoint the feedback was said on, when it was kept. */
+  version?: string;
+  /** On the film's clock (seconds), and the frame. */
+  t: number;
+  frame: number;
+  to?: number;
+  toFrame?: number;
+  /** The nested composition on screen at t (its id) and t on its clock. */
+  in?: { composition: string; t: number };
+  /** One element alone: t on its own clock. */
+  elementT?: number;
+  /** What it is about: elements picked, a track, a region drawn on the frame, or whatever is on screen (frame). */
+  about: 'elements' | 'track' | 'region' | 'frame';
+  track?: string;
+  /** In composition pixels. */
+  region?: { x: number; y: number; w: number; h: number };
+  /** The elements it is about (picked, the track's, or on screen then), the first WHERE_MAX in full. */
+  elements: WhereElement[];
+  /** Ids past the first WHERE_MAX. */
+  more?: string[];
+};
+
 /**
  * One try at a piece of feedback: an agent's change that named it (the operations it ran took `feedback: [id]`), and the
  * person's verdict on it. Kept with the feedback as its record: which change fixed it, what the elements were before
@@ -399,7 +438,7 @@ export type Meta = {
   variant?: string;
   /** Its colour label (core/labels.ts): how the Studio tells it apart from other compositions. Default blue. */
   label?: Label;
-  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default clapperboard. */
+  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default layers. */
   icon?: CompositionIcon;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
@@ -545,6 +584,8 @@ export type OffFrame = {
 };
 export type UnknownMotion = { layer: string; use: string };
 export type Compiled = {
+  /** The transition compositor's drawing tree when adjacent composition instances overlap at a cut. */
+  presentation?: Compiled;
   doc: Doc;
   tokens: Tokens;
   /** The composition (groups[0], id "") and its groups. */

@@ -3,6 +3,7 @@
 // text editor with one inline node of its own (the chip); the draft's quotes and references (store.ts) stay the truth
 // of what is sent, and the chips follow them both ways: one added anywhere (a quote from the timeline, a drop) appears
 // in the text, one deleted from the text leaves the draft.
+import { DEFAULT_ICON } from '../ui/labels';
 import { elementLook, refLook } from './labels';
 import { effect, Text, View } from 'nsh';
 import { createRichEditor, defineExtension, history, RichEditorPlugin, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
@@ -22,10 +23,10 @@ export const keyOf = (d: Draft) => ('quote' in d ? 'q:' + JSON.stringify(d.quote
 /** The chip a reference shows as, with an icon for its kind; an element's is its own (refIcon). */
 export const REF_ICON: Record<Exclude<Ref['kind'], 'layer'>, IconName> = {
   media: 'image',
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   asset: 'shapes',
   component: 'component',
-  scene: 'film',
+  scene: DEFAULT_ICON,
   track: 'layers',
   example: 'quote',
   note: 'message-square',

@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium, type Page } from 'playwright';
+import { PNG } from 'pngjs';
 import type { Doc, Layer } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
@@ -163,7 +164,7 @@ test('a code layer of a stage loaded as HTML reads its media by the page’s bas
 // server as its base). Since #685 a page of no origin asked for no footage, so every video layer there was black: a
 // stage that fetched its document from its server asks that server for footage stills too. The web version's stage,
 // handed its document, still asks for none (its /footage is a 404 across origins).
-test('a stage loaded as HTML on a stage server shows its video layers; one handed its document asks no server', async () => {
+test('a sandboxed stage shows project pictures under an adjustment and can seek footage from its server', async () => {
   const clips = createContext(tmpProject());
   const dir = clips.project.dir;
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
@@ -179,7 +180,20 @@ test('a stage loaded as HTML on a stage server shows its video layers; one hande
     'yuv420p',
     path.join(dir, 'media', 'clip.mp4'),
   ]);
-  fs.writeFileSync(path.join(dir, 'compositions', 'clip.json'), JSON.stringify(doc('/media/clip.mp4')));
+  fs.writeFileSync(
+    path.join(dir, 'media', 'red.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="red"/></svg>',
+  );
+  const graded = {
+    version: 2,
+    meta: { width: 320, height: 180, fps: 30, duration: 2, background: '#fff' },
+    elements: [
+      ...doc('/media/clip.mp4').scenes[0]!.layers,
+      { id: 'picture', type: 'image', props: { src: '/media/red.svg', w: 64, h: 64, x: 32, y: 32 } },
+      { id: 'grade', type: 'adjustment', props: { contrast: 0.1 } },
+    ],
+  };
+  fs.writeFileSync(path.join(dir, 'compositions', 'clip.json'), JSON.stringify(graded));
   // as `moga serve` serves it: open across origins, which a frame of no origin needs for its module scripts
   const s = await listen(createHandler(clips.project, { ctx: clips }), 0);
   const at = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
@@ -240,6 +254,14 @@ test('a stage loaded as HTML on a stage server shows its video layers; one hande
       { timeout: 30000 },
     );
     assert.ok(own.footage.length > 0, 'the stage asked its server for footage');
+    await own.stage.evaluate(async () => {
+      await window.renderFrameIndex(15);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    const { data, width, height } = PNG.sync.read(await own.stage.locator('#stage').screenshot());
+    const atPixel = (Math.floor((height * 32) / 180) * width + Math.floor((width * 32) / 320)) * 4;
+    assert.deepEqual([...data.subarray(atPixel, atPixel + 3)], [255, 0, 0], 'the paused graded frame contains the red picture');
     await own.page.close();
 
     const handed = await run({

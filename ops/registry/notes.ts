@@ -3,13 +3,15 @@
 // docs/decisions/sync.md#inbox). Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at
 // their place, so the order every surface shows stays the same.
 import crypto from 'node:crypto';
+import type { RpcInput } from '../../core/operation-rpc.ts';
+import { noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
 import type { Context } from '../context.ts';
 import { asNote, fixOf, onFeedback, readerKind, statusOf, trackElements } from '../feedback.ts';
 import * as history from '../history.ts';
 import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
-import { type Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { checkOn, oneSubject } from '../note-on.ts';
 import { MG } from '../project.ts';
 import { keepOf, trail } from '../trail.ts';
@@ -24,20 +26,14 @@ function onNote(ctx: Context, at: { composition?: string; on?: string }, id: str
   markRead(ctx.project, whoOf(ctx), [id]);
   return n;
 }
-/** The library item a note is on (ops/note-on.ts): every feedback operation takes it in place of composition. */
-const ON = {
-  type: 'string',
-  description:
-    'In place of composition: the library item the note is on, as kind:name: reference:<video path>, media:<picture or sound path>, asset:<name>, component:<tag>, skill:<name>, rule:<id>, code:<id>',
-};
 /** Only the subject a note operation was given. */
 const subjectOf = (i: { composition?: string; on?: string }) => (i.on ? { on: i.on as string } : { composition: i.composition as string });
 const opNamed = (name: string) => [...NOTE_OPERATIONS, ...NOTE_THREAD_OPERATIONS].find((o) => o.name === name)!;
 
 /** add_note on a library item that is not a composition (ops/note-on.ts): on its own clock and in its own pixels, with
  * no elements, tracks or anchor (an item has no versions of its own to place it by). */
-function noteOnItem(ctx: Context, i: Record<string, any>): Note {
-  const on = checkOn(ctx.project, i.on);
+function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>): Note {
+  const on = checkOn(ctx.project, item);
   if (i.element || i.elements?.length || i.track)
     throw new Error('a note on a library item takes no element or track: it is about the item, its moment or its region');
   const t = i.t !== undefined ? +i.t.toFixed(3) : undefined;
@@ -56,7 +52,7 @@ function noteOnItem(ctx: Context, i: Record<string, any>): Note {
     status: 'open',
     ...(i.held && me.kind === 'person' ? { held: true } : {}),
     ...(i.verdict ? { verdict: i.verdict } : {}),
-    ...(i.mentions?.length ? { mentions: [...new Set(i.mentions as string[])] } : {}),
+    ...(i.mentions?.length ? { mentions: [...new Set(i.mentions)] } : {}),
     ...(i.refines ? { refines: i.refines } : {}),
     ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
     createdAt: new Date().toISOString(),
@@ -68,29 +64,17 @@ function noteOnItem(ctx: Context, i: Record<string, any>): Note {
 
 /** Reading feedback and leaving it. */
 export const NOTE_OPERATIONS: Operation[] = [
-  {
-    name: 'list_notes',
+  rpcOperation('list_notes', {
     fr: 'FR7',
     description:
       "The review notes on one composition, or on every one, each with its id, time, element (if it is on one), what else it points at (mentions: element:<composition>/<id>, note:<id>, …), text, who wrote it (by: a person or an agent, their account, device and program), status, whose move it is (awaiting: person or agent; none once closed) and how many of its messages you have not read (unread), and where it points (where: the moment and frame, the nested composition on screen and the time in it, what it is about and each element's type, name, JSON Pointer, nesting and time; the same the Studio's agent is given). q finds notes by their words and their replies' (full-text, Chinese also by pinyin). Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. inbox gives only what is new to you and marks it read.",
-    input: {
-      type: 'object',
-      properties: {
-        composition: { ...S.composition, description: 'Only the notes on this composition (default: every composition and library item)' },
-        on: { ...ON, description: 'Only the notes on this library item (kind:name)' },
-        status: { enum: ['open', 'resolved'], description: 'Only open or only resolved notes (default: both)' },
-        q: { type: 'string', description: 'Words the note or its replies hold' },
-        unread: { type: 'boolean', description: 'Only notes with messages you have not read' },
-        awaiting: { enum: ['person', 'agent'], description: "Only notes waiting for that side's move" },
-      },
-    },
     positional: ['composition'],
     run: (ctx, i) => {
       oneSubject(i, false);
       if (i.composition) ctx.project.get('compositions', i.composition);
       return listNotes(ctx, i);
     },
-  },
+  }),
   {
     name: 'inbox',
     fr: 'FR7',
@@ -208,52 +192,20 @@ export const NOTE_OPERATIONS: Operation[] = [
         return { marked: markRead(ctx.project, whoOf(ctx), ids, { unread: !!i.unread }), unread: !!i.unread };
       }),
   },
-  {
-    name: 'add_note',
+  rpcOperation('add_note', {
     fr: 'FR7',
     description:
       'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element, several elements, or a track). In place of composition, on puts it on any other library item (kind:name: a reference video, a picture or sound under media/, an asset, a component, a skill, a rule, a code file): t..to are then that item\'s own seconds (a video or a sound; leave t out for the whole item) and region its own pixels. People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['text'],
-      properties: {
-        composition: S.composition,
-        on: ON,
-        t: { ...S.t, description: 'Time in seconds (required with composition; with on, leave out for the whole item)' },
-        to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
-        text: { type: 'string', minLength: 1, description: 'What the note says' },
-        element: { type: 'string', description: 'The element (or nested composition) the note is about' },
-        elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
-        track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
-        region: {
-          type: 'object',
-          required: ['x', 'y', 'w', 'h'],
-          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
-          description: "A region drawn on the frame it is about (composition pixels; with on, the picture's or video's own pixels)",
-        },
-        author: { type: 'string', default: 'human', description: 'Who wrote it' },
-        held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
-        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
-        about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
-        verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
-        mentions: {
-          type: 'array',
-          items: { type: 'string' },
-          description:
-            "What else the note points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path>, asset:<name>",
-        },
-      },
-    },
     run: (ctx, i) => {
       oneSubject(i);
-      if (i.on) return noteOnItem(ctx, i);
-      if (i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
+      if (i.on) return noteOnItem(ctx, i.on, i);
+      if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const c = ctx.project.compiled({ composition: i.composition });
       // its clock: the element's it is about, else the nested composition on screen at t
       const on = i.element ? (MG.layerOf(c, i.element) ?? MG.groupOf(c, i.element)) : MG.groupAtTime(c, i.t);
       if (!on) throw new Error(`element "${i.element}" is not in ${i.composition}`);
-      const elements: string[] = [...new Set((i.elements ?? []) as string[])];
+      const elements: string[] = [...new Set(i.elements ?? [])];
       for (const l of elements) if (!MG.layerOf(c, l) && !MG.groupOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
       if (i.track && !trackElements(ctx.project, i.composition, i.track).length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
       const t = +i.t.toFixed(3);
@@ -277,7 +229,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         status: 'open',
         ...(i.held && me.kind === 'person' ? { held: true } : {}),
         ...(i.verdict ? { verdict: i.verdict } : {}),
-        ...(i.mentions?.length ? { mentions: [...new Set(i.mentions as string[])] } : {}),
+        ...(i.mentions?.length ? { mentions: [...new Set(i.mentions)] } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
         ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
         createdAt: new Date().toISOString(),
@@ -289,7 +241,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       markRead(ctx.project, me, [e.id]);
       return asNote(e);
     },
-  },
+  }),
 ];
 
 /** Answering feedback, the person's verdict, and the trail. */

@@ -13,7 +13,7 @@ import { groupTransform } from '../core/compiled-layers.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { previewScaleOf } from '../core/bake-scale.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
-import { clipSrc } from './footage.ts';
+import { clipSrc, localMedia as local } from './footage.ts';
 import * as diag from './diag.ts';
 import { FONTS, finishStage, onlyPaintValues, prepareStage, StageLoads, within } from './stage-load.ts';
 import { anchorOffset, drawsPath, hasTune, params, pathOf, propsOf, tune, ungrade, ungraded, viewedGroup, viewGroup } from './props.ts';
@@ -48,12 +48,6 @@ type Theme = 'light' | 'dark';
     view: View | null = null,
     lastT = 0;
 
-  // A project file ("/media/x.webp") is fetched next to this page: the Studio serves a project it switched to under
-  // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
-  function local(src: string) {
-    return src.startsWith('/') ? '..' + src : src;
-  }
-
   let cubes = new Map<string, Cube | null>();
   let pending: Promise<void>[] = [];
   /** Elements whose nodes the host reads while playing (the followed ones' boxes): their runs stay nodes. */
@@ -63,6 +57,7 @@ type Theme = 'light' | 'dark';
   let scale = 1;
   const batching = () => liveLoad && playing && !document.documentElement.classList.contains('flat');
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
+    C = C.presentation ?? C;
     // A tune addresses an id in the open composition. A referenced composition can use the same id.
     const viewProps = depth ? layerProps : propsOf;
     const nodes = new Map<string, LayerEl>(),
@@ -230,6 +225,8 @@ type Theme = 'light' | 'dark';
       }
       if (l.type === 'image' || l.type === 'video') {
         const img = document.createElement('img');
+        // The Studio's sandbox has an opaque origin. A grading canvas can capture project pictures only with CORS.
+        if (l.type === 'image' && /^\.?\/?media\//.test(String(l.props.src))) img.crossOrigin = 'anonymous';
         if (l.type === 'image') img.src = local(String(l.props.src));
         e.appendChild(img);
       }
@@ -585,7 +582,7 @@ type Theme = 'light' | 'dark';
         return C;
       },
       replace(next) {
-        C = next;
+        C = next.presentation ?? next;
         for (const sub of subs) sub.view.replace(next.nested![sub.name]!);
       },
       dispose() {
@@ -821,7 +818,16 @@ type Theme = 'light' | 'dark';
       const next = compile(doc, tokens);
       step();
       const nextScale = previewScaleOf(previewScale);
-      const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && scale === nextScale && onlyPaintValues(C, next);
+      const reuse =
+        live &&
+        liveLoad &&
+        load.canReuse() &&
+        view &&
+        target === previewKey &&
+        scale === nextScale &&
+        !C.presentation &&
+        !next.presentation &&
+        onlyPaintValues(C, next);
       const prepared = reuse ? null : await prepareStage(next, local);
       if (!load.prepared()) return;
       if (prepared) {

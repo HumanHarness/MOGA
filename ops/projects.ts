@@ -203,7 +203,7 @@ export function newProject(name: string, dir?: string): ProjectEntry {
   const d = path.resolve(dir ?? path.join(home(), 'projects', name.replace(/[\\/:*?"<>|]/g, '-')));
   if (fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`${d} is a project already (open_project opens it)`);
   for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(d, sub), { recursive: true });
-  fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name }, null, 2) + '\n');
+  fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name, compositionFiles: true }, null, 2) + '\n');
   return openProject(d);
 }
 

@@ -45,7 +45,7 @@ export function elementLayout(doc: Doc) {
   return { elementOrder, ...(Object.keys(parts).length ? { sequenceTiming: parts } : {}) };
 }
 
-type Row = Labelled & { kind: string; name: string; media?: string; project?: { id: string } };
+type Row = Labelled & { kind: string; name: string; media?: string; project?: { id: string }; inline?: unknown };
 /**
  * Gives each library row its colour: a composition its own label and icon (from this project or the other one it is
  * in), an asset its type's, a component, a video, a picture or a sound its kind's. Returns the rows.
@@ -56,6 +56,7 @@ export function labelRows<R extends Row>(rows: R[], here: Project, others: Proje
   const schemasOf = (dir: string) => schemas.get(dir) ?? (schemas.set(dir, projectSchemas(dir)), schemas.get(dir)!);
   for (const r of rows) {
     if (r.kind === 'composition') {
+      if (r.inline) continue;
       const p = r.project ? by.get(r.project.id) : here;
       Object.assign(r, labelsOf((p?.get('compositions', r.name) as Doc | undefined)?.meta));
     } else if (r.kind === 'asset') {

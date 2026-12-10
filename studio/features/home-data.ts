@@ -37,11 +37,22 @@ export const allCame = scoped(false);
 /** The cloud project a row is bringing to this computer (cloud_open), '' none. */
 export const fetchingCloud = signal('');
 /** How many times a window's start screen has asked for the list (Page), and which ask's answer it shows. */
-export const listAsks = perScope(() => ({ asked: 0, shown: 0 }));
+const listAsks = perScope(() => ({ asked: 0, shown: 0 }));
 /** The list read again, after a project's menu renamed, copied, took off or deleted one. */
 export const reload = () => {
   const set = all.set;
-  return rpc('list_projects', {}).then(set, () => {});
+  const came = allCame.set;
+  const asks = listAsks();
+  const n = ++asks.asked;
+  return rpc('list_projects', {}).then(
+    (list) => {
+      if (n <= asks.shown) return;
+      asks.shown = n;
+      set(list);
+      came(true);
+    },
+    () => came(true),
+  );
 };
 /** What a row's menu changed in the cloud (moved it to another space): the cloud projects are asked for again. */
 export const reloadCloud = () => loadMine(true);
