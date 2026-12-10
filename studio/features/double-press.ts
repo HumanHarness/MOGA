@@ -21,16 +21,8 @@ export function secondPress(on: string, at = Date.now()) {
   return twice;
 }
 
-/** When the press on the frame now down began (`pressBegins`, as the finger or button goes down): what a double click
- * counts from. */
-let began = 0;
-export const pressBegins = () => void (began = Date.now());
-
-/** Whether a press on the frame, at `p` and begun at `at`, is the second of a double click there: a second press
- * elsewhere, or a moment later, is a click of its own (it picks, or lets go of the one element picked). */
-let lastAt = { x: 0, y: 0, at: 0 };
-export function secondPressAt(p: { x: number; y: number }, at = began || Date.now()) {
-  const twice = at - lastAt.at < DOUBLE_MS && Math.hypot(p.x - lastAt.x, p.y - lastAt.y) <= DOUBLE_SLOP;
-  lastAt = twice ? { x: 0, y: 0, at: 0 } : { ...p, at };
-  return twice;
+/** Where on the canvas the press landed and when its button went down. */
+export type CanvasPress = { x: number; y: number; at: number };
+export function secondPressAt(first: CanvasPress, next: CanvasPress) {
+  return next.at - first.at < DOUBLE_MS && Math.hypot(next.x - first.x, next.y - first.y) <= DOUBLE_SLOP;
 }
