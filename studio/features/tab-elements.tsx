@@ -322,11 +322,11 @@ export function ElementList() {
                     {row}
                   </RightMenu>
                 );
-                // the element adjusted (adjust.tsx): its values open under its own row, wherever it is in the list
-                if (!r.removed && !iconsOnly() && adjusted()?.layer === r.id)
-                  return (
-                    <View class="gap-(--space-1)">
-                      {item}
+                // Keep the row mounted when its menu selects it and opens its values.
+                return (
+                  <View class="gap-(--space-1)">
+                    {item}
+                    <If when={!r.removed && !iconsOnly() && adjusted()?.layer === r.id}>
                       {r.inline ? (
                         <Text class="px-(--space-4) text-muted-foreground" testID={`element-values-${r.id}`}>
                           {tr('timeline.from')} · {stamp(r.start)}　{tr('curve.duration')} ·{' '}
@@ -335,17 +335,11 @@ export function ElementList() {
                       ) : (
                         <ElementValues id={r.id} />
                       )}
-                      {status(r) && <RevertRow id={r.id} name={r.name} />}
-                    </View>
-                  );
-                // compare mode: under a row the change touched, taking its part of the change back (element-revert.tsx)
-                return status(r) && !iconsOnly() ? (
-                  <View>
-                    {item}
-                    <RevertRow id={r.id} name={r.name} />
+                    </If>
+                    <If when={!!status(r) && !iconsOnly()}>
+                      <RevertRow id={r.id} name={r.name} />
+                    </If>
                   </View>
-                ) : (
-                  item
                 );
               })}
             </View>
