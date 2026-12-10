@@ -28,7 +28,7 @@ import {
   toggleFocus,
   toggleHide,
 } from './feedback';
-import { hovered } from './preview-stage';
+import { hovered } from './element-hover';
 import { precomposable, precomposePicked } from './precompose';
 
 /** As the menu opens: the element under the pointer joins nothing, it is picked alone, unless it is picked already. */

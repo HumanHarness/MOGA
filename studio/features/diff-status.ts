@@ -3,7 +3,7 @@
 // by it and compare mode's outlines draw in the same colour: changed amber, added green, removed red.
 import type { Unit } from '../api';
 import { activeTab } from '../store';
-import { scoped, scopedComputed } from '../scope';
+import { scopedComputed } from '../scope';
 import type { Label } from '../ui/labels';
 import { changes } from './review';
 
@@ -49,6 +49,3 @@ export const insideUnits = scopedComputed(() => {
 export const diffStatus = scopedComputed(() => new Map([...diffUnits()].map(([id, u]) => [id, u.status] as const)));
 /** The step's removed elements, in the order the diff lists them: the after side lacks them, so the list adds them. */
 export const removedElements = scopedComputed(() => [...diffStatus()].flatMap(([id, s]) => (s === 'removed' ? [id] : [])));
-
-/** The element list's row the pointer rests on in compare mode: its outline on the frame stands out. */
-export const diffHovered = scoped<string | null>(null);

@@ -34,6 +34,7 @@ import {
 } from '../panels';
 import { Icon, type IconName } from './icon';
 import { bind, here, perScope, scoped } from '../scope';
+import { clearHover } from '../features/element-hover';
 import { InPanel, spot } from './spot';
 import { t as tr } from 'nsh/i18n';
 
@@ -240,6 +241,7 @@ export function slotAmong(rects: { x: number; w: number }[], x: number, start = 
 export function panelDrag(id: string): DragMoves {
   return {
     grant: (e: { pageX: number; pageY: number }) => {
+      clearHover();
       draggingPanel.set(id);
       const w = here();
       void measure().then(() => w.run(() => follow({ x: e.pageX, y: e.pageY })));
@@ -510,6 +512,7 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
 /** Holds a drag of `id` at `at` (a picture of the drop indicator, where a drag cannot be held). */
 export async function holdDrag(id: string, at: { x: number; y: number }) {
   const w = here();
+  clearHover();
   draggingPanel.set(id);
   await measure();
   w.run(() => follow(at));

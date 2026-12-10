@@ -11,17 +11,21 @@
 //      Frames painted live are not kept: reading them back from the preview costs what baking them does.
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
-import { BAKES, op } from '../api';
-import { composition, mode, playhead, playing, revision, timeline } from '../store';
+import { untracked } from 'nsh';
+import { BAKES, base, op } from '../api';
+import { composition, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { later, rushWhile } from '../background';
-import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, sharedThread } from './preview-quality';
+import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, previewScale, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
-import { baked, baking, startView } from './bake-status';
+import { baked, baking, checked, startView } from './bake-status';
 import { playingBaked, resume, waiting } from './bake-buffer';
-import { benchBaked, benchFresh, benchRun } from './bake-bench';
+import { benchBaked, benchFresh, benchPhase, benchRun } from './bake-bench';
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
-const generation = new Map<string, number>();
+let generation = 0;
+// Progress is broadcast across clients; identify each attempt, including on plain HTTP where randomUUID is unavailable.
+const client = Math.random().toString(36).slice(2);
+let attempt = 0;
 
 /** How many of moga-capture's views a bake made while playing paints with (one per performance core otherwise): on a
  * MacBook Air M3 every view cost live playing 7–15 fps and froze the preview at times (PR #645). */
@@ -88,27 +92,33 @@ export function bakeAsShown() {
     const theme = mode();
     const motion = previewMotion();
     const scale = bakeScale();
-    revision();
+    const detail = previewScale();
+    const language = lang();
+    const document = JSON.stringify([base(), name, language, revision()]);
     // 烘焙测试 (bake-bench.ts) starts every second again
     benchRun();
-    if (!name || !tl?.duration) return;
+    if (!name || !tl?.duration) {
+      startView('', '', '', true);
+      return;
+    }
     const w = here();
-    const gen = (generation.get(w.key) ?? 0) + 1;
-    generation.set(w.key, gen);
-    const now = () => generation.get(w.key) === gen;
-    const view = `${name}|${theme}|${motion}|${scale}|${gen}`;
-    startView(view);
+    const view = `${name}|${++generation}`;
+    const phase = untracked(benchPhase);
+    const freshRun = phase === 'bake' || phase === 'scrub';
+    startView(view, document, JSON.stringify([theme, motion, scale, detail]), freshRun);
     // a second baking for the settings or the edit before stops as these change: baked at full blur and resolution after
     // the preview was set lower, it kept an iPad as busy as before, and the change seemed not to take
     const gone = new AbortController();
-    const seconds = Math.ceil(tl.duration);
-    for (let s = 0; s < seconds; s++) {
+    const now = () => !gone.signal.aborted && !w.closed;
+    const look = { composition: name, theme, motion, scale, previewScale: detail, ...(language ? { lang: language } : {}) };
+    const read = () => op<{ seconds: number; baked: number[] }>('bake_status', look, w, gone.signal);
+    const queue = (s: number) => {
       /** How many capture views this second's bake paints with: 1 when it started while playing. */
       let views: number | undefined;
       let running = false;
       later({
         // one asked for before the latest edit goes first: it is dropped at once
-        priority: () => (now() && !w.closed ? w.run(() => priority(name, s, playhead(), w.key)) : 1e9),
+        priority: () => (now() ? w.run(() => priority(name, s, playhead(), w.key)) : 1e9),
         // while playing (where turned on: preview-quality.ts), only the seconds ahead of the playhead start baking,
         // one capture view at a time (a bake started paused with every view stops; one started playing finishes even
         // once the playhead passes it, so the next time through plays it baked), so playing keeps the cores it needs;
@@ -116,34 +126,39 @@ export function bakeAsShown() {
         alongside: () =>
           bakeWhilePlaying() &&
           now() &&
-          !w.closed &&
           (running ? views === ALONGSIDE_VIEWS : w.run(() => s > Math.floor(playhead()))) &&
           w.run(() => playing() && !playingBaked()),
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (stopped) => {
-          if (!now() || w.closed) return;
+          if (!now()) return;
           const signal = either(stopped, gone.signal);
           views = w.run(() => playing()) ? ALONGSIDE_VIEWS : undefined;
           running = true;
-          w.run(() => baking(view, s));
+          const request = `${client}-${++attempt}`;
+          w.run(() => baking(view, s, request));
           const began = performance.now();
           const fresh = benchFresh(s);
           try {
-            const r = await op<{ skipped?: number }>(
+            const r = await op<{ skipped?: number; pruned?: boolean }>(
               'bake',
-              { composition: name, theme, motion, scale, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}), ...(fresh ? { fresh } : {}) },
+              { ...look, request, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}), ...(fresh ? { fresh } : {}) },
               w,
               signal,
             );
+            if (!now()) return;
+            const remaining = r.pruned ? await read().catch(() => null) : null;
+            if (!now()) return;
             benchBaked(s, performance.now() - began, r.skipped ? 'skipped' : 'baked');
             w.run(() => {
-              baked(view, s, !!r.skipped);
+              if (remaining) checked(view, remaining.baked, true);
+              baked(view, s, !!r.skipped || (remaining !== null && !remaining.baked.includes(s)));
               resume();
             });
             // where the stage shares the UI's thread, baking takes at most about half of it: as long again as the
             // second took, the thread is the UI's (not while bake, then play waits on it: the person asked for that)
             if (sharedThread && !r.skipped && !w.run(() => waiting())) await rest(performance.now() - began, signal);
           } catch (e) {
+            if (!now()) return;
             benchBaked(s, performance.now() - began, signal.aborted ? 'stopped' : 'skipped');
             // a second that fails to bake plays live, so playing never waits on it
             if (!signal.aborted)
@@ -158,7 +173,21 @@ export function bakeAsShown() {
           }
         },
       });
-    }
+    };
+    const collect = async () => {
+      // An older server may not know bake_status. Its bake operation still checks each second on disk.
+      const disk = freshRun ? null : await read().catch(() => null);
+      if (!now()) return;
+      const have = new Set(disk?.baked);
+      w.run(() => {
+        checked(view, disk?.baked ?? []);
+        resume();
+      });
+      for (let s = 0; s < (disk?.seconds ?? Math.ceil(tl.duration)); s++) {
+        if (!have.has(s)) queue(s);
+      }
+    };
+    void untracked(collect);
     return () => gone.abort();
   });
 }

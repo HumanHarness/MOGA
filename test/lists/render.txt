@@ -1,4 +1,5 @@
 # The render tests (Chromium and ffmpeg): `pnpm test:render`, in local `pnpm check` only. One file per line, kept sorted.
+test/bake-resolution.test.ts
 test/code.test.ts
 test/component-render.test.ts
 test/crop-render.test.ts

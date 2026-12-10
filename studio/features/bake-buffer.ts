@@ -20,10 +20,10 @@ export function bakeThenPlay(name: string) {
   if (at < from || at >= to - 1 / 30) at = from;
   const v = bakeView();
   const seconds: number[] = [];
-  for (let s = Math.floor(at); s < Math.ceil(to); s++) if (!ready(v, s)) seconds.push(s);
+  for (let s = Math.floor(at); s < Math.ceil(to); s++) seconds.push(s);
   playing.set(false);
   playhead.set(at);
-  if (!seconds.length) {
+  if (!v.checking && seconds.every((s) => ready(v, s))) {
     bakePlayed.set(true);
     return playing.set(true);
   }
@@ -103,7 +103,7 @@ export function bakingRanges(): { from: number; to: number }[] {
 export function resume() {
   const b = waiting();
   const v = bakeView();
-  if (!b || !b.seconds.every((s) => ready(v, s))) return;
+  if (!b || v.checking || !b.seconds.every((s) => ready(v, s))) return;
   bakeFirst.set(null);
   bakePlayed.set(true);
   playing.set(true);

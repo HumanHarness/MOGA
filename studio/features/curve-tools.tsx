@@ -2,12 +2,14 @@
 // button), the button that shows everything again, the grip at its top edge that makes it taller or shorter, and the
 // canvas over the plot that draws the playhead and the box being drawn. How the wheel, a pinch and the hand move the
 // plot is curve-zoom.ts.
-import { Canvas, signal, token, View, type GestureResponderEvent } from 'nsh';
+import { Canvas, cleanup, signal, token, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { playhead } from '../store';
 import { IconButton } from '../ui/button';
 import { ROW_DIVIDER } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
+import { noteHandle } from '../ui/collapse';
+import { here } from '../scope';
 import { curveHeight, setParamsView } from './params';
 import { clampHeight } from './curve-zoom';
 import type { CurveView, Plot as PlotFrame, samplerOf } from './curve-maths';
@@ -46,6 +48,12 @@ export function ZoomTools(props: { zoomed: () => boolean; onFit: () => void }) {
  * device when let go. */
 export function HeightGrip() {
   const held = signal(false);
+  const w = here();
+  const hold = (on: boolean) => {
+    held.set(on);
+    w.run(() => noteHandle('curve', on));
+  };
+  cleanup(() => w.run(() => noteHandle('curve', false)));
   let y0 = 0,
     h0 = 0;
   return (
@@ -56,14 +64,14 @@ export function HeightGrip() {
       onResponderGrant={(e: GestureResponderEvent) => {
         y0 = inContent(e).pageY;
         h0 = curveHeight();
-        held.set(true);
+        hold(true);
       }}
       onResponderMove={(e: GestureResponderEvent) => curveHeight.set(clampHeight(h0 - (inContent(e).pageY - y0)))}
       onResponderRelease={() => {
-        held.set(false);
+        hold(false);
         setParamsView({ curveH: curveHeight() });
       }}
-      onResponderTerminate={() => held.set(false)}
+      onResponderTerminate={() => hold(false)}
       accessibilityLabel={tr('curve.height')}
       testID="curve-grip"
     >

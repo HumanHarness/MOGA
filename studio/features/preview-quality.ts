@@ -3,7 +3,7 @@
 // - Motion blur (runtime/depth.ts): full, as an export draws it; fast, no streak on a layer that fills much of the
 //   frame (WebKit draws that filter on the CPU: about 5 times a frame's cost in the sample's heaviest stretch); off.
 //   Fast unless picked otherwise on a Mac, where the preview's seconds bake as it is drawn (moga-capture), so they
-//   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full, the only blur the render's pages bake (ops/registry/bake.ts).
+//   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full.
 // - Resolution: the seconds the preview plays baked (studio/features/bake-preview.ts) are made at the size the frame is
 //   shown at, fitted whole on this screen (its device pixels, rounded up to one of core/bake-scale.ts's sizes): an iPad
 //   shows a 1080p film at about 0.7 of it, so Full bakes at 0.75. Lower resolutions reduce the bake further and also
@@ -14,7 +14,9 @@
 //   second 35, 54 and 60 fps (46 with it off); with full blur it bakes too slowly to catch up (#679).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
 import { platform, signal, Storage } from 'nsh';
-import { bakeScaleFor, PREVIEW_SCALES } from '../../core/bake-scale.ts';
+import { bakeScaleFor, bakeSize, PREVIEW_SCALES } from '../../core/bake-scale.ts';
+import { scoped, scopedComputed } from '../scope';
+import { timeline } from '../store';
 
 export type MotionLevel = 'full' | 'fast' | 'off';
 export const MOTION_LEVELS: readonly MotionLevel[] = ['full', 'fast', 'off'];
@@ -31,11 +33,25 @@ export const sharedThread =
   !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
 export const previewMotion = signal<MotionLevel>(platform.os === 'macos' || sharedThread ? 'fast' : 'full');
 export const previewResolution = signal<Resolution>('full');
-/** The share of the composition's pixels the preview shows it at, fitted whole (preview-zoom.tsx sets it); null before
- * it is laid out. */
-export const shownShare = signal<() => number | null>(() => null);
+/** The fitted frame in device pixels relative to the composition, and the pixel ratio used to measure it. */
+export type PreviewFit = { share: number; dpr: number };
+export const shownFit = scoped<() => PreviewFit | null>(() => null);
 /** The size the preview's seconds are baked at. */
-export const bakeScale = () => bakeScaleFor((shownShare()() ?? 1) * previewScale());
+export const bakeScale = scopedComputed(() => bakeScaleFor(shownFit()()?.share ?? 1, previewScale()));
+/** The numbers behind the quality chip, once the frame has been measured. */
+export const bakeDetails = scopedComputed(() => {
+  const fit = shownFit()();
+  const film = timeline();
+  if (!fit || !film?.width || !film.height) return null;
+  const scale = bakeScale();
+  return {
+    ...fit,
+    fittedWidth: Math.round(film.width * fit.share),
+    fittedHeight: Math.round(film.height * fit.share),
+    scale,
+    ...bakeSize(film.width, film.height, scale),
+  };
+});
 
 export const bakeWhilePlaying = signal(platform.os === 'macos');
 
