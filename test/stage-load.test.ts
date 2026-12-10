@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium, type Page } from 'playwright';
 import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { createHandler } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
@@ -249,5 +250,171 @@ test('a stage loaded as HTML on a stage server shows its video layers; one hande
     await handed.page.close();
   } finally {
     s.close();
+  }
+});
+
+const codeHtml = `<canvas width="320" height="180" style="width:100%;height:100%"></canvas>
+  <script>function seek(_t, params) {
+     const g = document.querySelector('canvas').getContext('2d');
+     g.fillStyle = Number(params.turn) > 1 ? '#04ca8c' : '#e33b70';
+     g.fillRect(0,0,320,180);
+     document.documentElement.dataset.turn = params.turn;
+  }</script>`;
+const stageMeta = { width: 320, height: 180, fps: 30, duration: 2, theme: 'light' as const };
+const sourceDoc = (turn: number, html = codeHtml) => ({
+  version: 2,
+  meta: stageMeta,
+  elements: [
+    {
+      id: 'rig',
+      type: 'code',
+      end: 2,
+      props: { html, drive: 'seek', x: 160, y: 90, w: 320, h: 180, params: { turn: { type: 'number', min: 0, max: 10, default: 1 } }, 'param:turn': turn },
+    },
+  ],
+});
+
+async function sendStage(page: Page, data: object) {
+  await page.evaluate((data) => (window as unknown as { send(m: object): void }).send(data), data);
+}
+async function loadedStage(page: Page, seq: number) {
+  await page.waitForFunction((s) => (window as unknown as { answers: Answer[] }).answers.some((a) => a.type === 'loaded' && a.seq === s), seq);
+}
+const shownTurn = (p: Page, turn: number) =>
+  p.frameLocator('#stage').frameLocator('[data-layer=rig] iframe').locator(`html[data-turn="${turn}"]`).waitFor({ state: 'attached' });
+
+test('saving a live code keyframe keeps its already-painted frame and accepts the persisted value', async () => {
+  const code = createContext(tmpProject());
+  fs.writeFileSync(path.join(code.project.dir, 'compositions/lifecycle.json'), JSON.stringify(sourceDoc(1)));
+  const s = await listen(createHandler(code.project, { ctx: code, registry }), 0);
+  const baseUrl = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+  const { page } = await host();
+  try {
+    await page.route('**/api/stage?composition=lifecycle*', async (route) => {
+      const original = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: baseUrl + original.pathname + original.search }) });
+    });
+    const stage = page.frameLocator('#stage');
+    const frame = stage.locator('[data-layer=rig] iframe');
+    await sendStage(page, { type: 'load', composition: 'lifecycle', seq: 1 });
+    await loadedStage(page, 1);
+    await shownTurn(page, 1);
+    await frame.evaluate((el) => ((el as HTMLElement).dataset.keep = 'the-same-frame'));
+    await sendStage(page, { type: 'frame', t: 1 });
+    await sendStage(page, { type: 'tune', tune: { rig: { 'param:turn': 2 } } });
+    await shownTurn(page, 2);
+    const before = await frame.screenshot();
+    const written = await fetch(baseUrl + '/api/ops/set_param', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ composition: 'lifecycle', element: 'rig', name: 'turn', t: 1, value: 2 }),
+    });
+    assert.equal((await written.json()).ok, true);
+    await sendStage(page, { type: 'load', composition: 'lifecycle', seq: 2, tune: null });
+    await loadedStage(page, 2);
+    await shownTurn(page, 2);
+    assert.equal(await frame.getAttribute('data-keep'), 'the-same-frame');
+    assert.deepEqual(await frame.screenshot(), before, 'the submitted value paints the exact same pixels');
+  } finally {
+    await page.close();
+    s.close();
+  }
+});
+
+test('structural replacements dispose sandbox listeners and cancel old seek deadlines', async () => {
+  const { page } = await host();
+  try {
+    const stage = page.frame({ url: /runtime\/stage.html/ })!;
+    await stage.evaluate(() => {
+      const originalAdd = window.addEventListener.bind(window),
+        originalRemove = window.removeEventListener.bind(window);
+      const live = new Set<unknown>();
+      window.addEventListener = (type: string, f: any, opts?: any) => {
+        if (type === 'message') live.add(f);
+        originalAdd(type, f, opts);
+      };
+      window.removeEventListener = (type: string, f: any, opts?: any) => {
+        if (type === 'message') live.delete(f);
+        originalRemove(type, f, opts);
+      };
+      const clock: { setTimeout(f: TimerHandler, ms?: number, ...args: unknown[]): number; clearTimeout(handle?: number): void } = window;
+      const timer = clock.setTimeout.bind(window),
+        clear = clock.clearTimeout.bind(window);
+      const seeking = new Set<number>();
+      clock.setTimeout = (f, time, ...args: unknown[]) => {
+        const handle = timer(f, time, ...args);
+        if (time === 20000) seeking.add(handle);
+        return handle;
+      };
+      clock.clearTimeout = (handle) => {
+        seeking.delete(handle ?? 0);
+        clear(handle);
+      };
+      Object.assign(window, { countFrames: () => live.size, seeking: () => seeking.size });
+    });
+    for (let seq = 1; seq <= 6; seq++) {
+      await sendStage(page, { type: 'load', composition: 'lifecycle', seq, doc: sourceDoc(seq, codeHtml + `<!-- ${seq} -->`), tokens: {} });
+      await loadedStage(page, seq);
+      await shownTurn(page, seq);
+      assert.equal(await stage.locator('[data-layer=rig] iframe').count(), 1);
+      assert.equal(await stage.evaluate(() => (window as any).countFrames()), 1);
+      assert.equal(await stage.evaluate(() => (window as any).seeking()), 0);
+    }
+    const stalled = sourceDoc(7, '<script>window.seek = () => new Promise(() => {});</script>');
+    await sendStage(page, { type: 'load', composition: 'lifecycle', seq: 7, doc: stalled, tokens: {} });
+    await stage.waitForFunction(() => (window as any).seeking() === 1);
+    await sendStage(page, { type: 'load', composition: 'lifecycle', seq: 8, doc: sourceDoc(8), tokens: {} });
+    await loadedStage(page, 8);
+    await shownTurn(page, 8);
+    assert.equal(await stage.evaluate(() => (window as any).seeking()), 0, 'does not retain a stalled seek for 20 seconds');
+    assert.equal(await stage.evaluate(() => (window as any).countFrames()), 1);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a superseded stage load cannot install while the newest document is still fetching', async () => {
+  const { page } = await host();
+  try {
+    const stage = page.frame({ url: /runtime\/stage.html/ })!;
+    await sendStage(page, { type: 'load', composition: 'shown', seq: 1, doc: sourceDoc(1), tokens: {} });
+    await loadedStage(page, 1);
+    await shownTurn(page, 1);
+    const slow = {
+      version: 2,
+      meta: stageMeta,
+      elements: [{ id: 'slow', type: 'component', props: { tag: 'delayed-pane' } }],
+      components: {
+        'delayed-pane': {
+          v: '1',
+          code: 'await new Promise((r) => { window.releaseComponent = r; }); export default class extends HTMLElement {}',
+          props: {},
+        },
+      },
+    };
+    await sendStage(page, { type: 'load', composition: 'slow', seq: 2, doc: slow, tokens: {} });
+    await stage.waitForFunction(() => !!(window as any).releaseComponent);
+    let releaseFetch!: () => void;
+    const wait = new Promise<void>((resolve) => (releaseFetch = resolve));
+    await page.route('**/api/stage?composition=newest*', async (route) => {
+      await wait;
+      await route.fulfill({ json: { doc: sourceDoc(3), tokens: {} } });
+    });
+    const fetchStarted = page.waitForRequest('**/api/stage?composition=newest*');
+    await sendStage(page, { type: 'load', composition: 'newest', seq: 3 });
+    await fetchStarted;
+    await stage.evaluate(async () => {
+      (window as any).releaseComponent();
+      await customElements.whenDefined('delayed-pane');
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
+    await shownTurn(page, 1);
+    assert.equal(await stage.locator('[data-layer=slow]').count(), 0);
+    releaseFetch();
+    await loadedStage(page, 3);
+    await shownTurn(page, 3);
+    assert.equal(await page.evaluate(() => (window as any).answers.some((a: Answer) => a.type === 'loaded' && a.seq === 2)), false);
+  } finally {
+    await page.close();
   }
 });

@@ -48,6 +48,7 @@
 //                                                            every load and theme: each element's main colours from its
 //                                                            props in the theme shown (core/element-colors.ts)
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
+import { prepareReference } from './reference.ts';
 import './protocol.ts';
 import * as diag from './diag.ts';
 import { handSoundTo, hear, setVolume } from './sound.ts';
@@ -175,7 +176,10 @@ let hidden: string[] = [];
 /** Values tuned in the Studio, not yet written (runtime tune): kept over loads until the Studio takes them back. */
 let tuned: Record<string, Record<string, unknown>> | null = null;
 /** Loads under way: a tune then waits for the load's own first paint (the document it replaces is not drawn again). */
-let loading = 0;
+// Keep the current load ticket, not a count of stale preparation that may never finish.
+let loadGen = 0,
+  loading = -1;
+let referenceLoad: AbortController | undefined;
 const scale = () => (view.width || viewWidth()) / window.MOGA.compiled.meta.width;
 /** Whether a nested composition shows nothing at the time shown: past its end (no loop or hold) its box stays laid out
  * but its picture is gone (runtime.ts hides its `.precomp`), so picking, nearby and outlines never find it there. */
@@ -410,7 +414,6 @@ function withFiles<T>(v: T): T {
   };
   return walk(v) as T;
 }
-
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
 /** Stops the reference's sound following the listening volume. */
@@ -426,35 +429,28 @@ function showVideo(on: boolean) {
     video = null;
   }
 }
-async function loadReference(ref: string, src?: string, seq?: number) {
-  // a blob: URL seeks without decoding the whole data: URL again
-  await filesIn;
-  const handed = files.get(ref.replace(/^\.?\//, ''));
-  const url = handed ?? (src ? URL.createObjectURL(await (await fetch(src)).blob()) : '../reference?path=' + encodeURIComponent(ref));
-  showVideo(true);
-  // its own sound is heard, at the listening volume, as a composition's sounds are
-  if (!video) {
-    video = Object.assign(document.createElement('video'), { playsInline: true, preload: 'auto' });
-    unhear = hear(video);
-  }
-  fit();
-  document.body.appendChild(video);
-  await new Promise<void>((ok, fail) => {
-    video!.onloadedmetadata = () => ok();
-    video!.onerror = () => fail(new Error('cannot play ' + ref));
-    if (ownUrl(video!.src)) URL.revokeObjectURL(video!.src);
-    video!.src = url;
+async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number) {
+  const clip = await prepareReference(ref, src, signal, filesIn, files, ownUrl, () => {
+    showVideo(true);
+    if (!video) {
+      video = Object.assign(document.createElement('video'), { playsInline: true, preload: 'auto' });
+      unhear = hear(video);
+    }
+    fit();
+    document.body.appendChild(video);
+    return video;
   });
-  video.currentTime = Math.min(t, video.duration);
-  reply({ type: 'loaded', duration: video.duration, fps: 30, width: video.videoWidth, height: video.videoHeight, seq });
+  if (!clip || signal.aborted || video !== clip) return;
+  clip.currentTime = Math.min(t, clip.duration);
+  reply({ type: 'loaded', duration: clip.duration, fps: 30, width: clip.videoWidth, height: clip.videoHeight, seq });
 }
-
 // Scrubbing sends a frame per pointer move. Like WeftCut's scrub coalescer, only the latest time counts: the stage
 // draws it once on the next animation frame, and a video seeks again only after the seek in flight has landed.
 // It paints with decoded frames at once, without waiting for stills (protocol.ts scrub).
 let drawing = false;
 function draw() {
   drawing = false;
+  if (!window.MOGA?.compiled) return;
   window.MOGA.scrub(t);
   applySolo();
   if (follow.length) sendBoxes();
@@ -549,12 +545,24 @@ function playVideo(from: number) {
     v.play().then(tick, failed);
   });
 }
-
 async function handle(m: Msg) {
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
-  if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src, m.seq);
+  const ticket = m.type === 'load' ? ++loadGen : loadGen;
+  if (m.type === 'load') {
+    referenceLoad?.abort();
+    if (m.reference) {
+      const controller = new AbortController();
+      referenceLoad = controller;
+      try {
+        await loadReference(m.reference, controller.signal, m.src, m.seq);
+      } finally {
+        if (referenceLoad === controller) referenceLoad = undefined;
+      }
+      return;
+    }
+  }
   if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
   if (video && m.type === 'pause') {
     video.pause();
@@ -579,7 +587,6 @@ async function handle(m: Msg) {
   }
   if (video && m.type !== 'load') return;
   if (m.type === 'load') {
-    showVideo(false);
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
     const at =
       (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '') +
@@ -597,26 +604,29 @@ async function handle(m: Msg) {
           reachedServer();
           return s;
         });
+    await window.ready;
+    if (ticket !== loadGen) return;
+    showVideo(false);
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     document.documentElement.classList.toggle('flat', !!m.flat);
     setMotionLevel(m.motion);
     setBakeScale(m.bakeScale);
-    await window.ready;
     if (m.tune !== undefined) tuned = m.tune;
     window.MOGA.tune(tuned);
-    // the answer does not wait for a video clip that is slow to arrive: it paints when it lands
-    // its first frame decoded in the page, as when the playhead is dragged (no still is made for it)
-    loading++;
+    loading = ticket;
     try {
       await window.MOGA.load(doc, tokens, {
         wait: CLIP_WAIT,
         live: true,
         at: t,
+        previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.bakeScale]),
+        isCurrent: () => ticket === loadGen,
         progress: (done, total) => reply({ type: 'progress', done, total, seq: m.seq }),
       });
     } finally {
-      loading--;
+      if (loading === ticket) loading = -1;
     }
+    if (ticket !== loadGen) return;
     t = Math.min(t, window.TOTAL);
     fit();
     const meta = window.MOGA.compiled.meta;
@@ -663,13 +673,13 @@ async function handle(m: Msg) {
   } else if (m.type === 'tune') {
     tuned = m.tune ?? null;
     window.MOGA.tune(tuned);
-    if (!loading && !running) drawSoon();
+    if (loading !== loadGen && !running) drawSoon();
   } else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
     applySolo();
     // the grades it leaves out (or puts back) show on the frame at once
-    if (!loading && !running) drawSoon();
+    if (loading !== loadGen && !running) drawSoon();
   } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the layers under a point, topmost first, each with its box in composition pixels
     const k = scale();
@@ -770,7 +780,6 @@ quietMenu(window);
 
 // a handed file's blob: URL is this frame's own (blob:null/…), which the app cannot fetch: it gets the file's path
 const handedPath = (u: string) => [...files].find(([, url]) => url === u)?.[0] ?? u;
-// the web version's preview asks the app for the files it cannot fetch (a stage the tab made for itself asks none)
 askVia(served() || window.name === TAB_STAGE ? null : reply);
 handSoundTo((m) => reply({ type: 'sound', ...('voices' in m ? { ...m, voices: m.voices.map((v) => ({ ...v, url: handedPath(v.url) })) } : m) }));
 addEventListener('message', (e) => {
@@ -781,6 +790,10 @@ addEventListener('message', (e) => {
   } catch {
     return;
   }
-  handle(m).catch((err) => reply({ type: 'error', message: String(err), ...(m.type === 'load' ? { seq: m.seq } : {}) }));
+  const asked = (m.type === 'load' ? 1 : 0) + loadGen;
+  handle(m).catch((err) => {
+    if (m.type === 'load' && asked !== loadGen) return;
+    reply({ type: 'error', message: String(err), ...(m.type === 'load' ? { seq: m.seq } : {}) });
+  });
 });
 reply({ type: 'hello' });

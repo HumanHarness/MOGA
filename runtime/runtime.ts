@@ -14,15 +14,15 @@ import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, served, clipSrc, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
-import { loadFonts } from './fonts-load.ts';
+import { FONTS, finishStage, onlyCodeParams, prepareStage, StageLoads, within } from './stage-load.ts';
 import { drawsPath, params, pathOf, propsOf, tune, ungrade, ungraded } from './props.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
-import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
+import { makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
-import { own, componentError, loadComponents, keepComponents, componentElement, dropKept } from './own-components.ts';
+import { own, componentError, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter, motionLevel } from './depth.ts';
 import { paintTyping, paintUnits, typedText } from './typing.ts';
@@ -44,7 +44,7 @@ type Still = { want: string; busy: boolean; waiters: { src: string; done: () => 
  * One composition drawn into a root element: the page's own (#stage), or a nested one inside a composition layer,
  * which draws its own groups, camera and transitions at its own size and frame rate (AE's precomp).
  */
-type View = { C: Compiled; paint(t: number): void; style(): void; clips(): string[] };
+type View = { readonly C: Compiled; replace(C: Compiled): void; dispose(): void; paint(t: number): void; style(): void; clips(): string[] };
 type Theme = 'light' | 'dark';
 
 {
@@ -59,37 +59,6 @@ type Theme = 'light' | 'dark';
   function local(src: string) {
     return src.startsWith('/') ? '..' + src : src;
   }
-
-  // An "html" layer shows a frozen piece of a website (props.src: /sites/<name>/html/….html, every style written on
-  // its elements): fetched once, its own /sites/… pictures pointed at this page's project like local() does.
-  const frozenHtml = new Map<string, Promise<string>>();
-  async function fillHtml(e: HTMLElement, src: string) {
-    if (!frozenHtml.has(src))
-      frozenHtml.set(
-        src,
-        fetch(local(src))
-          .then((r) => (r.ok ? r.text() : ''))
-          .then((h) => h.replace(/(["(])\/sites\//g, '$1../sites/'))
-          .catch(() => ''),
-      );
-    const f = e.firstElementChild as HTMLElement;
-    f.innerHTML = await frozenHtml.get(src)!;
-    const root = f.firstElementChild as HTMLElement | null;
-    e.dataset.w = String(parseFloat(root?.style.width || '') || 0);
-    // the blocks a build reveals: down through single-child wrappers to the first level with several children
-    let box = root;
-    while (box && box.children.length === 1) box = box.firstElementChild as HTMLElement;
-    (e as HTMLElement & { _blocks?: HTMLElement[] })._blocks = box ? ([...box.children] as HTMLElement[]) : [];
-    await Promise.all([...f.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-  }
-
-  const FONTS: Record<string, string> = {
-    sans: '',
-    serif: "'Noto Serif', 'Noto Sans SC', serif",
-    mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
-    // M3 Expressive's own face (runtime/m3e.css): a variable font, so fontWeight can move smoothly from 1 to 1000
-    flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
-  };
 
   let cubes = new Map<string, Cube | null>();
   let pending: Promise<void>[] = [];
@@ -109,7 +78,7 @@ type Theme = 'light' | 'dark';
       runs = new Runs(C.meta.width, C.meta.height),
       grounds = new Map<string, HTMLElement>(),
       passes = new Map<string, Pass>(),
-      subs: View[] = [];
+      subs: { view: View; name: string }[] = [];
     function cssVars() {
       // components read --md-sys-* from the token stylesheet (m3e.css), selected by mode and seed
       root.dataset.m3eMode = theme;
@@ -241,7 +210,7 @@ type Theme = 'light' | 'dark';
           inner.className = 'precomp';
           e.appendChild(inner);
           e._v = makeView(inner, child, depth + 1);
-          subs.push(e._v);
+          subs.push({ view: e._v, name: String(l.props.composition) });
         }
       }
       // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
@@ -704,17 +673,27 @@ type Theme = 'light' | 'dark';
     }
     build();
     return {
-      C,
+      get C() {
+        return C;
+      },
+      replace(next) {
+        C = next;
+        for (const sub of subs) sub.view.replace(next.nested![sub.name]!);
+      },
+      dispose() {
+        for (const { view } of subs) view.dispose();
+        for (const e of nodes.values()) e._code?.dispose();
+      },
       paint,
       style() {
         cssVars();
-        for (const s of subs) s.style();
+        for (const s of subs) s.view.style();
       },
       clips: () => [
         ...layersOf(C)
           .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)))
           .map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
-        ...subs.flatMap((s) => s.clips()),
+        ...subs.flatMap((s) => s.view.clips()),
       ],
     };
   }
@@ -781,18 +760,20 @@ type Theme = 'light' | 'dark';
     requestAnimationFrame(step);
   }
   function openClip(key: string, at: number) {
-    if (!opening.has(key))
-      opening.set(
-        key,
-        Footage.open(key.slice(0, at), Number(key.slice(at + 1)))
-          .then((f) => {
-            // paused, a frame decoded is painted when it is the one waited for (or nearer to it than what shows)
-            if (f) f.onFrame = () => scrubbing && !playing && repaintSoon();
-            return f;
-          })
-          .catch(() => null),
-      );
-    return opening.get(key)!;
+    const open = opening.get(key);
+    if (open) return open;
+    const next = Footage.open(key.slice(0, at), Number(key.slice(at + 1)))
+      .then((f) => {
+        if (opening.get(key) !== next) {
+          f?.close();
+          return null;
+        }
+        if (f) f.onFrame = () => scrubbing && !playing && repaintSoon();
+        return f;
+      })
+      .catch(() => null);
+    opening.set(key, next);
+    return next;
   }
   let repainting = false;
   // a stage left alone lets its decoders go, as after playing: counted from the last thing done, a clip opened or a
@@ -819,21 +800,23 @@ type Theme = 'light' | 'dark';
    * still, for a clip the page cannot decode), or after `wait` ms: the preview's first frame of a composition, with
    * no still made for it (a 4K still takes ffmpeg a second, a decoder a tenth of that).
    */
-  async function show(t: number, wait: number) {
+  async function show(t: number, wait: number, current: () => boolean) {
     const keys = [...new Set(view!.clips())];
-    scrub(t);
+    const paint = scrub(t);
     const end = performance.now() + wait;
     const until = (ok: () => boolean) =>
       new Promise<void>((done) => {
-        const tick = () => (ok() || performance.now() > end ? done() : setTimeout(tick, 8));
+        const tick = () => (!current() || ok() || performance.now() > end ? done() : setTimeout(tick, 8));
         tick();
       });
     await until(() => keys.every((k) => decoded.has(k) || stillsOnly.has(k)));
+    if (!current()) return;
     if (keys.some((k) => stillsOnly.has(k))) {
       const first = renderFrame(lastT);
-      if (first) await Promise.race([first, until(() => false)]);
+      if (first) await within(first, end - performance.now());
     }
     await until(() => !repainting && held === 0);
+    if (paint) await within(paint, end - performance.now());
   }
   function scrub(t: number) {
     if (playing) pause();
@@ -851,7 +834,7 @@ type Theme = 'light' | 'dark';
         repaintSoon();
       });
     }
-    renderFrame(t);
+    return renderFrame(t);
   }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function pause() {
@@ -865,12 +848,10 @@ type Theme = 'light' | 'dark';
     renderFrame(lastT);
     return lastT;
   }
-
   const sounds = new Sounds(local, (src) => (/^\/?media\//.test(src) ? '../sound?src=' + encodeURIComponent(src) : null));
 
   // a clip handed in with the document plays in a video element (runtime/clip-video.ts)
   const paintClip = clipPainter((p) => pending.push(p));
-
   const baked = bakedPlayer(stage, local);
   function renderFrame(t: number): Promise<void> | void {
     if (!playing) baked.stop(t);
@@ -894,67 +875,59 @@ type Theme = 'light' | 'dark';
     stillsOnly.clear();
   }
 
-  /** Loads a document and paints the frame shown. `wait` caps, in ms, how long that first frame waits for its video
-   * clips: a host that shows the stage (the preview) says it has loaded then, and a clip that arrives late (a browser
-   * that defers media in a background tab) paints when it lands. Renders leave it out and wait for every clip. */
-  async function load(doc: Doc, tokens: TokenTree, { wait, live, at, progress }: LoadOptions = {}) {
-    liveLoad = !!live;
-    // how far the load is, for the Studio's progress line: each step below, of LOAD_STEPS
-    const step = (
-      (done) => () =>
-        progress?.(++done, LOAD_STEPS)
-    )(0);
-    pause();
-    const loading = playGen;
-    // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
-    release();
-    sounds.clear();
-    const next = compile(doc, tokens);
-    step();
-    // the project's own components are defined before the build creates them (no wait when there are none, so the
-    // page never paints the new document with the old view)
-    if (next.doc.components) await loadComponents(next);
-    else own.clear();
-    cubes = await loadCubes(
-      [next, ...Object.values(next.nested || {})].flatMap((c) =>
-        layersOf(c)
-          .filter((l) => l.type === 'adjustment' && l.props.lut)
-          .map((l) => String(l.props.lut)),
-      ),
-      local,
-    );
-    C = next;
-    theme = C.meta.theme || theme;
-    step();
-    view = makeView(stage, C);
-    // the preview alone plays baked stretches (a render paints every frame), and paints at once: no bare layers while fonts load
-    void baked.use(C, theme, !!live);
-    if (at !== undefined) lastT = Math.min(at, duration(C));
-    if (live) void renderFrame(lastT);
-    step();
-    const docs = [C, ...Object.values(C.nested || {})];
-    // a kept site's own fonts, then its frozen pieces
-    for (const href of new Set(docs.flatMap((c) => c.meta.fonts ?? []))) {
-      if (document.querySelector(`link[data-fonts="${href}"]`)) continue;
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = local(href);
-      link.dataset.fonts = href;
-      const done = new Promise((r) => (link.onload = link.onerror = r));
-      document.head.appendChild(link);
-      await done;
+  // A live load time-boxes first paint for slow media; renders wait for every clip.
+  const loads = new StageLoads();
+  let target: string | undefined;
+  async function load(doc: Doc, tokens: TokenTree, { wait, live, at, progress, previewKey, isCurrent = () => true }: LoadOptions = {}) {
+    const load = loads.begin(isCurrent);
+    const { current } = load;
+    try {
+      let done = 0;
+      const step = () => {
+        if (current()) progress?.(++done, LOAD_STEPS);
+      };
+      pause();
+      const loading = playGen;
+      const next = compile(doc, tokens);
+      step();
+      const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && onlyCodeParams(C, next);
+      const prepared = reuse ? null : await prepareStage(next, local);
+      if (!load.prepared()) return;
+      if (prepared) {
+        if (!load.replacing()) return;
+        // A file can change at the same path; structural loads open its decoders and sounds again.
+        release();
+        sounds.clear();
+        own.clear();
+        for (const [tag, entry] of prepared.components) own.set(tag, entry);
+        cubes = prepared.cubes;
+        theme = next.meta.theme || theme;
+        view?.dispose();
+        view = makeView(stage, next);
+      } else view!.replace(next);
+      if (!load.installed()) return;
+      C = next;
+      target = previewKey;
+      liveLoad = !!live;
+      step();
+      void baked.use(C, theme, !!live);
+      if (at !== undefined) lastT = Math.min(at, duration(C));
+      if (live) void renderFrame(lastT);
+      step();
+      if (reuse) {
+        step();
+        step();
+      } else await finishStage(stage, next, local, step, current);
+      if (!current()) return;
+      const first = live ? playGen === loading && show(lastT, wait ?? 3000, current) : renderFrame(lastT);
+      if (first) await (wait === undefined || live ? first : within(first, wait));
+      if (!load.painted()) return;
+      [window.TOTAL, window.FRAMES, window.SETTLE] = [duration(C), C.frames, stage.querySelector('canvas.adjust') ? 1 : 0];
+    } catch (error) {
+      if (!current()) return;
+      load.fail();
+      throw error;
     }
-    await Promise.all([...stage.querySelectorAll<HTMLElement>('.layer.html[data-src]')].map((e) => fillHtml(e, e.dataset.src!)));
-    await loadFonts(docs, FONTS);
-    step();
-    await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-    step();
-    // the preview (live) shows its first frame as the playhead does when dragged, decoded in the page, unless playing began meanwhile
-    const first = live ? playGen === loading && show(lastT, wait ?? 3000) : renderFrame(lastT);
-    if (first) await (wait === undefined || live ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
-    // the duration says the load is done: a host that waits for it paints after the load's own first frame, not before
-    if (C !== next) return;
-    [window.TOTAL, window.FRAMES, window.SETTLE] = [duration(C), C.frames, stage.querySelector('canvas.adjust') ? 1 : 0];
   }
   function setTheme(th: Theme) {
     theme = th;
@@ -963,7 +936,6 @@ type Theme = 'light' | 'dark';
     view.style();
     renderFrame(lastT);
   }
-
   window.renderFrame = renderFrame;
   // frame-exact entry point for renders: frame n is always t = n / fps
   window.renderFrameIndex = (n: number) => renderFrame(n / C.meta.fps);

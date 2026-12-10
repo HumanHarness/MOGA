@@ -34,3 +34,7 @@ cd studio && nsh test --target web test/key-edit.test.tsx   # against a moga ser
 
 - A volume curve is sampled at 60 points a second where it bends and joined by straight lines in every mixer; a spring that rings faster than that is smoothed.
 - In clock mode a code element's page steps frame by frame to a time, and sees the params of the time asked for at every step.
+
+## Live code parameter commits
+
+`node scripts/tests.ts render test/stage-load.test.ts` drives the preview's real stage protocol and the `set_param` HTTP operation. A live tune and its persisted keyframe should keep the same code iframe, and the tuned and saved pixels should match. Structural changes must release the old code listener; a slower stage load cannot take the view after a newer load is received. Check the content ownership model with `pnpm verify:stage`.

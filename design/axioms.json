@@ -200,6 +200,7 @@
       "modules": [
         "runtime/stage.html",
         "runtime/runtime.ts",
+        "runtime/stage-load.ts",
         "runtime/batch.ts",
         "runtime/props.ts",
         "runtime/fonts-load.ts",
@@ -222,6 +223,7 @@
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
+        "runtime/reference.ts",
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
         "core/near.ts",

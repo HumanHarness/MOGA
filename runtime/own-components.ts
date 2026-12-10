@@ -44,7 +44,7 @@ function define(tag: string, c: StageComponent): Promise<string | null> {
   return defined.get(key)!;
 }
 export async function loadComponents(C: Compiled) {
-  own.clear();
+  const prepared = new Map<string, Own>();
   const used = new Set(
     [C, ...Object.values(C.nested || {})].flatMap((c) =>
       layersOf(c)
@@ -58,9 +58,10 @@ export async function loadComponents(C: Compiled) {
       .map(async ([tag, c]) => {
         const name = await define(tag, c);
         const defaults = Object.fromEntries(Object.entries(c.props).map(([k, p]) => [k, p.default]));
-        if (name) own.set(tag, { name, props: c.props, defaults });
+        if (name) prepared.set(tag, { name, props: c.props, defaults });
       }),
   );
+  return prepared;
 }
 
 // A project component's elements carried from the view a load replaces to the one it builds, by layer and element
