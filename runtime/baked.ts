@@ -29,6 +29,34 @@ export function bakedPlayer(
   let wanted = -1;
   let drawn = -1;
   let canvas: HTMLCanvasElement | null = null;
+  // Experimental per-stage cap. Only exact, previously displayed composite frames enter RAM.
+  const hot = new Map<number, ImageData>();
+  const mode = new URLSearchParams(location.search).get('frameCache');
+  let limit = (mode === 'ram' ? 32 : mode === 'ram-small' ? 8 : 0) * 1024 ** 2;
+  let bytes = 0;
+  function forget(n: number) {
+    bytes -= hot.get(n)!.data.byteLength;
+    hot.delete(n);
+  }
+  function forgetSecond(s: number) {
+    for (const n of hot.keys()) if (Math.floor(n / fps) === s) forget(n);
+  }
+  function remember(n: number, ctx: CanvasRenderingContext2D) {
+    const { width, height } = ctx.canvas;
+    const size = width * height * 4;
+    if (size > limit || !size) return;
+    while (bytes + size > limit) forget(hot.keys().next().value!);
+    try {
+      const image = ctx.getImageData(0, 0, width, height);
+      hot.set(n, image);
+      bytes += image.data.byteLength;
+    } catch {
+      // A failed readback must not interrupt displaying the decoded frame.
+      hot.clear();
+      bytes = 0;
+      limit = 0;
+    }
+  }
   const unreadable = new Set<number>();
   const open = new Map<number, { key: string; f?: Footage; retryAt?: number }>();
 
@@ -38,6 +66,8 @@ export function bakedPlayer(
   }
   function release() {
     for (const s of open.keys()) close(s);
+    hot.clear();
+    bytes = 0;
   }
   function hide() {
     if (drawn !== -1) bakedPlayed();
@@ -61,6 +91,7 @@ export function bakedPlayer(
         if (open.get(s) !== entry) return f?.close();
         if (!f) {
           entry.retryAt = Date.now() + LOOK_MS;
+          forgetSecond(s);
           unreadable.add(s);
           report(s, key, false);
           return;
@@ -71,6 +102,7 @@ export function bakedPlayer(
           f.close();
           entry.f = undefined;
           entry.retryAt = Date.now() + LOOK_MS;
+          forgetSecond(s);
           unreadable.add(s);
           report(s, key, false);
           if (Math.floor(wanted / fps) === s) {
@@ -104,6 +136,7 @@ export function bakedPlayer(
     for (let s = 0; s < keys.length; s++) {
       const file = keys[s]!;
       if (have.has(file) && !next.has(file)) {
+        forgetSecond(s);
         unreadable.add(s);
         report(s, file, false);
       } else if (remind && unreadable.has(s)) report(s, file, false);
@@ -163,6 +196,21 @@ export function bakedPlayer(
       wanted = n;
       const s = Math.floor(n / fps);
       for (const k of open.keys()) if (k !== s && !(playing && k === s + 1)) close(k);
+      const image = hot.get(n);
+      if (image && canvas && have.has(keys[s]!) && !unreadable.has(s)) {
+        hot.delete(n);
+        hot.set(n, image);
+        if (drawn !== n) {
+          if (canvas.width !== image.width || canvas.height !== image.height) [canvas.width, canvas.height] = [image.width, image.height];
+          canvas.getContext('2d')!.putImageData(image, 0, 0);
+          if (canvas.parentNode !== stage) stage.appendChild(canvas);
+          canvas.style.display = '';
+          if (drawn === -1) bakedPlaying();
+          drawn = n;
+        }
+        if (playing) want(s + 1);
+        return true;
+      }
       const f = want(s);
       if (playing) want(s + 1);
       if (drawn === n && n >= 0) return true;
@@ -179,7 +227,9 @@ export function bakedPlayer(
       if (canvas.parentNode !== stage) stage.appendChild(canvas);
       const { displayWidth: w, displayHeight: h } = got.frame;
       if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
-      canvas.getContext('2d')!.drawImage(got.frame, 0, 0);
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(got.frame, 0, 0);
+      if (limit) remember(n, ctx);
       canvas.style.display = '';
       if (drawn === -1) bakedPlaying();
       drawn = n;
