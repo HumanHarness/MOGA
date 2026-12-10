@@ -399,11 +399,12 @@ export function elementParams(
   if (layer.id !== '@camera' && TRANSFORMED.has(layer.type))
     for (const t of transformParams(layer))
       if ((keyed.get(t.prop)?.length ?? 0) === (count.get(t.prop) ?? 0) && !params.some((p) => p.prop === t.prop || p.name === t.name)) params.push(t);
-  for (const [prop, n] of count) {
+  // Extra tracks have no schema order. Saving a keyframe rewrites its segments at the end of anim.
+  for (const prop of [...count.keys()].sort()) {
     if (!canFitProp(prop) || params.some((p) => p.prop === prop || p.name === prop)) continue;
     if (layer.path?.length && (prop === 'x' || prop === 'y')) continue;
     const track = keyed.get(prop);
-    if (track?.length !== n) continue;
+    if (!track || track.length !== count.get(prop)) continue;
     const value = layer.props[prop] ?? track[0]?.from;
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     const stops = stopsOf(track, value, fps, tokens);

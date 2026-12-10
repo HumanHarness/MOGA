@@ -136,6 +136,28 @@ test('stops read back from the segments they write, and the moments they make', 
   );
 });
 
+test('camera property order survives edits to a keyframe and its resting value', async () => {
+  const ctx = createContext(tmpProject());
+  const target = { composition: 'c', element: '@camera' };
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_composition', {
+    name: 'c',
+    composition: {
+      version: 2,
+      meta: { width: 320, height: 180, fps: 30, duration: 3 },
+      elements: [],
+      camera: { props: { x: 160, y: 90, zoom: 1 }, anim: ['x', 'y', 'zoom'].map((prop) => ({ prop, at: 0, from: 1, to: 2, dur: 1 })) },
+    },
+  });
+  const names = async () => (await run('element_params', target)).params.map((p: { name: string }) => p.name);
+  const before = await names();
+  assert.equal(before.length, 3);
+  await run('set_param', { ...target, name: 'x', t: 1, value: 12 });
+  assert.deepEqual(await names(), before);
+  await run('set_param', { ...target, name: 'y', value: 75 });
+  assert.deepEqual(await names(), before);
+});
+
 test('element_params lists the values and their keyframes; set_param sets one where it rests or at a keyframe', async () => {
   const ctx = createContext(tmpProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);

@@ -400,11 +400,12 @@ function Values(props: { keyedOnly?: boolean }) {
           <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
         </View>
       </If>
-      {p()
-        .params.filter((x) => !props.keyedOnly || !p().keys.length || x.stops?.length)
-        .map((x) => (
-          <ParamRow p={p()} x={x} composition={comp()} showStops={props.keyedOnly !== undefined} />
-        ))}
+      <Each
+        of={p().params.filter((x) => !props.keyedOnly || !p().keys.length || x.stops?.length)}
+        key={(x: Param) => JSON.stringify([p().element, x.name, x.type])}
+      >
+        {(x: () => Param) => <ParamRow p={p()} x={x()} composition={comp()} showStops={props.keyedOnly !== undefined} />}
+      </Each>
     </>
   );
 }

@@ -105,6 +105,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitUntil(() => seconds('end') === 1.5, { timeout: 5000 });
       expect(seconds('start')).toBe(0);
 
+      await app.press('id:timing-position');
+      await app.clear('id:timing-position-input');
+      await app.type('id:timing-position-input', '0.5');
+      await app.submit('id:timing-position-input');
+      await app.waitUntil(() => seconds('start') === 0.5 && seconds('end') === 2, { timeout: 5000 });
+
       await app.press('id:tab-handle-composition-list-demo');
       await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
       await app.press('id:element-open-demo-inner');
