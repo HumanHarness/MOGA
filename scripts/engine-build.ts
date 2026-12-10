@@ -4,10 +4,11 @@
 //
 //   node scripts/engine-build.ts [--os macos|windows|linux] [--arch arm64|x86_64] [--sign <Developer ID>] [--no-npm]
 //
-// Node is the version running this script (nodejs.org's official build, signed on macOS and Windows), ffmpeg and
+// Node is pinned to an official LTS release below (signed on macOS and Windows), ffmpeg and
 // ffprobe are ffmpeg-static's builds. Claude Code's own binary (an optional package of the Agent SDK, 400 MB) is left
 // out: the app's MOGA uses the `claude` the person installed, as the Claude Code engine needs it anyway.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -20,6 +21,27 @@ const partPath = (i: number) => path.join(ROOT, 'studio', 'engine', `engine-${i}
 /** The archive's size in bytes (empty when the app carries none): the app names the unpacked folder by it without reading the parts. */
 const sizePath = path.join(ROOT, 'studio', 'engine', 'engine-size.txt');
 const FFMPEG_STATIC = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1';
+
+// https://nodejs.org/en/blog/release/v26.15.0 (Lithium LTS)
+// Update the version and its https://nodejs.org/dist/v26.15.0/SHASUMS256.txt entries together.
+const NODE_VERSION = 'v26.15.0';
+const NODE_SHA256 = {
+  darwin: {
+    arm64: '6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406',
+    x64: '4cb7bb2d4757f21159359588d340a77df31c6055af4948e0891de910474f7f06',
+  },
+  linux: { arm64: '7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67', x64: 'a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0' },
+  win32: { arm64: 'bc314197252db356d936f0e3d9c5e6f7fe3440769d1e34360994dae99cbdf32b', x64: '879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53' },
+};
+
+export function nodeTarget(os: string, arch: string) {
+  const plat = os === 'macos' ? 'darwin' : os === 'windows' ? 'win32' : os === 'linux' ? 'linux' : undefined;
+  const a = arch === 'arm64' || arch === 'aarch64' ? 'arm64' : arch === 'x64' || arch === 'x86_64' ? 'x64' : undefined;
+  if (!plat || !a) throw new Error(`no engine for ${os}-${arch}`);
+  const name = `node-${NODE_VERSION}-${plat === 'win32' ? 'win' : plat}-${a}`;
+  const archive = `${name}.${plat === 'win32' ? 'zip' : 'tar.gz'}`;
+  return { plat, arch: a, name, archive, url: `https://nodejs.org/dist/${NODE_VERSION}/${archive}`, sha256: NODE_SHA256[plat][a] };
+}
 
 const argv = process.argv.slice(2);
 const flag = (k: string) => {
@@ -57,11 +79,22 @@ async function download(url: string): Promise<Buffer> {
   return Buffer.from(await r.arrayBuffer());
 }
 
+/** Installs only the Node executable from the verified target archive into the desktop layout. */
+export async function installNode(out: string, target: ReturnType<typeof nodeTarget>) {
+  const bytes = await download(target.url);
+  if (createHash('sha256').update(bytes).digest('hex') !== target.sha256) throw new Error(`SHA-256 mismatch for ${target.url}`);
+  const node = path.join(out, 'node');
+  fs.mkdirSync(node, { recursive: true });
+  fs.writeFileSync(path.join(out, target.archive), bytes);
+  const executable = target.plat === 'win32' ? 'node.exe' : 'bin/node';
+  run('tar', ['-xf', target.archive, '-C', 'node', '--strip-components=1', `${target.name}/${executable}`], out);
+  fs.rmSync(path.join(out, target.archive));
+}
+
 /** Builds the archive for `os`/`arch` (nsh's names) and returns its size in bytes. */
 export async function buildEngine(os: string, arch: string, o: { sign?: string; npm?: boolean } = {}): Promise<number> {
-  const plat = { macos: 'darwin', windows: 'win32', linux: 'linux' }[os];
-  if (!plat) throw new Error(`no engine for ${os}`);
-  const a = arch === 'arm64' || arch === 'aarch64' ? 'arm64' : 'x64';
+  const target = nodeTarget(os, arch);
+  const { plat, arch: a } = target;
   const out = path.join(ROOT, 'out', 'engine', `${os}-${a}`);
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(path.join(out, 'bin'), { recursive: true });
@@ -92,21 +125,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   const fonts = path.join(moga, 'node_modules', '@fontsource');
   for (const f of fs.readdirSync(fonts, { recursive: true }) as string[]) if (f.endsWith('.woff')) fs.rmSync(path.join(fonts, f));
 
-  // Node, this script's version
-  const v = process.version;
-  const name = `node-${v}-${plat === 'win32' ? 'win' : plat}-${a}`;
-  const file = path.join(out, plat === 'win32' ? `${name}.zip` : `${name}.tar.gz`);
-  fs.writeFileSync(file, await download(`https://nodejs.org/dist/${v}/${path.basename(file)}`));
-  run('tar', ['-xf', path.basename(file)], out);
-  fs.rmSync(file);
-  const node = path.join(out, 'node');
-  fs.mkdirSync(node, { recursive: true });
-  if (plat === 'win32') fs.renameSync(path.join(out, name, 'node.exe'), path.join(node, 'node.exe'));
-  else {
-    fs.mkdirSync(path.join(node, 'bin'));
-    fs.renameSync(path.join(out, name, 'bin', 'node'), path.join(node, 'bin', 'node'));
-  }
-  fs.rmSync(path.join(out, name), { recursive: true, force: true });
+  await installNode(out, target);
 
   // ffmpeg and ffprobe
   for (const tool of ['ffmpeg', 'ffprobe']) {
@@ -147,6 +166,6 @@ export function clearEngine() {
 }
 
 if (import.meta.main) {
-  const host = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
+  const host = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : process.platform;
   await buildEngine(flag('os') ?? host, flag('arch') ?? process.arch, { sign: flag('sign'), npm: !argv.includes('--no-npm') });
 }

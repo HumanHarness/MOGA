@@ -48,6 +48,7 @@ test/element-history.test.ts
 test/element-revert.test.ts
 test/element-search.test.ts
 test/encode.test.ts
+test/engine-build.test.ts
 test/engines.test.ts
 test/events.test.ts
 test/exchange.test.ts
