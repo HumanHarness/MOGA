@@ -40,6 +40,16 @@ export type NoteThreadOperation = keyof typeof threadInputs;
 
 export const noteInputs = {
   ...threadInputs,
+  feedback_state: { type: 'object', properties: subject },
+  hand_feedback: {
+    type: 'object',
+    properties: {
+      composition: { ...timeFields.composition, description: 'Only the notes on this composition' },
+      on: { ...noteOnField, description: 'Only the notes on this library item (kind:name)' },
+      ids: { type: 'array', items: { type: 'string' }, description: 'Only these notes (one sent on its own)' },
+      to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
+    },
+  },
   list_notes: {
     type: 'object',
     properties: {

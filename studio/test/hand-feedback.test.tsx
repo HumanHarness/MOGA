@@ -54,7 +54,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:hand-feedback');
     await app.waitFor('id:batch-popup', { timeout: 5000 });
     expect(app.texts().includes('交给 Agent · 3')).toBe(true);
-    expect(app.texts().includes('留批注')).toBe(true);
+    expect(app.texts().includes('外部 Agent')).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`hand-batch-${colorScheme}`));
     // the first sent on its own, the second deleted
@@ -84,7 +84,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitUntil(() => app.texts().includes('交给 Agent · 1'), { timeout: 5000 });
     await app.press('id:hand-feedback');
     // two buttons, each to its own: the built-in agent, and agents outside MOGA (here none waits: the inbox)
-    await app.waitUntil(() => app.texts().includes('发消息') && app.texts().includes('留批注'), { timeout: 5000 });
+    await app.waitUntil(() => app.texts().includes('内置 Agent') && app.texts().includes('外部 Agent'), { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`hand-two-${colorScheme}`));
     // each says on hover where it goes

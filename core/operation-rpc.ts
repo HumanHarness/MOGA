@@ -117,6 +117,8 @@ export type RpcResults = LibraryResults &
     info: ProjectInfo;
     list_notes: ListedNote[];
     add_note: Note;
+    feedback_state: { waiting: { client?: string }[]; read: string[] };
+    hand_feedback: { handed: number; ids: string[] };
     list_examples: ExampleSummary[];
     list_templates: TemplateSummary[];
     list_media: Media[];
@@ -157,7 +159,7 @@ export type RpcInput<N extends RpcName> = Inputs[N] &
         ? Partial<NoteTarget>
         : N extends 'add_note'
           ? AddNoteTarget
-          : N extends NoteThreadOperation
+          : N extends NoteThreadOperation | 'feedback_state'
             ? NoteTarget
             : unknown);
 export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string };

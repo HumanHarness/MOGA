@@ -119,21 +119,11 @@ export const NOTE_OPERATIONS: Operation[] = [
       return waitFeedback(ctx, i, () => history.exclusive(ctx.project, () => inbox(ctx, scope)));
     },
   },
-  {
-    name: 'hand_feedback',
+  rpcOperation('hand_feedback', {
     fr: 'FR7',
     writes: true,
     description:
       'A person hands the notes they kept for a batch (add_note held) over: every held note (on one composition, or ids) shows at once, as new, so wait_feedback returns the whole batch. to chat hands them to the built-in agent alone, into its chat; no agent outside MOGA sees those.',
-    input: {
-      type: 'object',
-      properties: {
-        composition: { ...S.composition, description: 'Only the notes on this composition' },
-        on: { ...ON, description: 'Only the notes on this library item (kind:name)' },
-        ids: { type: 'array', items: { type: 'string' }, description: 'Only these notes (one sent on its own)' },
-        to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
-      },
-    },
     run: (ctx, i) => {
       if (i.composition) ctx.project.get('compositions', i.composition);
       return history.exclusive(ctx.project, async () => {
@@ -150,20 +140,18 @@ export const NOTE_OPERATIONS: Operation[] = [
         return { handed: held.length, ids: held.map((e) => e.id) };
       });
     },
-  },
-  {
-    name: 'feedback_state',
+  }),
+  rpcOperation('feedback_state', {
     fr: 'FR7',
     idempotent: true,
     description:
       "What the Studio's 交给 Agent shows: the agents waiting in wait_feedback now (their program), and which of the person's handed notes on a composition an agent has read.",
-    input: { type: 'object', properties: { composition: S.composition, on: ON } },
     run: (ctx, i) => {
       oneSubject(i);
       if (i.composition) ctx.project.get('compositions', i.composition);
-      return feedbackState(ctx.project, subjectOf(i));
+      return feedbackState(ctx.project, i);
     },
-  },
+  }),
   {
     name: 'mark_read',
     fr: 'FR7',

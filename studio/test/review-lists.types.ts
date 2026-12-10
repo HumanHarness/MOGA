@@ -87,3 +87,34 @@ async function noteThread() {
   void rpc('review_note', { ...composition, verdict: 'good' });
 }
 void noteThread;
+
+async function handFeedback() {
+  const at = { composition: 'teaser', on: 'asset:card' };
+  const state = await rpc('feedback_state', { on: at.on });
+  state.waiting[0]?.client?.toLowerCase();
+  state.read.map((id) => id.toLowerCase());
+  void rpc('feedback_state', { composition: at.composition });
+  // @ts-expect-error the state is read for one target
+  void rpc('feedback_state', {});
+  // @ts-expect-error the state cannot be read for two targets at once
+  void rpc('feedback_state', at);
+  // @ts-expect-error only the handoff takes an id filter
+  void rpc('feedback_state', { on: at.on, ids: [] });
+  // @ts-expect-error a waiting agent can omit its program name
+  state.waiting[0].client.toLowerCase();
+
+  const batch = await rpc('hand_feedback', {});
+  batch.handed.toFixed();
+  batch.ids.map((id) => id.toLowerCase());
+  void rpc('hand_feedback', { ...at, ids: [], to: 'agents' });
+  void rpc('hand_feedback', { ids: ['n1'], to: 'chat' });
+  // @ts-expect-error the destination is agents or chat
+  void rpc('hand_feedback', { to: 'person' });
+  // @ts-expect-error each id is a string
+  void rpc('hand_feedback', { ids: [1] });
+  // @ts-expect-error handing notes over creates no history entry
+  void rpc('hand_feedback', { message: 'hand over' });
+  // @ts-expect-error only feedback_state reports read ids
+  void batch.read;
+}
+void handFeedback;
