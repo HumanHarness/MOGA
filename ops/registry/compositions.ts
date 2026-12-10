@@ -17,7 +17,7 @@ import { TAGS_INPUT, tagMade } from './library-filing.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
 
 const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
-const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
+const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default layers)' };
 
 /**
  * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
@@ -158,7 +158,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Give a composition its colour label and icon, as After Effects labels its layers: the Studio colours it with them wherever it shows (library, tabs, timeline bars, the pick box, chat), so compositions are told apart at a glance. Pick a label per composition when you make several (new_composition takes label and icon too); every kind of element already has its own fixed colour. `element` labels a composition nested inline in this one instead (a group). null takes one away (default: blue, clapperboard).',
+      'Give a composition its colour label and icon, as After Effects labels its layers: the Studio colours it with them wherever it shows (library, tabs, timeline bars, the pick box, chat), so compositions are told apart at a glance. Pick a label per composition when you make several (new_composition takes label and icon too); every kind of element already has its own fixed colour. `element` labels a composition nested inline in this one instead (a group). null takes one away (default: blue, layers).',
     mutates: true,
     input: {
       type: 'object',

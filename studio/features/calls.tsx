@@ -4,7 +4,7 @@
 // list under the reply does. Settings picks every call on its own row ('list') or runs of looking and changing folded
 // into a group each ('groups'). Under a call, the elements it read, added, changed or removed, as chips that show
 // each in the preview (call-chips.tsx).
-import { LOOK } from '../ui/labels';
+import { DEFAULT_ICON, LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
 import { info } from '../store';
 import { computed, signal, Text, View } from 'nsh';
@@ -48,6 +48,7 @@ const callInk = (c: ToolCall): Tone | undefined => {
   return n ? LOOK[compositionLabel(n)].ink : undefined;
 };
 const callIcon = (c: ToolCall): IconName => {
+  if (c.name === 'new_composition') return iconOf(c.name);
   const n = callComposition(c);
   return n && (NAMED.has(c.name) || c.name === 'set_label') ? compositionIcon(n) : iconOf(c.name);
 };
@@ -60,9 +61,9 @@ const ICON: Record<string, IconName> = {
   preview: 'film',
   elements_at: 'layers',
   layers_at: 'layers',
-  get_composition: 'clapperboard',
+  get_composition: DEFAULT_ICON,
   set_label: 'palette',
-  list_compositions: 'clapperboard',
+  list_compositions: DEFAULT_ICON,
   get_asset: 'shapes',
   list_assets: 'shapes',
   list_motion: 'list',
@@ -94,7 +95,7 @@ const ICON: Record<string, IconName> = {
   patch_composition: 'file-pen',
   put_composition: 'file-pen',
   put_asset: 'file-pen',
-  new_composition: 'folder-plus',
+  new_composition: 'layers-plus',
   set_format: 'rectangle-horizontal',
   nest_composition: 'combine',
   nest_elements: 'combine',

@@ -2,14 +2,14 @@
 // ui/labels.ts), and what it is called. The tab strip, the tab column, the pinned grid and the hover card share it.
 import { t as tr } from 'nsh/i18n';
 import type { IconName, Tone } from '../ui/icon';
-import { LOOK, kindLabel, type Label } from '../ui/labels';
+import { DEFAULT_ICON, LOOK, kindLabel, type Label } from '../ui/labels';
 import { info, references, type Tab } from '../store';
 import { compositionIcon, compositionLabel, elementLook, type ElementLook } from './labels';
 import { layerFocusOf } from './layer-focus';
 
 export const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
 const KIND_ICON: Record<Tab['kind'], IconName> = {
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   asset: 'shapes',
   reference: 'video',
   media: 'image',
