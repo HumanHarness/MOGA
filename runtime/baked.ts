@@ -198,10 +198,13 @@ export function bakedPlayer(
       const n = Math.round(t * compiled.c.meta.fps);
       wanted = n;
       const s = Math.floor(n / fps);
-      for (const k of open.keys()) if (k !== s && !(playing && k === s + 1)) close(k);
       // A selected layer still needs its live geometry. Reusing a large composite then pays for both draws.
       const reuse = limit && !playing && canSkipLive;
       const cached = reuse && have.has(keys[s]!) && !unreadable.has(s) ? hot.get(n) : undefined;
+      // A hit needs no decoder. Keep the one open decoder warm for the next uncovered frame.
+      if (!cached || open.size > 1) {
+        for (const k of open.keys()) if (k !== s && !(playing && k === s + 1)) close(k);
+      }
       const f = cached ? undefined : want(s);
       if (playing) want(s + 1);
       if (drawn === n && n >= 0) return true;

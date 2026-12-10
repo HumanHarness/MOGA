@@ -162,6 +162,7 @@ test('a paused, playing or scrubbed preview draws the exact segment frame or the
     [2.75, { status: 206, body: Buffer.alloc(1) }],
   ] as const) {
     await hit(0.5);
+    await live(1.25); // Close the decoder while retaining the already displayed composites.
     await page.route(
       (r) => r.searchParams.get('src') === 'out/baked/' + keys[2] + '.mp4' && r.searchParams.has('bytes'),
       (r) => r.fulfill(missing),
