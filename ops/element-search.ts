@@ -35,17 +35,6 @@ export type ElementHit = {
 };
 
 /** A track of the timeline: every element showing the same thing, with when each part is on screen. */
-export type Track = {
-  track: string;
-  asset: string | null;
-  composition: string | null;
-  type: string;
-  /** A component element drawing one of the project's own components: its tag. */
-  component?: string;
-  /** A group (an inline composition): its own colour label and icon, as a hit has them. */
-  group?: { label?: string; icon?: string };
-  parts: { in: string; element: string; name?: string; start: number; end: number }[];
-};
 /** A group's own look (its colour label and icon), for an element with elements of its own. */
 export const groupOf = (l: Pick<Layer, 'elements' | 'label' | 'icon'> | undefined): { group?: { label?: string; icon?: string } } =>
   l && Array.isArray(l.elements) ? { group: { ...(l.label ? { label: l.label } : {}), ...(l.icon ? { icon: l.icon } : {}) } } : {};
