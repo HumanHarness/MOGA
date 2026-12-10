@@ -68,7 +68,7 @@ function drive(w: Want | null): ParamsSync<Params> {
     const tl = timeline();
     const row = tl?.composition === want.composition && tl.paramsVersion === paramsVersion() ? tl.rowParams?.[want.element] : undefined;
     const read = h.reads.get(key);
-    const data = row?.element === want.element ? row : read?.data;
+    const data = row?.element === want.element && row.keys ? { ...row, keys: row.keys } : read?.data;
     if (data) {
       next = answer(next, seq, data);
     } else {

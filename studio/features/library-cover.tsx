@@ -2,23 +2,24 @@
 // a picture's own file, a frame of a composition, an asset or a video, a project component drawn on its own, a token set's colours, a token's value, or else
 // its kind's icon. Frames are asked for once per item and kept for every view that shows it. An asset that draws less
 // than the frame (a button, a label) is cut to what it draws and shown enlarged, as an element is (element-cover.tsx).
-import { Image, signal, Text, View } from 'nsh';
+import { Image, signal, Text, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { Chip } from '../ui/chip';
-import { base, op, rpc, fileUrl, outUrl, viewable, WEB, type Region } from '../api';
+import { base, op, rpc, fileUrl, viewable, WEB, type Region } from '../api';
+import { outPath } from '../file-url';
 import { mode } from '../store';
 import { later, rushWhile } from '../background';
-import { here, perScope, scoped } from '../scope';
+import { here, perScope } from '../scope';
 import { iconOf, inkOf, keyOf, type Row } from './assets-library';
 import { PICTURE_RADIUS } from './library-tile';
 
-/** Frames asked for once per row and kept: its URL, '' when it has none. */
-const frames = scoped<Record<string, string>>({});
 /** What an asset draws on its frame, when that is less than the frame: its box and the frame's size. */
 type Cut = { box: Region; w: number; h: number };
-const cuts = scoped<Record<string, Cut>>({});
+type CoverFrame = { url: string; cut?: Cut };
+/** Replacing a mounted Image restarts its fade. Notify just the cards waiting for this picture. */
+const frames = perScope(() => new Map<string, Signal<CoverFrame | undefined>>());
 /** An asset is cut to what it draws only when that leaves out at least this share of the frame's area. */
 const CUT_BELOW = 0.6;
 
@@ -61,7 +62,6 @@ export function CutPicture(props: { url: string; box: Region; frame: { w: number
     </View>
   );
 }
-const asked = perScope(() => new Set<string>());
 
 // ---- what a person is looking at now goes first
 /** The pictures on screen in the palette, by the key their frame is kept under (several cards may show one): they go
@@ -97,25 +97,32 @@ export function ask(k: string, run: () => Promise<unknown>) {
 }
 
 /** The key a row's frame is kept under: its picture in the Studio's own light or dark, as the preview shows it. */
-export const frameKey = (r: Row) => (r.kind === 'reference' ? keyOf(r) : `${keyOf(r)}:${mode()}`);
+export const frameKey = (r: Row) => JSON.stringify([base(), keyOf(r), r.kind === 'reference' ? null : mode()]);
 
 /** A row's picture: its own file, or a frame of it (asked for the first time this is read, '' until it is in). */
 export function frameOf(r: Row): string {
+  return coverFrame(r)?.url ?? '';
+}
+
+function coverFrame(r: Row): CoverFrame | undefined {
   const w = here();
-  if (r.kind === 'media' && r.media === 'image') return fileUrl(r.name);
+  if (r.kind === 'media' && r.media === 'image') return { url: fileUrl(r.name) };
   // a frame part way in, where something is usually on screen
   const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
   // the web version runs no ffmpeg (reference_frame): the tab decodes the video's still itself (web/src/serve.ts /footage)
-  if (r.kind === 'reference' && WEB && !r.project) return `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}`;
+  if (r.kind === 'reference' && WEB && !r.project)
+    return { url: `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}` };
   // a composition or asset in the Studio's own light or dark, as the preview shows it
   const theme = r.kind === 'reference' ? undefined : mode();
   const k = frameKey(r);
-  const got = frames()[k];
-  if (got !== undefined || r.project || asked().has(k)) return got ?? '';
-  if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference' && r.kind !== 'component') return '';
-  asked().add(k);
-  // rendered frames live under out/, which the server hands out as /files/
-  const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
+  if (r.project || (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference' && r.kind !== 'component')) return;
+  const cache = frames();
+  const got = cache.get(k);
+  if (got) return got();
+  const frame = signal<CoverFrame | undefined>(undefined);
+  cache.set(k, frame);
+  const at = base();
+  let cut: Cut | undefined;
   const run = () =>
     (r.kind === 'reference'
       ? op<{ file: string }>('reference_frame', { reference: r.name, t })
@@ -134,7 +141,7 @@ export function frameOf(r: Row): string {
               // perf: background (ask: the queue, one at a time while the Studio is quiet)
               op<{ file: string }[]>('still', { asset: r.name, theme, t: [t], cover: true }),
               rpc('elements_at', { asset: r.name, t }).catch(() => ({ elements: [] })),
-              op<{ width: number; height: number }>('timeline', { asset: r.name }).catch(() => null),
+              rpc('timeline', { asset: r.name }).catch(() => null),
             ]).then(([x, at, tl]) => {
               const frame = tl ? { w: tl.width, h: tl.height } : null;
               const box =
@@ -143,7 +150,7 @@ export function frameOf(r: Row): string {
                   at.elements.map((e) => e.box),
                   frame,
                 );
-              if (box && frame && x[0]) w.run(() => cuts.set({ ...cuts(), [k]: { box, ...frame } }));
+              if (box && frame) cut = { box, ...frame };
               return x[0];
             })
           : // perf: background (ask: the queue, one at a time while the Studio is quiet)
@@ -154,13 +161,21 @@ export function frameOf(r: Row): string {
               cover: true,
             }).then((x) => x[0])
     )
-      .then((f) => keep(f?.file))
-      .catch(() => keep());
+      .then((f) => {
+        if (f?.file) frame.set({ url: `${at}/${outPath(f.file)}`, cut });
+      })
+      .catch(() => {});
   // one at a time and only while the Studio is quiet: each frame is a whole stage loaded in the same page, and drawing
   // them while the film played took its first seconds on an iPad from 24 to 10 frames a second. One on screen in the
   // palette goes first (ask)
-  ask(k, run);
-  return '';
+  ask(k, async () => {
+    if (w.closed || base.of(w)() !== at) {
+      cache.delete(k);
+      return;
+    }
+    await w.run(run);
+  });
+  return frame();
 }
 
 /** A token set's picture: its colours side by side, filling the card's picture. */
@@ -177,6 +192,7 @@ export function SwatchStrip(props: { colors: string[] }) {
 /** What fills a row's picture box: its colours, its value (a token), its picture or frame, or its kind's icon. */
 export function CoverContent(props: { r: Row }) {
   const r = props.r;
+  const picture = () => coverFrame(r);
   // read in the markup, so the frame shows once it is in
   if (r.missing) return <MissingCover />;
   // a file in the cloud: no frame is asked for (that would download it); its kind's icon and where it is
@@ -192,12 +208,17 @@ export function CoverContent(props: { r: Row }) {
         >
           {r.type === 'fontFamily' ? 'Aa' : (r.value ?? '')}
         </Text>
-      ) : frameOf(r) && cuts()[frameKey(r)] ? (
+      ) : picture()?.cut ? (
         // an asset smaller than its frame: what it draws, enlarged
-        <CutPicture url={frameOf(r)} box={cuts()[frameKey(r)]!.box} frame={cuts()[frameKey(r)]!} testID={`cover-${r.kind}-${r.name}`} />
-      ) : frameOf(r) || r.placeholder ? (
+        <CutPicture url={picture()!.url} box={picture()!.cut!.box} frame={picture()!.cut!} testID={`cover-${r.kind}-${r.name}`} />
+      ) : picture()?.url || r.placeholder ? (
         // a video's frame still being made: its blurred placeholder stands in meanwhile
-        <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" testID={`cover-${r.kind}-${r.name}`} />
+        <Picture
+          src={picture()?.url ?? ''}
+          placeholder={r.placeholder}
+          class="absolute inset-0 h-full w-full object-cover"
+          testID={`cover-${r.kind}-${r.name}`}
+        />
       ) : (
         <Icon name={iconOf(r)} size={24} tone={inkOf(r)} />
       )}

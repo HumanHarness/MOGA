@@ -21,7 +21,7 @@ import {
   playhead,
   playing,
   refresh,
-  revision,
+  reviseProject,
   tabs,
   tell,
   timeline,
@@ -267,7 +267,7 @@ export function sourceOf(b: Pick<Batch, 'by' | 'client' | 'surface'>) {
 export const queue = scopedComputed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
 
 async function after(from: string, to: string) {
-  revision.update((n) => n + 1);
+  reviseProject();
   await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
 }
 export async function accept(from: string, to: string, units: Unit[]) {

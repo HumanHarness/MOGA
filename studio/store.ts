@@ -2,7 +2,7 @@ import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
-import { readTimeline, revision } from './timeline-read';
+import { readTimeline, reviseProject } from './timeline-read';
 import { heardVersions } from './landed';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
@@ -112,7 +112,7 @@ export const media = scoped<Media[]>([]); // the pictures, sounds and subtitles 
 export const lint = scoped<Lint | null>(null);
 /** The version history, newest first. */
 export const versions = scoped<Commit[]>([]);
-export { revision } from './timeline-read';
+export { previewRevision, reviseProject, revision } from './timeline-read';
 export async function loadVersions() {
   const s = here();
   const v = await op<Commit[]>('history', { limit: 200 }, s).catch(() => [] as Commit[]);
@@ -123,7 +123,7 @@ export async function restoreTo(commit: string, before = false, message?: string
   const s = here();
   await op('restore', { commit, before, ...(message ? { message } : {}) }, s);
   await s.run(() => {
-    revision.update((n) => n + 1);
+    reviseProject();
     return Promise.all([refresh(), loadVersions()]);
   });
 }
@@ -303,8 +303,8 @@ export async function refresh() {
     read.result,
     op<Example[]>('list_examples', {}, s),
     op<Template[]>('list_templates', {}, s),
-    op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),
-    op<Media[]>('list_media', {}, s).catch(() => [] as Media[]),
+    rpc('list_references', {}, s).catch(() => []),
+    rpc('list_media', {}, s).catch(() => []),
     still ? op<Note[]>('list_notes', { on: still }, s).catch(() => [] as Note[]) : Promise.resolve([] as Note[]),
   ]);
   s.run(() => {

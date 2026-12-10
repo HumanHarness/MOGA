@@ -12,7 +12,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
-import { op, WEB, type Timeline } from '../api';
+import { op, rpc, WEB, type Timeline } from '../api';
 import { composition, info, mode, playhead, selection, tabs, tellError, timeline } from '../store';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -156,13 +156,11 @@ const single = () => targets().length === 1 && targets()[0] === composition();
 
 function setTargets(names: string[]) {
   targets.set(names);
+  const update = dims.update;
   for (const n of names)
     if (!dims()[n])
-      void op<Timeline>('timeline', { composition: n }).then(
-        (
-          (update) => (t: Timeline) =>
-            update((d) => ({ ...d, [n]: { width: t.width, height: t.height, fps: t.fps, duration: t.duration } }))
-        )(dims.update),
+      void rpc('timeline', { composition: n }).then(
+        ({ width, height, fps, duration }) => update((d) => ({ ...d, [n]: { width, height, fps, duration } })),
         () => {},
       );
 }
@@ -302,7 +300,7 @@ async function enqueue(folder?: string) {
   const added: Entry[] = [];
   try {
     for (const name of names) {
-      const d = w.run(() => dimOf(name)) ?? (await op<Timeline>('timeline', { composition: name }, w));
+      const d = w.run(() => dimOf(name)) ?? (await rpc('timeline', { composition: name }, w));
       const secs = w.run(() => secondsOf(name)) || d.duration;
       // one file per composition: the name typed for one, the composition's own name for several
       const stem = many ? name : filename;
