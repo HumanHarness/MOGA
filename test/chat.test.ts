@@ -153,9 +153,8 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
   assert.match(prompt, /<mention kind="element" composition="teaser">\n  <element id="cta" path="\/elements\/2\/elements\/1">/);
   assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
-  assert.match(prompt, /<mention kind="component" tag="m3e-button" title="Button">/);
+  assert.match(prompt, /<mention kind="component" id="m3e-button" ref="component:m3e-button" title="Button">/);
   assert.match(prompt, /"type":"component","props":\{"tag":"m3e-button"\}/);
-  assert.match(prompt, /lookup component:m3e-button/);
   const bad = await run('list_examples', { verdict: 'bad' });
   assert.deepEqual(
     bad.map((e: any) => [e.scope, e.t, e.layers]),

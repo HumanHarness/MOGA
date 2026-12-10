@@ -547,9 +547,9 @@ export class Chats {
         if (!schema) return `<${tag} kind="component" id="${esc(r.id)}" unavailable="true"/>`;
         const element = JSON.stringify({ type: 'component', props: { tag: r.id } });
         const names = Object.keys(schema.properties);
-        return `<${tag} kind="component" tag="${r.id}" title="${esc(schema.title ?? r.id)}">
+        return `<${tag} kind="component" id="${r.id}" ref="component:${r.id}" title="${esc(schema.title ?? r.id)}">
   ${schema.description ?? ''}
-  Reuse as ${element}.${names.length ? ` Set attrs from: ${names.slice(0, 24).join(', ')}${names.length > 24 ? ', …' : ''}.` : ''} For the prop schema, lookup component:${r.id}.
+  Reuse as ${element}.${names.length ? ` Set attrs from: ${names.slice(0, 24).join(', ')}${names.length > 24 ? ', …' : ''}.` : ''} Pass the ref to lookup for the full prop schema.
 </${tag}>`;
       }
       if (r.kind === 'asset') {
