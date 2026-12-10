@@ -60,7 +60,7 @@ export function shotOf(e: FoundElement): Shot | null | undefined {
     }
     try {
       const [tl, at, still] = await Promise.all([
-        op<{ width: number; height: number }>('timeline', { composition: e.composition }, w),
+        rpc('timeline', { composition: e.composition }, w),
         rpc('elements_at', { composition: e.composition, t }, w).catch(() => ({ elements: [] })),
         // perf: background (ask: the queue, one at a time while the Studio is quiet)
         op<{ file: string }[]>('still', { composition: e.composition, theme, t: [t] }, w),

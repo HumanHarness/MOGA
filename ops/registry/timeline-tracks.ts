@@ -1,6 +1,7 @@
 import { MG } from '../project.ts';
 import { trackOf } from '../library.ts';
-import { groupOf, type Track } from '../element-search.ts';
+import { groupOf } from '../element-search.ts';
+import type { TimelineTrack } from '../../core/timeline-rpc.ts';
 import { soundTracks } from '../sound-tracks.ts';
 import { readProjectComponents } from '../components.ts';
 import type { Compiled, Doc } from '../../core/types.ts';
@@ -8,7 +9,7 @@ import type { Compiled, Doc } from '../../core/types.ts';
 /** Display tracks and their parts in the composition timeline, front to back. */
 export function timelineTracks(dir: string, c: Compiled, raw: Doc | null) {
   const own = new Set(readProjectComponents(dir).components.map((x) => x.tag));
-  const tracks = new Map<string, Track>();
+  const tracks = new Map<string, TimelineTrack>();
   for (const g of c.groups)
     for (const l of g.layers) {
       const rawLayer = raw ? MG.findElement(raw, l.id)?.el : undefined;

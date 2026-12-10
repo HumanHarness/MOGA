@@ -7,6 +7,22 @@ import { easeSpec } from './core.ts';
 import { isShapeKind, SHAPE_KINDS, SHAPE_REST } from './shapes.ts';
 import type { Compiled, CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
 
+export type ElementParams = {
+  element: string;
+  name?: string;
+  type: string;
+  tag?: string;
+  start: number;
+  end: number;
+  fps: number;
+  theme?: string;
+  params: (Param & { stops?: Stop[] })[];
+  keys?: ReturnType<typeof keysOf>;
+  tokens?: Tokens;
+  now?: Record<string, unknown>;
+  graded?: Grader[];
+};
+
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
 export const PARAM_TYPES: ParamType[] = ['number', 'color', 'boolean', 'text', 'choice'];
 
