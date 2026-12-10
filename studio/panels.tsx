@@ -538,6 +538,9 @@ export const draggingPanel = scoped<string | null>(null);
 export const dragAt = scoped<{ x: number; y: number } | null>(null);
 /** A preview tab being dragged along its strip to another spot: its icon and title, for the chip under the pointer. */
 export const draggingTab = scoped<{ icon: IconName; title: string } | null>(null);
+/** The active resize handle belongs to this window. The preview keeps its bake scale while a panel, tab or edge is held. */
+export const resizing = scoped<string | null>(null);
+export const layoutDragging = () => !!resizing() || !!draggingPanel() || !!draggingTab();
 /** Where a drag lands: a panel's target, its switch's spot on the rail (`rail`), or (with neither) a spot in the
  * preview's tab strip. */
 export type Drop = {

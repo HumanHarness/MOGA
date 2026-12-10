@@ -467,7 +467,7 @@ test('a superseded stage load cannot install while the newest document is still 
   }
 });
 
-test('a live code layer draws fewer pixels without changing the box; flat exports stay full', async () => {
+test('live and baked code draw at the selected detail in the same box, and exports draw at full detail', async () => {
   const { page } = await host();
   try {
     const html = `<canvas id="gl" style="width:100%;height:100%"></canvas><canvas id="two"></canvas><script>
@@ -495,14 +495,16 @@ test('a live code layer draws fewer pixels without changing the box; flat export
     await stage.locator('html').evaluate(() => ((window as unknown as { mogaPictures: boolean }).mogaPictures = true));
     await page.evaluate(() => (window as unknown as { send(m: object): void }).send({ type: 'frame', t: 1 }));
     const sizes = [
-      [1, 320, 180, false],
-      [0.5, 160, 90, false],
-      [0.25, 80, 45, false],
-      [0.125, 40, 22, false],
-      [0.0625, 20, 11, false],
-      [0.0625, 320, 180, true],
+      [1, 320, 180, 'live'],
+      [0.5, 160, 90, 'live'],
+      [0.25, 80, 45, 'live'],
+      [0.125, 40, 22, 'live'],
+      [0.0625, 20, 11, 'live'],
+      [0.5, 160, 90, 'bake'],
+      [0.25, 80, 45, 'bake'],
+      [0.0625, 320, 180, 'export'],
     ] as const;
-    for (const [i, [chosen, width, height, flat]] of sizes.entries()) {
+    for (const [i, [chosen, width, height, mode]] of sizes.entries()) {
       const seq = i + 1;
       await page.evaluate((m) => (window as unknown as { send(m: object): void }).send(m), {
         type: 'load',
@@ -510,7 +512,8 @@ test('a live code layer draws fewer pixels without changing the box; flat export
         doc: d,
         tokens: {},
         previewScale: chosen,
-        flat,
+        flat: mode !== 'live',
+        baking: mode === 'bake',
         seq,
       });
       const ack = (await (
@@ -529,7 +532,14 @@ test('a live code layer draws fewer pixels without changing the box; flat export
         { layout: [320, 180], snapshot: [width, height] },
       );
       const paint = stage.frameLocator('[data-layer="draw"] iframe').locator('body[data-drawn]');
-      const expected = { layout: [320, 180], viewport: [320, 180], gpu: [width, height], canvas: [width, height], previewScale: flat ? 1 : chosen, t: 1 };
+      const expected = {
+        layout: [320, 180],
+        viewport: [320, 180],
+        gpu: [width, height],
+        canvas: [width, height],
+        previewScale: mode === 'export' ? 1 : chosen,
+        t: 1,
+      };
       assert.deepEqual(JSON.parse((await paint.getAttribute('data-drawn'))!), expected);
     }
   } finally {

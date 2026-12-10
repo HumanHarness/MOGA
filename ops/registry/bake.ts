@@ -13,9 +13,15 @@ import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
 import { capture, stopCapture } from '../capture-mac.ts';
 import { bakeSeconds, bakeSegmentKeyer } from '../../core/bake-key.ts';
-import { BAKE_SCALES, bakeScaleOf } from '../../core/bake-scale.ts';
+import { BAKE_SCALES, PREVIEW_SCALES, bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
 import { S } from './inputs.ts';
 import { pagesFor } from '../memory.ts';
+import { stageQuery, type StagePreview } from '../stage-query.ts';
+import { writeFileAtomic } from '../write-atomic.ts';
+
+type BakeTarget = { composition: string; lang?: string };
+type BakeLook = StagePreview & { scale: number };
+let nextPartial = 0;
 
 let hevc: boolean | null = null;
 /** The encoder's arguments for frames of `pixels`: HEVC from VideoToolbox on a Mac (every Mac that runs the app decodes
@@ -50,9 +56,15 @@ export function encode(
       signal,
     });
     let err = '';
+    let failed: Error | undefined;
     ff.stderr.on('data', (d) => (err += d));
-    ff.on('error', reject);
-    ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`))));
+    // On Windows the output file stays locked until ffmpeg exits, including when cancellation kills it.
+    ff.on('error', (e) => (failed = e));
+    ff.on('close', (code) => {
+      if (failed) reject(failed);
+      else if (code !== 0) reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`));
+      else resolve();
+    });
     // EPIPE when ffmpeg ends early: its exit says why
     ff.stdin.on('error', () => {});
     // a write waits while ffmpeg is behind, and fails once ffmpeg is gone (stopped by `signal`, or ended early): waiting
@@ -76,8 +88,8 @@ export function encode(
     feed(write).then(
       () => ff.stdin.end(),
       (e) => {
+        failed ??= e;
         ff.kill();
-        reject(e);
       },
     );
   });
@@ -88,22 +100,23 @@ const versions = new WeakMap<object, number>();
 let version = 0;
 
 /** Where moga-capture paints a composition's stage, and at what size. */
-async function stagePage(ctx: Context, c: Compiled, composition: string, theme: string, how: { motion: string; scale: number }) {
+async function stagePage(ctx: Context, c: Compiled, target: BakeTarget, theme: string, how: BakeLook) {
   // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
   // small text at its smallest size); sizes even, as 4:2:0 needs
-  const even = (n: number) => Math.max(2, Math.round((n * how.scale) / 2) * 2);
+  const { width: W, height: H } = bakeSize(c.meta.width, c.meta.height, how.scale);
   if (!versions.has(c)) versions.set(c, ++version);
-  const q = new URLSearchParams({ composition, theme, motion: how.motion, v: String(versions.get(c)) });
-  return { url: `${await ctx.renderer.stage()}/runtime/stage.html?${q}`, W: even(c.meta.width), H: even(c.meta.height) };
+  const q = stageQuery(target, theme, how);
+  q.set('v', String(versions.get(c)));
+  return { url: `${await ctx.renderer.stage()}/runtime/stage.html?${q}`, W, H };
 }
 
 /** Bakes frames [from, to) of the stage with moga-capture (ops/capture-mac.ts) into `out`; false where it cannot run. */
 async function bakeCaptured(
   ctx: Context,
   c: Compiled,
-  composition: string,
+  target: BakeTarget,
   theme: string,
-  how: { motion: string; scale: number; views?: number },
+  how: BakeLook & { views?: number },
   from: number,
   to: number,
   out: string,
@@ -111,7 +124,7 @@ async function bakeCaptured(
 ): Promise<boolean> {
   const cap = capture();
   if (!cap) return false;
-  const { url, W, H } = await stagePage(ctx, c, composition, theme, how);
+  const { url, W, H } = await stagePage(ctx, c, target, theme, how);
   const fps = Math.round(c.meta.fps);
   const frames = Array.from({ length: to - from }, (_, k) => from + k);
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
@@ -134,23 +147,23 @@ async function bakeCaptured(
 
 /** The web version's renderer bakes a second itself (web/src/render.ts). */
 type BakeSecond = (
-  target: { composition: string },
-  o: { theme: string; motion: string; scale: number; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
+  target: BakeTarget,
+  o: BakeLook & { theme: string; fromFrame: number; toFrame: number; out: string; signal?: AbortSignal; onFrame?: (done: number) => void },
 ) => Promise<boolean>;
 
 /** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
  * the share of its frames done, a few times a second. */
-export type BakeProgress = { project: string; composition: string; second: number; share: number };
+export type BakeProgress = { project: string; composition: string; second: number; share: number; request?: string };
 export const bakeEvents = new EventEmitter();
 /** Tells the Studio how far second `second` got, at most every PROGRESS_MS and always at its end. */
 const PROGRESS_MS = 100;
-function progressOf(ctx: Context, composition: string, second: number, frames: number) {
+function progressOf(ctx: Context, composition: string, second: number, frames: number, request?: string) {
   let last = 0;
   return (done: number) => {
     const now = Date.now();
     if (done < frames && now - last < PROGRESS_MS) return;
     last = now;
-    const e: BakeProgress = { project: path.resolve(ctx.project.dir), composition, second, share: Math.min(1, done / Math.max(1, frames)) };
+    const e: BakeProgress = { project: path.resolve(ctx.project.dir), composition, second, share: Math.min(1, done / Math.max(1, frames)), request };
     bakeEvents.emit('bake', e);
   };
 }
@@ -171,25 +184,82 @@ export function prune(dir: string, keep: Set<string>, budget = BUDGET) {
     .map((f) => ({ f, ...fs.statSync(path.join(dir, f)) }))
     .sort((a, b) => a.mtimeMs - b.mtimeMs);
   let total = all.reduce((n, x) => n + x.size, 0);
+  let removed = false;
   for (const x of all) {
     if (total <= budget) break;
     if (keep.has(x.f)) continue;
     fs.rmSync(path.join(dir, x.f), { force: true });
+    removed = true;
     total -= x.size;
   }
+  return removed;
 }
 
-/** Writes out/baked/index.json: the segments there are. */
-function writeIndex(dir: string) {
-  const segments = fs
+/** The published files on disk. A capture still writing has a .part suffix. */
+function segmentsIn(dir: string) {
+  return fs
     .readdirSync(dir)
     .filter((f) => f.endsWith('.mp4'))
     .map((f) => f.slice(0, -4))
     .sort();
-  fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify({ version: 3, segments }) + '\n');
 }
 
+/** The stage reads this index. A server stopped between publishing a video and updating the index leaves it behind. */
+function writeIndex(dir: string, segments = segmentsIn(dir)) {
+  const file = path.join(dir, 'index.json');
+  const index = JSON.stringify({ version: 3, segments }) + '\n';
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== index) writeFileAtomic(file, index);
+}
+
+const previewSettings = {
+  composition: S.composition,
+  theme: S.theme,
+  lang: S.lang,
+  motion: {
+    type: 'string',
+    enum: ['full', 'fast', 'off'],
+    description: 'Motion blur as the preview draws it (full by default; fast leaves whole-frame layers unstreaked; off draws none).',
+  },
+  scale: {
+    type: 'number',
+    enum: [...BAKE_SCALES],
+    description: "The size to bake at, a share of the composition's: 1, or smaller for a preview shown smaller or drawn at a lower preview resolution.",
+  },
+  previewScale: {
+    type: 'number',
+    enum: Object.values(PREVIEW_SCALES),
+    description: "The preview resolution used by a code layer's drawing buffers (1 by default).",
+  },
+};
+
 export const BAKE_OPERATIONS: Operation[] = [
+  {
+    name: 'bake_status',
+    writes: true,
+    idempotent: true,
+    fr: 'FR4',
+    description: 'List completed preview seconds for this composition and its preview settings, restoring the playback index if a bake was interrupted.',
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: previewSettings,
+    },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      const c = ctx.project.compiled({ composition: i.composition, lang: i.lang });
+      const seconds = bakeSeconds(c);
+      const dir = path.join(ctx.outDir, 'baked');
+      const segments = fs.existsSync(dir) ? segmentsIn(dir) : [];
+      if (segments.length || fs.existsSync(path.join(dir, 'index.json'))) writeIndex(dir, segments);
+      const files = new Set(segments);
+      const baked: number[] = [];
+      if (files.size) {
+        const segment = bakeSegmentKeyer(c, i.theme ?? c.meta.theme ?? 'light', i.motion, bakeScaleOf(i.scale), previewScaleOf(i.previewScale));
+        for (let s = 0; s < seconds; s++) if (files.has(segment(s))) baked.push(s);
+      }
+      return { seconds, baked };
+    },
+  },
   {
     name: 'bake',
     writes: true,
@@ -201,24 +271,11 @@ export const BAKE_OPERATIONS: Operation[] = [
       type: 'object',
       required: ['composition'],
       properties: {
-        composition: S.composition,
-        theme: S.theme,
+        ...previewSettings,
         seconds: {
           type: 'array',
           items: { type: 'integer', minimum: 0 },
           description: 'Which seconds (0 is the first)',
-        },
-        motion: {
-          type: 'string',
-          enum: ['full', 'fast', 'off'],
-          description:
-            "Motion blur as the preview draws it (full by default; fast leaves whole-frame layers unstreaked; off draws none). Only full bakes without the Mac's WebKit capture.",
-        },
-        scale: {
-          type: 'number',
-          enum: [...BAKE_SCALES],
-          description:
-            "The size to bake at, a share of the composition's: 1, or smaller for a preview shown smaller or drawn at a lower preview resolution. Only 1 bakes without the Mac's WebKit capture.",
         },
         views: {
           type: 'integer',
@@ -236,22 +293,27 @@ export const BAKE_OPERATIONS: Operation[] = [
           maximum: 1024,
           description: 'GiB of disk out/baked/ may hold (2 by default); past it the segments used least recently are removed.',
         },
+        request: { type: 'string', maxLength: 128, description: 'An optional identifier echoed in progress events for this call.' },
       },
     },
     positional: ['composition'],
     run: async (ctx, i) => {
       const t0 = Date.now();
-      const c = ctx.project.compiled({ composition: i.composition });
+      const target: BakeTarget = { composition: i.composition, lang: i.lang };
+      const c = ctx.project.compiled(target);
       const theme = i.theme ?? c.meta.theme ?? 'light';
       const fps = Math.round(c.meta.fps);
       const motion: string = i.motion ?? 'full';
       const scale = bakeScaleOf(i.scale);
-      const segment = bakeSegmentKeyer(c, theme, motion, scale);
+      const previewScale = previewScaleOf(i.previewScale);
+      const look = { motion, previewScale };
+      const segment = bakeSegmentKeyer(c, theme, motion, scale, previewScale);
       const all = bakeSeconds(c);
       const seconds: number[] = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s < all);
       const dir = path.join(ctx.outDir, 'baked');
       fs.mkdirSync(dir, { recursive: true });
       const touched = new Set<string>();
+      let pruned = false;
       let skipped = 0,
         baked = 0,
         kept = 0;
@@ -269,53 +331,43 @@ export const BAKE_OPERATIONS: Operation[] = [
           }
           const from = s * fps,
             to = Math.min(c.frames, from + fps);
-          const tmp = `${file}.${process.pid}.part`;
-          const told = progressOf(ctx, i.composition, s, to - from);
+          const tmp = `${file}.${process.pid}.${++nextPartial}.part`;
+          const told = progressOf(ctx, i.composition, s, to - from, i.request);
           try {
             // the web version: the tab's stage draws, the engine's worker encodes (web/src/render.ts bakeSecond), motion
             // blur as the preview draws it (full, fast or off), so a preview with less of it bakes too
             const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
             if (inTab) {
-              if (
-                !(await inTab(
-                  { composition: i.composition },
-                  { theme, motion, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told },
-                ))
-              ) {
+              if (!(await inTab(target, { theme, ...look, scale, fromFrame: from, toFrame: to, out: tmp, signal: ctx.signal, onFrame: told }))) {
                 skipped++;
                 continue;
               }
-            } else if (!(await bakeCaptured(ctx, c, i.composition, theme, { motion, scale, views: i.views }, from, to, tmp, told))) {
-              // the render's pages draw motion blur in full and at full size only: a preview that draws less plays such
-              // seconds live
-              if (motion !== 'full' || scale !== 1) {
-                skipped++;
-                continue;
-              }
+            } else if (!(await bakeCaptured(ctx, c, target, theme, { ...look, scale, views: i.views }, from, to, tmp, told))) {
               // lossless frames (PNG) from the render's own pipeline and frame cache, then one encode
               const r = await ctx.renderer.run(
-                ctx.renderer.renderToCache(
-                  { composition: i.composition },
-                  {
-                    range: {
-                      fromFrame: from,
-                      toFrame: to,
-                      from: from / fps,
-                      to: to / fps,
-                      frames: to - from,
-                    },
-                    theme: i.theme,
-                    scale: 1,
-                    quality: 97,
-                    workers: pagesFor(os.cpus().length >= 8 ? 4 : 2),
-                    alpha: true,
-                    // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
-                    onFrame: (done) => told(Math.floor(done * 0.9)),
+                ctx.renderer.renderToCache(target, {
+                  range: {
+                    fromFrame: from,
+                    toFrame: to,
+                    from: from / fps,
+                    to: to / fps,
+                    frames: to - from,
                   },
-                ),
+                  theme: i.theme,
+                  scale,
+                  preview: look,
+                  quality: 97,
+                  workers: pagesFor(os.cpus().length >= 8 ? 4 : 2),
+                  alpha: true,
+                  // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
+                  onFrame: (done) => told(Math.floor(done * 0.9)),
+                }),
                 ctx.signal,
               );
-              await encode(['-f', 'image2pipe', '-framerate', String(fps), '-i', '-'], c.meta.width * c.meta.height, fps, tmp, ctx.signal, async (write) => {
+              // Chromium rounds fractional pixel dimensions to a pixel; match the even dimensions of the other encoders.
+              const { width, height } = bakeSize(c.meta.width, c.meta.height, scale);
+              const input = ['-f', 'image2pipe', '-framerate', String(fps), '-i', '-', '-vf', `scale=${width}:${height},setsar=1`];
+              await encode(input, width * height, fps, tmp, ctx.signal, async (write) => {
                 let k = 0;
                 const n = r.files.length,
                   drawn = Math.floor(n * 0.9);
@@ -325,19 +377,20 @@ export const BAKE_OPERATIONS: Operation[] = [
                 }
               });
             }
+            ctx.signal?.throwIfAborted();
+            fs.renameSync(tmp, file);
           } catch (e) {
             fs.rmSync(tmp, { force: true });
             if (ctx.signal?.aborted) throw e;
             throw new Error(`bake: could not bake second ${s}: ${(e as Error).message}`);
           }
-          fs.renameSync(tmp, file);
           touched.add(path.basename(file));
           baked++;
         }
       } finally {
         // what was baked before a stop counts too
         const keep = i.keep ? i.keep * 2 ** 30 : BUDGET;
-        prune(dir, touched, (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond ? Math.min(keep, TAB_BUDGET) : keep);
+        pruned = prune(dir, touched, (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond ? Math.min(keep, TAB_BUDGET) : keep);
         writeIndex(dir);
       }
       return {
@@ -345,10 +398,12 @@ export const BAKE_OPERATIONS: Operation[] = [
         theme,
         motion,
         scale,
+        previewScale,
         seconds: seconds.length,
         baked,
         kept,
         skipped,
+        ...(pruned ? { pruned } : {}),
         ms: Date.now() - t0,
       };
     },
