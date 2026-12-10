@@ -82,6 +82,55 @@ try {
   await page.getByTestId('toolbar-selected-other').waitFor();
   assert(await picture.evaluate((node) => node.isConnected), 'selecting a neighbor detached the existing picture');
   console.log('Selecting a neighbor keeps the displayed picture mounted.');
+  // Make two edits without moving the note. Let the newer frame arrive while the old still's reply is held.
+  function gateReply() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => (resolve = done));
+    return { promise, resolve };
+  }
+  const firstReady = gateReply();
+  const letOldThrough = gateReply();
+  const oldSent = gateReply();
+  let holdNext = true;
+  await page.route('**/api/ops/still', async (route) => {
+    if (!holdNext) return route.continue();
+    holdNext = false;
+    const response = await route.fetch();
+    firstReady.resolve();
+    await letOldThrough.promise;
+    await route.fulfill({ response });
+    oldSent.resolve();
+  });
+  const edit = async (fill: string, h: number) => {
+    const result = await page.request.post(server.base + '/api/ops/set_props', {
+      data: { composition: 'main', element: 'other', props: { fill, h } },
+    });
+    assert.equal((await result.json()).ok, true);
+  };
+  const yellow = () =>
+    page.waitForFunction(() => {
+      const node = document.querySelector('[data-testid=toolbar-card-picture-other]');
+      const img = node instanceof HTMLImageElement ? node : node?.querySelector('img');
+      if (!img?.complete || !img.naturalWidth) return false;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, Math.floor(img.naturalWidth / 2), Math.floor(img.naturalHeight / 2), 1, 1, 0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return r === 255 && g === 255 && b === 0;
+    });
+  await edit('#aa00ff', 120);
+  await page.getByTestId('toolbar-card-about-other').filter({ hasText: '160×120' }).waitFor();
+  await firstReady.promise;
+  await edit('#ffff00', 160);
+  await page.getByTestId('toolbar-card-about-other').filter({ hasText: '160×160' }).waitFor();
+  await yellow();
+  letOldThrough.resolve();
+  await oldSent.promise;
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await yellow();
+  assert(await picture.evaluate((node) => node.isConnected), 'same-frame edits detached the neighboring card');
+  console.log('The latest same-frame edit supplies both the measured box and the displayed pixels, even after a late reply.');
 } finally {
   await browser.close();
   await server.close();
