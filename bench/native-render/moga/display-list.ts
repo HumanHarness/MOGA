@@ -22,7 +22,7 @@ import { cameraProps, camOf, depthIndex, lensBlur, linePieces, linePoints, nearF
 import { flatCamera, streak } from '../../../runtime/depth.ts';
 import { groupLook } from '../../../runtime/transitions.ts';
 import { typedText } from '../../../runtime/typing.ts';
-import { propsOf } from '../../../runtime/props.ts';
+import { params, propsOf } from '../../../runtime/props.ts';
 import { kindPath } from '../../../core/shapes.ts';
 import { balance, curveTable, gradeOf } from '../../../core/grade.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Segment, Value } from '../../../core/types.ts';
@@ -774,6 +774,15 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
         );
         return;
       }
+    }
+    if (l.type === 'code') {
+      // a code layer: the page still runs its script; the host hands its canvases over as the picture `code:<id>`,
+      // drawn here at the layer's place in the stack (time, seed and params as the runtime sends them to the frame)
+      const fps = c.meta.fps;
+      const ms = (Math.round(Math.max(0, lt - (Number(p.start) || 0)) * fps) * 1000) / fps;
+      const code = { layer: l.id, html: String(p.html ?? ''), ms, seed: Number(p.seed) || 1, drive: p.drive, params: params(p) };
+      ops.push(at({ k: 'image', ...base, ...clip, src: `code:${l.id}`, fit: 'fill', radius: +p.radius || 0, code }, lm) as Op);
+      return;
     }
     if (l.type === 'component' && natives.has(String(p.tag))) {
       // a component drawn natively: its props as renderAt gets them (defaults, attrs, attr:* keyframes, tokens resolved)

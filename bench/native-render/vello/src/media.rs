@@ -82,6 +82,10 @@ impl Media {
         src: &str,
         want: impl Fn((u32, u32)) -> (f64, f64),
     ) -> Option<ImageData> {
+        // a picture the host supplies (a code layer's canvases) stands in for a file
+        if let Some(d) = self.shown.get(src) {
+            return Some(d.clone());
+        }
         let img = self
             .pictures
             .entry(src.to_string())

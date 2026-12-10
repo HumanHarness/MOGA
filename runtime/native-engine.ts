@@ -6,9 +6,12 @@
 // painter's ring of textures around the playhead; pictures and LUTs load as frames name them. The stage server serves
 // the painter's wasm (bench/native-render/vello/web, built), the display list's modules and the fonts (moga/fonts.py).
 import { Footage } from './footage.ts';
+import type { CodeFrame } from './code.ts';
 import type { Compiled } from '../core/types.ts';
 
-type Op = { k: string; id?: string; src?: string; frame?: number; fps?: number };
+type Op = { k: string; id?: string; src?: string; frame?: number; fps?: number; w?: number; h?: number; code?: Code };
+/** what a code layer's page is asked for (display-list.ts): taken off the op before the painter gets it */
+type Code = { layer: string; html: string; ms: number; seed: number; drive?: string; params: Record<string, unknown> };
 type Painter = {
   draw(frame: string, matte: string): void;
   add_font_file(name: string, bytes: Uint8Array): void;
@@ -16,6 +19,7 @@ type Painter = {
   add_picture(src: string, w: number, h: number, rgba: Uint8Array): void;
   add_lut(path: string, text: string): boolean;
   add_frame(src: string, n: number, f: VideoFrame): void;
+  add_code(id: string, picture: ImageBitmap): void;
   has_frame(src: string, n: number): boolean;
   show_frame(src: string, n: number): boolean;
   hits(): string;
@@ -151,6 +155,52 @@ async function make(stage: HTMLElement): Promise<NativeEngine> {
     }
   };
 
+  // each code layer on the frame: its page (in the layer's own frame on the stage, runtime/code.ts) asked for the time,
+  // and the picture of its canvases it sent back copied GPU to GPU into the painter, which composites it in place
+  const uploaded = new Map<string, ImageBitmap>();
+  const upload = (id: string, cf: CodeFrame) => {
+    const pic = cf.picture;
+    if (!pic || uploaded.get(id) === pic) return;
+    try {
+      painter.add_code(id, pic);
+      uploaded.set(id, pic);
+    } catch {
+      // closed: a newer picture replaced it
+    }
+  };
+  const base = () => (/^https?:/.test(document.baseURI) ? new URL('..', document.baseURI).href : '');
+  const code = (ops: Op[], c: Compiled, theme: string) => {
+    let colors: Record<string, string> | null = null;
+    for (const o of ops) {
+      if (!o.code) continue;
+      const { layer, html, ms, seed, drive, params } = o.code;
+      delete o.code;
+      const q = CSS.escape(layer);
+      const el = stage.querySelector(`[data-layer="${q}"],[data-nested="${q}"]`) as (HTMLElement & { _code?: CodeFrame }) | null;
+      const cf = el?._code;
+      if (!cf) continue;
+      const w = Math.round(o.w || 0),
+        h = Math.round(o.h || 0);
+      el!.style.width = w + 'px';
+      el!.style.height = h + 'px';
+      colors ??= Object.fromEntries(
+        Object.entries(c.tokens)
+          .filter(([, tok]) => tok.type === 'color')
+          .map(([k, tok]) => [k, String(theme === 'dark' && tok.dark ? tok.dark : tok.value)]),
+      );
+      const how = ['seek', 'adapter', 'clock'].includes(String(drive)) ? (String(drive) as 'seek') : 'auto';
+      const done = cf.show(html, { fps: c.meta.fps, width: w, height: h, seed, drive: how, theme: theme as 'light', colors }, base(), ms, params);
+      upload(layer, cf);
+      if (cf.current) continue;
+      late = true;
+      loading++;
+      done
+        .then(() => upload(layer, cf))
+        .finally(() => loading--)
+        .then(landed);
+    }
+  };
+
   function paint(c: Compiled, t: number, theme: string, out?: (element: string) => boolean) {
     const n = Math.max(0, Math.min(c.frames - 1, Math.round(t * c.meta.fps)));
     const fr = dl.frameAt(c, n, theme);
@@ -162,8 +212,9 @@ async function make(stage: HTMLElement): Promise<NativeEngine> {
     }
     // solo and hide: what they leave out is not drawn (an op of a group stays, so the frame keeps its layers)
     if (out) fr.ops = fr.ops.filter((o: Op) => o.k === 'push' || o.k === 'pop' || !o.id || !out(o.id.split(/[/#]/)[0]!));
-    const json = JSON.stringify(fr);
     late = false;
+    code(fr.ops, c, theme);
+    const json = JSON.stringify(fr);
     for (const m of json.matchAll(/"src":"([^"]+\.(?:webp|png|jpe?g|gif|avif))"/gi)) ask(m[1]!, () => picture(m[1]!));
     for (const m of json.matchAll(/"lut":"([^"]+)"/g)) ask(m[1]!, async () => painter.add_lut(m[1]!, await (await fetch(at(m[1]!))).text()));
     feed(fr.ops);
@@ -198,12 +249,18 @@ export const engineSwitch = {
   on: null as NativeEngine | null,
   /** the time the page's own elements were last painted at while the engine draws (NaN: not since it drew) */
   domAt: NaN,
+  /** whether the page asked code layers for pictures before the engine did */
+  pictures: undefined as boolean | undefined,
   /** The engine a load asks for ("native"), or the page; the page paints when the engine cannot (`failed` says why). */
   async use(engine: string | undefined, h: { out: () => ((id: string) => boolean) | undefined; idle: () => boolean; failed: (e: string) => void }) {
     if (engine === 'native') {
       try {
         const e = await nativeEngine(document.getElementById('stage')!);
         this.on = e;
+        // code layers send a picture of their canvases with each frame, for the engine to composite
+        const w = window as { mogaPictures?: boolean };
+        this.pictures ??= !!w.mogaPictures;
+        w.mogaPictures = true;
         e.canvas.style.display = '';
         document.getElementById('stage')!.classList.add('native');
         // what a held frame waited for landed (a picture, a clip's frame): drawn again
@@ -218,6 +275,8 @@ export const engineSwitch = {
       }
     }
     if (!this.on) return;
+    (window as { mogaPictures?: boolean }).mogaPictures = !!this.pictures;
+    this.pictures = undefined;
     this.on.canvas.style.display = 'none';
     document.getElementById('stage')!.classList.remove('native');
     this.on = null;

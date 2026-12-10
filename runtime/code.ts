@@ -303,6 +303,11 @@ export class CodeFrame {
     this.picture = picture;
   }
 
+  /** Whether `picture` is of the time and params asked for last (none in flight). */
+  get current() {
+    return this.want === this.at;
+  }
+
   /** Shows time ms of `html` with its params there; resolves when the page has drawn it. */
   show(html: string, cfg: CodeConfig, base: string, ms: number, params: Record<string, unknown> = {}): Promise<void> {
     // the web's stage page asks for pictures (web/src/stage.ts); the desktop screenshots the frame itself

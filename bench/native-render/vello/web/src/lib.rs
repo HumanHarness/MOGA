@@ -23,6 +23,8 @@ pub struct Stage {
     /// farthest from the playhead given up first once a clip holds `ring` of them
     frames: HashMap<String, Vec<(i64, vello::peniko::ImageData, wgpu::Texture)>>,
     ring: usize,
+    /// each code layer's last picture of its canvases, as a texture redrawn in place
+    codes: HashMap<String, (vello::peniko::ImageData, wgpu::Texture)>,
 }
 
 #[wasm_bindgen]
@@ -80,6 +82,7 @@ impl Stage {
             font_files: HashMap::new(),
             frames: HashMap::new(),
             ring: 60,
+            codes: HashMap::new(),
         };
         Ok(stage)
     }
@@ -291,6 +294,68 @@ impl Stage {
         let ok = img.is_some();
         self.painter.tx.media.show(src, img);
         ok
+    }
+
+    /// A code layer's canvases as the page drew them this frame: copied on the GPU into the layer's texture, which
+    /// the next draw shows wherever the list names `code:<id>`.
+    pub fn add_code(&mut self, id: &str, bmp: &web_sys::ImageBitmap) {
+        let (w, h) = (bmp.width(), bmp.height());
+        if w == 0 || h == 0 {
+            return;
+        }
+        let src = format!("code:{id}");
+        let fits = self
+            .codes
+            .get(&src)
+            .is_some_and(|(_, t)| (t.width(), t.height()) == (w, h));
+        if !fits {
+            if let Some((img, _)) = self.codes.remove(&src) {
+                self.painter.renderer.unregister_texture(img);
+            }
+            let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("code layer"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let img = self.painter.renderer.register_texture(tex.clone());
+            self.codes.insert(src.clone(), (img, tex));
+        }
+        let (img, tex) = self.codes.get(&src).unwrap();
+        // Vello takes straight alpha from a registered texture
+        self.queue.copy_external_image_to_texture(
+            &wgpu::CopyExternalImageSourceInfo {
+                source: wgpu::ExternalImageSource::ImageBitmap(Clone::clone(bmp)),
+                origin: wgpu::Origin2d::ZERO,
+                flip_y: false,
+            },
+            wgpu::CopyExternalImageDestInfo {
+                texture: tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+                color_space: wgpu::PredefinedColorSpace::Srgb,
+                premultiplied_alpha: false,
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let img = img.clone();
+        self.painter.renderer.mark_override_image_dirty(&img);
+        self.painter.tx.media.show(&src, Some(img));
     }
 
     /// Frames the ring holds, all clips together.
