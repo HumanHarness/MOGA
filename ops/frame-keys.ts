@@ -8,8 +8,8 @@ import { frameKeyer } from '../core/frame-keyer.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
 import type { StagePreview } from './stage-query.ts';
 
-// 7: a nested composition counts only where it can be seen (its keyframed opacity above 0), at its keyframed timing
-const CACHE_VERSION = 7;
+// 8: evaluated layer placement, including the previous sample for motion blur.
+const CACHE_VERSION = 8;
 const STAGE_FILES = [
   'stage.html',
   'runtime.ts',
