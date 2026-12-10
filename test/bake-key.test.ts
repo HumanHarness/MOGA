@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../core/core.ts';
-import { bakeFrameKeyer, bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
+import { bakeFrameKeyer, bakeSegmentKeyer, bakeSeconds, projectBakeKeys } from '../core/bake-key.ts';
 import type { Doc, Layer } from '../core/types.ts';
 
 const doc = (x: number) =>
@@ -216,4 +216,38 @@ test('a preview shown smaller bakes at the next size up from it, half halving th
   assert.equal(bakeScaleOf(0.6), 1);
   for (const s of [1, 0.5, 0.25, 0.125, 0.0625]) assert.equal(previewScaleOf(s), s);
   for (const s of [undefined, -1, 0, 0.75, '0.5', Infinity]) assert.equal(previewScaleOf(s), 1);
+});
+
+test('project segment hits follow the compiled revision and view while older requests finish', () => {
+  const revised = (x: number) => {
+    const film = doc(x);
+    film.elements!.push({ id: 'script', type: 'code', props: { html: '<canvas></canvas>' } });
+    return compile(film, {});
+  };
+  const orig = revised(60);
+  const next = revised(120);
+  const old = projectBakeKeys(orig, 'light');
+  const oldKey = old.segment(1);
+  const current = projectBakeKeys(next, 'light');
+  assert.notEqual(current.segment(1), oldKey);
+  assert.equal(current.segment(0), old.segment(0));
+  for (const c of [orig, next, orig]) {
+    for (const [theme, motion, scale, detail, group] of [
+      ['light', 'full', 1, 1, ''],
+      ['dark', 'off', 1, 1, ''],
+      ['light', 'full', 0.5, 0.25, 'shot'],
+      ['light', 'full', 1, 0.5, ''],
+      ['light', 'full', 1, 1, ''],
+    ] as const) {
+      const actual = projectBakeKeys(c, theme, motion, scale, detail, group);
+      const exact = bakeSegmentKeyer(c, theme, motion, scale, detail, group);
+      const frame = bakeFrameKeyer(c, theme, detail);
+      for (const s of [1, 0, 1]) {
+        assert.equal(actual.segment(s), exact(s));
+        assert.equal(actual.frame(s * 30 + 4), frame(s * 30 + 4));
+      }
+    }
+  }
+  assert.equal(old.segment(1), oldKey);
+  assert.equal(current.segment(1), bakeSegmentKeyer(next, 'light')(1));
 });

@@ -77,11 +77,12 @@ export function bakePictures(
   dir: string,
   variant: { fresh?: boolean; scale: number; motion?: string; group?: string; previewScale?: number; theme?: 'light' | 'dark' },
   backend: 'stage' | 'host',
+  preparedFrame?: (n: number) => string,
 ) {
   const media = exportMedia(c);
   if (!media || Object.keys(media).length) return;
   const prefix = fingerprint([dir, variant.scale, variant.motion, variant.group, variant.previewScale, backend]);
-  const frame = bakeFrameKeyer(c, variant.theme ?? c.meta.theme ?? 'light', variant.previewScale);
+  const frame = preparedFrame ?? bakeFrameKeyer(c, variant.theme ?? c.meta.theme ?? 'light', variant.previewScale);
   return framePictures((n) => 'bake-' + prefix + '-' + frame(n), !variant.fresh);
 }
 
