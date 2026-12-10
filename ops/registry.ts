@@ -2597,7 +2597,7 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       needTarget(i);
       const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
-      const draw = (outDir: string) => ctx.renderer.stills(target(i), frames, { theme: i.theme, outDir });
+      const draw = (outDir: string, requested = frames) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir });
       const files = i.cover ? await coverStill(ctx.project, ctx.outDir, target(i), frames, i.theme, draw) : await draw(stillsDir(ctx, i));
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
