@@ -13,7 +13,9 @@ export const outOf = (rows: Picked[]) => {
   const own = rows.filter((r) => !r.project);
   return {
     comps: own.filter((r) => r.kind === 'composition').map((r) => r.name),
-    files: own.filter((r): r is Picked & { kind: 'composition' | 'asset' | 'component' } => r.kind === 'composition' || r.kind === 'asset' || r.kind === 'component'),
+    files: own.filter(
+      (r): r is Picked & { kind: 'composition' | 'asset' | 'component' } => r.kind === 'composition' || r.kind === 'asset' || r.kind === 'component',
+    ),
   };
 };
 export function exportVia(rows: Picked[], v: string) {
