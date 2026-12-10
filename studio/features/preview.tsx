@@ -2,9 +2,9 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
+import { DEFAULT_ICON } from '../ui/labels';
 import { elementIcon, elementLabel } from './labels';
-import { cleanup, computed, createMotion, effect, Scroll, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
-import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
+import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
@@ -27,7 +27,7 @@ import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { selectElement, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
 import { SoundFrame } from './sound-frame';
-import { docTitle } from './tabs';
+import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { BakeCount, BakePlayButton } from './bake-play';
@@ -47,7 +47,7 @@ import { scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
-import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
+import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
@@ -79,7 +79,8 @@ import {
   st,
   stageHtml,
   trace,
-  type Picked,
+  pickAt,
+  stageOwner,
 } from './preview-stage';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
@@ -100,7 +101,7 @@ scopeEffect(() => {
           w.run(() => {
             const now = selection();
             const at = now?.from ?? now?.t ?? 0;
-            if (!now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
+            if (!r || !now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
             selection.set({
               ...now,
               layers: r.layers,
@@ -123,7 +124,9 @@ scopeEffect(() => {
   if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
   st().nowAt = t;
   const w = here();
-  void hit(t, s.region, undefined, s.path).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
+  void hit(t, s.region, undefined, s.path).then((r) =>
+    w.run(() => r && selection()?.region === s.region && +playhead().toFixed(3) === t && regionNow.set(r.boxes)),
+  );
 });
 
 /** The region already picked, drawn over the frame while it is selected. */
@@ -155,14 +158,6 @@ function PickedRegion(props: { width: number }) {
   );
 }
 
-function pickAt(x: number, y: number) {
-  return new Promise<Picked>((resolve) => {
-    st().pickWaiter = resolve;
-    post({ type: 'pick', x, y });
-    setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
-  });
-}
-
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
@@ -176,7 +171,13 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
   const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq }));
-  cleanup(bind(hover.leave));
+  let mounted = true;
+  cleanup(
+    bind(() => {
+      mounted = false;
+      hover.leave();
+    }),
+  );
   const to = signal<{ x: number; y: number } | null>(null);
   // the lasso's outline as it is drawn, in frame pixels
   const trail = signal<[number, number][]>([]);
@@ -191,16 +192,14 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     if (!a || !b) return null;
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
   });
-  // the pick a click asked the stage for, still on its way back
-  let picking: Promise<void> = Promise.resolve();
-  // what the last click landed on, which a double click opens
-  let clicked: { scene: string; layer: string } | null = null;
-  const click = async (x: number, y: number) => {
+  let began = 0;
+  let lastClick: { press: CanvasPress; current: () => boolean; result: ReturnType<typeof click> } | undefined;
+  const click = async (x: number, y: number, current: () => boolean) => {
     const keys = held,
       only = single,
       cycle = alone;
     const r = await pickAt(x / k(), y / k());
-    clicked = r.layers.length ? { scene: r.scene, layer: r.layers[0]!.layer } : null;
+    if (!r || !mounted || !current()) return null;
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
@@ -209,6 +208,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
     });
+    return r.layers[0] && { scene: r.scene, layer: r.layers[0].layer };
   };
   const marquee = async (b: Region, drawn: [number, number][]) => {
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
@@ -216,6 +216,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     const path = drawn.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
     const t = +playhead().toFixed(3);
     const r = await hit(t, region, undefined, path);
+    if (!r) return;
     w.run(() => {
       // what was picked in another tab is left behind: a region here adds only to what this tab shows
       const before = adding ? pickedHere().map((p) => p.layer) : [];
@@ -235,7 +236,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   let lassoing = false;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
-    pressBegins();
+    began = Date.now();
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
@@ -274,9 +275,17 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (!held?.shift && !held?.control && !held?.platform && secondPressAt(a))
-      return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
-    picking = click(a.x, a.y);
+    const press = { ...a, at: began };
+    const previous = lastClick;
+    if (!held?.shift && !held?.control && !held?.platform && previous?.current() && secondPressAt(previous.press, press)) {
+      lastClick = undefined;
+      return void previous.result.then((item) => {
+        if (item && mounted && previous.current()) w.run(() => openLayer(item.scene, item.layer));
+      });
+    }
+    const current = stageOwner();
+    const result = click(a.x, a.y, current);
+    lastClick = held?.shift || held?.control || held?.platform ? undefined : { press, current, result };
   };
   return (
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
@@ -393,7 +402,8 @@ function Outlines(props: { width: number }) {
 
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
-const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (docItem() && (!layerFocus() || layerSource())));
+const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
+const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -472,8 +482,8 @@ function Toolbar(props: { compactQuality: boolean }) {
       </If>
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
       <HistoryButton />
-      {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
-      <If when={layerFocus()}>
+      {/* Every composition can switch between its preview and its authored JSON. */}
+      <If when={composition() && !comparing()}>
         <IconButton
           icon={layerSource() ? 'clapperboard' : 'file-code'}
           label={layerSource() ? tr('preview.layer_preview') : tr('preview.layer_source')}
@@ -490,55 +500,6 @@ function Toolbar(props: { compactQuality: boolean }) {
         <ExportButton />
       </If>
     </PanelHeader>
-  );
-}
-
-type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
-// a document at reading size: body text, headings that step down, tables and code at the body's small size
-const DOC_MD = {
-  paragraph: 'text-(length:--type-body-large) leading-(--type-body-large-line)',
-  heading: 'mt-(--space-4) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold',
-  list: 'gap-(--space-1)',
-  code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
-  codeBlock: 'rounded-(--radius) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
-};
-function wrapCode(b: TextViewBlock): TextViewBlock {
-  if (b.type === 'codeBlock') return { ...b, wrap: true };
-  if (b.type === 'blockquote' || b.type === 'details') return { ...b, children: b.children.map(wrapCode) };
-  if (b.type === 'list') return { ...b, items: b.items.map((i) => ({ ...i, children: i.children.map(wrapCode) })) };
-  return b;
-}
-/** A rule, a skill or a code file, read: Markdown as a page, code in a block, nothing to edit (the agent edits). */
-function DocStage(props: { item: string }) {
-  const doc = signal<DocText | null>(null);
-  const failed = signal('');
-  effect(() => {
-    const [kind, ...rest] = props.item.split(':');
-    doc.set(null);
-    failed.set('');
-    op<DocText>('read_item', { kind, name: rest.join(':') }).then(doc.set, (e: Error) => failed.set(e.message));
-  });
-  // code shows as one block in its language; long lines wrap at the page's width, here and in a Markdown page's code
-  const page = (): TextViewDocument => {
-    const d = doc();
-    if (!d) return { blocks: [] };
-    if (d.format === 'code') return { blocks: [{ type: 'codeBlock', language: d.language ?? undefined, code: d.text.replace(/\n$/, ''), wrap: true }] };
-    const md = TextView.parse(d.text);
-    return { ...md, blocks: md.blocks.map(wrapCode) };
-  };
-  return (
-    <View class="flex-1 pl-(--space-3)" testID="doc-stage">
-      <If when={!failed()} else={<Empty icon="circle-exclamation-point" title={docTitle(props.item)} body={failed()} />}>
-        <Scroll class="flex-1 rounded-(--radius-xl) bg-surface-container-lowest" contentClass="gap-(--space-3) p-(--space-6)">
-          <If when={doc()?.path}>
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="doc-path">
-              {doc()?.path ?? ''}
-            </Text>
-          </If>
-          <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
-        </Scroll>
-      </If>
-    </View>
   );
 }
 
@@ -669,7 +630,7 @@ export function PreviewPane() {
             when={!still() && !fileWaiting()}
             else={
               <StillPane>
-                {docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
+                {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
               </StillPane>
             }
           >
@@ -685,7 +646,7 @@ export function PreviewPane() {
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
-                <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                <If when={showing()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>
@@ -787,4 +748,4 @@ export function PreviewPane() {
   );
 }
 
-export { DocStage, Outlines, PlayBar, StageSkeleton, pickAt, quote, showing, still };
+export { DocStage, Outlines, PlayBar, StageSkeleton, quote, showing, still };

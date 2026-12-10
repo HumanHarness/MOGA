@@ -1,12 +1,13 @@
 // The label and icon of a composition the Studio names (info's list), and the colour of a track or a library row
 // (ui/labels.ts holds the lists and how a label is drawn).
 import { info, timeline } from '../store';
-import { LOOK, iconOfComposition, kindLabel, labelOf, type CompositionIcon, type Label } from '../ui/labels';
+import { DEFAULT_ICON, LOOK, iconOfComposition, kindLabel, labelOf, type CompositionIcon, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
 import type { Tone } from '../ui/icon';
 import type { Ref } from '../api';
 import type { LayerType } from '../../core/types.ts';
-import { ask, elementsIn, type Hit } from './element-types';
+import type { ElementHit } from '../../core/element-search.ts';
+import { ask, elementsIn } from './element-types';
 import { untracked } from 'nsh';
 import { here } from '../scope';
 
@@ -27,6 +28,7 @@ const TYPE_ICON: Record<LayerType, IconName> = {
   rect: 'rectangle-horizontal',
   shape: 'shapes',
   component: 'component',
+  composition: DEFAULT_ICON,
   code: 'file-code',
   // a frozen piece of a website (a page captured once), not code that runs
   html: 'globe',
@@ -57,7 +59,7 @@ export type ElementLook = { icon: IconName; label: Label };
 const UNKNOWN: ElementLook = { icon: 'box', label: labelOf(undefined) };
 /** An element as search kind element finds it, drawn as the timeline draws its track: a group with its own icon and
  * colour, a composition element as the composition it shows, the rest by their type. */
-export function lookOfHit(h: Pick<Hit, 'type' | 'shows' | 'group'> | undefined): ElementLook {
+export function lookOfHit(h: Pick<ElementHit, 'type' | 'shows' | 'group'> | undefined): ElementLook {
   if (!h) return UNKNOWN;
   const t = { type: h.type, composition: h.shows ?? null, group: h.group };
   return { icon: iconOfTrack(t), label: trackLabel(t) ?? labelOf(undefined) };

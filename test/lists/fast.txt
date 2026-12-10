@@ -67,6 +67,7 @@ test/format.test.ts
 test/frame-budget.test.ts
 test/frame-diff.test.ts
 test/frame-keys.test.ts
+test/geometry-queries.test.ts
 test/grade.test.ts
 test/held-value.test.ts
 test/held-writes-lint.test.ts
@@ -188,6 +189,7 @@ test/sampler.test.ts
 test/scene-ci.test.ts
 test/search-words.test.ts
 test/send-keys.test.ts
+test/separate-compositions.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
 test/shapes.test.ts

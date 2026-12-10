@@ -3,7 +3,7 @@
 // reply's edits one by one (compare-edits.tsx) and the elements they touched; a person keeps one (接受), takes it back
 // alone (回滚: everything else the reply did stays), or takes it back and says why (退回并说明): the reason becomes a bad
 // note on the element and goes to the agent, which tries again. Nothing here edits: the agent edits, a person judges.
-import { iconOfComposition } from '../ui/labels';
+import { DEFAULT_ICON, iconOfComposition } from '../ui/labels';
 import { compositionIcon, elementLook } from './labels';
 import { computed, effect, Storage, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -21,7 +21,7 @@ import {
   playhead,
   playing,
   refresh,
-  revision,
+  reviseProject,
   tabs,
   tell,
   timeline,
@@ -43,7 +43,12 @@ export async function loadChanges(from: string, to: string) {
   return c;
 }
 
-export const KIND_ICON: Record<Exclude<Unit['kind'], 'layer'>, IconName> = { scene: 'film', composition: 'clapperboard', asset: 'shapes', file: 'sticky-note' };
+export const KIND_ICON: Record<Exclude<Unit['kind'], 'layer'>, IconName> = {
+  scene: DEFAULT_ICON,
+  composition: DEFAULT_ICON,
+  asset: 'shapes',
+  file: 'sticky-note',
+};
 /** A unit's icon: an element's own (labels.ts elementLook), a composition's or nested composition's own
  * (core/labels.ts), else its kind's. Its colour stays its
  * change's (added, removed, changed): what happened to it matters more there than which one it is. */
@@ -267,7 +272,7 @@ export function sourceOf(b: Pick<Batch, 'by' | 'client' | 'surface'>) {
 export const queue = scopedComputed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
 
 async function after(from: string, to: string) {
-  revision.update((n) => n + 1);
+  reviseProject();
   await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
 }
 export async function accept(from: string, to: string, units: Unit[]) {

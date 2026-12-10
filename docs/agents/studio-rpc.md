@@ -6,7 +6,9 @@ The first batch covers eight operations: `element_params`, `set_param`, `info`, 
 
 The library batch covers `browse`, `make_folder`, `move_to_folder`, `rename_folder`, `remove_folder` and `tag`. At base `0c1472b5` this migrates 13 product calls and one fixture, leaving 266 product calls and 36 fixtures.
 
-The frame inspection batch migrates both `elements_at` consumers. Single times, lists of times and stretches have distinct result types. At base `b75f00cc` this leaves 264 product calls and 36 fixtures. The enclosing `timeline` operation is a later slice.
+The frame inspection batch migrates both `elements_at` consumers. Single times, lists of times and stretches have distinct result types. At base `b75f00cc` this leaves 264 product calls and 36 fixtures.
+
+The timeline batch migrates all seven `timeline` calls, including the overview, crop inspection, both cover readers and export sizing. At base `52c9928d`, including the nested composition editor, 259 product calls and 36 fixtures remain.
 
 | Slice                             | What to migrate and verify                                                                                                                                                                                                                                  |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -17,5 +19,11 @@ The frame inspection batch migrates both `elements_at` consumers. Single times, 
 | Dynamic calls                     | Account actions (update, request public, relist, unlist, delete), sync (pull, save, configure, sync, fetch media, live sync), favorite/unfavorite, real/test checkout, portal/cancel, share/reset/unshare, undo/redo. Narrow each branch before calling it. |
 | Render and transport              | Exercise render, still, bake, background jobs and cancellation. Check the separate root-address beta probe, window-scoped keepalive presence notification, and the AI SDK chat stream including stop.                                                       |
 | Finish                            | Migrate fixture calls and remove the old Studio client when the inventory is empty. Check discovery, legacy operation names and plain HTTP, including empty bodies.                                                                                         |
+
+The element search batch migrates the palette and the composition's element labels. At base `a800903f`, this leaves 257 product calls and 36 fixture calls. The Studio client accepts element queries with a search string. Folder and mixed-kind searches keep their existing public HTTP contract.
+
+The media batch migrates both lists read on project refresh, `list_media` and `list_references`. At base `feb58b04`, this leaves 255 product calls and 36 fixture calls.
+
+The review batch migrates `list_examples` and `list_templates` on project refresh. At base `384983aa`, this leaves 253 product calls and 36 fixture calls. Each listed example has an address, with `gone: true` when its target is missing. Reading an old `scene` mark returns the nested composition's id in `layer`. Templates list their name, kind, duration, description and optional source example.
 
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

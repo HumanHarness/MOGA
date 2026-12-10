@@ -7,6 +7,7 @@ import type { PreviewCamera } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB } from '../api';
 import { answerAsk, filesFor, handsDoc } from './stage-asks';
 import {
+  activeTab,
   asset,
   composition,
   lang,
@@ -17,7 +18,7 @@ import {
   selection,
   timeline,
   duration,
-  revision,
+  previewRevision,
   tell,
   type ElementPick,
   tellError,
@@ -39,13 +40,10 @@ import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { showHover } from './element-hover';
 import { bakePlayed } from './bake-status';
+import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
 
-export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
-/** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
-/** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
-export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
-export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
+export type { Hit, Near, Picked } from './geometry-queries';
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
@@ -61,14 +59,12 @@ export const st = perScope(() => ({
   observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
+  componentTags: null as Set<string> | null,
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-  hitWaiter: null as ((r: Hit) => void) | null,
-  pickWaiter: null as ((r: Picked) => void) | null,
-  nearWaiter: null as ((r: Near[]) => void) | null,
-  drawnWaiter: null as ((r: Near[]) => void) | null,
+  geometry: geometryQueries<GeometryReply>(),
+  queryTab: '',
+  queryView: 0,
   timer: undefined as ReturnType<typeof setInterval> | undefined,
-  /** The hit questions in order: the stage answers in order, and each waits for the one before. */
-  hits: Promise.resolve() as Promise<unknown>,
   unionKey: '',
   unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
   nowAt: -1,
@@ -177,7 +173,7 @@ export function untune(written?: Promise<boolean>): Promise<void> {
     return Promise.resolve();
   }
   const w = here();
-  const r = untracked(revision);
+  const r = untracked(previewRevision);
   return new Promise<void>((back) => {
     void written.then((ok) =>
       w.run(() => {
@@ -186,7 +182,7 @@ export function untune(written?: Promise<boolean>): Promise<void> {
         s.back.push(back);
         const own = st();
         // the write's reload is already with the stage (it carried this tune): the document now says the same
-        if (!ok || (untracked(revision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
+        if (!ok || (untracked(previewRevision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
         s.ends = true;
         // a write that reloads nothing here (another composition's file) still lets the stage go back to the document
         setTimeout(() => w.run(() => (s.ends && s.over === over ? untuneNow(s) : back())), 3000);
@@ -207,6 +203,8 @@ function tuneForLoad(): Tuned | null {
 }
 
 export const ready = scoped(false);
+/** The document load the current stage has finished drawing. Its measurements belong to this load. */
+export const drawnRevision = scoped(0);
 /** The stage has drawn what is shown and loads it again (an edit, a restore, an agent's change, another language or
  * quality): the frame stays on screen meanwhile, and only a refresh slower than REFRESH_QUIET_MS says so, in the
  * preview header (stage-refresh.tsx), never over the frame. */
@@ -216,11 +214,18 @@ export const refreshSlow = scoped(false);
 export const REFRESH_QUIET_MS = 1000;
 /** What the preview asks its stage to show; the same target loaded again is a refresh. */
 const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? ''}`;
+/** Unknown inputs (loading, an older stage or a comparison) conservatively follow every component edit. */
+export function usesStageComponent(tag: string): boolean {
+  const own = st();
+  return comparing() || own.drawnKey !== target() || (own.componentTags?.has(tag) ?? true);
+}
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
+  own.geometry.reset();
   own.lastView = null;
   own.drawnKey = '';
+  own.componentTags = null;
   clearTimeout(own.refreshTimer);
   refreshing.set(false);
   refreshSlow.set(false);
@@ -459,7 +464,7 @@ scopeEffect(() => {
 });
 
 export function onMessage(data: string) {
-  let m: { type: string; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
+  let m: { type: string; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
@@ -487,6 +492,7 @@ export function onMessage(data: string) {
     clearTimeout(st().slowTimer);
     slow.set(false);
     st().drawnKey = st().loadKey;
+    st().componentTags = m.seq !== undefined && Array.isArray(m.componentTags) ? new Set(m.componentTags) : null;
     // a page starts with the frame filling it: zoomed in, it is told where the frame is (preview-zoom.tsx)
     sendView();
     clearTimeout(st().refreshTimer);
@@ -494,6 +500,7 @@ export function onMessage(data: string) {
     refreshSlow.set(false);
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
+    drawnRevision.set(st().loadSeq);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'shown') shown();
@@ -556,19 +563,17 @@ export function onMessage(data: string) {
     }
     playhead.set(from);
     post({ type: 'play', t: from });
-  } else if (m.type === 'hit')
-    st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
-  else if (m.type === 'near') st().nearWaiter?.(((m as { near?: Near[] }).near ?? []) as Near[]);
+  } else if (m.type === 'hit' || m.type === 'near' || m.type === 'drawn') st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
-  else if (m.type === 'drawn') st().drawnWaiter?.(((m as { drawn?: Near[] }).drawn ?? []) as Near[]);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) showHover(m.seq, r.layers[0] ?? null);
-    else st().pickWaiter?.(r);
+    else st().geometry.receive({ type: 'pick', seq: m.seq, picked: r });
   }
 }
 export function load() {
   const w = here();
+  st().geometry.reset();
   const seq = ++st().loadSeq;
   st().loadAt = Date.now();
   note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
@@ -577,6 +582,7 @@ export function load() {
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
   own.loadKey = untracked(target);
+  own.componentTags = null;
   clearTimeout(own.slowTimer);
   slow.set(false);
   loadProgress.set(null);
@@ -641,8 +647,15 @@ export function load() {
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), revision()]);
+  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), previewRevision()]);
   const own = st();
+  const tab = activeTab();
+  const key = tab ? JSON.stringify([tab.kind, tab.name, !!tab.compare]) : '';
+  if (own.queryTab !== key) {
+    own.queryTab = key;
+    own.queryView++;
+    own.geometry.reset();
+  }
   // An inline composition has a tab of its own, but uses the same stage document.
   if (own.observedInputs === inputs) return;
   own.observedInputs = inputs;
@@ -735,53 +748,50 @@ scopeEffect(() => {
   }
 });
 
-/** What the region picks at t (each layer with its box), or with \`to\`, on any frame from t to it: what its outline (as
- * drawn, from where the drag began) touches, and one the drag began on only whole (runtime/region.ts). One question at a time: the stage answers in order, and each waits for the one before. */
-export function hit(t: number, region: Region, to?: number, path?: [number, number][]) {
+/** A gesture and its delayed results belong to one tab, project and stage document. */
+export function stageOwner() {
   const w = here();
-  const ask = () =>
-    new Promise<Hit>((resolve) =>
+  const own = st();
+  const source = base.of(w)();
+  const page = own.web;
+  const load = own.loadSeq;
+  const view = own.queryView;
+  return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
+}
+function measure(type: 'pick' | 'hit' | 'near' | 'drawn', args: object) {
+  const w = here();
+  const own = st();
+  const current = stageOwner();
+  return own.geometry
+    .ask(type, (seq) =>
       w.run(() => {
-        st().hitWaiter = resolve;
-        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
-        setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
+        if (!current() || !own.web || !untracked(ready) || comparing()) return false;
+        post({ type, seq, ...args });
+        return true;
       }),
-    );
-  const r = st().hits.then(ask, ask);
-  st().hits = r;
-  return r;
+    )
+    .then((answer) => (current() ? answer : null));
 }
 
-/** What the stage draws nearest to these elements on the frame shown or over `at` (a note's moment or stretch; `t` of each: the frame its box is from), nearest first; asked in line with the hits. */
-export function near(layers: string[], max?: number, at?: { from: number; to?: number }) {
-  const w = here();
-  const ask = () =>
-    new Promise<Near[]>((resolve) =>
-      w.run(() => {
-        if (!untracked(ready)) return resolve([]);
-        st().nearWaiter = resolve;
-        post({ type: 'near', layers, ...(max ? { max } : {}), ...(at ? { t: at.from, to: at.to } : {}) });
-        setTimeout(() => resolve([]), 3000);
-      }),
-    );
-  const r = st().hits.then(ask, ask);
-  st().hits = r;
-  return r;
+/** A real click on empty space returns zero layers. An abandoned click leaves selection alone. */
+export async function pickAt(x: number, y: number) {
+  return (await measure('pick', { x, y }))?.picked ?? null;
 }
 
-/** Every element and nested composition drawn on the frame shown (or at `at`'s start), with its box (gap 0); in line with the hits. */
-export function drawn(at?: { from: number; to?: number }) {
-  const w = here();
-  const ask = () =>
-    new Promise<Near[]>((resolve) =>
-      w.run(() => {
-        if (!untracked(ready)) return resolve([]);
-        st().drawnWaiter = resolve;
-        post({ type: 'drawn', ...(at ? { t: at.from } : {}) });
-        setTimeout(() => resolve([]), 3000);
-      }),
-    );
-  const r = st().hits.then(ask, ask);
-  st().hits = r;
-  return r;
+/** What the region picks on one frame, or over the stretch ending at to. A retired measurement cannot change the selection. */
+export async function hit(t: number, region: Region, to?: number, path?: [number, number][]): Promise<Hit | null> {
+  const m = await measure('hit', { t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
+  return m && { scene: m.scene ?? '', layers: m.layers ?? [], boxes: m.boxes ?? {} };
+}
+
+/** What is drawn nearest to the picked elements at this frame or the ends of a note's stretch. */
+export async function near(layers: string[], max?: number, at?: { from: number; to?: number }) {
+  const m = await measure('near', { layers, ...(max ? { max } : {}), ...(at ? { t: at.from, to: at.to } : {}) });
+  return m && (m.near ?? []);
+}
+
+/** The boxes of all drawn elements and groups at this frame or the start of a note. */
+export async function drawn(at?: { from: number; to?: number }) {
+  const m = await measure('drawn', at ? { t: at.from } : {});
+  return m && (m.drawn ?? []);
 }

@@ -40,14 +40,15 @@ test('a composition copied from another project brings its assets, says where it
   assert.equal(dst.project.get('assets', 'title').props?.text, '我们自己的标题');
   const doc = dst.project.get('compositions', 'teaser');
   assert.equal(doc.meta?.from?.project, a.id);
-  assert.ok(MG.docLayers(doc).some(({ layer: l }) => l.use === 'title-2'));
-  assert.ok(!MG.docLayers(doc).some(({ layer: l }) => l.use === 'title'));
+  const children = MG.nestedNames(doc).flatMap((n) => MG.docLayers(dst.project.get('compositions', n)));
+  assert.ok(children.some(({ layer: l }) => l.use === 'title-2'));
+  assert.ok(!children.some(({ layer: l }) => l.use === 'title'));
   assert.deepEqual(await run('list_notes', { composition: 'teaser' }), []);
   // it compiles and checks here
   assert.equal((await run('lint', { composition: 'teaser', render: false })).errors, 0);
 
   // editing the copy leaves the original alone
-  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 240 } });
+  await run('set_props', { composition: dst.project.holderOf('logo'), element: 'logo', props: { fontSize: 240 } });
   assert.notEqual(MG.findElement(source.project.get('compositions', 'teaser'), 'logo')!.el.props?.fontSize, 240);
 
   // the person asks to change the original too: it is written back there as a version of that project's own,
