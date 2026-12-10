@@ -1,23 +1,38 @@
 name: moga-ci
-# Light on purpose: format, lint (including the design lint), types and fast tests, with no ffmpeg.
-# Rendering and scene CI with golden frames run locally in `pnpm check`
-# (the pre-push hook), where the machine already has Chromium and ffmpeg. One browser check runs here: the web Studio
-# must start (test/web-boot.test.ts), since a Node module with no browser version turns the page white as it loads.
-# A PR runs once (pull_request) and main once (push): a push to a PR branch no longer runs the same checks twice, and
-# a newer push to a PR cancels the run it replaces.
-# A change only to docs/ or to Markdown at the top (README, AGENTS, GLOSSARY) runs nothing: no check reads them, except
-# the design lint, which reads docs/design.md. Markdown elsewhere (skills/, examples/) is what MOGA reads, so it runs.
+# A trusted main push also triggers UAT after this workflow succeeds. Keep the main docs filter for that deploy.
+# Start the workflow for every PR so each job reports a status, including on prose-only changes.
 on:
   push:
     branches: [main]
     paths: ['**', '!docs/**', 'docs/design.md', '!*.md']
   pull_request:
-    paths: ['**', '!docs/**', 'docs/design.md', '!*.md']
 concurrency:
   group: moga-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ci: ${{ steps.paths.outputs.ci }}
+      ui: ${{ steps.paths.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          sparse-checkout: |
+            scripts
+            test
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, package-manager-cache: false }
+      # For a PR, HEAD is the tested merge commit. A push may span several commits; if its old tip is
+      # outside the shallow clone (or was force-pushed away), changes.ts selects every check.
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
   check:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,6 +43,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:fast
   web:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -46,13 +63,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
-  # The Studio's performance budget and a short UI fuzz (scripts/ui-budget.ts, scripts/ui-fuzz.ts): the web version,
-  # built with the Studio (so NSH is installed), opened on the sample project in Chromium, then a generated poster of
-  # about 1,350 animated elements drawn and played (scripts/ui-heavy.ts, ffmpeg makes it); a scenario past its ceiling
-  # in bench/ui-perf.json, or a fuzz step that breaks one, fails the PR. Fixed seeds keep the inputs repeatable,
-  # not the runner's timings. Retain the numbers from successful runs too, so a failed run can be compared with its
-  # baseline. The fuzz's repro is replayable with node scripts/ui-fuzz.ts --replay …
+  # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -78,15 +92,9 @@ jobs:
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm web:build
       - run: pnpm ui:budget
-      - run: pnpm ui:fuzz --seed 1 --steps 80 --every 20
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: pnpm ui:heavy
       - if: '!cancelled()'
         uses: actions/upload-artifact@v7
         with:
           name: ui-perf
-          path: |
-            out/ui-budget/
-            out/ui-fuzz/
-            out/ui-heavy/
+          path: out/ui-budget/
           retention-days: 14

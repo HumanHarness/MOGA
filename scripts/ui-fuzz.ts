@@ -232,18 +232,20 @@ export async function fuzz(opts: {
 if (import.meta.main) {
   const engine = arg('--browser', 'chromium') as Engine;
   const replay = arg('--replay', '');
-  const kept = replay ? (JSON.parse(fs.readFileSync(replay, 'utf8')) as { engine: Engine; project: string; seed: number; steps: Step[] }) : null;
+  const kept = replay
+    ? (JSON.parse(fs.readFileSync(replay, 'utf8')) as { engine: Engine; project: string; seed: number; steps: Step[]; every?: number; desktop?: boolean })
+    : null;
   const seed = kept?.seed ?? Number(arg('--seed', String(Date.now() % 100000)));
   const project = kept?.project ?? arg('--project', 'sample');
-  const every = Number(arg('--every', '25'));
+  const every = Number(arg('--every', String(kept?.every ?? 25)));
   const count = Number(arg('--steps', '300'));
   const tail = Number(arg('--tail', '12'));
   const keepGoing = process.argv.includes('--keep-going');
   const without = new Set(arg('--without', '').split(',').filter(Boolean));
   const browserName = kept?.engine ?? engine;
-  const outDir = path.join(REPO, 'out/ui-fuzz', `${browserName}${process.argv.includes('--desktop') ? '-desktop' : ''}-${seed}${replay ? '-replay' : ''}`);
   // the desktop app's way: MOGA in a process of its own (`moga serve` on a copy of the project), its Studio
-  const desktop = process.argv.includes('--desktop');
+  const desktop = process.argv.includes('--desktop') || kept?.desktop === true;
+  const outDir = path.join(REPO, 'out/ui-fuzz', `${browserName}${desktop ? '-desktop' : ''}-${seed}${replay ? '-replay' : ''}`);
   const { base, close: stop } = desktop
     ? await serveDesktop(project)
     : await serve(path.resolve(REPO, arg('--dist', 'web/dist'))).then(({ base, server }) => ({ base, close: () => server.close() }));
@@ -276,7 +278,7 @@ if (import.meta.main) {
     if (run.failure) {
       code = 1;
       const f = run.failure;
-      fs.writeFileSync(path.join(outDir, 'repro.json'), JSON.stringify({ engine: browserName, project, seed, failure: f, steps }, null, 2));
+      fs.writeFileSync(path.join(outDir, 'repro.json'), JSON.stringify({ engine: browserName, project, seed, every, desktop, failure: f, steps }, null, 2));
       if (run.shot) fs.writeFileSync(path.join(outDir, 'failure.png'), run.shot);
       console.log(`\nFAIL ${f.check} at step ${f.step}: ${f.detail}`);
       console.log(`  repro: node scripts/ui-fuzz.ts --replay ${path.relative(REPO, path.join(outDir, 'repro.json'))}`);
@@ -287,7 +289,7 @@ if (import.meta.main) {
         if (again.failure?.check === f.check) {
           fs.writeFileSync(
             path.join(outDir, 'repro.min.json'),
-            JSON.stringify({ engine: browserName, project, seed, failure: again.failure, steps: last }, null, 2),
+            JSON.stringify({ engine: browserName, project, seed, every: 1e9, desktop, failure: again.failure, steps: last }, null, 2),
           );
           console.log(`  the last ${last.length} steps alone fail the same way: ${path.relative(REPO, path.join(outDir, 'repro.min.json'))}`);
         } else console.log(`  the last ${last.length} steps alone do not fail: the whole run is the repro`);
