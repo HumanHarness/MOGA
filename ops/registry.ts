@@ -7,7 +7,7 @@ import { elementSearchInput } from '../core/element-search.ts';
 import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
-import type { LibraryRow as Row, Kind } from '../core/library.ts';
+import type { LibraryRow as Row, Kind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
 import { filePath, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
@@ -1270,23 +1270,12 @@ export const OPERATIONS: Operation[] = [
       return shown;
     },
   },
-  {
-    name: 'list_examples',
+  rpcOperation('list_examples', {
     fr: 'FR1',
     description:
       'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet. get_example reads one with its snapshot and frame; check_examples tests the bad ones against their rules.',
-    input: {
-      type: 'object',
-      properties: {
-        verdict: { enum: ['good', 'bad'], description: 'Only good or only bad ones' },
-        composition: S.composition,
-        asset: S.asset,
-        reference: S.reference,
-        open: { type: 'boolean', description: 'Only open lessons' },
-      },
-    },
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
-  },
+  }),
   {
     name: 'search',
     fr: 'FR1',
@@ -2078,7 +2067,7 @@ export const OPERATIONS: Operation[] = [
           tags: [],
           ...(c.missing ? { gone: true } : {}),
         });
-      for (const t of (await registry.run('list_templates', {}, ctx)) as { name: string; kind: string; duration: number; description: string }[])
+      for (const t of (await registry.run('list_templates', {}, ctx)) as TemplateSummary[])
         rows.push({
           kind: 'template',
           name: t.name,
@@ -2420,15 +2409,13 @@ export const OPERATIONS: Operation[] = [
       return r;
     },
   },
-  {
-    name: 'list_templates',
+  rpcOperation('list_templates', {
     fr: 'FR1',
     description:
       'Reusable clips, tracks and compositions promoted from good examples: name, kind, length and description. get_template reads one; use_template puts one in a composition.',
-    input: { type: 'object', properties: {} },
     run: (ctx) =>
       new Library(ctx.project).templates().map((t) => ({ name: t.name, kind: t.kind, duration: t.duration, description: t.description, from: t.from })),
-  },
+  }),
   {
     name: 'get_template',
     fr: 'FR1',

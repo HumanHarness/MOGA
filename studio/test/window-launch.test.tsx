@@ -6,7 +6,6 @@ test('closing the launch window during the splash finishes the launch for the su
     platform: 'macos',
     storage: { 'moga.ask-analytics': 'off', 'moga.seen-version': '0.0.1' },
   });
-  app.clock.pause();
   await app.waitFor('id:splash');
   await app.keyboard.press('mod+shift+n');
   await app.waitUntil(() => app.windowIds().includes('window-1'));
@@ -14,7 +13,7 @@ test('closing the launch window during the splash finishes the launch for the su
   await app.window('main').pressClose();
   expect(app.windowIds()).toContain('window-1');
   expect(app.shows('id:splash')).toBe(false);
-  await app.clock.runFor(500);
+  await app.wait(500);
   await app.waitFor('id:changelog-dialog');
   expect(app.viewStyle('id:launch-logo')?.opacity).toBe(1);
 });
@@ -52,7 +51,6 @@ test('closing the original project after launch keeps the other project on its c
   await app.waitUntil(() => !app.shows('id:splash'));
   await app.keyboard.press('shift+right');
   await app.waitUntil(() => app.value('id:clock') === '0:06.00');
-  app.clock.pause();
   await app.window('main').pressClose();
   expect(app.windowIds()).toEqual([`project-${b.id}`]);
   expect(app.shows('id:splash')).toBe(false);
