@@ -49,7 +49,8 @@ exercise both WebKit and Chromium. The test also evicts intermediates, cancels a
 Preview playback and seek: run `node scripts/tests.ts render test/bake-consumption.test.ts`. The fixture combines
 a video, image, text and a code layer whose colour identifies the frame and live detail. Check the pixels on forward,
 reverse, repeated and cross-segment seeks, pause, an absent second, a delayed old index, eviction and rebaking under
-a stationary playhead. In Studio run `test/bake-coverage.test.tsx` and `test/bake-settings.test.tsx`. Four confirmed
+a stationary playhead. A quick return across seconds can show the exact composite before the decoder reopens.
+After a failed byte read, revisit a previously shown sample of that second and verify the live fallback. In Studio run `test/bake-coverage.test.tsx` and `test/bake-settings.test.tsx`. Four confirmed
 seconds and eight skipped in a sixteen-second wait show 4 / 16 s with one quarter of the track filled. Interrupt an
 attempt, let its old reply arrive, and check only the retry publishes.
 
