@@ -2,7 +2,7 @@
 // at work in or has finished in since they were last opened, and the cloud project a card is bringing here.
 import { effect, Notifications, signal, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, WEB, type ChatSummary, type ProjectEntry } from '../api';
+import { rpc, op, WEB, type ChatSummary, type ProjectEntry } from '../api';
 import { chat, chats, info, launching, leftProject, openChat } from '../store';
 import { goTo } from './projects';
 import { askLayout } from './setup';
@@ -41,7 +41,7 @@ export const listAsks = perScope(() => ({ asked: 0, shown: 0 }));
 /** The list read again, after a project's menu renamed, copied, took off or deleted one. */
 export const reload = () => {
   const set = all.set;
-  return op<ProjectEntry[]>('list_projects').then(set, () => {});
+  return rpc('list_projects', {}).then(set, () => {});
 };
 /** What a row's menu changed in the cloud (moved it to another space): the cloud projects are asked for again. */
 export const reloadCloud = () => loadMine(true);
@@ -60,7 +60,7 @@ const nameOf = (dir: string) => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
 setInterval(() => {
   const s = untracked(scopes)[0];
   if (!s) return;
-  void op<{ id: string; dir: string }[]>('working_projects', {}, s).then(
+  void rpc('working_projects', {}, s).then(
     (l) => {
       const ids = l.map((p) => p.id);
       const was = untracked(workingIds);

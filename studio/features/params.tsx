@@ -5,11 +5,11 @@
 // A, B, C. A value set lands where it rests, or, for one that has keyframes, on its keyframe at the playhead (a new one
 // where there is none; set_param), so the agent and the person edit the same keyframes.
 import { signal, Storage, untracked } from 'nsh';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { here, perScope, scoped, scopedComputed } from '../scope';
 import { playhead, playing, revision, tell } from '../store';
 import { LABELS, type Label } from '../ui/labels';
-import type { ElementParams } from '../../core/operation-rpc.ts';
+import type { ElementParams, RpcInput } from '../../core/operation-rpc.ts';
 export type { ParamType, Stop } from '../../core/params.ts';
 import type { Stop } from '../../core/params.ts';
 import { valueFocus } from './adjusted';
@@ -251,12 +251,12 @@ export type Target = { composition: string; layer: string };
 /** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (a
  * new version of the values here, so nothing shows the old value in between). `name` is the value drawn as being set
  * meanwhile. Resolves true once written and read again, false when it failed (said). */
-function change(input: Record<string, unknown>, name: string, v?: unknown, f: Target | null = valueFocus()): Promise<boolean> {
+function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, name: string, v?: unknown, f: Target | null = valueFocus()): Promise<boolean> {
   if (!f) return Promise.resolve(false);
   const w = here();
   if (v !== undefined) draft.set({ ...draft(), [name]: v });
   const at = { composition: f.composition, element: f.layer };
-  return op('set_param', { ...at, ...input }, w)
+  return rpc('set_param', { ...at, ...input }, w)
     .then(() =>
       w.run(() => {
         mine.set(mine() + 1);

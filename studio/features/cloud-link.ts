@@ -3,7 +3,7 @@
 // they have one, else the project from the cloud (cloud_open). The Hub decides who may: its owner, and the members of
 // the organization whose space keeps it (hub/who.ts may); anyone else is told there is no such project, so the
 // address can go to a teammate or to one's own other computer, and is no use to anybody else.
-import { op, WEB, type ProjectEntry } from '../api';
+import { rpc, op, WEB, type ProjectEntry } from '../api';
 // where the web version lives: links point there from the desktop app too, so they open on any computer
 import { WEB_APP } from '../../core/place-link.ts';
 
@@ -29,7 +29,7 @@ export function linkedCloud(href: string): string | null {
 export async function openCloud(id: string): Promise<ProjectEntry> {
   const mine = await op<{ projects: { id: string; dir?: string }[] }>('cloud_projects', { space: 'all' }).catch(() => null);
   const dir = mine?.projects.find((p) => p.id === id)?.dir;
-  if (dir) return op<ProjectEntry>('open_project', { dir });
+  if (dir) return rpc('open_project', { dir });
   return op<ProjectEntry>('cloud_open', { id, later: true });
 }
 

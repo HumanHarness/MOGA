@@ -13,6 +13,7 @@
 //                             notes[] (where comments used to live) move there when it is read or written
 //   components/<tag>/         the project's own components: component.js + schema.json (components.ts); M3 Expressive's
 //                             own (m3e-button, m3e-shape…) come into a project the same way, as packages
+import type { CoverChoice, ShareView } from '../core/project-info.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
@@ -52,24 +53,7 @@ type Config = {
    * frame kept with the project; else project_cover's default (main at 40%). */
   cover?: CoverChoice;
 };
-/** A cover picked by hand: a composition at t (default 40% of the way through), or a file at t seconds (a video's). */
-export type CoverChoice = { composition: string; t?: number | string } | { media: string; t?: number };
-/** Where a viewed copy came from: the link's token on that Hub, who made it, what it shows besides the work. */
-export type ShareView = {
-  hub: string;
-  token: string;
-  project: string;
-  name: string;
-  publisher?: string;
-  include: string[];
-  allow_copy: boolean;
-  /** Whether its owner lets it be downloaded whole, media included (pack_project, export_project, a package). */
-  allow_download?: boolean;
-  /** The bytes a copy takes: what the link showed when it was opened. */
-  size: number;
-  opened: string;
-};
-
+export type { CoverChoice, ShareView } from '../core/project-info.ts';
 /** Why no change may be made to a project: it is a copy opened from a public link (cloud-share.ts shareOpen), there to
  * view. null when changes may be made. */
 export function viewOnly(view: ShareView | undefined): string | null {

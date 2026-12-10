@@ -6,7 +6,7 @@ async function elementParams(base: string) {
   if (body.ok) {
     body.result.params.map((p) => p.name);
     // @ts-expect-error the service has no such result field
-    body.result.parameters;
+    void body.result.parameters;
   }
   // @ts-expect-error element is required
   void requestOperation(base, 'element_params', { composition: 'main' });

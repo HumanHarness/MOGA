@@ -98,6 +98,18 @@
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/roboto"
     },
     {
+      "name": "hono",
+      "version": "4.13.23",
+      "license": "MIT",
+      "url": "https://github.com/honojs/hono"
+    },
+    {
+      "name": "json-schema-to-ts",
+      "version": "3.1.1",
+      "license": "MIT",
+      "url": "https://github.com/ThomasAribart/json-schema-to-ts"
+    },
+    {
       "name": "@jsquash/webp",
       "version": "1.5.0",
       "license": "Apache-2.0",

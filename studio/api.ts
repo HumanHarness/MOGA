@@ -242,38 +242,7 @@ export function timelineOf(t: TimelineAnswer): Timeline {
     })),
   };
 }
-export type Info = {
-  id: string;
-  dir: string;
-  name: string;
-  /** A few lines on what the project is for (project_settings). */
-  about?: string;
-  /** label and icon: what the composition was given (ui/labels.ts reads them, with the defaults). */
-  compositions: { name: string; title: string; duration: number; label?: string; icon?: string }[];
-  assets: string[];
-  langs: string[];
-  /** How many media files are still to come from the web it was opened from (fetch_media). */
-  later?: number;
-  /** The project package it was opened from. */
-  from?: { package: string; version: string };
-  /** The public link it is a view of: opened from it, nothing in it changes (ops/cloud-share.ts shareOpen). */
-  view?: ShareView;
-  /** The cover picked by hand (set_cover): a composition at t, or a file kept with the project. */
-  cover?: { composition: string; t?: number | string } | { media: string; t?: number };
-};
-/** What a project opened from a public link remembers of it (ops/project.ts ShareView). */
-export type ShareView = {
-  hub: string;
-  token: string;
-  project: string;
-  name: string;
-  publisher?: string;
-  include: string[];
-  allow_copy: boolean;
-  allow_download?: boolean;
-  size: number;
-  opened: string;
-};
+export type { ProjectInfo as Info, ShareView } from '../core/project-info.ts';
 export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle' | 'lut'; bytes: number };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 /** A product codebase linked to the project (list_codebases). */
@@ -515,20 +484,4 @@ export type ModelGroup = {
 };
 export type Skill = { name: string; description: string };
 
-export type ProjectEntry = {
-  id: string;
-  dir: string;
-  name: string;
-  openedAt: string;
-  missing?: boolean;
-  found?: string;
-  working?: boolean;
-  /** The project package it was opened from. */
-  from?: { package: string; version: string };
-  /** The indexed folder it is kept in, if any (the Home's sidebar lists each). */
-  folder?: string;
-  /** Its cover in each theme, relative to its folder (project_cover makes them). */
-  cover?: { light?: string; dark?: string };
-  /** How many compositions it has. */
-  compositions?: number;
-};
+export type ProjectEntry = RpcResults['list_projects'][number];

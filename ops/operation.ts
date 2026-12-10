@@ -43,7 +43,7 @@ export function rpcOperation<N extends RpcName>(
     run(ctx: Context, input: RpcInput<NoInfer<N>>): RpcResults[NoInfer<N>] | Promise<RpcResults[NoInfer<N>]>;
   },
 ): Operation {
-  return { ...spec, name, input: rpcInputs[name], run: (ctx, input) => spec.run(ctx, input as RpcInput<N>) };
+  return { ...spec, name, input: rpcInputs[name], run: (ctx, input) => spec.run(ctx, input as unknown as RpcInput<N>) };
 }
 
 let byName: Record<string, Operation> = {};

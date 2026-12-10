@@ -3,7 +3,7 @@
 // one .moga file (saved in a chosen folder on the desktop, downloaded on the web), come in from one as a new project,
 // or be copied into a project folder. The control bar's 工程 menu and the start screen offer them.
 import { Picker as Files, Storage, UrlScheme } from 'nsh';
-import { op, projectId, WEB, type ProjectEntry } from '../api';
+import { rpc, op, projectId, WEB, type ProjectEntry } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
 import { exportFile } from './export';
@@ -202,7 +202,7 @@ export async function openLinked(): Promise<boolean> {
   try {
     const key = `moga.linked:${url}`;
     const kept = await Storage.getItem(key).catch(() => null);
-    const list = await op<ProjectEntry[]>('list_projects', {}, w);
+    const list = await rpc('list_projects', {}, w);
     let id = kept && list.some((p) => p.id === kept && !p.missing) ? kept : '';
     if (!id && !isHubBlob(url)) {
       // a project file: opened as soon as its documents are in; its video and sound come after it, in the library
