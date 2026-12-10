@@ -39,6 +39,7 @@ import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { showHover } from './element-hover';
 import { bakePlayed } from './bake-status';
+import { geometryQueries } from './geometry-queries';
 import { frameGate } from './value-tune';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
@@ -46,6 +47,7 @@ export type Hit = { scene: string; layers: string[]; boxes: Record<string, Regio
 /** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
 export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
+type GeometryReply = { type: string; seq?: number; scene?: string; layers?: string[]; boxes?: Record<string, Region>; near?: Near[]; drawn?: Near[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
@@ -63,13 +65,9 @@ export const st = perScope(() => ({
   drawnKey: '',
   componentTags: null as Set<string> | null,
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-  hitWaiter: null as ((r: Hit) => void) | null,
+  geometry: geometryQueries<GeometryReply>(),
   pickWaiter: null as ((r: Picked) => void) | null,
-  nearWaiter: null as ((r: Near[]) => void) | null,
-  drawnWaiter: null as ((r: Near[]) => void) | null,
   timer: undefined as ReturnType<typeof setInterval> | undefined,
-  /** The hit questions in order: the stage answers in order, and each waits for the one before. */
-  hits: Promise.resolve() as Promise<unknown>,
   unionKey: '',
   unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
   nowAt: -1,
@@ -225,6 +223,7 @@ export function usesStageComponent(tag: string): boolean {
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
+  own.geometry.reset();
   own.lastView = null;
   own.drawnKey = '';
   own.componentTags = null;
@@ -564,11 +563,8 @@ export function onMessage(data: string) {
     }
     playhead.set(from);
     post({ type: 'play', t: from });
-  } else if (m.type === 'hit')
-    st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
-  else if (m.type === 'near') st().nearWaiter?.(((m as { near?: Near[] }).near ?? []) as Near[]);
+  } else if (m.type === 'hit' || m.type === 'near' || m.type === 'drawn') st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
-  else if (m.type === 'drawn') st().drawnWaiter?.(((m as { drawn?: Near[] }).drawn ?? []) as Near[]);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) showHover(m.seq, r.layers[0] ?? null);
@@ -577,6 +573,7 @@ export function onMessage(data: string) {
 }
 export function load() {
   const w = here();
+  st().geometry.reset();
   const seq = ++st().loadSeq;
   st().loadAt = Date.now();
   note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
@@ -744,53 +741,39 @@ scopeEffect(() => {
   }
 });
 
-/** What the region picks at t (each layer with its box), or with \`to\`, on any frame from t to it: what its outline (as
- * drawn, from where the drag began) touches, and one the drag began on only whole (runtime/region.ts). One question at a time: the stage answers in order, and each waits for the one before. */
-export function hit(t: number, region: Region, to?: number, path?: [number, number][]) {
+/** A query is only meaningful on the document and in the window it was asked about. */
+function measure(type: 'hit' | 'near' | 'drawn', args: object) {
   const w = here();
-  const ask = () =>
-    new Promise<Hit>((resolve) =>
+  const own = st();
+  const source = base.of(w)();
+  const page = own.web;
+  const load = own.loadSeq;
+  const current = () => !w.closed && own.web === page && own.loadSeq === load && base.of(w)() === source;
+  return own.geometry
+    .ask(type, (seq) =>
       w.run(() => {
-        st().hitWaiter = resolve;
-        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
-        setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
+        if (!current() || !own.web || !untracked(ready) || comparing()) return false;
+        post({ type, seq, ...args });
+        return true;
       }),
-    );
-  const r = st().hits.then(ask, ask);
-  st().hits = r;
-  return r;
+    )
+    .then((answer) => (current() ? answer : null));
 }
 
-/** What the stage draws nearest to these elements on the frame shown or over `at` (a note's moment or stretch; `t` of each: the frame its box is from), nearest first; asked in line with the hits. */
-export function near(layers: string[], max?: number, at?: { from: number; to?: number }) {
-  const w = here();
-  const ask = () =>
-    new Promise<Near[]>((resolve) =>
-      w.run(() => {
-        if (!untracked(ready)) return resolve([]);
-        st().nearWaiter = resolve;
-        post({ type: 'near', layers, ...(max ? { max } : {}), ...(at ? { t: at.from, to: at.to } : {}) });
-        setTimeout(() => resolve([]), 3000);
-      }),
-    );
-  const r = st().hits.then(ask, ask);
-  st().hits = r;
-  return r;
+/** What the region picks on one frame, or over the stretch ending at to. A retired measurement cannot change the selection. */
+export async function hit(t: number, region: Region, to?: number, path?: [number, number][]): Promise<Hit | null> {
+  const m = await measure('hit', { t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
+  return m && { scene: m.scene ?? '', layers: m.layers ?? [], boxes: m.boxes ?? {} };
 }
 
-/** Every element and nested composition drawn on the frame shown (or at `at`'s start), with its box (gap 0); in line with the hits. */
-export function drawn(at?: { from: number; to?: number }) {
-  const w = here();
-  const ask = () =>
-    new Promise<Near[]>((resolve) =>
-      w.run(() => {
-        if (!untracked(ready)) return resolve([]);
-        st().drawnWaiter = resolve;
-        post({ type: 'drawn', ...(at ? { t: at.from } : {}) });
-        setTimeout(() => resolve([]), 3000);
-      }),
-    );
-  const r = st().hits.then(ask, ask);
-  st().hits = r;
-  return r;
+/** What is drawn nearest to the picked elements at this frame or the ends of a note's stretch. */
+export async function near(layers: string[], max?: number, at?: { from: number; to?: number }) {
+  const m = await measure('near', { layers, ...(max ? { max } : {}), ...(at ? { t: at.from, to: at.to } : {}) });
+  return m && (m.near ?? []);
+}
+
+/** The boxes of all drawn elements and groups at this frame or the start of a note. */
+export async function drawn(at?: { from: number; to?: number }) {
+  const m = await measure('drawn', at ? { t: at.from } : {});
+  return m && (m.drawn ?? []);
 }

@@ -100,7 +100,7 @@ scopeEffect(() => {
           w.run(() => {
             const now = selection();
             const at = now?.from ?? now?.t ?? 0;
-            if (!now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
+            if (!r || !now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
             selection.set({
               ...now,
               layers: r.layers,
@@ -123,7 +123,9 @@ scopeEffect(() => {
   if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
   st().nowAt = t;
   const w = here();
-  void hit(t, s.region, undefined, s.path).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
+  void hit(t, s.region, undefined, s.path).then((r) =>
+    w.run(() => r && selection()?.region === s.region && +playhead().toFixed(3) === t && regionNow.set(r.boxes)),
+  );
 });
 
 /** The region already picked, drawn over the frame while it is selected. */
@@ -216,6 +218,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     const path = drawn.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
     const t = +playhead().toFixed(3);
     const r = await hit(t, region, undefined, path);
+    if (!r) return;
     w.run(() => {
       // what was picked in another tab is left behind: a region here adds only to what this tab shows
       const before = adding ? pickedHere().map((p) => p.layer) : [];

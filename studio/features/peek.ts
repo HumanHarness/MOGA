@@ -65,6 +65,7 @@ export function peek(find: () => Peeked | Promise<Peeked>) {
 export async function drawnOf(elements: string[]): Promise<Peeked> {
   if (!elements.length) return null;
   const all = await drawn();
+  if (!all) return null;
   for (const id of elements) {
     const d = all.find((x) => x.element === id);
     if (d) return { layer: id, box: d.box };
