@@ -320,31 +320,15 @@ export function KeyRow(props: { from: number; to: number }) {
       diamond(cx, d && d.name === k.name && d.t === k.t ? x(d.to) : l.xs[i]!, half(mine ? 14 : 10), mine ? fInk : muted);
     }
   };
-  /** What follows the playhead and the pointer: the moment at the playhead larger and outlined, the one under the
-   * pointer lit. */
-  const drawHere = (cx: CanvasRenderingContext2D, w: number) => {
-    cx.clearRect(0, 0, w, ROW_H);
+  /** The pointer and playhead highlight the keyframe itself. Inside a band the tick marks its exact time on the curve. */
+  const highlight = (cx: CanvasRenderingContext2D, i: number) => {
     const l = laid();
-    const h = hovered();
-    if (h >= l.from && h < l.to && l.looks[h - l.from] !== 'band') {
-      cx.fillStyle = token('accent') as string;
-      cx.beginPath();
-      cx.roundRect(l.xs[h - l.from]! - HIT / 2, 2, HIT, HIT, 4);
-      cx.fill();
-      // the diamond drawn under it again, over the highlight
-      const k = keyAt(h);
-      if (l.looks[h - l.from] === 'diamond' && !k.here)
-        diamond(cx, x(at(k)), half(k.mine ? 14 : 10), k.mine ? inkOf(k.name) : (token('muted-foreground') as string));
-    }
-    const k = hereKey();
-    if (!k) return;
-    const i = here();
-    const look = i >= l.from && i < l.to ? l.looks[i - l.from]! : null;
-    if (!look) return;
+    if (i < l.from || i >= l.to) return;
+    const k = rowKey(plan(), i, follows(), NaN);
     const xh = x(at(k));
-    if (look !== 'diamond') {
-      // too dense for a diamond: a tick of the playhead's moment, stronger than the rest
-      cx.strokeStyle = k.mine ? inkOf(k.name) : (token('muted-foreground') as string);
+    const ink = inkOf(k.name);
+    if (l.looks[i - l.from] !== 'diamond') {
+      cx.strokeStyle = ink;
       cx.lineWidth = 2.5;
       cx.beginPath();
       cx.moveTo(xh, 4);
@@ -352,13 +336,19 @@ export function KeyRow(props: { from: number; to: number }) {
       cx.stroke();
       return;
     }
-    if (!k.mine) return diamond(cx, xh, half(12), token('muted-foreground') as string);
-    diamond(cx, xh, half(18), inkOf(k.name));
+    diamond(cx, xh, half(18), ink);
     // outlined, as the diamond icon draws it: a line 2/24 of its size
     cx.strokeStyle = token('foreground') as string;
     cx.lineWidth = 1.5;
     path(cx, xh, half(18) - 0.75);
     cx.stroke();
+  };
+  const drawHere = (cx: CanvasRenderingContext2D, w: number) => {
+    cx.clearRect(0, 0, w, ROW_H);
+    const current = here();
+    const hover = hovered();
+    if (hover !== current) highlight(cx, hover);
+    highlight(cx, current);
   };
 
   return (

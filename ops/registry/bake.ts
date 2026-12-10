@@ -53,6 +53,8 @@ export function encode(
   return new Promise((resolve, reject) => {
     const ff = spawn('ffmpeg', args, {
       stdio: ['pipe', 'ignore', 'pipe'],
+      // A cancelled bake discards its partial segment. FFmpeg can stay blocked reading stdin after SIGTERM.
+      killSignal: 'SIGKILL',
       signal,
     });
     let err = '';
@@ -89,7 +91,7 @@ export function encode(
       () => ff.stdin.end(),
       (e) => {
         failed ??= e;
-        ff.kill();
+        ff.kill('SIGKILL');
       },
     );
   });
