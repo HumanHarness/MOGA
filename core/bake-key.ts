@@ -6,6 +6,7 @@
 // FNV-1a twice over, 16 hex digits: a fingerprint, not a secret.
 import type { Compiled, CompiledGroup } from './types.ts';
 import { frameKeyer } from './frame-keyer.ts';
+import { previewScaleOf } from './bake-scale.ts';
 
 // 1: per-frame keys (the frames of a segment are keyed one by one, then together: bakeSegmentKeyer)
 const BAKE_VERSION = 1;
@@ -23,7 +24,7 @@ export function fingerprint(v: unknown): string {
 }
 
 /** Frame n's baked key, for the film c in a theme. */
-export function bakeFrameKeyer(c: Compiled, theme: string): (n: number) => string {
+export function bakeFrameKeyer(c: Compiled, theme: string, previewScale = 1): (n: number) => string {
   const own = c.doc.components || {};
   const drawn = (s: CompiledGroup) => [
     // A grade now captures motion blur inside its canvas. Discard the old sharp frames of graded groups.
@@ -31,11 +32,13 @@ export function bakeFrameKeyer(c: Compiled, theme: string): (n: number) => strin
     [...new Set(s.layers.filter((l) => l.type === 'component').map((l) => String(l.props.tag)))].map((tag) => [tag, own[tag]?.v, own[tag]?.props]),
   ];
   const m = c.meta;
+  const detail = previewScaleOf(previewScale);
   return frameKeyer(c, {
     hash: fingerprint,
     head: fingerprint([BAKE_VERSION, m.width, m.height, m.fps, m.background, m.fonts, c.tokens, theme]),
     nestedHead: (k) => fingerprint(k.meta),
     extra: drawn,
+    codeScale: detail === 1 ? undefined : detail,
     theme,
   });
 }
@@ -43,13 +46,11 @@ export function bakeFrameKeyer(c: Compiled, theme: string): (n: number) => strin
 // 1: a second of film per segment, H.264 4:2:0, one key frame (ops/registry/bake.ts)
 const SEGMENT_VERSION = 1;
 
-/** Baked segments: second s of the film is one video of its frames from s·fps (core/bake-key.ts keys each frame), named
- * by the keys of all of them, so an edit re-bakes only the seconds it touched. */
-/** A second's segment key; `motion` the preview's motion blur (runtime/depth.ts) and `scale` its size (1, or 0.5 for
- * the preview's half resolution), named only when not full, so the segments baked before they were settings keep their
- * names. */
-export function bakeSegmentKeyer(c: Compiled, theme: string, motion = 'full', scale = 1): (s: number) => string {
-  const key = bakeFrameKeyer(c, theme);
+/** A second's segment key includes the frames it draws, its motion blur and its encoded size (`scale`).
+ * `previewScale` changes a code element's backing buffers, so only frames that draw it need new keys.
+ * Full detail keeps the keys of previously baked seconds. */
+export function bakeSegmentKeyer(c: Compiled, theme: string, motion = 'full', scale = 1, previewScale = 1): (s: number) => string {
+  const key = bakeFrameKeyer(c, theme, previewScale);
   const how = [...(motion === 'full' ? [] : [motion]), ...(scale === 1 ? [] : ['scale', scale])];
   const fps = Math.round(c.meta.fps);
   return (s) => {

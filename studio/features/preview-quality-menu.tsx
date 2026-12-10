@@ -5,11 +5,21 @@
 import { signal, Text, View, type JSX } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
+import { BAKES } from '../api';
 import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
-import { MOTION_LEVELS, type Resolution, previewMotion, previewResolution, RESOLUTIONS, setPreviewMotion, setPreviewResolution } from './preview-quality';
+import {
+  bakeDetails,
+  MOTION_LEVELS,
+  type Resolution,
+  previewMotion,
+  previewResolution,
+  RESOLUTIONS,
+  setPreviewMotion,
+  setPreviewResolution,
+} from './preview-quality';
 
 function Section(props: { title: string; body: string; children: JSX.Element }) {
   return (
@@ -21,9 +31,15 @@ function Section(props: { title: string; body: string; children: JSX.Element }) 
   );
 }
 
-export function PreviewQuality() {
+const percent = (n: number) => `${+(100 * n).toFixed(2)}%`;
+
+export function PreviewQuality(props: { compact?: boolean }) {
   const open = signal(false);
   const changed = () => previewMotion() !== 'full' || previewResolution() !== 'full';
+  const details = () => (BAKES ? bakeDetails() : null);
+  const size = () => `${details()!.width} × ${details()!.height}`;
+  const result = () => tr('preview.bake_dimensions', { size: size(), scale: percent(details()!.scale) });
+  const hint = () => (details() ? `${tr('preview.quality')} · ${result()}` : tr('preview.quality'));
   return (
     <Popover
       open={open()}
@@ -35,11 +51,19 @@ export function PreviewQuality() {
       trigger={
         <View
           testID="preview-quality"
-          accessibilityLabel={tr('preview.quality')}
-          tooltip={<Hint>{tr('preview.quality')}</Hint>}
-          class={`h-9 w-9 items-center justify-center rounded-(--radius-full) ${changed() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+          accessibilityLabel={hint()}
+          tooltip={<Hint>{hint()}</Hint>}
+          class={`h-9 flex-row items-center justify-center gap-(--space-2) rounded-(--radius-full) ${details() ? 'px-(--space-3)' : 'w-9'} ${changed() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-accent'}`}
         >
           <Icon name="gauge" size={20} tone={changed() ? 'on-secondary-container' : 'muted-foreground'} />
+          <If when={details()}>
+            <Text
+              class={`tabular-nums text-(length:--type-label-medium) font-medium ${changed() ? 'text-on-secondary-container' : 'text-foreground'}`}
+              testID="preview-quality-size"
+            >
+              {props.compact ? percent(details()!.scale) : size()}
+            </Text>
+          </If>
         </View>
       }
     >
@@ -61,6 +85,19 @@ export function PreviewQuality() {
             testID="preview-resolution"
           />
         </Section>
+        <If when={details()}>
+          <View class="gap-(--space-2)" testID="preview-bake-details">
+            <Text class="tabular-nums text-(length:--type-label-large) font-medium text-foreground">{result()}</Text>
+            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {tr('preview.bake_fit', {
+                size: `${details()!.fittedWidth} × ${details()!.fittedHeight}`,
+                dpr: +details()!.dpr.toFixed(2),
+                fit: percent(details()!.share),
+              })}
+            </Text>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('preview.bake_rule')}</Text>
+          </View>
+        </If>
       </View>
     </Popover>
   );

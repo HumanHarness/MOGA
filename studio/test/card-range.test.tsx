@@ -55,8 +55,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => times()[1]! > to, { timeout: 3000 });
     await app.drag('id:toolbar-range-from', { x: -30 });
     await app.waitUntil(() => times()[0]! < from, { timeout: 3000 });
-    // the play bar lights the stretch on its own track, its two ends handles in their colours
-    expect(app.shows('id:playbar-range')).toBe(true);
+    // Only the two handles mark the selection, leaving playback and baked time visible between them.
+    expect(app.shows('id:playbar-range')).toBe(false);
     expect(app.shows('id:note-span-from')).toBe(true);
     expect(app.shows('id:note-span-to')).toBe(true);
     // the end's handle dragged on the play bar moves the end (the preview follows it)

@@ -4,7 +4,7 @@
 import { mount, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { peek } from '../features/peek';
-import { hovered } from '../features/preview-stage';
+import { hovered } from '../features/element-hover';
 
 const BOX = { x: 100, y: 100, w: 200, h: 120 };
 

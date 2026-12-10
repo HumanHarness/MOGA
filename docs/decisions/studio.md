@@ -182,7 +182,24 @@ iPad paints live (decision of 2026-12-05: drop frames, never crash) and plays ba
 them. Its WebKit plays 1080p60 HEVC and H.264 segments at 60 fps in Playwright's iPad profile (0 dropped frames).
 
 **Key.** A frame's key is `bakeFrameKeyer` (`core/bake-key.ts`, the render cache's `frameKeyer`); a segment is valid
-while every frame in it keeps its key, so an edit re-bakes only the seconds it touched.
+while every frame in it keeps its key. The segment also records its encoded scale and motion blur. Frames that draw
+a code element include its drawing-buffer scale. Switching back to a preview setting can therefore reuse its completed
+seconds. The Studio restores the last known ranges immediately and checks them against the files on disk with
+`bake_status` before queuing missing seconds.
+
+The preview header shows the encoded dimensions. They follow the whole frame fitted in device pixels, capped at the
+composition's size, multiplied by the chosen resolution and rounded up to a supported bake scale. Panel drags apply
+the new scale on release. Zooming the time axis changes which part of the baked ranges is visible.
+
+The stage fills the panel throughout a panel drag. Letting go leaves its displayed geometry in place. A zoomed
+preview sends the zoom, centre and film aspect ratio. The stage fits the picture against both dimensions of its
+actual viewport, so either axis can start limiting the fit between messages. The integer viewport includes the
+fitted whole frame on both axes. This keeps a fractional pixel at its edge from becoming several pixels at 8×.
+
+`pnpm verify:panel-resize` checks inner sizing, the presentation of the child surface and zoomed framing with TLC.
+The zoom model compares image width, height and both offsets against the Studio's layout for landscape and portrait
+films. The surface model checks that a settled final width survives release, and reproduces the former outer-scale
+handoff. If a platform still has intermediate layouts queued during a fast reversal, they can arrive after release.
 
 **Cache.** Files in the project's cache directory, beside the render cache; least recently used out, down to 90 % of a
 budget (10 % of the disk, 4–64 GiB); the open composition's current segments go last.

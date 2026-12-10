@@ -844,7 +844,7 @@ type Theme = 'light' | 'dark';
 
   // a clip handed in with the document plays in a video element (runtime/clip-video.ts)
   const paintClip = clipPainter((p) => pending.push(p));
-  const baked = bakedPlayer(stage, local);
+  const baked = bakedPlayer(stage, local, () => scale);
   function renderFrame(t: number): Promise<void> | void {
     if (!playing) baked.stop(t);
     lastT = t;
@@ -879,7 +879,7 @@ type Theme = 'light' | 'dark';
       const loading = playGen;
       const next = compile(doc, tokens);
       step();
-      const nextScale = live ? previewScaleOf(previewScale) : 1;
+      const nextScale = previewScaleOf(previewScale);
       const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && scale === nextScale && onlyCodeParams(C, next);
       const prepared = reuse ? null : await prepareStage(next, local);
       if (!load.prepared()) return;
@@ -934,6 +934,7 @@ type Theme = 'light' | 'dark';
   if (diag.on) (window as unknown as { MOGA_DIAG: object }).MOGA_DIAG = { trace: diag.trace, summary: diag.summary };
   window.MOGA = {
     load,
+    setBakeScale: baked.setScale,
     setTheme,
     tune,
     keep(ids: string[]) {
@@ -969,7 +970,7 @@ type Theme = 'light' | 'dark';
     };
     const th = q.get('theme');
     if (th === 'light' || th === 'dark') doc.meta = { ...doc.meta, theme: th };
-    await load(doc, tokens);
+    await load(doc, tokens, { previewScale: Number(q.get('previewScale')) });
     if (q.get('t')) renderFrame(Number(q.get('t')));
   })();
 }
