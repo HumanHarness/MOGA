@@ -7,6 +7,7 @@ import type { PreviewCamera } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB } from '../api';
 import { answerAsk, filesFor, handsDoc } from './stage-asks';
 import {
+  activeTab,
   asset,
   composition,
   lang,
@@ -47,7 +48,7 @@ export type Hit = { scene: string; layers: string[]; boxes: Record<string, Regio
 /** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
 export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
-type GeometryReply = { type: string; seq?: number; scene?: string; layers?: string[]; boxes?: Record<string, Region>; near?: Near[]; drawn?: Near[] };
+type GeometryReply = Partial<Hit> & { type: string; seq?: number; near?: Near[]; drawn?: Near[]; picked?: Picked };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
@@ -66,7 +67,8 @@ export const st = perScope(() => ({
   componentTags: null as Set<string> | null,
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   geometry: geometryQueries<GeometryReply>(),
-  pickWaiter: null as ((r: Picked) => void) | null,
+  queryTab: '',
+  queryView: 0,
   timer: undefined as ReturnType<typeof setInterval> | undefined,
   unionKey: '',
   unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -568,7 +570,7 @@ export function onMessage(data: string) {
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) showHover(m.seq, r.layers[0] ?? null);
-    else st().pickWaiter?.(r);
+    else st().geometry.receive({ type: 'pick', seq: m.seq, picked: r });
   }
 }
 export function load() {
@@ -649,6 +651,13 @@ export function load() {
 scopeEffect(() => {
   const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), previewRevision()]);
   const own = st();
+  const tab = activeTab();
+  const key = tab ? JSON.stringify([tab.kind, tab.name, !!tab.compare]) : '';
+  if (own.queryTab !== key) {
+    own.queryTab = key;
+    own.queryView++;
+    own.geometry.reset();
+  }
   // An inline composition has a tab of its own, but uses the same stage document.
   if (own.observedInputs === inputs) return;
   own.observedInputs = inputs;
@@ -741,14 +750,20 @@ scopeEffect(() => {
   }
 });
 
-/** A query is only meaningful on the document and in the window it was asked about. */
-function measure(type: 'hit' | 'near' | 'drawn', args: object) {
+/** A gesture and its delayed results belong to one tab, project and stage document. */
+export function stageOwner() {
   const w = here();
   const own = st();
   const source = base.of(w)();
   const page = own.web;
   const load = own.loadSeq;
-  const current = () => !w.closed && own.web === page && own.loadSeq === load && base.of(w)() === source;
+  const view = own.queryView;
+  return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
+}
+function measure(type: 'pick' | 'hit' | 'near' | 'drawn', args: object) {
+  const w = here();
+  const own = st();
+  const current = stageOwner();
   return own.geometry
     .ask(type, (seq) =>
       w.run(() => {
@@ -758,6 +773,11 @@ function measure(type: 'hit' | 'near' | 'drawn', args: object) {
       }),
     )
     .then((answer) => (current() ? answer : null));
+}
+
+/** A real click on empty space returns zero layers. An abandoned click leaves selection alone. */
+export async function pickAt(x: number, y: number) {
+  return (await measure('pick', { x, y }))?.picked ?? null;
 }
 
 /** What the region picks on one frame, or over the stretch ending at to. A retired measurement cannot change the selection. */

@@ -16,7 +16,7 @@ export function geometryQueries<T extends { type: string; seq?: number }>() {
           pending = undefined;
           resolve(result);
         };
-        const timer = setTimeout(() => finish(null), 3000);
+        const timer = setTimeout(() => finish(null), type === 'pick' ? 1500 : 3000);
         const seq = ++sequence;
         pending = { type, seq, finish };
         try {

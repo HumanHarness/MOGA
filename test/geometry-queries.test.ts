@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { geometryQueries } from '../studio/features/geometry-queries.ts';
 
-for (const type of ['hit', 'near', 'drawn']) {
+for (const type of ['pick', 'hit', 'near', 'drawn']) {
   test(type + ' only accepts the current reply after the preceding request times out', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const queue = geometryQueries<{ type: string; seq?: number; layers: string[] }>();
@@ -16,7 +16,7 @@ for (const type of ['hit', 'near', 'drawn']) {
     const second = ask();
     await Promise.resolve();
     assert.equal(sent.length, 1);
-    t.mock.timers.tick(3000);
+    t.mock.timers.tick(type === 'pick' ? 1500 : 3000);
     assert.equal(await first, null);
     const [prior, current] = sent;
     assert.ok(current && prior && current > prior);
