@@ -5,8 +5,7 @@ import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
 import type { PreviewCamera } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB } from '../api';
-import { answerAsk, handsDoc } from './stage-asks';
-import { base64 } from './base64';
+import { answerAsk, filesFor, handsDoc } from './stage-asks';
 import {
   asset,
   composition,
@@ -23,7 +22,7 @@ import {
   type ElementPick,
   tellError,
 } from '../store';
-import { layerSpan } from './layer-focus';
+import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
@@ -50,6 +49,7 @@ export type Picked = { scene: string; layers: { layer: string; box: Region }[] }
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
+  lastView: null as string | null,
   /** The web version's media files the stage page has (path → stamp): each handed over once per page, not per load. */
   handed: new Map<string, string>(),
   /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
@@ -58,6 +58,7 @@ export const st = perScope(() => ({
   loadSeq: 0,
   /** What the last load asks the stage to show (`target()`), and what the stage has drawn: while they are the same, a
    * new load is a refresh, drawn over the frame on screen with no cover. */
+  observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -103,7 +104,7 @@ const HEAD_MS = 1000 / 15;
 
 // compare mode has stages of its own (features/compare.tsx); this one is not on screen then
 export const post = (m: object) => {
-  if (!comparing()) st().web?.postMessage(JSON.stringify(m));
+  if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
 };
 
 /** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
@@ -111,29 +112,14 @@ export const stageFrame = scoped<(() => { camera?: PreviewCamera }) | null>(null
 /** Tells the stage page where the frame is (host.ts "view"): zoomed in, it costs no more pictures than the whole one. */
 function sendView() {
   const f = stageFrame()?.();
-  if (f) post({ type: 'view', ...f, bakeScale: bakeScale() });
+  const own = st();
+  if (!f || !own.web || comparing()) return;
+  const view = JSON.stringify({ type: 'view', ...f, bakeScale: bakeScale() });
+  if (view === own.lastView) return;
+  own.web.postMessage(view);
+  own.lastView = view;
 }
 
-/**
- * The web version's media for the stage's frame, which has no origin to fetch from and is sent strings only: each file
- * it does not have yet (by path and stamp, size and time) as a data: URL, which the frame turns into a blob: URL once
- * and keeps (runtime/host.ts "files"). A file goes over once per page, not with every load as when the document carried
- * its media inline.
- */
-async function filesFor(media: Record<string, string>): Promise<Record<string, { stamp: string; data: string }>> {
-  const own = st();
-  const owed = Object.entries(media).filter(([rel, stamp]) => own.handed.get(rel) !== stamp);
-  const read = await Promise.all(
-    owed.map(async ([rel, stamp]) => {
-      const r = await fetch(`${base()}/${rel.split('/').map(encodeURIComponent).join('/')}`);
-      if (!r.ok) throw new Error(`${rel}: HTTP ${r.status}`);
-      // in plain script: the phone app's script engine has no FileReader
-      const data = `data:${r.headers.get('content-type') || 'application/octet-stream'};base64,${base64(new Uint8Array(await r.arrayBuffer()))}`;
-      return [rel, { stamp, data }] as const;
-    }),
-  );
-  return Object.fromEntries(read);
-}
 /** Hands files to the stage's frame, ahead of the load that names them (messages arrive in order). */
 function handFiles(files: Record<string, { stamp: string; data: string }>) {
   const own = st();
@@ -233,6 +219,7 @@ const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? '
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
+  own.lastView = null;
   own.drawnKey = '';
   clearTimeout(own.refreshTimer);
   refreshing.set(false);
@@ -603,19 +590,20 @@ export function load() {
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
-    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad() });
+    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
   };
+  const server = base();
   if (reference()) {
     const ref = reference();
     if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
     const rel = ref.replace(/^\.?\//, '');
-    return void fetch(`${base()}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
+    return void fetch(`${server}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
       .then(async (r) => (r.ok ? ((await r.json()) as { stamp: string }).stamp : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((stamp) => filesFor({ [rel]: stamp }))
+      .then((stamp) => filesFor({ [rel]: stamp }, own.handed, server))
       .then((files) =>
         w.run(() => {
           if (seq !== own.loadSeq) return;
@@ -633,10 +621,10 @@ export function load() {
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
-  fetch(`${base()}/api/stage?${q}`)
+  fetch(`${server}/api/stage?${q}`)
     .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string } }))
     .then(async ({ status, body }) => {
-      return { status, body, files: await filesFor(body.media ?? {}) };
+      return { status, body, files: await filesFor(body.media ?? {}, own.handed, server) };
     })
     // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
     .then(({ status, body, files }) =>
@@ -653,14 +641,12 @@ export function load() {
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  composition();
-  asset();
-  reference();
-  lang();
-  previewMotion();
-  previewScale();
-  revision();
-  reload();
+  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), revision()]);
+  const own = st();
+  // An inline composition has a tab of its own, but uses the same stage document.
+  if (own.observedInputs === inputs) return;
+  own.observedInputs = inputs;
+  if (inputs !== null) untracked(reload);
 });
 scopeEffect(() => post({ type: 'theme', theme: mode() }));
 scopeEffect(() => {
@@ -671,7 +657,13 @@ scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
 });
 scopeEffect(() => {
-  if (ready()) post({ type: 'solo', ...looking() });
+  if (!ready() || (composition() && timeline()?.composition !== composition())) return;
+  post({
+    type: 'solo',
+    ...looking(),
+    group: openGroup() ?? '',
+    selectable: composition() && openGroup() !== null ? directElements().map((p) => p.layer) : undefined,
+  });
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {

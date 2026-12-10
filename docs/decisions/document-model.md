@@ -102,6 +102,14 @@ We compared three ways ([prototype](https://claude.ai/artifact/D5JLEoAbaxtLayrny
 
 Enforced by: `test/nest-elements.test.ts` (the frames before and after are the same, keyframes kept, the new composition nested elsewhere is used in both, what cannot move is refused and nothing is half done), `test/format.test.ts` and `test/used-in.test.ts` (`in`, `rate`, `loop` and the time taken back).
 
+## Anchor point and placement
+
+A drawn element places its local anchor point at `x`, `y` in the coordinate system of the composition holding it. `anchorX` and `anchorY` are independent pixel offsets from the top-left of its displayed box, after fitting a referenced composition or its crop into that box. Omit either axis to follow the midpoint of that dimension on every frame. Existing documents therefore keep their centered rotation and scale, including text whose size comes from its contents.
+
+A flat nested composition draws its contents, camera and ground together. Its placement in the parent applies to that whole picture. An inline composition uses the dimensions of the enclosing frame. Each reference to another composition has its own placement. Editing a placement leaves the coordinates and keyframes of its contents in their own space. A composition with `space: "shared"` uses the shared depth space described above.
+
+`element_params` describes the properties and their keyframes. `edit_elements` sets them together on the placement. Anchor coordinates, position, scale, rotation and opacity can each be keyframed on the element's clock. Changing the numeric anchor keeps the authored position, so the picture moves relative to that position.
+
 ## HTML presentation
 
 An HTML deck uses the original composition timeline: each page is a half-open

@@ -6,6 +6,7 @@ import { untracked } from 'nsh';
 import { active, composition, openTab, playhead, tabs, timeline } from '../store';
 import { openSide, PREVIEW } from '../panels';
 import { scoped, scopeEffect } from '../scope';
+import { layerFocus } from './layer-focus';
 import { pickLayer, pickMany, seek } from './feedback';
 
 /** How far into an element's stretch the playhead lands: at its very start it is often still coming in (behind a
@@ -35,8 +36,8 @@ export type Opened = {
 const pending = scoped<Opened | null>(null);
 
 export function openElement(el: Opened) {
-  pending.set(el);
   openTab({ kind: 'composition', name: el.composition });
+  pending.set(el);
   if (tabs()[active()]?.compare) tabs.set(tabs().map((x, k) => (k === active() ? { ...x, compare: undefined } : x)));
   if (!el.quiet) openSide(PREVIEW);
 }
@@ -44,28 +45,42 @@ export function openElement(el: Opened) {
 scopeEffect(() => {
   const el = pending();
   const tl = timeline();
+  const focus = layerFocus();
   if (!el || !tl || composition() !== el.composition || tl.composition !== el.composition) return;
   untracked(() => {
-    pending.set(null);
     if (el.id === undefined) {
+      pending.set(null);
       if (el.t !== undefined) seek(Math.min(el.t, tl.duration));
       return el.done?.();
     }
-    const all = tl.tracks.flatMap((t) => t.parts);
+    const all = [
+      ...tl.tracks.flatMap((t) => t.parts),
+      ...(tl.compositions ?? []).map((g) => ({ layer: g.id, name: g.id, parent: g.parent ?? '', scene: g.parent ?? '', start: g.start, end: g.end })),
+    ];
     const partOf = (id: string) => {
       const parts = all.filter((x) => x.layer === id || x.name === id);
       return parts.find((x) => !el.in || x.scene === el.in) ?? parts[0];
     };
     const part = partOf(el.id);
     if (!part) {
+      pending.set(null);
       if (el.t !== undefined) seek(Math.min(el.t, tl.duration));
       return el.done?.();
     }
+    const parent = part.parent ?? part.scene;
+    if (parent && focus?.layer !== parent) {
+      const group = tl.compositions?.find((g) => g.id === parent);
+      if (group) {
+        openTab({ kind: 'doc', name: `layer:${el.composition}#${group.parent ?? ''}#${parent}` });
+        return;
+      }
+    }
+    pending.set(null);
     const t = playhead();
     if (el.t !== undefined) seek(Math.min(el.t, tl.duration));
     else if (el.seek === 'start') seek(part.start);
     else if (el.seek !== 'outside' || t < part.start || t >= part.end) seek(part.start + Math.min(LAND_S, (part.end - part.start) / 2));
-    const more = (el.also ?? []).map(partOf).filter((p) => !!p && p.layer !== part.layer);
+    const more = (el.also ?? []).map(partOf).filter((p) => !!p && (p.parent ?? p.scene) === parent && p.layer !== part.layer);
     if (more.length) pickMany([part, ...more].map((p) => ({ scene: p!.scene, layer: p!.layer })));
     else pickLayer(part.scene, part.layer);
     el.done?.();

@@ -8,8 +8,15 @@ export function soundTracks(c: Compiled) {
   return (c.meta.sounds ?? [])
     .filter((x) => x.id && !x.video)
     .map((x) => {
+      const layer = c.audioLayers?.find((l) => l.id === x.id);
       const at = x.at ?? 0;
       const end = x.dur !== undefined && Number.isFinite(x.dur) ? at + x.dur : duration(c);
-      return { track: x.id!, asset: null, composition: null, type: 'audio', parts: [{ in: '', element: x.id!, start: +at.toFixed(3), end: +end.toFixed(3) }] };
+      return {
+        track: x.id!,
+        asset: null,
+        composition: null,
+        type: 'audio',
+        parts: [{ in: layer?.group ?? '', element: x.id!, ...(!layer ? { sound: true } : {}), start: +at.toFixed(3), end: +end.toFixed(3) }],
+      };
     });
 }

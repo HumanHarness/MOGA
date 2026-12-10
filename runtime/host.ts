@@ -51,10 +51,11 @@ import './protocol.ts';
 import * as diag from './diag.ts';
 import { handSoundTo, hear, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
-import { onFrame, picks, type Outline } from './region.ts';
+import { onFrame, picks, touches, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
+import { drawnBox, visible } from './pick-box.ts';
 import { fitView, paintedView } from './host-view.ts';
 import type { PreviewCamera } from './protocol.ts';
 import { setMotionLevel } from './depth.ts';
@@ -62,6 +63,8 @@ import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
 
 type Msg = {
+  group?: string;
+  selectable?: string[];
   type: string;
   /** "view": the whole frame's size in the web view's pixels (with `x`, `y`: its top left). */
   width?: number;
@@ -157,78 +160,59 @@ visualViewport?.addEventListener('resize', fit);
 const CLIP_WAIT = 3000;
 let t = 0;
 let solo: string[] = [];
+let selectable: Set<string> | null = null;
+const selectableHere = (id: string) => !selectable || selectable.has(id);
+/** Inline compositions are frames in their own right, including the clear area around their contents. */
+function groupTargets(view: ReturnType<typeof paintedView>) {
+  type Target = { layer: string; scene: string; box: Box; el: HTMLElement };
+  const found: Target[] = [];
+  if (!selectable) return found;
+  const groups = window.MOGA.compiled.groups;
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  function target(id: string): Target | null {
+    const g = byId.get(id);
+    if (!g) return null;
+    const el = document.querySelector<HTMLElement>(`[data-group="${CSS.escape(id)}"]`);
+    if (el) {
+      const box = visible(el) && drawnBox(el, view, selectable);
+      return box ? { layer: id, scene: g.parent ?? '', box, el } : null;
+    }
+    if (!g.shared) return null;
+    // A shared depth space has no frame node. Its visible children supply its bounds.
+    const parts = g.children.flatMap((ch) => {
+      if (ch.group !== undefined) {
+        const part = target(ch.group);
+        return part ? [part] : [];
+      }
+      if (!ch.layer || hidden.includes(ch.layer)) return [];
+      const el = document.querySelector<HTMLElement>(`[data-layer="${CSS.escape(ch.layer)}"]`);
+      const box = el && visible(el) && drawnBox(el, view, selectable);
+      return box && el ? [{ el, box }] : [];
+    });
+    if (!parts.length) return null;
+    const x = Math.min(...parts.map((p) => p.box.x)),
+      y = Math.min(...parts.map((p) => p.box.y));
+    return {
+      layer: id,
+      scene: g.parent ?? '',
+      el: parts[parts.length - 1]!.el,
+      box: { x, y, w: Math.max(...parts.map((p) => p.box.x + p.box.w)) - x, h: Math.max(...parts.map((p) => p.box.y + p.box.h)) - y },
+    };
+  }
+  for (const g of groups) {
+    if (!selectable.has(g.id) || soloedOut(g.id)) continue;
+    const hit = target(g.id);
+    if (hit) found.push(hit);
+  }
+  return found;
+}
 let hidden: string[] = [];
 /** Values tuned in the Studio, not yet written (runtime tune): kept over loads until the Studio takes them back. */
 let tuned: Record<string, Record<string, unknown>> | null = null;
-/** Loads under way: a tune then waits for the load's own first paint (the document it replaces is not drawn again). */
-// Keep the current load ticket, not a count of stale preparation that may never finish.
+/** A tune during the current load waits for its first paint. */
 let loadGen = 0,
   loading = -1;
 let referenceLoad: AbortController | undefined;
-/** Whether a nested composition shows nothing at the time shown: past its end (no loop or hold) its box stays laid out
- * but its picture is gone (runtime.ts hides its `.precomp`), so picking, nearby and outlines never find it there. */
-function ended(l: HTMLElement) {
-  if (!l.classList.contains('composition')) return false;
-  const inner = l.querySelector<HTMLElement>(':scope > .precomp');
-  return !inner || inner.style.display === 'none';
-}
-const visible = (l: HTMLElement) => {
-  if (ended(l)) return false;
-  const b = l.getBoundingClientRect();
-  return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
-};
-type Box = { x: number; y: number; w: number; h: number };
-/** Past this many parts, a component's drawing is not walked: its box stands for it. */
-const INK_PARTS = 400;
-const SHAPES = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'image', 'use']);
-/** What a component or a nested composition draws inside its box (screen pixels): the union of its parts that paint
- * (a fill, a border, a shadow, a picture, a shape, words), into its shadow root too. A chart's bar that grows inside a
- * box that stays put, or a card that scales inside it, is framed as drawn. Null when nothing shows or it is too big
- * to walk. */
-function ink(root: HTMLElement) {
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity,
-    seen = 0;
-  const add = (r: DOMRect) => {
-    if (r.width < 0.5 && r.height < 0.5) return;
-    x0 = Math.min(x0, r.left);
-    y0 = Math.min(y0, r.top);
-    x1 = Math.max(x1, r.right);
-    y1 = Math.max(y1, r.bottom);
-  };
-  const walk = (n: Element): boolean => {
-    if (++seen > INK_PARTS) return false;
-    const tag = n.tagName.toLowerCase();
-    if (tag === 'style' || tag === 'script' || tag === 'template') return true;
-    const cs = getComputedStyle(n);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return true;
-    if (n instanceof SVGElement) {
-      if (SHAPES.has(tag)) return (add(n.getBoundingClientRect()), true);
-    } else if (
-      tag === 'img' ||
-      tag === 'video' ||
-      tag === 'canvas' ||
-      tag === 'iframe' ||
-      !/^(transparent|rgba\(.*,\s*0\))$/.test(cs.backgroundColor) ||
-      cs.backgroundImage !== 'none' ||
-      cs.boxShadow !== 'none' ||
-      parseFloat(cs.borderTopWidth) + parseFloat(cs.borderRightWidth) + parseFloat(cs.borderBottomWidth) + parseFloat(cs.borderLeftWidth) > 0
-    )
-      add(n.getBoundingClientRect());
-    for (const c of n.childNodes)
-      if (c.nodeType === Node.TEXT_NODE && c.textContent?.trim()) {
-        const range = document.createRange();
-        range.selectNodeContents(c);
-        add(range.getBoundingClientRect());
-      }
-    for (const c of [...n.children, ...(n.shadowRoot ? n.shadowRoot.children : [])]) if (!walk(c)) return false;
-    return true;
-  };
-  for (const c of [...root.children, ...(root.shadowRoot ? root.shadowRoot.children : [])]) if (!walk(c)) return null;
-  return x1 > x0 && y1 > y0 ? { L: x0, T: y0, R: x1, B: y1 } : null;
-}
 /** Whether an element makes a stacking context of its own: its children are painted in it, as a block, at its z-index. */
 function stacks(e: HTMLElement, cs: CSSStyleDeclaration) {
   return (
@@ -274,53 +258,6 @@ function backToFront<T>(items: T[], el: (x: T) => HTMLElement) {
   return items.sort((p, q) => paintOrder(el(p), el(q)));
 }
 
-/**
- * Where a layer is drawn on the frame shown, in composition pixels: its box as moved, scaled and turned, narrowed to
- * what shows of it (its own clip, as a bar grows by its clip; a clipping box around it), and for a component or a
- * nested composition what it draws in that box. So an outline frames the element itself as it changes, not only as
- * it moves. Null when nothing of it shows.
- */
-function drawnBox(l: HTMLElement, view: ReturnType<typeof paintedView>): Box | null {
-  if (ended(l)) return null;
-  const r = l.getBoundingClientRect();
-  let L = r.left,
-    T = r.top,
-    R = r.right,
-    B = r.bottom;
-  if (l.classList.contains('component') || l.classList.contains('composition')) {
-    const d = ink(l);
-    // a nested composition shows nothing outside its box (it hides what a crop or cover leaves out)
-    const own = l.classList.contains('composition');
-    const c = d && own ? { L: Math.max(d.L, L), T: Math.max(d.T, T), R: Math.min(d.R, R), B: Math.min(d.B, B) } : d;
-    if (c && c.R > c.L && c.B > c.T) ({ L, T, R, B } = c);
-  }
-  // its clip: inset(top right bottom left) in its own pixels, scaled as the layer is
-  const clip = /^inset\(([^)]*?)(?:\s+round[^)]*)?\)$/.exec(l.style.clipPath || '');
-  if (clip && l.offsetWidth && l.offsetHeight) {
-    const v = clip[1]!.trim().split(/\s+/).map(parseFloat);
-    const [ct, cr, cb, cl] = [v[0] ?? 0, v[1] ?? v[0] ?? 0, v[2] ?? v[0] ?? 0, v[3] ?? v[1] ?? v[0] ?? 0];
-    const sx = r.width / l.offsetWidth,
-      sy = r.height / l.offsetHeight;
-    L = Math.max(L, r.left + cl * sx);
-    T = Math.max(T, r.top + ct * sy);
-    R = Math.min(R, r.right - cr * sx);
-    B = Math.min(B, r.bottom - cb * sy);
-  }
-  // a clipping box around it (a nested composition's frame, a group's) cuts away what it does not show
-  for (let n = l.parentElement; n && n.id !== 'stage'; n = n.parentElement) {
-    if (getComputedStyle(n).overflow === 'visible') continue;
-    const c = n.getBoundingClientRect();
-    L = Math.max(L, c.left);
-    T = Math.max(T, c.top);
-    R = Math.min(R, c.right);
-    B = Math.min(B, c.bottom);
-  }
-  if (R - L < 0.5 || B - T < 0.5) return null;
-  const k = view.scale;
-  return { x: (L - view.x) / k, y: (T - view.y) / k, w: (R - L) / k, h: (B - T) / k };
-}
-/** Whether a layer is left out of what is drawn (a layer's tab draws only its element; the eye hides one): picking
- * never finds it, whatever the frame's own styles say just now. */
 /** What a card names an element by besides its name (the selection toolbar's): the words a text draws, and the size
  * of the picture an image shows. */
 function aboutOf(l: HTMLElement): { text?: string; size?: [number, number] } {
@@ -336,11 +273,12 @@ function drawnNow() {
   const drawn: { element: string; scene: string; box: Box; text?: string; size?: [number, number] }[] = [];
   for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer;
-    if (!name || soloedOut(name) || !visible(l) || drawn.some((d) => d.element === name)) continue;
+    if (!name || !selectableHere(name) || soloedOut(name) || !visible(l) || drawn.some((d) => d.element === name)) continue;
     if (l.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
-    const box = drawnBox(l, view);
+    const box = drawnBox(l, view, selectable);
     if (box) drawn.push({ element: name, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box, ...aboutOf(l) });
   }
+  for (const g of groupTargets(view)) drawn.push({ element: g.layer, scene: g.scene, box: g.box });
   return drawn;
 }
 /** What `read` finds on the frames a message is about: the frame shown, the one at `t`, or with `to` those two ends
@@ -482,12 +420,18 @@ function followed() {
   if (video) return [];
   const view = paintedView();
   const out: { scene: string; layer: string; box: Box; el: HTMLElement }[] = [];
+  const groupBoxes = follow.length ? groupTargets(view) : [];
   for (const p of follow) {
     // element ids are unique in a composition; p.scene (its group) is kept for the caller
-    const l = document.querySelector<HTMLElement>(`[data-layer="${CSS.escape(p.layer)}"]`);
+    const group = groupBoxes.find((g) => g.layer === p.layer);
+    if (group) {
+      out.push({ ...group, scene: p.scene });
+      continue;
+    }
+    const l = document.querySelector<HTMLElement>(`[data-layer="${CSS.escape(p.layer)}"],[data-group="${CSS.escape(p.layer)}"]`);
     if (l?.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
     if (!l || !visible(l)) continue;
-    const box = drawnBox(l, view);
+    const box = drawnBox(l, view, selectable);
     if (box) out.push({ ...p, box, el: l });
   }
   // back to front: the outline of an element in front, and its name, are drawn over those behind it
@@ -534,7 +478,10 @@ async function handle(m: Msg) {
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
+  // Accept the scale when its message arrives. A later resize wins while a document is in flight.
+  if ((m.type === 'view' || m.type === 'load') && m.bakeScale !== undefined) window.MOGA.setBakeScale(m.bakeScale);
   const ticket = m.type === 'load' ? ++loadGen : loadGen;
+  if (m.type === 'load' || m.type === 'solo') window.MOGA.viewGroup(m.group ?? '');
   if (m.type === 'load') {
     window.MOGA.setBakeScale(m.bakeScale);
     referenceLoad?.abort();
@@ -661,6 +608,7 @@ async function handle(m: Msg) {
     window.MOGA.tune(tuned);
     if (loading !== loadGen && !running) drawSoon();
   } else if (m.type === 'solo') {
+    selectable = Array.isArray(m.selectable) ? new Set(m.selectable) : null;
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
     applySolo();
@@ -669,18 +617,26 @@ async function handle(m: Msg) {
   } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the layers under a point, topmost first, each with its box in composition pixels
     const view = paintedView();
-    const found: { layer: string; box: Box; scene: string }[] = [];
-    for (const el of document.elementsFromPoint(view.x + m.x * view.scale, view.y + m.y * view.scale)) {
+    const found: { layer: string; box: Box; scene: string; el: HTMLElement }[] = [];
+    const under = document.elementsFromPoint(view.x + m.x * view.scale, view.y + m.y * view.scale);
+    for (const el of under) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
-      if (!l?.dataset.layer || found.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l)) continue;
-      const box = drawnBox(l, view);
+      if (!l?.dataset.layer || !selectableHere(l.dataset.layer) || found.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l))
+        continue;
+      const box = drawnBox(l, view, selectable);
       // a nested composition with a clear ground is under the point only where it draws: elsewhere the shot beneath shows
       const off = l.classList.contains('composition') && box && (m.x < box.x || m.x > box.x + box.w || m.y < box.y || m.y > box.y + box.h);
-      if (box && !off) found.push({ layer: l.dataset.layer, box, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '' });
+      if (box && !off) found.push({ el: l, layer: l.dataset.layer, box, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '' });
+    }
+    for (const g of groupTargets(view).reverse()) {
+      const b = g.box;
+      // The bounding box includes empty corners when a composition turns. Hit its actual frame.
+      if (g.el.dataset.group === g.layer && !under.includes(g.el)) continue;
+      if (m.x >= b.x && m.x <= b.x + b.w && m.y >= b.y && m.y <= b.y + b.h) found.push(g);
     }
     // what covers the whole frame (a grain, a vignette) comes after what is drawn at this point (core/near.ts)
     const meta = window.MOGA.compiled.meta;
-    const ordered = groundsLast(found, { w: meta.width, h: meta.height });
+    const ordered = groundsLast(backToFront(found, (f) => f.el).reverse(), { w: meta.width, h: meta.height });
     const scene = ordered[0]?.scene ?? '';
     reply({ type: 'pick', hover: !!m.hover, seq: m.seq, scene, layers: ordered.map(({ layer, box }) => ({ layer, box })) });
   } else if (m.type === 'near') {
@@ -705,8 +661,8 @@ async function handle(m: Msg) {
     const groups: { element: string; scene: string; box: Box }[] = [];
     for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
       const id = g.dataset.group;
-      if (!id || soloedOut(id) || g.style.display === 'none' || !visible(g) || groups.some((d) => d.element === id)) continue;
-      const box = drawnBox(g, view);
+      if (selectable || !id || soloedOut(id) || g.style.display === 'none' || !visible(g) || groups.some((d) => d.element === id)) continue;
+      const box = drawnBox(g, view, selectable);
       if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
     }
     const drawn = [...drawnNow(), ...groups];
@@ -727,16 +683,17 @@ async function handle(m: Msg) {
         // the elements of this group itself, not of a group inside it (that one is visited on its own)
         for (const l of [...el.querySelectorAll<HTMLElement>('[data-layer]')].filter((x) => x.closest('.scene') === el)) {
           // what the tab does not draw (a layer's tab draws only its element) is not there to circle
-          if (!l.dataset.layer || soloedOut(l.dataset.layer)) continue;
+          if (!l.dataset.layer || !selectableHere(l.dataset.layer) || soloedOut(l.dataset.layer)) continue;
           const cs = getComputedStyle(l);
           if (cs.opacity === '0' || cs.visibility === 'hidden') continue;
-          const b = drawnBox(l, view);
+          const b = drawnBox(l, view, selectable);
           if (!b) continue;
           const seen = onFrame(b, meta.width, meta.height);
-          if (seen && picks(seen, r, path) && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
-            found.push({ layer: l.dataset.layer, box: b, el: l });
+          const circled = seen && (selectable && l.classList.contains('composition') ? touches(seen, r, path) : picks(seen, r, path));
+          if (circled && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer)) found.push({ layer: l.dataset.layer, box: b, el: l });
         }
       }
+      for (const g of groupTargets(view)) if (touches(g.box, r, path)) found.push(g);
       // back to front, as the stage stacks them: the Studio draws each box (and its name) in this order
       const boxes: Record<string, Box> = {};
       for (const f of backToFront(found, (f) => f.el)) boxes[f.layer] = f.box;

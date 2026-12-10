@@ -6,6 +6,7 @@
 // Against a running `moga serve` on its default port: nsh test --target web test/element-adjust.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -18,6 +19,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       storage: {
+        'moga.server': SERVER,
         'moga.ask-analytics': 'off',
         'moga.settings': ZH,
         'moga.launcher': 'off',
@@ -40,9 +42,13 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(1000);
       expect(app.shows('id:tab-doc-layer:list-demo##demo-card')).toBe(false);
 
-      // picked, 调整 on its toolbar opens its values under its own row
-      await app.waitFor('id:toolbar-adjust', { timeout: 5000 });
-      await app.press('id:toolbar-adjust');
+      // Selection leaves disclosure alone. The chevron opens and closes the same row.
+      expect(app.shows('id:element-values-demo-card')).toBe(false);
+      await app.press('id:element-adjust-demo-card');
+      await app.waitFor('id:element-values-demo-card');
+      await app.press('id:element-adjust-demo-card');
+      await app.waitUntil(() => !app.shows('id:element-values-demo-card'));
+      await app.press('id:element-adjust-demo-card');
       await app.waitFor('id:element-values-demo-card', { timeout: 5000 });
       await app.waitFor('id:param-row-x', { timeout: 10000 });
       const row = app.layout('id:element-row-demo-card')!;
@@ -69,8 +75,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(400);
       await shot('all');
 
-      // picking nothing hides them
-      await app.keyboard.press('Escape');
+      // Closing disclosure hides the values.
+      await app.press('id:element-adjust-demo-card');
       await app.waitUntil(() => !app.shows('id:element-values-demo-card'), { timeout: 5000 });
       expect(app.shows('id:key-chips')).toBe(false);
     } finally {
@@ -88,7 +94,7 @@ test('nest a picked element into a new composition from its menu', async () => {
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 300 }) },
+    storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 300 }) },
   });
   await app.waitFor('id:stage-ready', { timeout: 30000 });
   await app.drag('id:rail-chat', { x: 0, y: 0 });

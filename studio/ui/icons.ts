@@ -52,6 +52,7 @@ import stickyNote from '../icons/sticky-note.svg';
 import eye from '../icons/eye.svg';
 import eyeOff from '../icons/eye-off.svg';
 import focus from '../icons/focus.svg';
+import crosshair from '../icons/crosshair.svg';
 import zoomIn from '../icons/zoom-in.svg';
 import zoomOut from '../icons/zoom-out.svg';
 import hand from '../icons/hand.svg';
@@ -253,6 +254,7 @@ export const ICONS = {
   eye: eye,
   'eye-off': eyeOff,
   focus: focus,
+  crosshair: crosshair,
   'zoom-in': zoomIn,
   'zoom-out': zoomOut,
   hand: hand,

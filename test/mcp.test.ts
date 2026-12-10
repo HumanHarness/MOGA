@@ -70,6 +70,10 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     // what MOGA's own agent reads before its first step comes with the server's instructions: the composition as an index
     assert.match(client.getInstructions()!, /<composition-now name="teaser"[\s\S]*\(front to back/);
     const text = (r: any) => (r.content as { text: string }[])[0].text;
+    assert.ok(tools.some((tool) => tool.name === 'element_params'));
+    const placement = JSON.parse(text(await client.callTool({ name: 'element_params', arguments: { composition: 'teaser', element: 'intro', t: 0 } })));
+    assert.deepEqual([placement.now.anchorX, placement.now.anchorY], [960, 540]);
+    assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'anchorX' && p.keyable));
     const load = tools.find((t) => t.name === 'load_tools')!;
     assert.match(load.description!, /Versions: history, snapshot, restore, undo, redo/);
     assert.match(

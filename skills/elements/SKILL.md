@@ -88,7 +88,29 @@ Write the whole composition in one `put_composition`, not element by element. El
 ```
 
 - **Times** are seconds (`2.5`), frames (`"75f"`) or beats (`"4b"`, with `meta.bpm`). A nested composition's `start`/`end` place it in its parent; times inside it count from its own start.
-- **Position:** `x`, `y` are an element's centre in its composition's pixels; `w`, `h` its box. A section is a nested composition (`type: "composition"` with its own `elements`, `background`, `transition`, `camera`); `transition.type` is `fade`, `push`, `zoom`, `wipe` and more (`taste` lists them).
+- **Position and anchor point.** `x`, `y` place the element's anchor point in its parent's pixels. `anchorX`, `anchorY` are pixels from the top-left of its own box. Each omitted axis stays centered as the box changes size. `scale` is a factor, `rotate` is clockwise degrees, and `opacity` ranges from 0 to 1. Read `element_params { composition, element, t }` for the editable values at a moment in seconds from the element's start. For example, to rotate a nested composition around its top-left at the parent's origin, call `edit_elements`:
+
+  ```json
+  {
+    "composition": "promo",
+    "elements": [
+      {
+        "element": "world",
+        "props": { "anchorX": 0, "anchorY": 0, "x": 0, "y": 0 },
+        "keyframes": {
+          "rotate": [
+            { "t": 0, "v": 0 },
+            { "t": 1, "v": 30, "ease": "linear" }
+          ]
+        }
+      }
+    ]
+  }
+  ```
+
+  Keyframe either anchor axis the same way. Each placement can have its own motion. A composition sharing its parent's depth space uses that space's placement rules.
+
+- **Nested composition.** A section can be written inline (`type: "composition"` with its own `elements`, `background`, `transition`, `camera`). Transition types include `fade`, `push`, `zoom`, and `wipe` (`taste` lists them).
 - **Colours, sizes, eases** are tokens in braces: `{md.sys.color.primary}`, `on-surface`, `surface-container-high`, `primary-container`, `tertiary`…, `{md.sys.shape.corner.full}`, `{video.type.display-medium}`, `{md.sys.motion.spring.expressive.spatial.default}`. A raw `#hex` works too; a colour is one string, never `{light, dark}`.
 - **Motion:** `motion: [{ "use": "<preset>", "at": s }]` with a preset from `<motion-presets>` (pop, rise, fade, fade-out, sink, grow, draw, squish, tap, chars-rise, chars-in, tracking-in, type-on, breathe…), `by` for a distance. **Keyframes:** `anim: [{ "prop", "to", "at", "dur", "ease" }]` (`from`/`to` may be `"+N"`/`"-N"`, relative to where the element rests) on `x`, `y`, `w`, `h`, `scale`, `rotate`, `opacity`, `blur`, a colour, `clipX/Y/W/H/R` and any number. `idle: true` keeps an element gently alive.
 - **Depth:** a camera with a `lens` (px, ~1200) makes a composition a depth space: every picture element (not audio, adjustment or a nested composition itself) is drawn flat, in perspective, at its `z` (px; 0 life size, higher nearer, −3000 far away), nearer over farther whatever the order. Edit the camera as element `"@camera"` (`"<nested id>@camera"` for a nested one's) with `edit_elements`: props `x`, `y`, `zoom`, `z` (lower pushes in), `lens`, `focus`, `aperture` (lens blur), all keyframable. `focus` is a z or `"@<element id>"`, which follows that element; a focus pull is `keyframes: { focus: [{ t: 3, v: "@title" }, { t: 3.8, v: "@hero" }] }`. Changing `lens` or `aperture` resizes or blurs every element, so leave them as set unless asked. Move cards, never a whole full-frame composition as a panel, and carry a cut with an element already on screen (the depth guide). A card that flies in keyframes its `z` (and `rotate`; `tiltY`/`tiltX` turn it about its vertical/horizontal axis in perspective, a flip from 70° to 0); a card made of several elements is keyed on its background alone, the rest put on it with `edit_elements { element, card: "<background id>" }` (beside props), so it turns as one plane; one that crosses shots lives in the outer composition while the shots get `space: "shared"` (an inline nested composition, or a composition element naming another composition file: either joins the outer space, a composition element standing its shot where its `x`/`y`/`z` place it; without it a nested composition is one flat card with no z inside), so it passes between their elements. A line that flies through the space (a stroke looping toward the camera, behind one card and out in front of another) is a shape with `points`: `[[x, y, z], …]` from its own `x`/`y`/`z`, a smooth curve through them, drawn in pieces at their own depths; key `draw` 0→1 to grow it, or `draw` 0.2 with `drawStart` 0→0.8 to send a stroke along it. It draws only in a depth space.

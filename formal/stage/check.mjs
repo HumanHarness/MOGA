@@ -6,9 +6,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const URL_JAR = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar';
 const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 
@@ -63,6 +64,11 @@ const tlc = jar();
 const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 const cases = [
+  { model: 'PreviewReload', cfg: 'PreviewReload', want: 'pass' },
+  { model: 'PreviewReload', cfg: 'ReloadOnTab', want: 'OnlyContentReloads violated' },
+  { model: 'PreviewReload', cfg: 'ReloadOnLayout', want: 'OnlyContentReloads violated' },
+  { model: 'PreviewReload', cfg: 'ReloadStaleReply', want: 'CurrentReplyOnly violated' },
+  { model: 'PreviewReload', cfg: 'ReloadOldTier', want: 'LatestTierWins violated' },
   ...Object.entries(EXPECT).map(([cfg, want]) => ({ model: 'StageHello', cfg, want })),
   ...Object.entries(CONTENT_EXPECT).map(([cfg, want]) => ({ model: 'StageContent', cfg, want })),
 ];
@@ -72,7 +78,7 @@ for (const { model, cfg, want } of cases) {
     cwd: here,
     encoding: 'utf8',
   });
-  fs.rmSync(meta, { recursive: true, force: true });
+  fs.rmSync(meta, { recursive: true, force: true, maxRetries: 5 });
   const out = `${r.stdout}${r.stderr}`;
   const broken = /Invariant (\w+) is violated/.exec(out)?.[1] ?? (out.includes('Temporal properties were violated') ? 'temporal' : undefined);
   const passed = out.includes('Model checking completed. No error has been found.');

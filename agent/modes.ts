@@ -1,5 +1,5 @@
 // Modes (DP8, experiment): a conversation for a small model that builds and changes a film from the project's
-// components alone (compose), or edits it from its media (edit). The full toolset is design. It sends three of MOGA's operations (read a composition, add or remove with a patch, change
+// components alone (compose), or edits it from its media (edit). The full toolset is design. It sends four of MOGA's operations (read a composition or an element's values, add or remove with a patch, change
 // elements), each with a schema cut to what placing components, keying what they expose and timing them needs, and a
 // short system prompt that lists the components, so a turn reads a few thousand tokens instead of tens of thousands
 // and has fewer ways to go wrong. Everything else (look, search, files, presets, taste, feedback) is out of reach.
@@ -12,12 +12,20 @@ export const MODES = ['compose', 'edit'] as const;
 export const modeOf = (m: unknown): ChatMode | undefined => (m === 'compose' || m === 'lite' ? 'compose' : m === 'edit' || m === 'cut' ? 'edit' : undefined);
 export type ChatMode = (typeof MODES)[number];
 /** The operations a mode's conversation sends, and nothing else. */
-export const MODE_TOOLS = ['get_composition', 'patch_composition', 'edit_elements'];
+export const MODE_TOOLS = ['get_composition', 'element_params', 'patch_composition', 'edit_elements'];
 const EASE = '{md.sys.motion.spring.standard.spatial.default}';
 
 const time = { type: ['number', 'string'], description: 'Seconds on the clock of the composition that holds it' };
 /** The schemas the model reads in a mode, written for it; the operation still checks its own full one. */
 const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
+  element_params: {
+    description: "Read an element's editable properties, units, defaults and keyframes. Pass t for values at a time in seconds from its start.",
+    parameters: {
+      type: 'object',
+      required: ['composition', 'element'],
+      properties: { composition: { type: 'string' }, element: { type: 'string' }, t: { type: 'number', minimum: 0 }, stops: { type: 'boolean' } },
+    },
+  },
   edit_elements: {
     description:
       'Change existing elements, all of them in one call: props (one attr of a component as "attr:<name>": value; null removes), start and end, keyframes.',
@@ -113,7 +121,7 @@ export function componentLines(components: Components): string {
 
 /** The standing instructions of a compose conversation. */
 function componentSystem(project: string, components: Components): string {
-  return `You build and change the film of the MOGA project "${project}" from its motion components. You have three tools.
+  return `You build and change the film of the MOGA project "${project}" from its motion components.
 ${TOOLS}
 Components. A component is one element over the whole frame; its motion is built in. You choose its words, when it is on, and the keys:
 {"id":"title","type":"component","start":0,"end":4.5,"props":{"tag":"title-card","x":960,"y":540,"w":1920,"h":1080,"attrs":{"title":"…"}}}
@@ -124,13 +132,14 @@ ${CLOSING}`;
 }
 
 const TOOLS = `- The message has <composition-now>: each element with its id, JSON Patch path, time and props. Trust it; get_composition only for what it cuts.
+- Use element_params to find editable values and keys. For a visual element, x and y place its local anchorX and anchorY (pixels, centered by default) in its parent. Use edit_elements to set or key them.
 - Add or remove elements and nested compositions: patch_composition. A new element goes in at /elements/- (the end) or /elements/<index>; an id in a path names one that exists. Change existing ones (props, start/end, keyframes): edit_elements. Each takes every change in one call.
 - A composition marked sequence plays its parts in order: each part has dur, not start and end, and starts where the one before it ends. Insert a part at its place in the list, trim it with dur, and give what sits over a part (a subtitle, a strap, a cutaway, music) attach {"to": part id, "at": seconds into it} and dur instead of times; it moves with its part.`;
 const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint renders what changed and sends back errors: fix them.`;
 
 /** The standing instructions of an edit conversation: the elements a cut is made of, and the project's media. */
 function editSystem(project: string, media: string): string {
-  return `You edit the film of the MOGA project "${project}" from its footage, pictures and sound: shots in order, trims, cutaways, music and voice, subtitles and name straps. No motion design. You have three tools.
+  return `You edit the film of the MOGA project "${project}" from its footage, pictures and sound: shots in order, trims, cutaways, music and voice, subtitles and name straps. No motion design.
 ${TOOLS}
 Elements (times in seconds on the clock of the composition that holds them; a shot or sound lasts from start to end):
 - video {"id":"s1","type":"video","start":0,"end":3,"bleed":true,"props":{"src":"media/a.webm","in":0,"x":960,"y":540,"w":1920,"h":1080,"fit":"cover"}}: in = the second of the clip shown at its start. A video plays no sound: to hear it, add its file as audio with the same start, end and in.

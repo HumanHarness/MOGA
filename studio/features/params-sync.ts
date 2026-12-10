@@ -18,7 +18,7 @@ import { machine } from '../../core/machine.ts';
 
 /** What the Studio wants shown: an element of a composition, at a version of the document (the files' revision and the
  * values set here, `revision#mine`). */
-export type Want = { composition: string; element: string; version: string };
+export type Want = { project?: string; composition: string; element: string; version: string };
 
 /** Where the element's values are (see the drawing at the top); a state object is replaced, never changed. */
 export type ParamsSync<T> =
@@ -46,7 +46,7 @@ export function move<T>(from: ParamsSync<T>, to: ParamsSync<T>): ParamsSync<T> {
   return to;
 }
 
-const sameElement = (a: Want, b: Want) => a.composition === b.composition && a.element === b.element;
+const sameElement = (a: Want, b: Want) => a.project === b.project && a.composition === b.composition && a.element === b.element;
 const same = (a: Want, b: Want) => sameElement(a, b) && a.version === b.version;
 
 /** The last answer a state holds, if any. */

@@ -2,6 +2,7 @@
 import { project, lensBlur, nearFade, depthIndex, linePoints, linePieces, type Cam } from '../core/depth.ts';
 import { clamp } from '../core/core.ts';
 import type { CompiledLayer } from '../core/types.ts';
+import { anchorOffset } from './props.ts';
 
 /**
  * Places an element already painted flat (paintLayer: its own move, rotation, scale, opacity, blur) into the camera's
@@ -26,7 +27,7 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
     else e.style.display = 'none';
     return 0;
   }
-  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${(p.rotate || 0) - (cam.roll || 0)}deg) scale(${(p.scale ?? 1) * q.s})`;
+  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${(p.rotate || 0) - (cam.roll || 0)}deg) scale(${(p.scale ?? 1) * q.s})${anchorOffset(p)}`;
   // an element on a card is drawn in its card's depth, so the card's parts keep their order however it turns
   e.style.zIndex = depthIndex(p.cardZ === undefined ? q.d : cam.lens + cam.z - Number(p.cardZ));
   // front: drawn over everything else in the space wherever its depth puts it (a carrier that must never go behind a

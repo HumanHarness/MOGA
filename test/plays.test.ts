@@ -68,6 +68,27 @@ test('a renamed element plays the same: nothing to light', async () => {
   assert.deepEqual(await playsFor(from, await head(), 'kicker'), []);
 });
 
+test('moving a nested composition plays differently from the first changed frame', async () => {
+  const from = await head();
+  await run('edit_elements', {
+    composition: 'teaser',
+    elements: [
+      {
+        element: 'intro',
+        keyframes: {
+          rotate: [
+            { t: 1, v: 0 },
+            { t: 2, v: 90, ease: 'linear' },
+          ],
+        },
+      },
+    ],
+  });
+  const plays = await playsFor(from, await head(), 'intro');
+  assert.equal(plays[0]?.status, 'changed');
+  assert.ok(plays[0]!.from > 1 && plays[0]!.from < 1.1, JSON.stringify(plays));
+});
+
 test("the Studio joins each status's stretches, and falls back to the spans when the sides are shifted", () => {
   const place = (start: number, end: number) => ({ start, end, enter: start, at: start });
   const units = [

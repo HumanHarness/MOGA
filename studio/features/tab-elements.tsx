@@ -26,12 +26,15 @@ import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
 import { secondPress } from './double-press';
-import { elementsOf, openLayer, opensLayer, pickLayer, pickScene, toggleLayer } from './feedback';
+import { elementsOf, openLayer, pickLayer, seek, selectElement } from './feedback';
+import { onFrame, previewTime } from './time-source';
 import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
 import { layoutDragging } from '../ui/collapse';
-import { layerFocus } from './layer-focus';
-import { adjusted } from './adjusted';
+import { type Held, togglesOne } from '../ui/held';
+import { elementIndex, openGroup } from './layer-focus';
+import { ElementTiming } from './element-timing';
+import { adjusted, toggleValues, valueFocus } from './adjusted';
 import { ElementValues } from './param-rows';
 import { LookButton } from './visibility';
 import { missingOf, openMissing } from './missing';
@@ -46,19 +49,43 @@ import { RevertConflicts, RevertRow } from './element-revert';
 import { othersAt, RowFaces } from './presence-rows';
 
 /** `inline`: a composition nested inline (a group of this one), picked as its stretch is on the timeline. */
-type Row = { id: string; name: string; icon: IconName; look: Label; nested: boolean; inline: boolean; start: number; removed?: boolean };
+type Row = {
+  scene: string;
+  id: string;
+  name: string;
+  icon: IconName;
+  look: Label;
+  nested: boolean;
+  inline: boolean;
+  start: number;
+  end: number;
+  sound?: boolean;
+  removed?: boolean;
+};
 
-/** The composition's own elements: its inline nested compositions and the elements outside them, by when they start. */
+/** The composition's own elements: its inline nested compositions and the elements outside them, in document order. */
 const rowsOf = (): Row[] => {
   const tl = timeline();
   if (!tl?.composition) return [];
-  const rows: Row[] = tl.scenes
-    .filter((s) => s.id)
-    .map((s) => ({ id: s.id, name: s.id, icon: iconOfComposition(s.icon), look: labelOf(s.label), nested: true, inline: true, start: s.start }));
+  const parent = openGroup();
+  const rows: Row[] = (tl.compositions ?? [])
+    .filter((s) => s.parent === parent)
+    .map((s) => ({
+      scene: s.parent ?? '',
+      id: s.id,
+      name: s.id,
+      icon: iconOfComposition(s.icon),
+      look: labelOf(s.label),
+      nested: true,
+      inline: true,
+      start: s.start,
+      end: s.end,
+    }));
   for (const t of tl.tracks)
     for (const p of t.parts)
-      if (!p.scene)
+      if ((p.parent ?? p.scene) === parent)
         rows.push({
+          scene: p.scene,
           id: p.layer,
           name: p.name ?? p.layer,
           icon: iconOfTrack(t),
@@ -66,12 +93,26 @@ const rowsOf = (): Row[] => {
           nested: !!t.composition,
           inline: false,
           start: p.start,
+          end: p.end,
+          sound: p.sound,
         });
-  rows.sort((a, b) => a.start - b.start);
+  rows.sort((a, b) => elementIndex(a.id) - elementIndex(b.id));
   // compare mode: the elements the version removed are not in the composition shown, so they come after the rest
   const listed = new Set(rows.map((r) => r.id));
   for (const id of removedElements())
-    if (!listed.has(id)) rows.push({ id, name: id, icon: 'layers', look: DIFF_LOOK.removed, nested: false, inline: false, start: Infinity, removed: true });
+    if (!listed.has(id) && (diffUnits().get(id)?.scene ?? '') === parent)
+      rows.push({
+        scene: '',
+        id,
+        name: id,
+        icon: 'layers',
+        look: DIFF_LOOK.removed,
+        nested: false,
+        inline: false,
+        start: Infinity,
+        end: Infinity,
+        removed: true,
+      });
   return rows;
 };
 /** Each element inside an inline group, to the group's row: someone on an element in it is on the group's row. */
@@ -87,7 +128,7 @@ const summary = (s: DiffStatus, n: number) =>
   s === 'changed' ? tr('preview.diff_changed', { n }) : s === 'added' ? tr('preview.diff_added', { n }) : tr('preview.diff_removed', { n });
 
 /** The element list shows: a composition is in front, not an element's own tab. */
-export const elementsShown = () => !!composition() && !layerFocus();
+export const elementsShown = () => !!composition() && openGroup() !== null;
 
 export function ElementList() {
   const all = computed(rowsOf);
@@ -139,29 +180,33 @@ export function ElementList() {
   });
   const open = (r: Row) => {
     clearHover();
-    openLayer('', r.id);
+    openLayer(r.scene, r.id);
   };
-  // a press adds the row's element to what is picked (again: takes it out), as a click on it on the frame does; a
-  // second press in a row opens it, as a double click does in the library and on the preview (the first one's pick stays)
-  const press = (r: Row) => {
+  // A plain press selects this row. A double press enters a composition.
+  const press = (r: Row, held?: Held) => {
     // the lift that ends a sweep picks nothing
     if (sweep.swallow()) return;
     landOn(r);
     // a removed one is not in the composition shown: going to where it played is all a press does
     if (r.removed) return;
     // only a composition opens; a second press on any other row leaves its pick as it is
-    if (secondPress(`element-row:${r.id}`)) return void (opensLayer('', r.id) && open(r));
-    if (!r.inline) return toggleLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
-    const s = selection();
-    if (s?.scope === 'scene' && s.scene === r.id) return selection.set(null);
-    pickScene(r.id);
+    if (!held?.shift && !togglesOne(held) && secondPress(`element-row:${r.id}`) && r.nested) return open(r);
+    selectElement(
+      r.scene,
+      r.id,
+      boxes().find((x) => x.element === r.id)?.box,
+      held,
+      false,
+      rows()
+        .filter((x) => !x.removed)
+        .map((x) => ({ layer: x.id, scene: x.scene, start: x.start })),
+    );
   };
   // the menu opening on a row is about that row: picked alone first, unless it is picked already
   const pickForMenu = (r: Row) => {
     if (r.removed || picked().has(r.id)) return;
     clearHover();
-    if (r.inline) pickScene(r.id);
-    else pickLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
+    pickLayer(r.scene, r.id, boxes().find((x) => x.element === r.id)?.box);
   };
   // an element the version changed, added or removed, pressed in compare mode: the playhead goes where its change starts
   // playing (the first stretch the play bar lights for it), else where it comes on
@@ -193,7 +238,7 @@ export function ElementList() {
           <Icon name={elementsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
           <If when={!iconsOnly()}>
             <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
-              {tr('preview.elements', { n: all().length - removedElements().length })}
+              {tr('preview.elements', { n: all().filter((r) => !r.removed).length })}
             </Text>
           </If>
         </Press>
@@ -222,106 +267,127 @@ export function ElementList() {
         <If when={elementsOpen()}>
           <Scroll {...sweep.scroll} class="flex-1" contentClass="pb-(--space-2)" testID="element-rows">
             <View {...sweep.rows} class="gap-(--space-1)">
-              {rows().map((r) => {
-                const p = peekOf(r);
-                const row = (
-                  <View
-                    onMouseEnter={() => {
-                      p.hover.onMouseEnter();
-                      stress(r.id);
-                    }}
-                    onMouseLeave={() => {
-                      p.hover.onMouseLeave();
-                      if (diffHovered() === r.id) stress(null);
-                    }}
-                    {...sweep.row(r.id)}
-                    class={`flex-row items-center rounded-(--radius-full) ${fill(r)}`}
-                    testID={`element-item-${r.id}`}
-                  >
-                    {/* the name and its colours take what the row leaves: a button at its end (open, and any after it) keeps its room */}
-                    <Press
-                      onPress={() => press(r)}
-                      selected={picked().has(r.id)}
-                      class={`h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-full) ${iconsOnly() ? 'justify-center' : 'pl-(--space-4) pr-(--space-2)'}`}
-                      accessibilityLabel={r.removed ? tr('preview.element_removed', { name: r.name }) : r.name}
-                      tooltip={<Hint>{r.removed ? tr('preview.element_removed', { name: r.name }) : r.name}</Hint>}
-                      testID={`element-row-${r.id}`}
+              <Each of={rows()} key={(r: Row) => (r.removed ? 'removed:' : 'present:') + r.id}>
+                {(read: () => Row) => {
+                  const p = peekOf(read());
+                  const row = (
+                    <View
+                      onMouseEnter={() => {
+                        p.hover.onMouseEnter();
+                        stress(read().id);
+                      }}
+                      onMouseLeave={() => {
+                        p.hover.onMouseLeave();
+                        if (diffHovered() === read().id) stress(null);
+                      }}
+                      {...sweep.row(read().id)}
+                      class={`flex-row items-center rounded-(--radius-full) ${fill(read())}`}
+                      testID={`element-item-${read().id}`}
                     >
-                      {/* folded to icons, an element whose file is missing shows the broken link instead of its kind */}
-                      {iconsOnly() && !r.removed && composition() && missingOf(composition()!, r.id) ? (
-                        <Icon name="unlink" size={16} tone="bad-foreground" />
-                      ) : (
-                        <Icon name={r.icon} size={16} tone={LOOK[r.look].ink} />
-                      )}
-                      <If when={!iconsOnly()}>
-                        <Text
-                          class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${status(r) ? LOOK[DIFF_LOOK[status(r)!]].on : 'text-foreground'}`}
-                        >
-                          {r.name}
-                        </Text>
-                        <ColorDots colors={colorsOf()[r.id]} testID={`element-colors-${r.id}`} />
+                      {/* the name and its colours take what the row leaves: a button at its end (open, and any after it) keeps its room */}
+                      <View
+                        role="button"
+                        focusable
+                        onPress={(e) => press(read(), e.modifiers)}
+                        accessibilityState={{ selected: picked().has(read().id), pressed: picked().has(read().id) }}
+                        class={`h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-full) ${iconsOnly() ? 'justify-center' : 'pl-(--space-4) pr-(--space-2)'}`}
+                        accessibilityLabel={read().removed ? tr('preview.element_removed', { name: read().name }) : read().name}
+                        tooltip={<Hint>{read().removed ? tr('preview.element_removed', { name: read().name }) : read().name}</Hint>}
+                        testID={`element-row-${read().id}`}
+                      >
+                        {/* folded to icons, an element whose file is missing shows the broken link instead of its kind */}
+                        {iconsOnly() && !read().removed && composition() && missingOf(composition()!, read().id) ? (
+                          <Icon name="unlink" size={16} tone="bad-foreground" />
+                        ) : (
+                          <Icon name={read().icon} size={16} tone={LOOK[read().look].ink} />
+                        )}
+                        <If when={!iconsOnly()}>
+                          <Text
+                            class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${status(read()) ? LOOK[DIFF_LOOK[status(read())!]].on : 'text-foreground'}`}
+                          >
+                            {read().name}
+                          </Text>
+                          <ColorDots colors={colorsOf()[read().id]} testID={`element-colors-${read().id}`} />
+                        </If>
+                      </View>
+                      {/* the others who picked it or are changing it (presence-rows.tsx) */}
+                      <If when={!read().removed && !iconsOnly() && composition()}>
+                        <RowFaces
+                          who={othersAt(composition()!, (e) => e === read().id || (read().inline && groupOf().get(e) === read().id))}
+                          testID={`element-presence-${read().id}`}
+                        />
                       </If>
-                    </Press>
-                    {/* the others who picked it or are changing it (presence-rows.tsx) */}
-                    <If when={!r.removed && !iconsOnly() && composition()}>
-                      <RowFaces
-                        who={othersAt(composition()!, (e) => e === r.id || (r.inline && groupOf().get(e) === r.id))}
-                        testID={`element-presence-${r.id}`}
-                      />
-                    </If>
-                    {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
-                    <If when={!r.inline && !r.removed && !iconsOnly()}>
-                      <LookButton layer={r.id} name={r.name} />
-                    </If>
-                    {/* its file is not there: a broken link that opens the list of missing files at it (missing.tsx) */}
-                    <If when={!r.removed && !iconsOnly() && composition() && missingOf(composition()!, r.id)}>
-                      <IconButton
-                        icon="unlink"
-                        tone="bad-foreground"
-                        size="sm"
-                        label={tr('missing.element', { name: r.name })}
-                        onPress={() => openMissing(missingOf(composition()!, r.id)!.src)}
-                        testID={`element-missing-${r.id}`}
-                      />
-                    </If>
-                    {/* a nested composition opens in a tab of its own */}
-                    <If when={r.nested && !iconsOnly()}>
-                      <IconButton
-                        icon="external-link"
-                        size="sm"
-                        label={tr('preview.element_open', { name: r.name })}
-                        onPress={() => open(r)}
-                        testID={`element-open-${r.id}`}
-                      />
-                    </If>
-                  </View>
-                );
-                // an element the version removed is not in the composition: nothing to do to it but bring it back
-                const item = r.removed ? (
-                  row
-                ) : (
-                  <RightMenu items={previewMenu} onOpenChange={(o) => o && pickForMenu(r)} testID={`element-menu-${r.id}`}>
-                    {row}
-                  </RightMenu>
-                );
-                // the element adjusted (adjust.tsx): its values open under its own row, wherever it is in the list
-                if (!r.removed && !iconsOnly() && adjusted()?.layer === r.id)
+                      {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
+                      <If when={!read().inline && !read().removed && !iconsOnly()}>
+                        <LookButton layer={read().id} name={read().name} />
+                      </If>
+                      {/* its file is not there: a broken link that opens the list of missing files at it (missing.tsx) */}
+                      <If when={!read().removed && !iconsOnly() && composition() && missingOf(composition()!, read().id)}>
+                        <IconButton
+                          icon="unlink"
+                          tone="bad-foreground"
+                          size="sm"
+                          label={tr('missing.element', { name: read().name })}
+                          onPress={() => openMissing(missingOf(composition()!, read().id)!.src)}
+                          testID={`element-missing-${read().id}`}
+                        />
+                      </If>
+                      <If when={!read().removed && !iconsOnly()}>
+                        <IconButton
+                          icon="crosshair"
+                          size="sm"
+                          label={tr('preview.element_seek_start', { name: read().name })}
+                          onPress={() => seek(onFrame(read().start, previewTime.length(), previewTime.fps()))}
+                          testID={`element-seek-start-${read().id}`}
+                        />
+                        <IconButton
+                          icon={adjusted()?.layer === read().id ? 'chevron-down' : 'chevron-right'}
+                          size="sm"
+                          selected={adjusted()?.layer === read().id}
+                          label={adjusted()?.layer === read().id ? tr('preview.params_fold') : tr('preview.params_unfold')}
+                          onPress={() => toggleValues({ composition: composition()!, scene: read().scene, layer: read().id })}
+                          testID={`element-adjust-${read().id}`}
+                        />
+                      </If>
+                      {/* a nested composition opens in a tab of its own */}
+                      <If when={read().nested && !iconsOnly()}>
+                        <IconButton
+                          icon="external-link"
+                          size="sm"
+                          label={tr('preview.element_open', { name: read().name })}
+                          onPress={() => open(read())}
+                          testID={`element-open-${read().id}`}
+                        />
+                      </If>
+                    </View>
+                  );
+                  // an element the version removed is not in the composition: nothing to do to it but bring it back
+                  const item = read().removed ? (
+                    row
+                  ) : (
+                    <RightMenu items={previewMenu} onOpenChange={(o) => o && pickForMenu(read())} testID={`element-menu-${read().id}`}>
+                      {row}
+                    </RightMenu>
+                  );
+                  // Keep the row mounted when its menu selects it or its disclosure changes.
                   return (
                     <View class="gap-(--space-1)">
                       {item}
-                      <ElementValues id={r.id} />
+                      <If when={!read().removed && !iconsOnly() && adjusted()?.layer === read().id}>
+                        <View class="ml-(--space-4) gap-(--space-1)" testID={`element-details-${read().id}`}>
+                          <ElementTiming element={read().id} start={read().start} end={read().end} sound={read().sound} />
+                          <If when={valueFocus()?.layer === read().id}>
+                            <ElementValues id={read().id} />
+                          </If>
+                        </View>
+                      </If>
+                      <If when={!!status(read()) && !iconsOnly()}>
+                        <RevertRow id={read().id} name={read().name} />
+                      </If>
                     </View>
                   );
-                // compare mode: under a row the change touched, taking its part of the change back (element-revert.tsx)
-                return status(r) && !iconsOnly() ? (
-                  <View>
-                    {item}
-                    <RevertRow id={r.id} name={r.name} />
-                  </View>
-                ) : (
-                  item
-                );
-              })}
+                }}
+              </Each>
             </View>
             {/* only what changed: the rest are a press away */}
             <If when={diffing() && onlyChanged() && unchanged() > 0 && !iconsOnly()}>

@@ -661,6 +661,16 @@ preview.elements_unfold:
   de: 'Elemente zeigen'
   fr: 'Afficher les éléments'
   pt: 'Mostrar os elementos'
+preview.element_seek_start:
+  en: 'Go to the start of %{name}'
+  zh: '跳到 %{name} 的开始帧'
+  zh-Hant: '跳到 %{name} 的開始影格'
+  ja: '%{name} の開始フレームに移動'
+  ko: '%{name}의 시작 프레임으로 이동'
+  es: 'Ir al inicio de %{name}'
+  de: 'Zum Anfang von %{name} springen'
+  fr: 'Aller au début de %{name}'
+  pt: 'Ir para o início de %{name}'
 preview.element_open:
   en: 'Open %{name} in a tab'
   zh: '在标签页中打开 %{name}'
@@ -1591,6 +1601,16 @@ preview.values_keyed:
   de: 'Nur Werte mit Keyframes'
   fr: 'Seulement les valeurs avec images clés'
   pt: 'Só valores com quadros-chave'
+preview.params_auto_center:
+  en: 'Auto (center)'
+  zh: '自动（居中）'
+  zh-Hant: '自動（置中）'
+  ja: '自動（中央）'
+  ko: '자동(가운데)'
+  es: 'Automático (centro)'
+  de: 'Automatisch (Mitte)'
+  fr: 'Automatique (centre)'
+  pt: 'Automático (centro)'
 preview.params_none:
   en: 'None'
   zh: '无'

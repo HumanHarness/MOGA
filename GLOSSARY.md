@@ -22,6 +22,9 @@ _Avoid_: scene, group, precomp, sub-composition, clip, shot
 Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
 _Avoid_: precomp (the result is a composition), grouping (a group is a composition written inline)
 
+**Anchor point** (锚点):
+The point of an element that its position (`x`, `y`) places in the composition that holds it. Rotation and scale act around this point. Each axis (`anchorX`, `anchorY`) is measured in pixels from the element box's top-left corner and defaults to the midpoint of that axis. Each can have its own keyframes.
+
 **Adjusting an element** (调整):
 Showing one picked element's values and keyframes in the composition it is in: its values under its row in the element list, its keyframes over the play bar. Only a composition opens in a tab of its own, so this is where a shape, a text or a component is tuned.
 _Avoid_: element tab (no new one opens), inspector (the frame's hover tool)

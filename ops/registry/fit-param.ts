@@ -1,10 +1,9 @@
 // set_param fit: a run of one number's keyframes smoothed into fewer (core/fit-keys.ts), written as one change.
-import { elementOf, mutateComposition } from './editing.ts';
+import { elementOf, mutateComposition, paramTarget } from './editing.ts';
 import { MG } from '../project.ts';
 import type { Doc, Value } from '../../core/types.ts';
 import { canFitProp, elementParams, paramSegments, type Stop } from '../../core/params.ts';
 import { fitStops } from '../../core/fit-keys.ts';
-import { paramLayerOf } from '../../core/compiled-layers.ts';
 import { keyedReader } from '../../core/sampler.ts';
 import type { In, Operation } from '../operation.ts';
 
@@ -15,8 +14,7 @@ export function fitParam(ctx: Parameters<Operation['run']>[0], i: In) {
   const raw = ctx.project.get('compositions', i.composition) as Doc;
   const id = MG.elementNames(raw).get(i.element) ?? i.element;
   const c = ctx.project.compiled({ composition: i.composition });
-  const l = paramLayerOf(c, id);
-  if (!l) throw new Error(`element "${i.element}" not found (elements: ${MG.elementIds(raw).slice(0, 30).join(', ')})`);
+  const l = paramTarget(c, id, raw);
   const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
   const fps = c.meta.fps;
   const own = elementOf(raw, id).anim ?? [];

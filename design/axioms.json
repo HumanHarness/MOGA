@@ -29,6 +29,7 @@
       "modules": [
         "core/core.ts",
         "core/compiled-layers.ts",
+        "core/placement.ts",
         "core/sound-track.ts",
         "core/pointer-path.ts",
         "core/bake-key.ts",
@@ -227,6 +228,7 @@
         "runtime/protocol.ts",
         "runtime/host.ts",
         "runtime/host-view.ts",
+        "runtime/pick-box.ts",
         "runtime/reference.ts",
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
