@@ -23,6 +23,7 @@ const arg = (k: string, d: string) => {
   return i > 0 ? process.argv[i + 1]! : d;
 };
 const engine = arg('--browser', 'chromium') as Engine;
+const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
 type Limit = { max?: number; min?: number };
 const limits = ((UI_PERF as { heavy?: Record<string, Record<string, Record<string, Limit>>> }).heavy ?? {})[engine] ?? {};
 
@@ -40,10 +41,12 @@ execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1080x135
 fs.writeFileSync(path.join(dir, 'poster.json'), JSON.stringify({ image: 'ref/card.png', composition: 'poster', duration: 10, colors: 12, density: 2 }));
 const made = execFileSync(process.execPath, [path.join(REPO, 'scripts/m3e-poster.ts'), dir], { encoding: 'utf8' });
 const shapes = Number(/(\d+) shapes/.exec(made)?.[1] ?? 0);
-console.log(`ui-heavy: ${engine}, a poster of ${shapes} shapes`);
+console.log(`ui-heavy: ${engine}, a poster of ${shapes} shapes, checkout ${revision}`);
 
 const results: Record<string, Record<string, number>> = {};
 const failed: string[] = [];
+type FrameSample = { frame: number; drawMs: number; nextFrameMs: number; totalMs: number };
+let frameSamples: FrameSample[] = [];
 const report = (scenario: string, m: Record<string, number>) => {
   results[scenario] = m;
   for (const [k, v] of Object.entries(m)) {
@@ -72,22 +75,27 @@ try {
   if (!stage) throw new Error('no stage');
   const drawn = await stage.evaluate(async () => {
     const w = window as unknown as { renderFrameIndex: (n: number) => Promise<unknown> };
-    const ms: number[] = [];
+    const samples: FrameSample[] = [];
     for (const n of [0, 30, 60, 90, 120, 150, 180, 210, 240, 270]) {
       const t = performance.now();
       await w.renderFrameIndex(n);
+      const drawn = performance.now();
       await new Promise(requestAnimationFrame);
-      ms.push(performance.now() - t);
+      const end = performance.now();
+      samples.push({ frame: n, drawMs: drawn - t, nextFrameMs: end - drawn, totalMs: end - t });
     }
     return {
-      ms,
+      samples,
       nodes: document.getElementsByTagName('*').length,
       drawn: [...document.querySelectorAll('m3e-shape')].filter((e) => e.querySelector('path')).length,
     };
   });
-  const sorted = drawn.ms.slice().sort((a, b) => a - b);
+  frameSamples = drawn.samples;
+  const sorted = frameSamples.slice().sort((a, b) => a.totalMs - b.totalMs);
+  const worst = sorted.at(-1)!;
+  console.log(`  worst  frame ${worst.frame}: draw ${Math.round(worst.drawMs)} ms, next animation frame ${Math.round(worst.nextFrameMs)} ms`);
   if (drawn.drawn < shapes) failed.push(`only ${drawn.drawn} of ${shapes} shapes drew (a component that did not load?)`);
-  report('frame', { middleMs: Math.round(sorted[sorted.length >> 1]!), worstMs: Math.round(sorted.at(-1)!), nodes: drawn.nodes, drawn: drawn.drawn });
+  report('frame', { middleMs: Math.round(sorted[sorted.length >> 1]!.totalMs), worstMs: Math.round(worst.totalMs), nodes: drawn.nodes, drawn: drawn.drawn });
 
   const gaps = await frameGaps(page);
   // the frames the stage itself painted while playing (runtime/diag.ts tally, window.MOGA.tally)
@@ -117,7 +125,7 @@ try {
 }
 const out = path.join(REPO, 'out/ui-heavy', `${engine}.json`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, JSON.stringify({ engine, shapes, results, failed }, null, 2));
+fs.writeFileSync(out, JSON.stringify({ revision, engine, shapes, results, frameSamples, failed }, null, 2));
 console.log(failed.length ? `\nFAIL:\n  ${failed.join('\n  ')}` : '\nok: within bench/ui-perf.json heavy');
 console.log(`numbers: ${path.relative(REPO, out)}`);
 process.exit(failed.length ? 1 : 0);
