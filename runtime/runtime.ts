@@ -7,7 +7,7 @@
 import { bakedPlayer } from './baked.ts';
 import { Runs, paintRun, type Painter } from './batch.ts';
 import { clipPainter } from './clip-video.ts';
-import { LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
+import { layerWindows, LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
 import { compile, layerProps, groupsAt, groupOf, layerLive, layersOf, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
 import { groupTransform } from '../core/compiled-layers.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
@@ -21,7 +21,7 @@ import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
-import { applyGroupLook, groupLook, outDuration, stageFilter } from './transitions.ts';
+import { applyGroupLook, frameLook, stageFilter } from './transitions.ts';
 import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
 import { own, componentError, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
@@ -70,6 +70,7 @@ type Theme = 'light' | 'dark';
     const nodes = new Map<string, LayerEl>(),
       // the marks of texts and shapes not built yet (nodeOf)
       later = new Map<string, Comment>(),
+      visitLayers = layerWindows(),
       sceneEls = new Map<string, HTMLDivElement>(),
       // a group's world, split at each adjustment element (runtime/adjust.ts splitWorlds)
       worldEls = new Map<string, HTMLDivElement[]>(),
@@ -553,7 +554,8 @@ type Theme = 'light' | 'dark';
             if (e) hideScene(g.id, e);
           }
       const cams = new Map<string, Cam | null>();
-      live.forEach(({ group: scene, lt, pin, inType, pout, outType }) => {
+      live.forEach((frame) => {
+        const { group: scene, lt } = frame;
         // a shared group is seen through the camera of the space it shares, and has no frame of its own to paint
         if (scene.shared) return paintLayers(scene, cams.get(spaceOf(C, scene).id) ?? null, t);
         const se = sceneEls.get(scene.id)!;
@@ -562,17 +564,7 @@ type Theme = 'light' | 'dark';
         se.style.visibility = '';
         const localFrame = opened?.path.has(scene.id);
         const ancestor = localFrame && opened!.id !== scene.id;
-        const look = groupLook({
-          inType: localFrame ? null : inType,
-          outType: localFrame ? null : outType,
-          pin,
-          pout,
-          W: C.meta.width,
-          H: C.meta.height,
-          fps: C.meta.fps,
-          inDur: scene.transition?.dur || 0.001,
-          outDur: outDuration(C, scene) || 0.001,
-        });
+        const look = frameLook(C, frame, localFrame);
         const placement = scene.transform ?? (!depth && hasTune(scene.id) ? groupTransform(C, scene) : undefined);
         const p = placement && !localFrame ? viewProps(placement, lt, C, theme) : undefined;
         applyGroupLook(se, worldEls.get(scene.id)!, scene.id, look, p, C);
@@ -612,31 +604,30 @@ type Theme = 'light' | 'dark';
         }
         return p;
       }
-      for (const l of scene.layers) {
+      visitLayers(scene, t, (l) => {
         if (l.type === 'adjustment') {
           // outside its window, or left out by a solo or hide (props.ts ungraded), the pass draws what is under it as it is
           nodes.get(l.id)!.style.display = 'none';
           const live = layerLive(l, scene, t) && !ungraded(l.id);
           const p = live ? viewProps(l, t - l.start, C, theme) : {};
           passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
-          continue;
+          return;
         }
         // outside its own window, or unseen in it (no opacity, no scale), it is gone (a code layer stays in layout, see
         // hideScene): out of the page, and a text or a shape not even built (runtime/window-dom.ts)
         const own = t - l.start;
-        const live = layerLive(l, scene, t);
-        const p = live ? onCard(l, viewProps(l, own, C, theme), scene.layers, cardProps) : null;
+        const p = layerLive(l, scene, t) ? onCard(l, viewProps(l, own, C, theme), scene.layers, cardProps) : null;
         if (!p || (l.type !== 'code' && (p.opacity <= 0.001 || p.scale <= 0.001))) {
           const e = nodes.get(l.id);
           if (l.type === 'code') e!.style.visibility = 'hidden';
           else if (e && LAZY.has(l.type)) unmount(l.id, e);
           else if (e) park(e);
-          continue;
+          return;
         }
         const r = owed && runs.runOf(l.id);
         if (r) owed.get(r)!.push({ l, p, own });
         else paintNode(l, p, own, cam, prev);
-      }
+      });
       // as many pixels as a canvas takes on screen: the device's ratio, the host's fit of the stage (host.ts sets it as
       // the stage's transform) and the camera's zoom; a canvas the compositor scales down loses its smooth edges
       const fit = Number(/scale\(([\d.e-]+)\)/.exec(stage.style.transform)?.[1]) || 1;
@@ -846,7 +837,7 @@ type Theme = 'light' | 'dark';
 
   // a clip handed in with the document plays in a video element (runtime/clip-video.ts)
   const paintClip = clipPainter((p) => pending.push(p));
-  const baked = bakedPlayer(stage, local);
+  const baked = bakedPlayer(stage, local, () => scale);
   function renderFrame(t: number): Promise<void> | void {
     if (liveLoad && viewedGroup(C)) baked.stop();
     else if (!playing) baked.stop(t);
@@ -882,7 +873,7 @@ type Theme = 'light' | 'dark';
       const loading = playGen;
       const next = compile(doc, tokens);
       step();
-      const nextScale = live ? previewScaleOf(previewScale) : 1;
+      const nextScale = previewScaleOf(previewScale);
       const reuse = live && liveLoad && load.canReuse() && view && target === previewKey && scale === nextScale && onlyPaintValues(C, next);
       const prepared = reuse ? null : await prepareStage(next, local);
       if (!load.prepared()) return;
@@ -937,8 +928,8 @@ type Theme = 'light' | 'dark';
   if (diag.on) (window as unknown as { MOGA_DIAG: object }).MOGA_DIAG = { trace: diag.trace, summary: diag.summary };
   window.MOGA = {
     load,
-    setTheme,
     setBakeScale: baked.setScale,
+    setTheme,
     tune,
     viewGroup,
     keep(ids: string[]) {
@@ -974,7 +965,7 @@ type Theme = 'light' | 'dark';
     };
     const th = q.get('theme');
     if (th === 'light' || th === 'dark') doc.meta = { ...doc.meta, theme: th };
-    await load(doc, tokens);
+    await load(doc, tokens, { previewScale: Number(q.get('previewScale')) });
     if (q.get('t')) renderFrame(Number(q.get('t')));
   })();
 }

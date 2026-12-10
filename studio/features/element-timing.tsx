@@ -143,7 +143,7 @@ export function ElementTiming(props: WindowProps) {
         save={save}
       />
       <View class="flex-row items-center gap-(--space-2)">
-        <Text class="flex-1 text-(length:--type-body-small) text-muted-foreground">{tr('curve.duration')}</Text>
+        <Text class="flex-1 tabular-nums text-(length:--type-body-small) text-muted-foreground">{tr('curve.duration')}</Text>
         <Text class="tabular-nums text-muted-foreground" testID="timing-duration">
           {+((shownEnd() - shownStart()) / fps()).toFixed(3)} s
         </Text>

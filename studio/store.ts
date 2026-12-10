@@ -1,4 +1,3 @@
-// The app's state: signals read by the panes, and the functions that change them (through operations).
 import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
@@ -9,6 +8,7 @@ import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
 import {
+  rpc,
   op,
   projectId,
   type Chat,
@@ -249,7 +249,7 @@ export function setMode(m: Appearance) {
 export async function loadProject() {
   const s = here();
   try {
-    const i = await op<Info>('info', {}, s);
+    const i = await rpc('info', {}, s);
     await s.run(() => {
       batch(() => {
         info.set(i);
@@ -285,7 +285,7 @@ export async function switchProject(id: string) {
   await loadProject();
   // marked opened now, so the start screen's 最近 lists it first
   const dir = s.run(() => info()?.dir);
-  if (dir) void op('open_project', { dir }, s).catch(() => {});
+  if (dir) void rpc('open_project', { dir }, s).catch(() => {});
   await s.run(loadChats);
 }
 

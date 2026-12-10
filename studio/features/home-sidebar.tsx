@@ -12,7 +12,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
 import { LinearProgress } from '../ui/progress';
 import { askName } from '../ui/ask';
-import { op, WEB, type ProjectEntry } from '../api';
+import { rpc, WEB, type ProjectEntry } from '../api';
 import { spot } from '../ui/spot';
 import { here } from '../scope';
 import { launchWindow } from '../launch';
@@ -79,7 +79,7 @@ async function addFolder() {
       : picked;
   if (!dir) return;
   try {
-    indexed.set(await op<string[]>('index_folder', { dir }));
+    indexed.set(await rpc('index_folder', { dir }));
     homeView.set(`folder:${indexed().find((f) => f === dir || f.endsWith(dir.replace(/[\\/]+$/, ''))) ?? dir}`);
   } catch (e) {
     launchNote.set({ text: (e as Error).message, error: true });

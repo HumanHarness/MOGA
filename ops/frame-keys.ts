@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { REPO } from './project.ts';
 import { frameKeyer } from '../core/frame-keyer.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
+import type { StagePreview } from './stage-query.ts';
 
 // 7: a nested composition counts only where it can be seen (its keyframed opacity above 0), at its keyframed timing
 const CACHE_VERSION = 7;
@@ -55,7 +56,7 @@ function fileStamps(dir: string | undefined, v: unknown, stat: (f: string) => st
 export function frameKeys(
   c: Compiled,
   frames: number[],
-  o: { theme?: 'light' | 'dark'; scale: number; quality: number; alpha?: boolean; dir?: string },
+  o: { theme?: 'light' | 'dark'; scale: number; quality: number; alpha?: boolean; dir?: string; preview?: StagePreview },
 ): string[] {
   const fps = c.meta.fps;
   const stats = new Map<string, string | undefined>();
@@ -86,6 +87,7 @@ export function frameKeys(
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,
+    motion: o.preview?.motion === 'full' ? undefined : o.preview?.motion,
     // a PNG with alpha is not the JPEG of the same frame
     quality: o.alpha ? 'alpha' : o.quality,
   });
@@ -98,6 +100,7 @@ export function frameKeys(
     head: global,
     nestedHead: (k) => sha1([k.meta, fileStamps(o.dir, k.meta.fonts, stat)]),
     extra,
+    codeScale: o.preview?.previewScale === 1 ? undefined : o.preview?.previewScale,
     theme: o.theme,
   });
   return frames.map(key);

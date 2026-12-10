@@ -3,10 +3,12 @@
 // its panels close (their rail switches bring them back where they were). Pulled back out of the zone, it is drawn as
 // before and stays. The handle's drag runs in NSH's core, which tells the app its state and the sizes but not where the
 // pointer is, so the zone is read from the part's size.
-import { Text, View, type ViewRef } from 'nsh';
+import { Text, untracked, View, type ViewRef } from 'nsh';
 import type { ResizeHandleContext } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { draggingPanel, draggingTab, hide, layout, panels, type Node } from '../panels';
+import { hide, layout, layoutDragging, panels, resizing, type Node } from '../panels';
+import { clearHover } from '../features/element-hover';
+export { layoutDragging } from '../panels';
 import { holdWhile } from '../background';
 import { here, scoped } from '../scope';
 import { Icon } from './icon';
@@ -41,23 +43,22 @@ async function measure(r: ViewRef | undefined): Promise<Rect | null> {
   return m ? { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
 }
 
-/** A resize handle is being dragged in this window: any handle, a split's or the tab column's. */
-const resizing = scoped(false);
-/** Tells the window a resize handle is drawn in `state`. */
-export function noteHandle(state: ResizeHandleContext['state']) {
-  if (resizing() !== (state === 'dragging')) resizing.set(state === 'dragging');
+/** A redraw of an idle handle must not end another handle's drag. */
+export function noteHandle(handle: string, dragging: boolean) {
+  const active = untracked(resizing);
+  if (dragging && handle !== active) {
+    clearHover();
+    resizing.set(handle);
+  } else if (!dragging && active === handle) resizing.set(null);
 }
 // No cover or baked frame starts while a person drags a panel's edge or a panel: in Safari the stage that draws them
 // shares the page's thread, and a drag that stutters is felt at once (web/src/stage.ts runs it apart in Chrome).
 holdWhile(() => layoutDragging());
-/** A panel, a tab or an edge is being dragged in this window: the preview's stage keeps its size until it is let go
- * (stage-frame.tsx). */
-export const layoutDragging = () => resizing() || !!draggingPanel() || !!draggingTab();
 
 /** A handle of split `split` was drawn in state `h.state`: a drag starts or ends there. Ending while a part is going
  * away closes it (after this drawing, since closing draws the layout again). `min` is the parts' smallest size. */
 export function handleState(split: string, axis: 'row' | 'col', min: number, h: ResizeHandleContext) {
-  noteHandle(h.state);
+  noteHandle(`split:${split}:${h.index}`, h.state === 'pressed' || h.state === 'dragging');
   const d = drags();
   const mine = !!d && d.split === split && d.index === h.index;
   if (h.state === 'pressed' && !mine) pressed = { split, index: h.index, sizes: partsBeside(split, h.index) };

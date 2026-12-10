@@ -5,7 +5,20 @@
 // Slider out of the rest of the Studio.
 import { inContent } from './zoom';
 import { scrubCursor, VALUE_DRAG } from './cursors';
-import { Animated, cleanup, createAnimatedValue, Easing, effect, signal, Text, untracked, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
+import {
+  Animated,
+  cleanup,
+  computed,
+  createAnimatedValue,
+  Easing,
+  effect,
+  signal,
+  Text,
+  untracked,
+  View,
+  type GestureResponderEvent,
+  type KeyEvent,
+} from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
 import { LOOK, type Label } from './labels';
 import { Dashed } from './dashed';
@@ -196,7 +209,8 @@ export function Slider(
   const width = signal(0);
   const held = signal(false);
   const lg = props.size === 'lg';
-  const gap = lg ? 8 : 4;
+  const handleVisible = computed(() => props.value >= props.min - props.step / 2 && props.value <= props.max + props.step / 2);
+  const gap = () => (handleVisible() ? (lg ? 8 : 4) : 0);
   const span = () => props.max - props.min || 1;
   const x = (v: number) => ((Math.max(props.min, Math.min(props.max, v)) - props.min) / span()) * width();
   const valueAt = (px: number) => snap(props.min + (px / Math.max(1, width())) * span(), { ...props, step: props.step });
@@ -228,8 +242,8 @@ export function Slider(
     const h = x(props.value);
     if (b - a < 2) [a, b] = [Math.max(0, (a + b) / 2 - 1), Math.min(width(), (a + b) / 2 + 1)];
     const parts = [
-      [a, Math.min(b, h - gap)],
-      [Math.max(a, h + gap), b],
+      [a, Math.min(b, h - gap())],
+      [Math.max(a, h + gap()), b],
     ].filter(([l, r]) => r! - l! >= 1);
     const h2 = lg ? 16 : 8;
     return parts.map(([l, r]) => (
@@ -300,10 +314,10 @@ export function Slider(
         when={props.playing && width() > 0}
         else={
           <>
-            {seg(0, x(props.value) - gap, true)}
-            {seg(x(props.value) + gap, width(), false)}
+            {seg(0, x(props.value) - gap(), true)}
+            {seg(x(props.value) + gap(), width(), false)}
             {(props.buffered ?? []).map((r) => {
-              const l = Math.max(x(r.from), x(props.value) + gap);
+              const l = Math.max(x(r.from), x(props.value) + gap());
               const w = Math.min(x(r.to), width()) - l;
               return w >= 1 ? (
                 <View
@@ -314,7 +328,7 @@ export function Slider(
               ) : null;
             })}
             {(props.making ?? []).map((r) => {
-              const l = Math.max(x(r.from), x(props.value) + gap);
+              const l = Math.max(x(r.from), x(props.value) + gap());
               const w = Math.min(x(r.to), width()) - l;
               return w >= 1 ? (
                 // on the track's own tone, so it is one colour over the buffered tone and the bare track alike
@@ -336,22 +350,24 @@ export function Slider(
         <View class={clip} style={{ pointerEvents: 'none' }}>
           <View
             class={`absolute top-0 bottom-0 rounded-r-(--radius-xs) bg-primary`}
-            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(-gap - width()) }] }}
+            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(-gap() - width()) }] }}
           />
           <View
             class={`absolute top-0 bottom-0 overflow-hidden rounded-l-(--radius-xs) bg-surface-container-highest`}
-            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(gap) }] }}
+            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(gap()) }] }}
           >
             {/* what is buffered, on the track's own coordinates: held still against the part's slide, so it stays
                 where its time is and only shows ahead of the handle */}
-            <View class="absolute top-0 bottom-0 left-0" style={{ width: width(), transform: [{ translateX: glide.add(gap).mul(-1) }] }}>
-              {(props.buffered ?? []).map((r) => (
-                <View
-                  class={`absolute top-0 bottom-0 rounded-(--radius-xs) ${BUFFERED}`}
-                  style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)) }}
-                  testID={props.testID ? `${props.testID}-buffered` : undefined}
-                />
-              ))}
+            <View class="absolute top-0 bottom-0 left-0" style={{ width: width(), transform: [{ translateX: glide.add(gap()).mul(-1) }] }}>
+              {(props.buffered ?? [])
+                .filter((r) => r.to > props.min && r.from < props.max)
+                .map((r) => (
+                  <View
+                    class={`absolute top-0 bottom-0 rounded-(--radius-xs) ${BUFFERED}`}
+                    style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)) }}
+                    testID={props.testID ? `${props.testID}-buffered` : undefined}
+                  />
+                ))}
             </View>
           </View>
         </View>
@@ -368,7 +384,7 @@ export function Slider(
           left: props.playing && width() > 0 ? 0 : x(props.value),
           transform: props.playing && width() > 0 ? [{ translateX: glide }] : undefined,
           // a value outside the range shown (the play bar zoomed in away from the playhead) has no handle on it
-          opacity: props.value < props.min - props.step / 2 || props.value > props.max + props.step / 2 ? 0 : 1,
+          opacity: handleVisible() ? 1 : 0,
           pointerEvents: 'none',
         }}
         testID={props.handleTestID}

@@ -1,0 +1,35 @@
+// Staged into studio/features by prepare.py for this fixture only.
+import { gpuView, signal } from 'nsh';
+import { bind } from '../scope';
+import { playhead, playing } from '../store';
+import { onMessage, post, ready } from './preview-stage';
+import { StageView } from './stage-view';
+
+export const trial = signal<'page' | 'native' | null>(null);
+const Surface = gpuView<{}, { clock: number }>('moga/metal-fixture', { props: [], events: ['clock'] });
+
+export function TrialStage() {
+  return (
+    <If when={trial()} else={<StageView />}>
+      <Surface class="absolute inset-0" testID="trial-surface" onClock={bind((time: number) => {
+        if (time === -4) {
+          ready.set(true);
+        } else if (time === -1) {
+          playing.set(true);
+          if (trial() === 'page') post({ type: 'play', t: 26 });
+        } else if (time === -2) {
+          playing.set(false);
+          playhead.set(32);
+          if (trial() === 'page') post({ type: 'frame', t: 32 });
+        } else if (time === -3) {
+          playhead.set(26);
+          post({ type: 'frame', t: 26 });
+        } else if (trial() === 'native') {
+          onMessage(JSON.stringify({ type: 'time', t: time }));
+        }
+      })}>
+        <If when={trial() === 'page'}><StageView /></If>
+      </Surface>
+    </If>
+  );
+}

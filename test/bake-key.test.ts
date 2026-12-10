@@ -18,6 +18,28 @@ const doc = (x: number) =>
   }) as unknown as Doc;
 const keys = (d: Doc, theme = 'light') => Array.from({ length: 60 }, (_, n) => bakeFrameKeyer(compile(d, {}), theme)(n));
 
+test('editing the middle of three consecutive elements in the same group keeps the first and last baked seconds at each size', () => {
+  const consecutive = (fill: string): Doc => ({
+    ...doc(0),
+    meta: { width: 480, height: 272, fps: 12, duration: 3 },
+    elements: ['#f00', fill, '#00f'].map((color, at) => ({
+      id: 'part' + at,
+      type: 'shape',
+      start: at,
+      end: at + 1,
+      props: { w: 100, h: 100, fill: color },
+    })),
+  });
+  for (const size of [0.5, 0.25]) {
+    const before = bakeSegmentKeyer(compile(consecutive('#0f0'), {}), 'light', 'full', size);
+    const after = bakeSegmentKeyer(compile(consecutive('#ff0'), {}), 'light', 'full', size);
+    assert.deepEqual(
+      [0, 1, 2].filter((s) => before(s) !== after(s)),
+      [1],
+    );
+  }
+});
+
 test('the same document gives the same keys; an edit changes the frames it shows on; the other theme all', () => {
   const k = keys(doc(100));
   assert.ok(k.every((x) => /^[0-9a-f]{16}$/.test(x)));
@@ -27,6 +49,43 @@ test('the same document gives the same keys; an edit changes the frames it shows
   assert.equal(changed[0], 30);
   assert.equal(changed.length, 30);
   assert.ok(keys(doc(100), 'dark').every((x, n) => x !== k[n]));
+});
+
+test('off-screen elements still affect their card contents and the camera that focuses on them', () => {
+  const at = (d: Doc) => bakeFrameKeyer(compile(d, {}), 'light')(0);
+  const base: Doc = {
+    ...doc(0),
+    elements: [
+      { id: 'badge', type: 'shape', start: 0, end: 1, card: 'plate', props: { w: 10, h: 10 } },
+      { id: 'plate', type: 'shape', start: 1, end: 2, props: { opacity: 1 } },
+    ],
+  };
+  const card = at(base);
+  base.elements![1]!.props!.opacity = 0.5;
+  assert.notEqual(card, at(base));
+
+  const focus: Doc = {
+    ...doc(0),
+    camera: { props: { lens: 1200, aperture: 30, focus: '@target' } },
+    elements: [
+      { id: 'front', type: 'shape', props: { w: 100, h: 100 } },
+      { id: 'later', type: 'composition', start: 1, end: 2, elements: [{ id: 'target', type: 'shape', props: { z: 10 } }] },
+    ],
+  };
+  const firstFrame = at(focus);
+  const target = focus.elements![1]!.elements![0]!.props!;
+  target.fill = '#f00';
+  assert.equal(firstFrame, at(focus));
+  target.z = 200;
+  assert.notEqual(firstFrame, at(focus));
+});
+
+test('the order of an inline group and an overlapping element affects the baked frame', () => {
+  const d = doc(100);
+  d.elements![1]!.start = 0;
+  const first = bakeFrameKeyer(compile(d, {}), 'light')(0);
+  d.elements!.reverse();
+  assert.notEqual(first, bakeFrameKeyer(compile(d, {}), 'light')(0));
 });
 
 test('a baked second is named by its frames: an edit re-bakes only the seconds it touched', () => {
@@ -73,12 +132,39 @@ test('a second baked with less motion blur or at half size has a name of its own
   assert.equal(new Set([full, fast, off, half]).size, 4);
 });
 
+test('code detail distinguishes the seconds that draw code, also when nested, at the same encoded size', () => {
+  const film = doc(100);
+  const child: Doc = {
+    ...film,
+    elements: [{ id: 'draw', type: 'code', start: 1, end: 2, props: { html: '<canvas></canvas>' } }],
+  };
+  const nested: Doc = {
+    ...film,
+    elements: [{ id: 'inner', type: 'composition', start: 0, end: 2, props: { composition: 'child' } }],
+    precomps: { child },
+  };
+  for (const d of [child, nested]) {
+    const c = compile(d, {});
+    const full = bakeSegmentKeyer(c, 'light', 'full', 0.25);
+    const half = bakeSegmentKeyer(c, 'light', 'full', 0.25, 0.5);
+    const quarter = bakeSegmentKeyer(c, 'light', 'full', 0.25, 0.25);
+    assert.equal(full(0), half(0));
+    assert.equal(half(0), quarter(0));
+    assert.equal(new Set([full(1), half(1), quarter(1)]).size, 3);
+    assert.equal(full(1), bakeSegmentKeyer(c, 'light', 'full', 0.25, 1)(1));
+  }
+});
+
 test('a preview shown smaller bakes at the next size up from it, half halving that; never a size the stage would not know', async () => {
-  const { bakeScaleFor, bakeScaleOf, previewScaleOf } = await import('../core/bake-scale.ts');
+  const { bakeScaleFor, bakeScaleOf, bakeSize, previewScaleOf } = await import('../core/bake-scale.ts');
   assert.equal(bakeScaleFor(1.4), 1);
   assert.equal(bakeScaleFor(1), 1);
   assert.equal(bakeScaleFor(0.71), 0.75);
-  assert.equal(bakeScaleFor(0.71 * 0.5), 0.375);
+  assert.equal(bakeScaleFor(0.71, 0.5), 0.375);
+  assert.equal(bakeScaleFor(2.5, 0.5), 0.5);
+  assert.equal(bakeScaleFor(2.5, 0.25), 0.25);
+  assert.deepEqual(bakeSize(1920, 1080, 0.375), { width: 720, height: 406 });
+  assert.deepEqual(bakeSize(8, 12, 0.0625), { width: 2, height: 2 });
   assert.equal(bakeScaleFor(0.05), 0.0625);
   assert.equal(bakeScaleOf(0.75), 0.75);
   assert.equal(bakeScaleOf(0.6), 1);

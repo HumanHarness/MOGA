@@ -76,6 +76,7 @@
         "ops/sites.ts",
         "ops/documents.ts",
         "ops/site-style.ts",
+        "core/library.ts",
         "ops/organize.ts",
         "ops/tags.ts",
         "ops/item-tags.ts",
@@ -95,6 +96,7 @@
         "ops/where.ts",
         "ops/inbox.ts",
         "ops/projects.ts",
+        "core/project-info.ts",
         "ops/memory.ts",
         "ops/trash.ts",
         "ops/write-atomic.ts",
@@ -225,13 +227,16 @@
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
+        "runtime/host-view.ts",
+        "runtime/pick-box.ts",
         "runtime/reference.ts",
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
         "core/near.ts",
         "core/place-link.ts",
         "core/element-colors.ts",
-        "ops/stage-server.ts"
+        "ops/stage-server.ts",
+        "ops/stage-query.ts"
       ],
       "dependsOn": ["DP1"]
     },
@@ -362,6 +367,8 @@
       "level": 7,
       "modules": [
         "ops/registry.ts",
+        "core/operation-rpc.ts",
+        "core/library-rpc.ts",
         "ops/registry/",
         "ops/operation.ts",
         "ops/context.ts",

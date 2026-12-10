@@ -7,7 +7,7 @@ test('perf/expensive-gate: a call that draws frames names what bounds it', () =>
   // #813's shape: a still asked wherever the toolbar's card is drawn, on every move of the start chip
   const bare = `const url = () => op<{ file: string }[]>('still', { composition, t: [start()] });`;
   assert.equal(checkExpensiveGates([{ rel: 'a.tsx', text: bare }])[0]?.rule, 'perf/expensive-gate');
-  assert.equal(checkExpensiveGates([{ rel: 'a.tsx', text: `void op('render', input, w);` }]).length, 1);
+  assert.equal(checkExpensiveGates([{ rel: 'a.tsx', text: `void rpc('render', input, w);` }]).length, 1);
   const named = (g: string) => [{ rel: 'a.tsx', text: `if (!asked.has(k)) {\n  // perf: ${g}\n  void op<{ file: string }[]>('still', { composition });\n}` }];
   for (const g of ['once per still', 'at rest (working())', 'background', 'on click']) assert.deepEqual(checkExpensiveGates(named(g)), [], g);
   // a reason that is no gate is named as such

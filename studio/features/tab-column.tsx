@@ -11,6 +11,7 @@ import { spot } from '../ui/spot';
 import { dragAt, draggingTab, dropAt } from '../panels';
 import { bind, here } from '../scope';
 import { noteHandle } from '../ui/collapse';
+import { clearHover } from './element-hover';
 import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
@@ -66,7 +67,7 @@ export function TabSide(props: { children: JSX.Element }) {
   };
   const handle = (h: ResizeHandleContext) => {
     foldOnClick(h.state);
-    noteHandle(h.state);
+    noteHandle(`tabs:${h.index}`, h.state === 'pressed' || h.state === 'dragging');
     hover(h.state === 'hovered');
     return (
       <View
@@ -320,6 +321,7 @@ function pinDrag(p: Pin, dragged: { set: (k: string | null) => void }): DragMove
   };
   return {
     grant: (e) => {
+      clearHover();
       draggingTab.set({ icon: tabIcon(p), title: tabTitle(p) });
       dragged.set(key);
       dragAt.set({ x: e.pageX, y: e.pageY });

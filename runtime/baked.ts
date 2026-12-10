@@ -24,7 +24,7 @@ const LOOK_MS = 1000;
 /** How long a late baked frame may keep the one before it on screen before the page paints instead. */
 const HOLD_MS = 120;
 
-export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) {
+export function bakedPlayer(stage: HTMLElement, local: (src: string) => string, previewScale: () => number) {
   let bakeScale = 1;
   let fps = 30;
   /** each second's segment key when it is baked as the film is now, else null */
@@ -115,6 +115,7 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
     if (on && compiled && Date.now() - looked > LOOK_MS) void look();
   }
 
+  /** Picks the seconds baked from this document and theme as it is now; for the preview (live) only. */
   async function select(c: Compiled, theme: string, live: boolean) {
     gen++;
     closeAll();
@@ -124,10 +125,11 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
     compiled = live ? { c, theme } : null;
     if (!live) return;
     fps = Math.round(c.meta.fps);
-    const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale);
+    const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale, previewScale());
     keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
     await look();
   }
+
   return {
     use(c: Compiled, theme: string, live = on) {
       hide();
@@ -137,12 +139,16 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
       const next = bakeScaleOf(scale);
       if (next === bakeScale) return;
       bakeScale = next;
+      // Playing, leave its frame visible until the next frame paints from the new size or live.
       if (compiled) void select(compiled.c, compiled.theme, true);
     },
     /** Playing at t: draws the baked frame over the page and says so, or says the page must paint. */
     frame(t: number): boolean {
       lookAgain();
-      if (!seconds.length) return false;
+      if (!seconds.length) {
+        if (inRun) hide();
+        return false;
+      }
       const n = Math.round(t * fps);
       const s = Math.floor(n / fps);
       // the next second opens now, so its decoder is going before the playhead reaches it

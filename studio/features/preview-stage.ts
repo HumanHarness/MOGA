@@ -3,9 +3,9 @@
 // composition, theme and time the app shows, playback, and asking it what is in a region. Split from preview.tsx.
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
+import type { PreviewCamera } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB } from '../api';
-import { answerAsk, handsDoc } from './stage-asks';
-import { base64 } from './base64';
+import { answerAsk, filesFor, handsDoc } from './stage-asks';
 import {
   asset,
   composition,
@@ -37,7 +37,7 @@ import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
-import { layoutDragging } from '../ui/collapse';
+import { showHover } from './element-hover';
 import { bakePlayed } from './bake-status';
 import { frameGate } from './value-tune';
 
@@ -49,7 +49,7 @@ export type Picked = { scene: string; layers: { layer: string; box: Region }[] }
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
-  lastView: null as { x: number; y: number; width: number; height: number; bakeScale: number } | null,
+  lastView: null as string | null,
   /** The web version's media files the stage page has (path → stamp): each handed over once per page, not per load. */
   handed: new Map<string, string>(),
   /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
@@ -72,7 +72,6 @@ export const st = perScope(() => ({
   unionKey: '',
   unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
   nowAt: -1,
-  hoverAt: 0,
   /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -109,40 +108,18 @@ export const post = (m: object) => {
 };
 
 /** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
-export const stageFrame = scoped<(() => { x: number; y: number; width: number; height: number }) | null>(null);
+export const stageFrame = scoped<(() => { camera?: PreviewCamera }) | null>(null);
 /** Tells the stage page where the frame is (host.ts "view"): zoomed in, it costs no more pictures than the whole one. */
-export function sendView() {
-  if (layoutDragging()) return; // a panel's edge dragged, the stage keeps its size until let go (stage-frame.tsx)
+function sendView() {
   const f = stageFrame()?.();
   const own = st();
   if (!f || !own.web || comparing()) return;
-  const tier = untracked(bakeScale),
-    last = own.lastView;
-  if (last && last.x === f.x && last.y === f.y && last.width === f.width && last.height === f.height && last.bakeScale === tier) return;
-  own.lastView = { ...f, bakeScale: tier };
-  post({ type: 'view', ...own.lastView });
+  const view = JSON.stringify({ type: 'view', ...f, bakeScale: bakeScale() });
+  if (view === own.lastView) return;
+  own.web.postMessage(view);
+  own.lastView = view;
 }
 
-/**
- * The web version's media for the stage's frame, which has no origin to fetch from and is sent strings only: each file
- * it does not have yet (by path and stamp, size and time) as a data: URL, which the frame turns into a blob: URL once
- * and keeps (runtime/host.ts "files"). A file goes over once per page, not with every load as when the document carried
- * its media inline.
- */
-async function filesFor(media: Record<string, string>): Promise<Record<string, { stamp: string; data: string }>> {
-  const own = st();
-  const owed = Object.entries(media).filter(([rel, stamp]) => own.handed.get(rel) !== stamp);
-  const read = await Promise.all(
-    owed.map(async ([rel, stamp]) => {
-      const r = await fetch(`${base()}/${rel.split('/').map(encodeURIComponent).join('/')}`);
-      if (!r.ok) throw new Error(`${rel}: HTTP ${r.status}`);
-      // in plain script: the phone app's script engine has no FileReader
-      const data = `data:${r.headers.get('content-type') || 'application/octet-stream'};base64,${base64(new Uint8Array(await r.arrayBuffer()))}`;
-      return [rel, { stamp, data }] as const;
-    }),
-  );
-  return Object.fromEntries(read);
-}
 /** Hands files to the stage's frame, ahead of the load that names them (messages arrive in order). */
 function handFiles(files: Record<string, { stamp: string; data: string }>) {
   const own = st();
@@ -428,7 +405,6 @@ scopeEffect(() => {
 // background work (library covers) waits while the preview loads what it shows: the composition a person opened comes
 // first, and a cover's stage loads the same scripts and fonts at the same time
 holdWhile(() => !!st().web && !comparing() && !!trace() && (!ready() || refreshing()) && !failed());
-export const hovered = scoped<{ layer: string; box: Region } | null>(null);
 /** Each element's main colours in the theme shown, as the stage reads them from its props after every load and theme
  * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
 export const colorsOf = scoped<Record<string, string[]>>({});
@@ -587,7 +563,7 @@ export function onMessage(data: string) {
   else if (m.type === 'drawn') st().drawnWaiter?.(((m as { drawn?: Near[] }).drawn ?? []) as Near[]);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
-    if (r.hover) hovered.set(r.layers[0] ?? null);
+    if (r.hover) showHover(m.seq, r.layers[0] ?? null);
     else st().pickWaiter?.(r);
   }
 }
@@ -619,14 +595,15 @@ export function load() {
     own.sentAt = now();
     mark(seq, 'sent');
   };
+  const server = base();
   if (reference()) {
     const ref = reference();
     if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
     const rel = ref.replace(/^\.?\//, '');
-    return void fetch(`${base()}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
+    return void fetch(`${server}/api/media-stamp?${new URLSearchParams({ path: rel })}`)
       .then(async (r) => (r.ok ? ((await r.json()) as { stamp: string }).stamp : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((stamp) => filesFor({ [rel]: stamp }))
+      .then((stamp) => filesFor({ [rel]: stamp }, own.handed, server))
       .then((files) =>
         w.run(() => {
           if (seq !== own.loadSeq) return;
@@ -644,10 +621,10 @@ export function load() {
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: 'refs' });
-  fetch(`${base()}/api/stage?${q}`)
+  fetch(`${server}/api/stage?${q}`)
     .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; media?: Record<string, string>; error?: string } }))
     .then(async ({ status, body }) => {
-      return { status, body, files: await filesFor(body.media ?? {}) };
+      return { status, body, files: await filesFor(body.media ?? {}, own.handed, server) };
     })
     // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
     .then(({ status, body, files }) =>
@@ -672,6 +649,9 @@ scopeEffect(() => {
   if (inputs !== null) untracked(reload);
 });
 scopeEffect(() => post({ type: 'theme', theme: mode() }));
+scopeEffect(() => {
+  if (ready()) sendView();
+});
 // how loud it is heard: the listening volume, told again to each new page once it has loaded
 scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
@@ -687,7 +667,11 @@ scopeEffect(() => {
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {
-  if (!ready() || playing()) return frameReset();
+  if (playing()) {
+    frameReset();
+    return watch();
+  }
+  if (!ready()) return frameReset();
   drawFrame(playhead(), (t) => post({ type: 'frame', t }), !untracked(reference));
 });
 
@@ -801,11 +785,3 @@ export function drawn(at?: { from: number; to?: number }) {
   st().hits = r;
   return r;
 }
-
-/** A region circled on the frame and stretched over time: what is in it on any frame of the stretch goes with it
- * (computed again as an end moves), and on the frame shown, what is in it now is outlined. */
-
-// frames are sampled while the stage plays (studio/perf.ts): the probe runs no frame loop while the app is idle
-scopeEffect(() => {
-  if (playing()) return watch();
-});

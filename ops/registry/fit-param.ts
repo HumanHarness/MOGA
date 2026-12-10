@@ -7,19 +7,6 @@ import { fitStops } from '../../core/fit-keys.ts';
 import { keyedReader } from '../../core/sampler.ts';
 import type { In, Operation } from '../operation.ts';
 
-/** set_param's fit argument. */
-export const FIT_INPUT = {
-  type: 'object',
-  description: "Smooth a run of a number's keyframes into fewer: count (or tolerance) of them kept, each curve a fitted speed curve",
-  properties: {
-    from: { type: 'number', minimum: 0, description: "The run's first keyframe (seconds from the element's start); default the first" },
-    to: { type: 'number', minimum: 0, description: "The run's last keyframe; default the last" },
-    count: { type: 'integer', minimum: 2, description: 'How many keyframes the run keeps, its first and last included (default 3)' },
-    tolerance: { type: 'number', exclusiveMinimum: 0, description: "Instead of count: as few as keep within this much of the old motion (the value's unit)" },
-    smooth: { type: 'boolean', description: 'false: the speed may change at a kept keyframe (a closer fit, a kink there). Default true' },
-  },
-};
-
 /** Fits the named value's run and writes it: answers the composition, with fitted (keyframes kept in the run) and
  * missed_by (the most the new motion misses the old one by, on any frame of the run). */
 export function fitParam(ctx: Parameters<Operation['run']>[0], i: In) {

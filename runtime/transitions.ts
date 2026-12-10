@@ -2,7 +2,8 @@
 // transform, opacity, filters, clip and mask for each transition type (core/types.ts TRANSITIONS says what each does
 // on the frame). Pure: the same phase always gives the same look.
 import { clamp } from '../core/core.ts';
-import type { Compiled, CompiledGroup, TransitionType } from '../core/types.ts';
+import type { Compiled, Live, TransitionType } from '../core/types.ts';
+import { nextGroup } from '../core/compiled-layers.ts';
 import { anchorOffset } from './props.ts';
 
 export const eIO = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
@@ -41,12 +42,19 @@ export type GroupLook = {
   round: number;
 };
 
-/** The next sibling's transition in is this group's transition out. */
-export function outDuration(c: Compiled, g: CompiledGroup): number {
-  if (g.parent === null) return 0;
-  const siblings = c.groups.find((p) => p.id === g.parent)!.children.flatMap((ch) => (ch.group === undefined ? [] : [ch.group]));
-  const next = siblings[siblings.indexOf(g.id) + 1];
-  return next === undefined ? 0 : (c.groups.find((p) => p.id === next)?.transition?.dur ?? 0);
+/** In the parent, the next sibling's entrance is this group's exit. Opening the group shows its local frame. */
+export function frameLook(c: Compiled, live: Live, localFrame = false) {
+  return groupLook({
+    inType: localFrame ? null : live.inType,
+    outType: localFrame ? null : live.outType,
+    pin: live.pin,
+    pout: live.pout,
+    W: c.meta.width,
+    H: c.meta.height,
+    fps: c.meta.fps,
+    inDur: live.group.transition?.dur || 0.001,
+    outDur: nextGroup(c, live.group)?.transition?.dur || 0.001,
+  });
 }
 
 /** The transition draws the contents of the frame. Its placement moves that whole result in the parent. */

@@ -5,7 +5,7 @@ import { signal, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip } from '../ui/chip';
 import { Hint } from '../ui/button';
-import { LOOK, type Label } from '../ui/labels';
+import { LOOK } from '../ui/labels';
 import { TOUCH } from '../ui/touch';
 import { inContent } from '../ui/zoom';
 import { scrubCursor } from '../ui/cursors';
@@ -13,9 +13,11 @@ import { duration, selection } from '../store';
 import { addEnd, clockEnd, dropEnd, frameLen, hasEnd, moveEnd, moveStart, seek, span, subject } from './feedback';
 
 /** The start's colour and the end's, the same on the chips and on the play bar. */
-const START_LABEL: Label = 'green';
-export const START = LOOK[START_LABEL];
+export const START = LOOK.green;
 export const END = LOOK.red;
+/** The same selection or feedback interval is marked on the play bar and its whole-stretch overview. */
+export const noteSpan = () => (selection() || subject() ? span() : null);
+export const onNoteBar = (t: number, from: number, to: number) => t >= from - 1e-6 && t <= to + frameLen() + 1e-6;
 const secs = (t: number) => `${t.toFixed(2)} s`;
 /** Points of travel per frame on a chip: a short drag is a few frames, a long one seconds. */
 const PX = 3;
@@ -73,21 +75,14 @@ export function TimeChips(props: { id: string }) {
   );
 }
 
-/** The feedback's stretch, lit on the play bar's own track in the start's colour (none for a moment): what the bar's
- * `ranges` draw. Shown while the selection toolbar is. */
-export const noteRanges = (): { from: number; to: number; look: Label }[] =>
-  (selection() || subject()) && hasEnd() ? [{ from: span().from, to: span().to, look: START_LABEL }] : [];
-
 /** The feedback's ends on the preview's play bar, as handles of their own beside the playhead's (from–to is the stretch
  * the bar shows): the start's in the start's colour, the end's in the end's. Each is dragged along the bar by frames,
  * and the preview shows the frame under the handle dragged, as the playhead's does. Shown while the selection toolbar
- * is; the stretch between them is lit on the track itself (`noteRanges`). */
+ * is. */
 export function NoteSpanBar(props: { from: number; to: number }) {
   const width = signal(0);
   const held = signal<'from' | 'to' | null>(null);
-  const shown = () => !!(selection() || subject());
   const x = (t: number) => ((Math.max(props.from, Math.min(props.to, t)) - props.from) / (props.to - props.from || 1)) * width();
-  const onBar = (t: number) => t >= props.from - 1e-6 && t <= props.to + frameLen() + 1e-6;
   let x0 = 0,
     t0 = 0;
   const drag = (which: 'from' | 'to') => ({
@@ -108,7 +103,7 @@ export function NoteSpanBar(props: { from: number; to: number }) {
     onResponderTerminate: () => held.set(null),
   });
   const handle = (which: 'from' | 'to') => (
-    <If when={onBar(span()[which])}>
+    <If when={onNoteBar(span()[which], props.from, props.to)}>
       <View
         class="absolute top-0 bottom-0 items-center justify-center"
         style={{ left: x(span()[which]) - HIT / 2, width: HIT, cursor: scrubCursor(held() === which) }}
@@ -121,7 +116,7 @@ export function NoteSpanBar(props: { from: number; to: number }) {
     </If>
   );
   return (
-    <If when={shown()}>
+    <If when={noteSpan()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={(e) => width.set(e.bounds.size.width)} testID="note-span">
         {handle('from')}
         <If when={hasEnd()}>{handle('to')}</If>

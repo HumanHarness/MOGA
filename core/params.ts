@@ -439,7 +439,7 @@ export function elementParams(
     const segs = keyed.get(p.prop);
     if (segs?.length) stops[p.name] = stopsOf(segs, p.value, fps, tokens);
   }
-  return { params: params.map((p) => (stops[p.name] ? { ...p, stops: stops[p.name] } : p)), keys: keysOf(stops, fps) };
+  return { params: params.map((p): Param & { stops?: Stop[] } => (stops[p.name] ? { ...p, stops: stops[p.name] } : p)), keys: keysOf(stops, fps) };
 }
 
 /** The default ease into a stop that names none: the standard spatial spring. */

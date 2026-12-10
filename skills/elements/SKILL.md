@@ -91,10 +91,25 @@ Write the whole composition in one `put_composition`, not element by element. El
 - **Position and anchor point.** `x`, `y` place the element's anchor point in its parent's pixels. `anchorX`, `anchorY` are pixels from the top-left of its own box. Each omitted axis stays centered as the box changes size. `scale` is a factor, `rotate` is clockwise degrees, and `opacity` ranges from 0 to 1. Read `element_params { composition, element, t }` for the editable values at a moment in seconds from the element's start. For example, to rotate a nested composition around its top-left at the parent's origin, call `edit_elements`:
 
   ```json
-  { "composition": "promo", "elements": [{ "element": "world", "props": { "anchorX": 0, "anchorY": 0, "x": 0, "y": 0 }, "keyframes": { "rotate": [{ "t": 0, "v": 0 }, { "t": 1, "v": 30, "ease": "linear" }] } }] }
+  {
+    "composition": "promo",
+    "elements": [
+      {
+        "element": "world",
+        "props": { "anchorX": 0, "anchorY": 0, "x": 0, "y": 0 },
+        "keyframes": {
+          "rotate": [
+            { "t": 0, "v": 0 },
+            { "t": 1, "v": 30, "ease": "linear" }
+          ]
+        }
+      }
+    ]
+  }
   ```
 
   Keyframe either anchor axis the same way. Each placement can have its own motion. A composition sharing its parent's depth space uses that space's placement rules.
+
 - **Nested composition.** A section can be written inline (`type: "composition"` with its own `elements`, `background`, `transition`, `camera`). Transition types include `fade`, `push`, `zoom`, and `wipe` (`taste` lists them).
 - **Colours, sizes, eases** are tokens in braces: `{md.sys.color.primary}`, `on-surface`, `surface-container-high`, `primary-container`, `tertiary`…, `{md.sys.shape.corner.full}`, `{video.type.display-medium}`, `{md.sys.motion.spring.expressive.spatial.default}`. A raw `#hex` works too; a colour is one string, never `{light, dark}`.
 - **Motion:** `motion: [{ "use": "<preset>", "at": s }]` with a preset from `<motion-presets>` (pop, rise, fade, fade-out, sink, grow, draw, squish, tap, chars-rise, chars-in, tracking-in, type-on, breathe…), `by` for a distance. **Keyframes:** `anim: [{ "prop", "to", "at", "dur", "ease" }]` (`from`/`to` may be `"+N"`/`"-N"`, relative to where the element rests) on `x`, `y`, `w`, `h`, `scale`, `rotate`, `opacity`, `blur`, a colour, `clipX/Y/W/H/R` and any number. `idle: true` keeps an element gently alive.

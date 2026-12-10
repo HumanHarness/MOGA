@@ -5,7 +5,7 @@ import { Storage, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
 import { LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
-import { op, type Ref } from '../api';
+import { rpc, type Ref } from '../api';
 import { examples, templates } from '../store';
 import { beforeProject } from '../before-project';
 import { tokenList } from './choices';
@@ -13,76 +13,15 @@ import type { Imported } from './imports';
 import { t as tr } from 'nsh/i18n';
 import { onScope, scoped, scopeEffect } from '../scope';
 
-export type { Imported };
+import type { Kind, LibraryRow as Row, LibraryListing as Listing, Sort, Order } from '../../core/library.ts';
+export type { Imported, Kind, Row, Listing };
 
-export type Kind =
-  | 'composition'
-  | 'asset'
-  | 'component'
-  | 'reference'
-  | 'media'
-  | 'codebase'
-  | 'code'
-  | 'site'
-  | 'document'
-  | 'token'
-  | 'template'
-  | 'skill'
-  | 'rule'
-  | 'example';
-export type Row = {
-  kind: Kind;
-  name: string;
-  title: string;
-  detail: string;
-  folder: string;
-  tags: string[];
-  /** What describe said it shows (its text), for what can be described. */
-  described?: string;
-  good?: number;
-  bad?: number;
-  verdict?: 'good' | 'bad';
-  media?: Media;
-  /** A composition's or a video's length (s); placeholder: its picture's blurred stand-in (a ThumbHash). */
-  duration?: number;
-  placeholder?: string;
-  /** When its file was made and last changed (ms), for what is kept in a file. */
-  created?: number;
-  modified?: number;
-  /** In another project (the 所有工程 view): 导入 copies it here. */
-  project?: { id: string; name: string };
-  /** A copy taken from another project. */
-  from?: { project: string; projectName?: string; name: string };
-  /** Other projects that copied it. */
-  usedBy?: { project: string; projectName: string; as: string }[];
-  /** A colour token's light and dark. */
-  swatches?: string[];
-  /** Its colour label (a composition's own, or its kind's) and a composition's icon (ui/labels.ts). */
-  label?: string;
-  icon?: string;
-  /** A token's type and its value as written. */
-  type?: string;
-  value?: string;
-  /** A file elements show that is not there (missing.tsx): how they name it, whether it can be downloaded again. */
-  missing?: { src: string; refetch: boolean; uses: number };
-  /** A media file live sync left in the cloud (the web version): brought when played, not before. */
-  cloud?: true;
-};
 /** A local library item in a message. A skill is invoked with / and another project's row is imported first. */
 export const refOf = (r: Row): Ref | null => (r.project || r.kind === 'skill' ? null : { kind: r.kind, id: r.name, label: r.title });
 
-export type Listing = {
-  folder: string;
-  folders: { path: string; name: string; items: number }[];
-  items: Row[];
-  counts: Record<Kind, number>;
-  /** The tags of what the view holds, most used first. */
-  tags?: { tag: string; count: number }[];
-};
-
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
-export type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'code' | 'web';
+export type Media = NonNullable<Row['media']>;
 export const SHOWN: Kind[] = ['composition', 'asset', 'token', 'skill', 'rule'];
 export const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   {
@@ -317,8 +256,7 @@ export const newName = scoped('');
 /** The order the library lists in: as the project keeps them (kind by kind), or by name, length, when made or when
  * last changed, ascending or descending. Kept for the next time, like the view. The direction stays as it was when
  * what to sort by changes; pressing the same sort again flips it. */
-export type Sort = 'default' | 'name' | 'duration' | 'created' | 'modified';
-export type Order = 'asc' | 'desc';
+export type { Sort, Order };
 export const SORTS: { id: Sort; icon: IconName }[] = [
   { id: 'default', icon: 'shapes' },
   { id: 'name', icon: 'arrow-down-a-z' },
@@ -360,13 +298,14 @@ export function sortedDetail(r: Row, detail: string) {
   return note ? `${detail} · ${note}` : detail;
 }
 export async function browse() {
-  if (onHub()) return;
+  const localScope = scope();
+  if (localScope === 'online' || localScope === 'cloud') return;
   const set = listing.set;
-  const got = await op<Listing>('browse', {
+  const got = await rpc('browse', {
     folder: folder(),
-    scope: scope(),
+    scope: localScope,
     // 素材 covers the videos brought in to learn from, and the product's codebases, too
-    kind: (kinds().length ? kinds() : SHOWN).flatMap((k) =>
+    kind: (kinds().length ? kinds() : SHOWN).flatMap<Kind>((k) =>
       k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k],
     ),
     ...(query().trim() ? { q: query().trim() } : {}),

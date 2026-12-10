@@ -9,18 +9,8 @@ import { unzipSync, zipSync } from 'fflate';
 import { writeFileAtomic } from './write-atomic.ts';
 import { downloadRefused, type ShareView } from './project.ts';
 
-export type ProjectEntry = {
-  id: string;
-  dir: string;
-  name: string;
-  openedAt: string;
-  missing?: boolean;
-  /** Found in this indexed folder, not opened here yet. */ found?: string;
-  /** The project package it was opened from (moga.json from). */ from?: { package: string; version: string };
-  /** The indexed folder it is kept in, if any (the Home's folders). */ folder?: string;
-  /** Its cover in each theme, relative to its folder (project_cover makes them). */ cover?: { light?: string; dark?: string };
-  /** How many compositions it has. */ compositions?: number;
-};
+import type { CoverChoice, ProjectEntry } from '../core/project-info.ts';
+export type { ProjectEntry } from '../core/project-info.ts';
 
 export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
 const file = () => path.join(home(), 'projects.json');
@@ -54,7 +44,7 @@ export function cameFrom(dir: string, later: number): { later?: number; from?: P
 
 /** cameFrom, and what was set by hand: the cover (set_cover) and the about (project_settings), if they were. What info
  * tells of a project besides its work. */
-export const cameFromAndSet = (dir: string, later: number, set: { cover?: unknown; about?: string }) => ({
+export const cameFromAndSet = (dir: string, later: number, set: { cover?: CoverChoice; about?: string }) => ({
   ...cameFrom(dir, later),
   ...(set.cover ? { cover: set.cover } : {}),
   ...(set.about ? { about: set.about } : {}),

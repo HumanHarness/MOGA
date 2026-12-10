@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -50,6 +51,30 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     assert.equal(p.result.name, '另一个工程');
     const stage = await fetch(`${base}/p/${e.id}/api/stage?composition=teaser`).then((r) => r.json());
     assert.ok(stage.doc.elements.length);
+    const input = { composition: 'teaser', element: 'headline' };
+    const scoped = `${base}/p/${e.id}`;
+    const reply = await (await requestOperation(scoped, 'element_params', input)).json();
+    assert.ok(reply.ok, JSON.stringify(reply));
+    assert.equal(reply.result.element, input.element);
+    assert.deepEqual(reply, await fetch(`${scoped}/api/ops/element_params`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.json()));
+    const original = reply.result.params.find((p) => p.name === 'x')!.value;
+    const value = Number(original) + 24;
+    const changed = await (await requestOperation(scoped, 'set_param', { ...input, name: 'x', value })).json();
+    assert.ok(changed.ok, JSON.stringify(changed));
+    for (const [at, expected] of [
+      [scoped, value],
+      [base, original],
+    ] as const) {
+      const read = await (await requestOperation(at, 'element_params', input)).json();
+      assert.ok(read.ok);
+      assert.equal(read.result.params.find((p) => p.name === 'x')?.value, expected);
+    }
+    const scopedInfo = await (await requestOperation(scoped, 'info', {})).json();
+    assert.ok(scopedInfo.ok && scopedInfo.result.name === p.result.name);
+    const failure = await (await requestOperation(base, 'element_params', { ...input, element: 'no-such-element' })).json();
+    assert.ok(!failure.ok && failure.ref && failure.error.includes('no-such-element'));
+    await assert.rejects(requestOperation(base, 'element_params', input, AbortSignal.abort()), { name: 'AbortError' });
+
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load
     assert.equal((await fetch(`${base}/p/${e.id}/api/stage?composition=nope`)).status, 404);
     assert.equal((await fetch(`${base}/p/${e.id}/runtime/stage.html`)).status, 200);

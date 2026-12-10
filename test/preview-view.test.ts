@@ -88,7 +88,8 @@ test('a pan never shows space above the frame, nor less of the frame than at 1×
   const up = frame(body, film, panBy(body, film, v, 0, 99999));
   assert.equal(up.image.y, 0);
   const down = frame(body, film, panBy(body, film, v, 0, -99999));
-  assert.equal(down.image.y + down.image.height, 562.5);
+  assert.equal(down.mask.height, Math.ceil(562.5));
+  assert.equal(down.image.y + down.image.height, down.mask.height);
 });
 
 test('the picture always covers what shows: a pan past its edge stops there', () => {
@@ -99,4 +100,19 @@ test('the picture always covers what shows: a pan past its edge stops there', ()
   assert.equal(stepZoom(1, 1), 1.5);
   assert.equal(stepZoom(8, 1), 8);
   assert.equal(stepZoom(1.2, -1), 1);
+});
+
+test('a zoomed web view recovers the fitted scale from the visible mask at either pan limit', () => {
+  for (const [width, height, aspect, zoom] of [
+    [447, 480, 16 / 9, 8],
+    [1956.69, 1732.79, 1 / 22, 1.00001],
+  ] as const) {
+    for (const edge of [0, 1]) {
+      const f = frame({ width, height }, { width: aspect, height: 1 }, { zoom, centre: { x: edge, y: edge } });
+      const { width: mw, height: mh } = f.mask;
+      const displayedWidth = Math.max(mw, mh * aspect, Math.min(mw, mh * aspect) * zoom);
+      assert.ok(Math.abs(displayedWidth - f.image.width) < 1e-6);
+      assert.ok(f.image.x + f.image.width >= mw - 1e-6 && f.image.y + f.image.height >= mh - 1e-6);
+    }
+  }
 });

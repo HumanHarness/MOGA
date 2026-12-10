@@ -14,7 +14,7 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { askName } from '../ui/ask';
-import { op, SERVED, WEB, type ProjectEntry } from '../api';
+import { rpc, op, SERVED, WEB } from '../api';
 import { info, launching, leftProject } from '../store';
 import { openPackFile } from './projects';
 import { pickProjectFolder } from './folder';
@@ -71,7 +71,7 @@ async function pickFolder() {
     const p = await pickProjectFolder();
     if (p === 'unavailable') {
       const dir = await askName({ title: tr('launcher.open'), body: tr('launcher.folder_hint'), name: '', action: tr('launcher.go_open') });
-      if (dir) await w.run(async () => enter((await op<ProjectEntry>('open_project', { dir })).id));
+      if (dir) await w.run(async () => enter((await rpc('open_project', { dir })).id));
     } else if (p) await w.run(() => enter(p.id));
   } catch (e) {
     w.run(() => launchNote.set({ text: (e as Error).message, error: true }));
@@ -101,7 +101,7 @@ function Page() {
     if (showing()) {
       const asks = listAsks();
       const n = ++asks.asked;
-      void op<ProjectEntry[]>('list_projects').then(
+      void rpc('list_projects', {}).then(
         (l) => n > asks.shown && ((asks.shown = n), set(l), came(true)),
         () => came(true),
       );

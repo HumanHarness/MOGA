@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium, type Page } from 'playwright';
+import type { Doc, Layer } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
@@ -380,6 +381,53 @@ test('a second live edit while the first is painting keeps the mounted code fram
   }
 });
 
+test('sparse layers leave and return on the first paint after a seek, transition or paused edit', async () => {
+  const marks: Layer[] = Array.from({ length: 96 }, (_, i) => ({
+    id: 'mark-' + i,
+    type: i % 2 ? 'text' : 'shape',
+    start: i + 'f',
+    end: i + 1 + 'f',
+    props: { text: String(i), x: 160, y: 90 },
+  }));
+  const rig: Layer = { id: 'rig', type: 'code', end: '110f', props: { html: codeHtml, drive: 'seek', 'param:turn': 1, w: 320, h: 180 } };
+  const doc: Doc = {
+    version: 2,
+    meta: { ...stageMeta, duration: '110f' },
+    elements: [
+      { id: 'marks', type: 'composition', end: '96f', elements: marks },
+      { id: 'next', type: 'composition', start: '96f', end: '110f', transition: { type: 'fade', dur: '8f' }, elements: [] },
+      rig,
+    ],
+  };
+  const { page } = await host();
+  try {
+    const stage = page.frame({ url: /runtime\/stage.html/ })!;
+    const loadAt = (n: number) => stage.evaluate(({ doc, n }) => window.MOGA.load(doc, {}, { live: true, at: n / 30, previewKey: 'marks' }), { doc, n });
+    const mounted = () => stage.locator('[data-layer^="mark-"]').evaluateAll((nodes) => nodes.map((e) => (e as HTMLElement).dataset.layer));
+    await loadAt(0);
+    for (const n of [31, 32, 95, 97, 103, 104, 2, 78, 78, 3]) {
+      await stage.evaluate((n) => window.renderFrameIndex(n), n);
+      assert.deepEqual(await mounted(), n < 104 ? ['mark-' + Math.min(n, 95)] : [], 'frame ' + n);
+    }
+
+    // Saving just a code parameter reuses the DOM while replacing its compiled groups.
+    const iframe = stage.locator('[data-layer=rig] iframe');
+    await iframe.evaluate((el) => el.setAttribute('data-kept', 'yes'));
+    rig.props!['param:turn'] = 2;
+    await loadAt(80);
+    assert.equal(await iframe.getAttribute('data-kept'), 'yes');
+    assert.deepEqual(await mounted(), ['mark-80']);
+
+    // A structural edit moves a second block under the paused playhead, in document order.
+    marks[2]!.start = '80f';
+    marks[2]!.end = '81f';
+    await loadAt(80);
+    assert.deepEqual(await mounted(), ['mark-2', 'mark-80']);
+  } finally {
+    await page.close();
+  }
+});
+
 test('structural replacements dispose sandbox listeners and cancel old seek deadlines', async () => {
   const { page } = await host();
   try {
@@ -478,7 +526,7 @@ test('a superseded stage load cannot install while the newest document is still 
   }
 });
 
-test('a live code layer draws fewer pixels without changing the box; flat exports stay full', async () => {
+test('live and baked code draw at the selected detail in the same box, and exports draw at full detail', async () => {
   const { page } = await host();
   try {
     const html = `<canvas id="gl" style="width:100%;height:100%"></canvas><canvas id="two"></canvas><script>
@@ -506,14 +554,16 @@ test('a live code layer draws fewer pixels without changing the box; flat export
     await stage.locator('html').evaluate(() => ((window as unknown as { mogaPictures: boolean }).mogaPictures = true));
     await page.evaluate(() => (window as unknown as { send(m: object): void }).send({ type: 'frame', t: 1 }));
     const sizes = [
-      [1, 320, 180, false],
-      [0.5, 160, 90, false],
-      [0.25, 80, 45, false],
-      [0.125, 40, 22, false],
-      [0.0625, 20, 11, false],
-      [0.0625, 320, 180, true],
+      [1, 320, 180, 'live'],
+      [0.5, 160, 90, 'live'],
+      [0.25, 80, 45, 'live'],
+      [0.125, 40, 22, 'live'],
+      [0.0625, 20, 11, 'live'],
+      [0.5, 160, 90, 'bake'],
+      [0.25, 80, 45, 'bake'],
+      [0.0625, 320, 180, 'export'],
     ] as const;
-    for (const [i, [chosen, width, height, flat]] of sizes.entries()) {
+    for (const [i, [chosen, width, height, mode]] of sizes.entries()) {
       const seq = i + 1;
       await page.evaluate((m) => (window as unknown as { send(m: object): void }).send(m), {
         type: 'load',
@@ -521,7 +571,8 @@ test('a live code layer draws fewer pixels without changing the box; flat export
         doc: d,
         tokens: {},
         previewScale: chosen,
-        flat,
+        flat: mode !== 'live',
+        baking: mode === 'bake',
         seq,
       });
       const ack = (await (
@@ -540,7 +591,14 @@ test('a live code layer draws fewer pixels without changing the box; flat export
         { layout: [320, 180], snapshot: [width, height] },
       );
       const paint = stage.frameLocator('[data-layer="draw"] iframe').locator('body[data-drawn]');
-      const expected = { layout: [320, 180], viewport: [320, 180], gpu: [width, height], canvas: [width, height], previewScale: flat ? 1 : chosen, t: 1 };
+      const expected = {
+        layout: [320, 180],
+        viewport: [320, 180],
+        gpu: [width, height],
+        canvas: [width, height],
+        previewScale: mode === 'export' ? 1 : chosen,
+        t: 1,
+      };
       assert.deepEqual(JSON.parse((await paint.getAttribute('data-drawn'))!), expected);
     }
   } finally {

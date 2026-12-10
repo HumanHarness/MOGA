@@ -12,6 +12,7 @@
 // stutters at once.
 // A piece that may run alongside playing (`alongside`: baking the seconds ahead of the playhead, so they play as video
 // when it gets there) keeps going while a window plays, and only it starts then; scrubbing and holds still stop it.
+import { untracked } from 'nsh';
 import { playhead, playing } from './store';
 import { scopes } from './scope';
 
@@ -171,5 +172,7 @@ async function work() {
 export function later(chore: Chore) {
   if (!waiting.length && !looping) quietSince = Date.now();
   waiting.push(chore);
-  if (!looping) void work();
+  // The first check reads the playhead and drag state synchronously. Those choose when work runs, independently of
+  // the effect that queued it (a scrub must keep the baked seconds).
+  if (!looping) void untracked(work);
 }

@@ -21,7 +21,7 @@ import { bakedRanges, bakeView } from './bake-status';
 import { bakingRanges } from './bake-buffer';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
-import { NoteSpanBar, noteRanges } from './time-chips';
+import { END, NoteSpanBar, noteSpan, onNoteBar, START } from './time-chips';
 import { VisibilityBadge } from './visibility';
 import { OthersOnBar } from './presence-stage';
 
@@ -41,7 +41,7 @@ import { OthersOnBar } from './presence-stage';
 export const trackBox = signal({ x: 0, w: 0, d: 1 });
 /** The stretch the bar runs over: a layer's tab its element's, else the whole composition (`d` seconds). */
 export const barFrom = () => layerSpan()?.from ?? 0;
-export const barEnd = (d: number) => Math.max((layerSpan()?.to ?? d) - 1 / 30, barFrom() + 0.01);
+export const barEnd = (d: number) => Math.max((layerSpan()?.to ?? d) - 1 / previewTime.fps(), barFrom() + 0.01);
 /** The bar's whole stretch: a layer's tab its element's, else the composition's. */
 const fullRange = (d: number): Span => ({ from: barFrom(), to: barEnd(d) });
 /** The window the bar was zoomed to by hand (time-view.ts), or none: the whole stretch. What a person only looks at,
@@ -66,11 +66,11 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
   const view = () => shownView(timeZoom(), full(), playhead());
   const from = () => view().from;
   const end = () => view().to;
-  const frame = (t: number) => Math.round(t * 30) / 30;
+  const frame = (t: number) => onFrame(t, props.d, previewTime.fps());
   // the wheel and a pinch anywhere on the bar's column zoom it about the pointer, and move along it zoomed in; zoomed
   // out a sideways swipe still scrubs (time-view.ts barWheel)
   const wheel = bind((e: WheelEvent) => {
-    const r = barWheel(e, view(), full(), playhead(), e.position.x, width(), 30);
+    const r = barWheel(e, view(), full(), playhead(), e.position.x, width(), previewTime.fps());
     if (!r) return;
     if ('view' in r) return setView(r.view, props.d);
     playing.set(false);
@@ -111,7 +111,7 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           value={Math.max(full().from, Math.min(playhead(), full().to))}
           min={from()}
           max={end()}
-          step={1 / 30}
+          step={1 / previewTime.fps()}
           // Alt drags time slowly, for an exact frame, Shift quickly (time-view.ts)
           speed={timeSpeed}
           onStart={() => {
@@ -124,9 +124,7 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           text={stamp(playhead())}
           time
           size="lg"
-          // compare mode: where the version looked at changed something lights up on the bar; the preview's own, the
-          // selection toolbar's stretch (time-chips.tsx)
-          ranges={[...changedRanges(), ...(props.badge ? noteRanges() : [])]}
+          ranges={changedRanges()}
           // the baked seconds, so how far ahead the preview is ready shows as it plays
           buffered={bakedRanges(bakeView(), composition())}
           // what a bake, then play has baked so far, growing in the accent colour until it plays (bake-buffer.ts)
@@ -144,10 +142,12 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         {/* where the others on this composition stopped their playheads (presence-stage.tsx) */}
         <OthersOnBar from={from()} to={end()} width={width()} />
       </View>
-      {/* zoomed in: where the window starts and ends, where that is not the stretch's own end, and a bar to move it */}
-      <If when={!isWhole(view(), full())}>
-        <ZoomRow view={view()} full={full()} onView={(v) => setView(v, props.d)} />
-      </If>
+      {/* Keep the frame's room and its fitted bake resolution as the zoom controls appear and disappear. */}
+      <View class="h-5">
+        <If when={!isWhole(view(), full())}>
+          <ZoomRow view={view()} full={full()} note={props.badge ? noteSpan() : null} onView={(v) => setView(v, props.d)} />
+        </If>
+      </View>
       {/* the preview's play bar: what this tab hides or shows alone, floating over its right end, above any row */}
       <If when={props.badge}>
         <VisibilityBadge height={height()} />
@@ -159,12 +159,15 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
 /** Under the zoomed bar: the time at its left end and at its right (each only where the bar cuts the stretch there:
  * not at its real start or end), and between them a scroll bar whose pill is the window, as long as the share of the
  * stretch it shows. The pill dragged moves the window; a press on the bar beside it centres the window there. */
-function ZoomRow(props: { view: Span; full: Span; onView: (v: Span) => void }) {
+function ZoomRow(props: { view: Span; full: Span; note: Span | null; onView: (v: Span) => void }) {
   const width = signal(0);
   const whole = () => props.full.to - props.full.from || 1;
   const span = () => props.view.to - props.view.from;
   const pillW = () => Math.max(PILL_MIN, (span() / whole()) * width());
   const pillX = () => ((props.view.from - props.full.from) / Math.max(1e-9, whole() - span())) * Math.max(0, width() - pillW());
+  // The whole track is the clock. The enlarged hit target of a very short window never shifts a time mark.
+  const markX = (t: number) => Math.max(0, Math.min(width() - 4, ((t - props.full.from) / whole()) * width() - 2));
+  const mark = 'absolute h-4 w-1 rounded-(--radius-full)';
   // a drag moves the window by the pointer's travel, in the bar's scale; a press off the pill centres it there first
   let x0 = 0,
     from0 = 0;
@@ -205,10 +208,17 @@ function ZoomRow(props: { view: Span; full: Span; onView: (v: Span) => void }) {
       >
         <View class="h-1.5 rounded-(--radius-full) bg-surface-container-highest" />
         <View
-          class={`absolute h-1.5 rounded-(--radius-full) ${held() ? 'bg-primary' : 'bg-outline'}`}
+          class={`absolute h-1.5 rounded-(--radius-full) ${held() ? 'bg-primary/50' : 'bg-outline'}`}
           style={{ left: pillX(), width: pillW(), pointerEvents: 'none' }}
           testID="playbar-zoom-pill"
         />
+        <View class={`${mark} bg-primary`} style={{ left: markX(playhead()), pointerEvents: 'none' }} testID="playbar-zoom-playhead" />
+        <If when={props.note && onNoteBar(props.note.from, props.full.from, props.full.to)}>
+          <View class={`${mark} ${START.solid}`} style={{ left: markX(props.note!.from), pointerEvents: 'none' }} testID="playbar-zoom-start" />
+        </If>
+        <If when={props.note && props.note.to > props.note.from && onNoteBar(props.note.to, props.full.from, props.full.to)}>
+          <View class={`${mark} ${END.solid}`} style={{ left: markX(props.note!.to), pointerEvents: 'none' }} testID="playbar-zoom-end" />
+        </If>
       </View>
       <View class="min-w-14 items-end">
         <If when={props.view.to < props.full.to - 1e-3}>{timeChip(props.view.to, 'playbar-zoom-to')}</If>

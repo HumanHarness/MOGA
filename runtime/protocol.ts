@@ -10,6 +10,9 @@
 //                            inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
+/** A zoom about a composition point, resolved against the stage's visible viewport as it resizes. */
+export type PreviewCamera = { zoom: number; centre: { x: number; y: number }; aspect: number };
+
 /** How a load goes: `progress` hears each of its LOAD_STEPS steps done (compiled, components and colour looks, the
  * elements built, fonts, pictures decoded); the first frame painted after them ends it. */
 export type LoadOptions = {
@@ -26,6 +29,8 @@ export type LoadOptions = {
 export const LOAD_STEPS = 5;
 
 export type Stage = {
+  /** A resized preview plays the seconds baked for its new size. */
+  setBakeScale(scale: unknown): void;
   /**
    * Loads a document and paints its first frame; `wait` caps how long that waits for video clips. `live` (the
    * preview) paints it from frames decoded in the page, as scrub does, instead of waiting for stills. `at` is the

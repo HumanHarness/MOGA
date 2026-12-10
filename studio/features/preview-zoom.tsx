@@ -3,6 +3,7 @@
 import {
   computed,
   Image,
+  pixelRatio,
   signal,
   Text,
   untracked,
@@ -15,17 +16,18 @@ import {
   type WheelEvent,
 } from 'nsh';
 import { ARROW, dragCursor } from '../ui/cursors';
-import { inContent } from '../ui/zoom';
+import { inContent, uiZoom } from '../ui/zoom';
+import { layoutDragging } from '../ui/collapse';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { asset, composition, playhead, playing, reference, timeline } from '../store';
 import { heavyAt } from './frame-owed';
-import { shownShare } from './preview-quality';
+import { shownFit, type PreviewFit } from './preview-quality';
 import { underlay } from './zoom-underlay';
 import { viewable } from '../api';
 import { bind, here, scoped } from '../scope';
 import { pressing } from '../background';
-import { sendView, stageFrame } from './preview-stage';
+import { stageFrame } from './preview-stage';
 import { frame, isZoomed, MAX_ZOOM, panBy, previewWheel, stepZoom, WHOLE, zoomAt, zoomText, type Size, type View as ZoomView } from './preview-view.ts';
 
 /** What the frame hands to the zoom: a wheel (true when taken, before time takes it), a pinch, the mouse moving (true
@@ -40,6 +42,7 @@ export type FrameZoom = {
 
 /** How long a pinch, wheel or pan rests before the stage draws the frame at its new size, ms. */
 const ZOOM_REST_MS = 160;
+const wholeFrame = {};
 
 /** The view and what it was for: anything else shown starts whole. */
 const kept = scoped<{ of: string; view: ZoomView }>({ of: '', view: WHOLE });
@@ -100,32 +103,40 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   // hand rests (ZOOM_REST_MS, fingers off) is the stage told, and draws the frame sharp at the new size once. Told at
   // each step, a page drew its whole frame again for each (blurs and all), which in WebKit holds the UI's thread: a
   // pinch on an iPad went in jolts, as a scrub did
-  const held = signal<ReturnType<typeof frame> | null>(null);
+  const held = signal<(ReturnType<typeof frame> & { camera: ZoomView }) | null>(null);
   const w = here();
   let rest: ReturnType<typeof setTimeout> | undefined;
   const settle = () =>
     w.run(() => {
       if (pressing()) return void (rest = setTimeout(settle, ZOOM_REST_MS));
       held.set(null);
-      sendView();
     });
-  stageFrame.set(() => (held() ?? shown()).image);
+  stageFrame.set(
+    computed(() => {
+      const camera = held()?.camera ?? view();
+      if (camera.zoom === 1) return wholeFrame;
+      const { width, height } = film();
+      return { camera: { ...camera, aspect: width > 0 && height > 0 ? width / height : 16 / 9 } };
+    }),
+  );
   // the share of the film's pixels the screen shows it at, fitted whole: the size its seconds bake at (preview-quality.ts)
-  shownShare.set(() => {
+  const fit = computed<PreviewFit | null>((last) => {
+    if (layoutDragging() && last != null) return last;
     const r = room();
-    if (!r.width || !timeline()?.width) return null;
-    return (frame(r, film(), WHOLE).image.width * (globalThis.devicePixelRatio || 1)) / film().width;
+    if (r.width <= 0 || r.height <= 0 || !timeline()?.width) return null;
+    const dpr = pixelRatio();
+    return { share: (frame(r, film(), WHOLE).image.width * uiZoom() * dpr) / film().width, dpr };
   });
+  shownFit.set(fit);
   const set = (v: ZoomView) => {
     clearTimeout(rest);
     held.set(null);
     kept.set({ of: shownNow(), view: v });
-    sendView();
   };
   const glide = (v: ZoomView) => {
     // a frame light to draw is drawn sharp at each step; only a heavy one, where it would hold the UI, is held
     if (!held() && !w.run(() => heavyAt(untracked(playhead)))) return set(v);
-    if (!held()) held.set(shown());
+    if (!held()) held.set({ ...shown(), camera: view() });
     kept.set({ of: shownNow(), view: v });
     clearTimeout(rest);
     rest = setTimeout(settle, ZOOM_REST_MS);
@@ -185,7 +196,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     gliding,
     /** The chip over the corner: zoomed in, with the pointer over the preview, and while it plays only just after the
      * pointer moved. */
-    chip: () => zoomed() && overPreview() && (!playing() || stirred()),
+    chip: () => zoomed() && !layoutDragging() && overPreview() && (!playing() || stirred()),
     onFrame,
     step: (dir: 1 | -1) => set(zoomAt(room(), film(), shown().view, stepZoom(shown().view.zoom, dir))),
     whole: () => set(WHOLE),
