@@ -68,10 +68,12 @@ function observation(plan) {
     ordinal |-> ${video.sample}, pts |-> ${video.pts}, base |-> ${JSON.stringify(video.timeBase)},
     x |-> ${key.x}, opacity16 |-> ${16 * key.opacity}, codeFrame |-> ${code?.localFrame ?? -1}, green |-> ${code?.params.green ?? -1}]`;
 }
-for (const file of ['FramePlan.tla', 'Replay.cfg', 'StaleRevision.cfg', 'LateCut.cfg'])
+for (const file of ['FramePlan.tla', 'Replay.cfg', 'StaleRevision.cfg', 'LateCut.cfg', 'Scrub.tla', 'Scrub.cfg', 'LostWake.cfg', 'RetiredReply.cfg'])
   fs.copyFileSync(path.join(import.meta.dirname, file), path.join(dir, file));
 fs.writeFileSync(
   path.join(dir, 'Observations.tla'),
   `---- MODULE Observations ----\nEXTENDS Integers\nRevisionsSHA == ${seq(versions.map((v) => JSON.stringify(v.revision)))}\nObserved == ${seq(plans.map((row) => seq(row.map(observation))))}\n====\n`,
 );
-check(dir, 'FramePlan', { Replay: 'pass', StaleRevision: 'Address', LateCut: 'Picture' });
+check(dir, 'FramePlan', { Replay: 'pass', StaleRevision: 'Address', LateCut: 'Picture' }, [
+  { module: 'Scrub', expect: { Scrub: 'pass', LostWake: 'NoLostSeek', RetiredReply: 'NoRetiredPicture' } },
+]);
