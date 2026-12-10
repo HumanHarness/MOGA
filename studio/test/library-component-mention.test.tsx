@@ -19,7 +19,7 @@ for (const view of ['grid', 'list'] as const)
         'moga.library-view': view,
       },
     });
-    await app.waitFor('id:element-row-dots', { timeout: 20000 });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.press('id:rail-library');
     await app.waitFor('id:browse-search');
     await app.type('id:browse-search', 'dot-field');

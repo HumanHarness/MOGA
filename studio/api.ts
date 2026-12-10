@@ -270,8 +270,8 @@ export type Lint = {
   reviews?: number;
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
-import type { Ref } from '../agent/chat-ref.ts';
-export type { Ref } from '../agent/chat-ref.ts';
+import type { Ref } from '../core/chat-ref.ts';
+export type { Ref } from '../core/chat-ref.ts';
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }

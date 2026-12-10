@@ -27,8 +27,8 @@ import { timeTurn } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { findElement, migrate } from '../core/core.ts';
-import type { Ref } from './chat-ref.ts';
-export type { Ref } from './chat-ref.ts';
+import type { Ref } from '../core/chat-ref.ts';
+export type { Ref } from '../core/chat-ref.ts';
 import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
