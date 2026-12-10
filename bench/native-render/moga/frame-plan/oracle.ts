@@ -47,7 +47,7 @@ export function readTag(p: PNG) {
   return { clip: tag & 16 ? 'fast' : 'slow', sample: tag & 15 };
 }
 
-export function expectedPicture(n: number): PNG {
+export function expectedPicture(n: number, greenOffset = 0): PNG {
   const o = expected(n),
     tag = o.sample + (o.clip === 'slow' ? 0 : 16);
   const out = new PNG({ width: 96, height: 64 });
@@ -60,7 +60,7 @@ export function expectedPicture(n: number): PNG {
       if (x >= o.x - 8 && x < o.x + 8 && y >= 28 && y < 44) r = g = b = Math.round(228 * o.opacity + gray * (1 - o.opacity));
       if (o.localFrame !== null && x >= 24 + 4 * o.localFrame && x < 40 + 4 * o.localFrame && y >= 32 && y < 44) {
         r = Math.round((r + 32) / 2);
-        g = Math.round((g + o.green) / 2);
+        g = Math.round((g + o.green + greenOffset) / 2);
         b = Math.round((b + 224) / 2);
       }
       if (n === 0 && x >= 84 && x < 92 && y >= 52 && y < 60) [r, g, b] = [255, 0, 0];

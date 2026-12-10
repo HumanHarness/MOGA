@@ -353,47 +353,53 @@ export class CodeFrame {
       this.reload();
     }
     this.want = JSON.stringify([ms, params]);
-    this.running ??= this.drive().finally(() => (this.running = null));
+    if (!this.running && this.want === this.at) return Promise.resolve();
+    this.running ??= Promise.resolve().then(() => this.drive());
     return this.running;
   }
 
   // the latest time asked for wins: a scrub that outruns the page skips the times in between
   private async drive() {
-    while (!this.disposed && this.want !== this.at) {
-      const want = this.want;
-      const [ms, params] = JSON.parse(want) as [number, Record<string, unknown>];
-      // a clock only runs forward: to go back, start the page over
-      if (this.mode === 'clock' && this.at && ms < (JSON.parse(this.at) as [number])[0]) this.reload();
-      const gen = this.generation;
-      await this.loaded;
-      if (gen !== this.generation) continue;
-      const seq = ++this.seq;
-      const reply = await new Promise<Reply | null>((ok) => {
-        const done = (r: Reply | null) => {
-          this.replies.delete(seq);
-          clearTimeout(timer);
-          ok(r);
-        };
-        const timer = setTimeout(() => done(null), 20000);
-        this.replies.set(seq, done);
-        this.frame.contentWindow?.postMessage({ moga: 'seek', ms, seq, params }, '*');
-      });
-      if (gen !== this.generation) {
-        reply?.picture?.close();
-        continue;
-      }
-      if (!reply) {
-        this.errors = [`the code layer did not answer for ${(ms / 1000).toFixed(3)} s`];
+    try {
+      while (!this.disposed && this.want !== this.at) {
+        const want = this.want;
+        const [ms, params] = JSON.parse(want) as [number, Record<string, unknown>];
+        // a clock only runs forward: to go back, start the page over
+        if (this.mode === 'clock' && this.at && ms < (JSON.parse(this.at) as [number])[0]) this.reload();
+        const gen = this.generation;
+        await this.loaded;
+        if (gen !== this.generation) continue;
+        const seq = ++this.seq;
+        const reply = await new Promise<Reply | null>((ok) => {
+          const done = (r: Reply | null) => {
+            this.replies.delete(seq);
+            clearTimeout(timer);
+            ok(r);
+          };
+          const timer = setTimeout(() => done(null), 20000);
+          this.replies.set(seq, done);
+          this.frame.contentWindow?.postMessage({ moga: 'seek', ms, seq, params }, '*');
+        });
+        if (gen !== this.generation) {
+          reply?.picture?.close();
+          continue;
+        }
+        if (!reply) {
+          this.errors = [`the code layer did not answer for ${(ms / 1000).toFixed(3)} s`];
+          this.at = want;
+          continue;
+        }
+        this.mode = reply.mode;
+        this.keep(reply.picture ?? null);
+        // which way the page is driven, for checks and people inspecting the stage
+        this.frame.dataset.drive = reply.mode;
+        this.errors = reply.errors;
+        for (const e of reply.errors) console.error('[code layer]', e);
         this.at = want;
-        continue;
       }
-      this.mode = reply.mode;
-      this.keep(reply.picture ?? null);
-      // which way the page is driven, for checks and people inspecting the stage
-      this.frame.dataset.drive = reply.mode;
-      this.errors = reply.errors;
-      for (const e of reply.errors) console.error('[code layer]', e);
-      this.at = want;
+    } finally {
+      // Release the driver in the same turn that checked want. A later show must be able to start it again.
+      this.running = null;
     }
   }
 }

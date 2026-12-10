@@ -16,6 +16,7 @@ import { planFrame, type FramePlan, type Element } from './plan.ts';
 import { compositionRevision, prepare } from './media.ts';
 import { replay, plateFile } from './replay.ts';
 import { expected, checkPlan, compare, expectedPicture, readTag } from './oracle.ts';
+import { codeWakeup, footageSurface, stress } from './stress.ts';
 
 const here = import.meta.dirname;
 const out = path.resolve(process.argv[2] ?? path.join(here, 'out'));
@@ -81,6 +82,9 @@ async function verify() {
     const stage = await browser.newPage({ viewport: { width: c.meta.width, height: c.meta.height } });
     const errors: string[] = [];
     stage.on('pageerror', (e) => errors.push(e.message));
+    stage.on('console', (msg) => {
+      if (msg.type() === 'error' && msg.text().startsWith('[code layer]')) errors.push(msg.text());
+    });
     // The production stage serves core and runtime. Supply the tracer module only to this test page.
     const planUrl = base + '/bench/native-render/moga/frame-plan/plan.ts';
     await stage.route(planUrl, (route) =>
@@ -93,6 +97,7 @@ async function verify() {
       route.fulfill({ contentType: 'text/html', body: '<!doctype html><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>' }),
     );
     await code.goto(base + '/plate.html');
+    await codeWakeup(code, base, out);
     const stills = await renderer.stills(target, frames, { outDir: path.join(temp, 'render') });
     const results = [];
     for (const n of [...frames, ...shuffled]) {
@@ -154,23 +159,14 @@ async function verify() {
       const clip = expected(n).clip;
       const still = clip === 'slow' ? n + 2 : n - 4 + 1;
       await stage.evaluate((t) => window.MOGA.scrub(t), n / c.meta.fps);
-      const settled = await stage.waitForFunction(
-        ({ clip, still }) => {
-          const layer = document.querySelector('[data-layer="' + clip + '"]');
-          const canvas = layer?.querySelector('canvas.footage') as HTMLCanvasElement | null;
-          const img = layer?.querySelector('img');
-          if (canvas?.checkVisibility() && Number(canvas.dataset.n) === still) return 'decoded';
-          return img?.checkVisibility() && img.complete && img.naturalWidth && new URL(img.src).searchParams.get('n') === String(still) ? 'still' : false;
-        },
-        { clip, still },
-        { timeout: 5000 },
-      );
+      const surface = await footageSurface(stage, clip, still);
       const picture = PNG.sync.read(await stage.screenshot({ omitBackground: true }));
       assert.deepEqual(readTag(picture), { clip, sample: expected(n).sample });
       const delta = compare(picture, expectedPicture(n), tolerance.stageVsAuthored, 'scrub ' + n);
-      scrubResults.push({ frameIndex: n, surface: await settled.jsonValue(), delta });
-      await settled.dispose();
+      scrubResults.push({ frameIndex: n, surface, delta });
     }
+    const stressResults = await stress(stage, project.stageDoc('cut'), project.tokens(), sources, tolerance.stageVsAuthored, out);
+    console.log({ stressResults });
     assert.deepEqual(errors, []);
     const codePlanes = plans.flatMap((p) =>
       p.elements.flatMap((e) => (e.type === 'code' ? [{ frameIndex: p.frameIndex, id: e.id, file: plateFile(p, e) }] : [])),
@@ -203,6 +199,7 @@ async function verify() {
       revision,
       tolerance,
       scrubResults,
+      stressResults,
       sequential: frames,
       shuffled,
       results,
