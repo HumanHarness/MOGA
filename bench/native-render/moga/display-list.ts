@@ -31,6 +31,17 @@ import type { Compiled, CompiledGroup, CompiledLayer, Segment, Value } from '../
 const secs = (at: unknown, fps: number) => (typeof at === 'string' && at.endsWith('f') ? parseFloat(at) / fps : +(at ?? 0) || 0);
 type Live = ReturnType<typeof groupsAt>[number];
 
+// a native component's defaults and attrs, typed and resolved (by its attrs object), and which of a layer's props are attr:*
+const nativeFixed = new WeakMap<object, { native: unknown; theme: string; tokens: unknown; props: Record<string, any> }>();
+const attrKeys = new WeakMap<CompiledLayer, string[]>();
+// a group's layers by id, made once a compiled group (a poster's group holds a thousand of them)
+const layerIds = new WeakMap<CompiledGroup, Map<string, CompiledLayer>>();
+function layerIn(g: CompiledGroup, id: string): CompiledLayer | undefined {
+  let m = layerIds.get(g);
+  if (!m) layerIds.set(g, (m = new Map(g.layers.map((x) => [x.id, x as CompiledLayer]))));
+  return m.get(id);
+}
+
 export type Op =
   | { k: 'fill'; color: string; m?: M }
   /** a group of its own: everything up to the matching pop is drawn with alpha, inside clips, faded by a wipe mask (x from, x to) */
@@ -472,7 +483,7 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
           });
           continue;
         }
-        const l = g.layers.find((x) => x.id === ch.layer) as CompiledLayer | undefined;
+        const l = layerIn(g, ch.layer!);
         if (!l) continue;
         if (l.type === 'adjustment') {
           // grades everything painted before it in the group, ground included (core/grade.ts), at its place in order
@@ -787,16 +798,22 @@ function paintComposition(c: Compiled, t: number, m: M, out: Frame, theme: strin
     if (l.type === 'component' && natives.has(String(p.tag))) {
       // a component drawn natively: its props as renderAt gets them (defaults, attrs, attr:* keyframes, tokens resolved)
       const native = natives.get(String(p.tag))!;
-      const props: Record<string, any> = {
-        ...native.defaults,
-        ...(p.attrs ?? l.props.attrs),
-      };
-      for (const k in p) if (k.startsWith('attr:')) props[k.slice(5)] = p[k];
-      for (const k in props) {
-        let v = props[k];
+      const typed = (k: string, v: any) => {
         if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, c.tokens, theme) ?? v;
-        props[k] = native.types[k] === 'number' ? (typeof v === 'number' ? v : Number(v)) : v;
+        return native.types[k] === 'number' ? (typeof v === 'number' ? v : Number(v)) : v;
+      };
+      // defaults and attrs typed once a layer (and theme); only its attr:* props are read each frame
+      const attrs = (p.attrs ?? l.props.attrs ?? native.defaults) as object;
+      let fixed = nativeFixed.get(attrs);
+      if (!fixed || fixed.native !== native || fixed.theme !== theme || fixed.tokens !== c.tokens) {
+        const all: Record<string, any> = { ...native.defaults, ...attrs };
+        for (const k in all) all[k] = typed(k, all[k]);
+        nativeFixed.set(attrs, (fixed = { native, theme, tokens: c.tokens, props: all }));
       }
+      let keys = attrKeys.get(l);
+      if (!keys) attrKeys.set(l, (keys = Object.keys(p).filter((k) => k.startsWith('attr:'))));
+      const props: Record<string, any> = { ...fixed.props };
+      for (const k of keys) props[k.slice(5)] = typed(k.slice(5), p[k]);
       const env: Env = {
         lt,
         role: (n) => String(resolve(`{md.sys.color.${n}}`, c.tokens, theme) ?? 'transparent'),

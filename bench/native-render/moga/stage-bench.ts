@@ -4,7 +4,7 @@
 //               paint and compositing for the page; display list, painter and GPU for the engine)
 //   play        the stage plays it on its clock for a few seconds with vsync on: frames shown, frames dropped
 //               (frames of the composition never painted), the worst gap
-//   node stage-bench.ts <project> <composition> <page|native> <chromium|webkit> [--seconds 6] [--frames N]
+//   node stage-bench.ts <project> <composition> <page|native> <chromium|webkit> [--seconds 6] [--frames N] [--from s]
 // Headed (a real GPU and display; HEADLESS=1 for a smoke test). One JSON line.
 import { chromium, webkit } from 'playwright';
 import { Project } from '../../../ops/project.ts';
@@ -17,7 +17,9 @@ const opt = (k: string, d: number) => {
 const seconds = opt('--seconds', 6);
 const project = new Project(dir!);
 const c = project.compiled({ composition: comp! });
-const N = Math.min(c.frames, opt('--frames', c.frames));
+// --from: where the frames measured start (seconds), for a scene whose heavy part comes late
+const F = Math.min(c.frames - 1, Math.round(opt('--from', 0) * c.meta.fps));
+const N = Math.min(c.frames - F, opt('--frames', c.frames));
 const server = await listen(createStageHandler(project));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 const stat = (a: number[]) => {
@@ -48,21 +50,21 @@ async function run(mode: 'throughput' | 'play') {
   const fps = c.meta.fps;
   // warm: every frame once (pictures, fonts, clips, the engine's ring)
   await p.evaluate(
-    async ([n, f]) => {
-      for (let i = 0; i < n; i++) {
+    async ([n, f, from]) => {
+      for (let i = from; i < from + n; i++) {
         window.MOGA.scrub(i / f);
         await new Promise(requestAnimationFrame);
       }
     },
-    [N, fps],
+    [N, fps, F],
   );
   if (mode === 'throughput') {
     const r = await p.evaluate(
-      async ([n, f]) => {
+      async ([n, f, from]) => {
         const gaps: number[] = [],
           work: number[] = [];
         let prev = await new Promise<number>(requestAnimationFrame);
-        for (let i = 0; i < n; i++) {
+        for (let i = from; i < from + n; i++) {
           const t0 = performance.now();
           window.MOGA.scrub(i / f);
           // the page's style and layout for it, as a paint needs them
@@ -74,14 +76,14 @@ async function run(mode: 'throughput' | 'play') {
         }
         return { gaps, work };
       },
-      [N, fps],
+      [N, fps, F],
     );
     await b.close();
     return { throughput: { frameMs: stat(r.gaps), fps: +(1000 / stat(r.gaps).mean).toFixed(1), scriptMs: stat(r.work) }, fell, errors };
   }
   // play: the stage's clock, vsync on
   await p.evaluate(() => ((window as any).__replies.length = 0));
-  await send({ type: 'play', t: 0 });
+  await send({ type: 'play', t: F / fps });
   await p.waitForTimeout(seconds * 1000);
   await send({ type: 'pause' });
   const times: { at: number; t: number }[] = await p.evaluate(() =>
@@ -105,7 +107,15 @@ async function run(mode: 'throughput' | 'play') {
     errors,
   };
 }
-const out: Record<string, unknown> = { composition: comp, fps: c.meta.fps, size: `${c.meta.width}x${c.meta.height}`, frames: N, engine, browser: kind };
+const out: Record<string, unknown> = {
+  composition: comp,
+  fps: c.meta.fps,
+  size: `${c.meta.width}x${c.meta.height}`,
+  frames: N,
+  from: F,
+  engine,
+  browser: kind,
+};
 // WebKit's frames are held to the display's: its throughput is capped there, its script time still says the cost
 Object.assign(out, await run('throughput'));
 const played = await run('play');
