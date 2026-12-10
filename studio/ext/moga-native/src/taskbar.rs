@@ -98,12 +98,12 @@ pub fn update(windows: &[windows_sys::Win32::Foundation::HWND], icon: Option<(&s
             if GetWindow(hwnd, GW_OWNER).is_ok() {
                 continue;
             }
-            if group_icon(hwnd, &name, &command, &resource).is_ok()
-                && IsWindowVisible(hwnd).as_bool()
-            {
-                if taskbar.DeleteTab(hwnd).is_ok() {
-                    let _ = taskbar.AddTab(hwnd);
-                }
+            // Explorer reads the group artwork as the button joins. Write the new
+            // properties while it is absent, then restore it even if a write failed.
+            let readd = IsWindowVisible(hwnd).as_bool() && taskbar.DeleteTab(hwnd).is_ok();
+            let _ = group_icon(hwnd, &name, &command, &resource);
+            if readd {
+                let _ = taskbar.AddTab(hwnd);
             }
         }
     }
