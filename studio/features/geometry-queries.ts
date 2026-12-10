@@ -1,3 +1,12 @@
+import type { Region } from '../api';
+
+export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
+/** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
+/** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
+export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
+export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
+export type GeometryReply = Partial<Hit> & { type: string; seq?: number; near?: Near[]; drawn?: Near[]; picked?: Picked };
+
 // The Studio measures hit regions, nearby elements and drawn boxes one at a time on each stage.
 // A timeout frees the next query; the old reply can still arrive. Reset retires the page's
 // outstanding measurement and every request queued against the old document.

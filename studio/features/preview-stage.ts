@@ -40,15 +40,10 @@ import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { showHover } from './element-hover';
 import { bakePlayed } from './bake-status';
-import { geometryQueries } from './geometry-queries';
+import { geometryQueries, type GeometryReply, type Hit, type Near, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
 
-export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
-/** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
-/** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
-export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
-export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
-type GeometryReply = Partial<Hit> & { type: string; seq?: number; near?: Near[]; drawn?: Near[]; picked?: Picked };
+export type { Hit, Near, Picked } from './geometry-queries';
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
