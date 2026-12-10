@@ -207,6 +207,7 @@
         "runtime/frame-budget.ts",
         "runtime/footage.ts",
         "runtime/native-engine.ts",
+        "ops/native-fonts.ts",
         "runtime/transitions.ts",
         "runtime/depth.ts",
         "runtime/typing.ts",

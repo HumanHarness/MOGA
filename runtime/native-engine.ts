@@ -57,6 +57,11 @@ async function make(stage: HTMLElement): Promise<NativeEngine> {
   canvas.className = 'native-engine';
   canvas.style.cssText = 'position:absolute;left:0;top:0;z-index:2147483647;pointer-events:none';
   stage.appendChild(canvas);
+  // the page's own elements stay laid out (picking reads them) but unseen: a composition with clear parts shows what
+  // is behind the stage there, as the page's does (the canvas is premultiplied)
+  const style = document.createElement('style');
+  style.textContent = '#stage.native > :not(canvas.native-engine) { opacity: 0 }';
+  document.head.appendChild(style);
   const painter: Painter = await wasm.Stage.create(canvas);
   const manifest = await (await fetch(at('native/fonts/manifest.json'))).json();
   await Promise.all(
@@ -162,8 +167,7 @@ async function make(stage: HTMLElement): Promise<NativeEngine> {
     for (const m of json.matchAll(/"src":"([^"]+\.(?:webp|png|jpe?g|gif|avif))"/gi)) ask(m[1]!, () => picture(m[1]!));
     for (const m of json.matchAll(/"lut":"([^"]+)"/g)) ask(m[1]!, async () => painter.add_lut(m[1]!, await (await fetch(at(m[1]!))).text()));
     feed(fr.ops);
-    // opaque: the page's own elements under it are painted only when read, never shown
-    painter.draw(json, '#000000');
+    painter.draw(json, '#00000000');
     late ||= loading > 0;
     // tries count for the frame held: a new frame starts them again
     tries = late && n === triedAt ? tries + 1 : 0;
@@ -201,6 +205,7 @@ export const engineSwitch = {
         const e = await nativeEngine(document.getElementById('stage')!);
         this.on = e;
         e.canvas.style.display = '';
+        document.getElementById('stage')!.classList.add('native');
         // what a held frame waited for landed (a picture, a clip's frame): drawn again
         e.onLate = () => this.on === e && h.idle() && window.MOGA.scrub(window.MOGA.time());
         window.MOGA.setEngine((at) => {
@@ -214,6 +219,7 @@ export const engineSwitch = {
     }
     if (!this.on) return;
     this.on.canvas.style.display = 'none';
+    document.getElementById('stage')!.classList.remove('native');
     this.on = null;
     window.MOGA.setEngine(null);
   },

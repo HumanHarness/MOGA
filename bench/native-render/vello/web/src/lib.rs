@@ -5,7 +5,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use vbench::{Painter, color, fonts_from};
 use wasm_bindgen::prelude::*;
-use wgpu::util::TextureBlitter;
+mod blit;
+use blit::Premul;
 
 #[wasm_bindgen]
 pub struct Stage {
@@ -15,7 +16,7 @@ pub struct Stage {
     format: wgpu::TextureFormat,
     size: (u32, u32),
     painter: Painter,
-    blit: TextureBlitter,
+    blit: Premul,
     target: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
     font_files: HashMap<String, Vec<u8>>,
     /// the playhead's ring: each clip's decoded frames kept as textures (frame number, Vello's handle on it), the ones
@@ -68,7 +69,7 @@ impl Stage {
             .find(|f| !f.is_srgb())
             .unwrap_or(caps.formats[0]);
         let stage = Stage {
-            blit: TextureBlitter::new(&device, format),
+            blit: Premul::new(&device, format),
             painter: Painter::new(&device, fonts_from(&Value::Array(vec![]), |_| vec![])),
             device,
             queue,
@@ -326,7 +327,7 @@ impl Stage {
                     height: h,
                     present_mode: wgpu::PresentMode::Fifo,
                     desired_maximum_frame_latency: 1,
-                    alpha_mode: wgpu::CompositeAlphaMode::Auto,
+                    alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
                     view_formats: vec![],
                     color_space: Default::default(),
                 },

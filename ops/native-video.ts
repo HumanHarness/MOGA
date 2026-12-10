@@ -1,8 +1,8 @@
 // A video drawn by the native engine (an experiment, `render engine=native`): each frame's display list
 // (bench/native-render/moga/display-list.ts) painted on the GPU by mogapaint (bench/native-render/vello, built with
 // `cargo build --release`) and streamed as raw RGBA into the same encoder and sound mix as a render through the stage.
-// No Chromium; about 5 times faster than the stage's export (bench/native-render/README.md). What it cannot draw yet
-// (code layers, a crop, a scale, transparency) it refuses, so the stage's export is used for those.
+// No Chromium; about 5 times faster than the stage's export (bench/native-render/README.md). Scale, crop (an element
+// alone) and transparency as the stage's export does them. Code layers it does not draw (the stage's export does).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -10,14 +10,13 @@ import { Effect } from 'effect';
 import { MG, REPO, type Project, type Target } from './project.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
-import { ENCODE_DEFAULTS, encodeArgs, pixelFormat } from './encode.ts';
+import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat } from './encode.ts';
+import { ensureFonts } from './native-fonts.ts';
 import { RenderError, type Progress } from './render-jobs.ts';
 import type { VideoOptions, VideoResult } from './render.ts';
 
 /** The painter: MOGA_MOGAPAINT, or the one built in the repository. */
 const painter = () => process.env.MOGA_MOGAPAINT || path.join(REPO, 'bench/native-render/vello/target/release/mogapaint');
-/** The stage's faces unpacked (bench/native-render/moga/fonts.py). */
-const fonts = () => process.env.MOGA_NATIVE_FONTS || '/tmp/moga-fonts';
 
 /** Several videos one after another, as Renderer.videosE renders them; progress counts frames across all of them. */
 export function nativeVideosE(project: Project, items: { target: Target; options: VideoOptions }[], onFrame?: Progress) {
@@ -40,7 +39,6 @@ export function nativeVideosE(project: Project, items: { target: Target; options
 }
 
 async function nativeVideo(project: Project, target: Target, o: VideoOptions): Promise<VideoResult> {
-  if (o.alpha || o.crop || (o.scale ?? 1) !== 1) throw new Error('it draws whole frames at full size, with their ground: render with engine "page"');
   if (!fs.existsSync(painter())) throw new Error(`no painter at ${painter()}: cargo build --release in bench/native-render/vello`);
   const c = project.compiled(target);
   if ([c, ...Object.values(c.nested ?? {})].some((x) => x.groups.some((g) => g.layers.some((l) => l.type === 'code'))))
@@ -56,8 +54,18 @@ async function nativeVideo(project: Project, target: Target, o: VideoOptions): P
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
   try {
     const { width: w, height: h, fps } = c.meta;
+    const k = o.scale ?? 1;
+    // as the stage's export: scaled, then cut to the element's box (or to even sides)
+    const crop = frameCrop(w, h, k, o.crop);
+    const vf = [
+      ...(k !== 1 ? [`scale=${Math.round(w * k)}:${Math.round(h * k)}:flags=lanczos`] : []),
+      ...(crop ? [`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`] : []),
+    ];
     const work = fs.mkdtempSync(path.join(path.dirname(o.out), '.native-'));
-    const paint = spawn(painter(), [work, '--raw', '--fonts', fonts()], { stdio: ['pipe', 'pipe', 'pipe'] });
+    // transparent: painted over nothing, its alpha kept (straight, as ffmpeg's rgba is)
+    const paint = spawn(painter(), [work, '--raw', '--fonts', ensureFonts(), ...(o.alpha ? ['--matte', '#00000000'] : [])], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
     const enc = spawn(ffmpeg(), [
       '-y',
       '-v',
@@ -72,9 +80,10 @@ async function nativeVideo(project: Project, target: Target, o: VideoOptions): P
       String(fps),
       '-i',
       '-',
-      ...encodeArgs(fps, fast, o.encode),
+      ...(vf.length ? ['-vf', vf.join(',')] : []),
+      ...encodeArgs(fps, fast, o.encode, !!o.alpha),
       '-pix_fmt',
-      pixelFormat(o.encode?.codec, false),
+      pixelFormat(o.encode?.codec, !!o.alpha),
       partial,
     ]);
     paint.stdout.pipe(enc.stdin);
@@ -107,10 +116,11 @@ async function nativeVideo(project: Project, target: Target, o: VideoOptions): P
         o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
       );
     fs.renameSync(partial, o.out);
+    const size = crop ?? { w: Math.round(w * k), h: Math.round(h * k) };
     return {
       out: o.out,
-      width: w,
-      height: h,
+      width: size.w,
+      height: size.h,
       fromFrame: range.fromFrame,
       toFrame: range.toFrame,
       frames: total,

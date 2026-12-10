@@ -85,7 +85,7 @@ fn svg_stroke(w: f64) -> Stroke {
 pub fn fonts(dir: &str) -> FontContext {
     let manifest: Value = serde_json::from_slice(
         &std::fs::read(format!("{dir}/manifest.json"))
-            .expect("fonts: run moga/fonts.py <dir> first"),
+            .expect("fonts: no manifest.json there (ops/native-fonts.ts writes one)"),
     )
     .unwrap();
     fonts_from(&manifest, |file| {
@@ -100,7 +100,13 @@ pub fn fonts_from(manifest: &Value, mut read: impl FnMut(&str) -> Vec<u8>) -> Fo
         system_fonts: false,
     });
     for f in manifest.as_array().unwrap() {
-        let data = read(txt(f, "file").unwrap());
+        let mut data = read(txt(f, "file").unwrap());
+        // the stage's own files, as the page loads them: WOFF2 (or WOFF) unpacked here
+        if data.starts_with(b"wOF2") {
+            data = wuff::decompress_woff2(&data).expect("fonts: a WOFF2 file that does not decode");
+        } else if data.starts_with(b"wOFF") {
+            data = wuff::decompress_woff1(&data).expect("fonts: a WOFF file that does not decode");
+        }
         let ranges = UnicodeRangeSet::new(
             f["ranges"]
                 .as_array()
@@ -446,8 +452,7 @@ fn trim(p: &BezPath, a: f64, b: f64) -> BezPath {
     out
 }
 
-/// An adjustment element's grade as the display list writes it: {wb, exposure (2^stops), contrast (1 + c),
-/// saturation, curve (256 samples), lut (a .cube file), lutMix, mix}.
+// LUTs by path, read (or handed in) once
 thread_local! {
     static CUBES: std::cell::RefCell<std::collections::HashMap<String, Option<Arc<Cube>>>> = Default::default();
 }
@@ -460,6 +465,8 @@ pub fn add_cube(path: &str, text: &str) -> bool {
     ok
 }
 
+/// An adjustment element's grade as the display list writes it: {wb, exposure (2^stops), contrast (1 + c),
+/// saturation, curve (256 samples), lut (a .cube file), lutMix, mix}.
 fn grade(v: &Value) -> Option<Grade> {
     let f = |k: &str, d: f64| v.get(k).and_then(Value::as_f64).unwrap_or(d) as f32;
     let floats = |k: &str| -> Vec<f32> {

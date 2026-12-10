@@ -17,6 +17,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
 import { REPO, type Project } from './project.ts';
 import { stageDocAt } from './review.ts';
+import { ensureFonts } from './native-fonts.ts';
 
 type Res = ServerResponse;
 
@@ -45,14 +46,13 @@ const MIME: Record<string, string> = {
 };
 const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/'];
 // The native engine (experimental, runtime/native-engine.ts): the painter's wasm and the display list's modules, MOGA's
-// own components, m3e-shape's tables; its fonts (moga/fonts.py, MOGA_NATIVE_FONTS) and what its natives are made of.
+// own components, m3e-shape's tables; its fonts (ops/native-fonts.ts) and what its natives are made of.
 const NATIVE = [
   '/bench/native-render/moga/',
   '/bench/native-render/components/',
   '/bench/native-render/vello/web/page/pkg/',
   '/examples/sample/components/m3e-shape/',
 ];
-const nativeFonts = () => process.env.MOGA_NATIVE_FONTS || '/tmp/moga-fonts';
 
 // The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
 // (no build step). Cached by mtime.
@@ -192,7 +192,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     return f.startsWith(root + path.sep) && sendFile(res, f, req.headers.range, true);
   }
   if (u.pathname.startsWith('/native/fonts/')) {
-    const f = path.join(nativeFonts(), path.basename(u.pathname));
+    const f = path.join(ensureFonts(), path.basename(u.pathname));
     return sendFile(res, f) || (res.writeHead(404).end('no such font'), true);
   }
   if (u.pathname === '/native/natives.json') {
