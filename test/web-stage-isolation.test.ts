@@ -356,3 +356,101 @@ test('web export reuses unchanged frames after a one-second edit and matches an 
     await browser.close();
   }
 });
+
+test('a changed Web preview second redraws just its edited frame and matches a cold bake', { timeout: 180_000 }, async (t) => {
+  const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+  try {
+    for (const host of [false, true]) {
+      const open = async () => {
+        const page = await browser.newPage();
+        await page.addInitScript((host) => {
+          if (window.top === window) return;
+          if (host) Object.defineProperty(window, 'VideoEncoder', { value: undefined, configurable: true });
+          let render: ((n: number) => unknown) | undefined;
+          Object.defineProperty(window, 'renderFrameIndex', {
+            configurable: true,
+            get: () => render,
+            set: (fn: (n: number) => unknown) => {
+              render = (n) => {
+                window.top!.postMessage({ bakeDraw: n }, '*');
+                return fn(n);
+              };
+            },
+          });
+        }, host);
+        await page.goto(base);
+        await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true);
+        return page;
+      };
+      const bake = async (page: Page, edited: boolean) => {
+        const result = await page.evaluate(async (edited) => {
+          const op = async (name: string, input: unknown) => {
+            const r = await (
+              await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
+            ).json();
+            if (!r.ok) throw Error(r.error);
+            return r.result;
+          };
+          await op('put_composition', {
+            name: 'change-one',
+            composition: {
+              version: 2,
+              meta: { width: 96, height: 64, duration: 3, fps: 30, background: '#111111' },
+              elements: [
+                { id: 'back', type: 'shape', props: { x: 40, y: 25, w: 50, h: 30, fill: '#665544' } },
+                { id: 'mark', type: 'shape', start: '45f', end: '46f', props: { x: edited ? 24 : 64, y: 32, w: 18, h: 14, fill: '#22dd44' } },
+              ],
+            },
+          });
+          const drawn: number[] = [];
+          let encoded = 0;
+          const observe = (e: MessageEvent) => {
+            if (typeof e.data?.bakeDraw === 'number') drawn.push(e.data.bakeDraw);
+            if (e.data?.moga === 'encoded' && e.data.packets) encoded++;
+          };
+          window.addEventListener('message', observe);
+          try {
+            const r = await op('bake', { composition: 'change-one', keys: true });
+            const movies = await Promise.all(
+              [0, 1, 2].map(async (second) => {
+                const movie = await fetch('/baked/' + r.keys[second] + '.mp4');
+                if (!movie.ok) throw Error('missing second ' + second);
+                return [...new Uint8Array(await movie.arrayBuffer())];
+              }),
+            );
+            return { drawn, encoded, baked: r.baked, kept: r.kept, ms: r.ms, movies };
+          } finally {
+            window.removeEventListener('message', observe);
+          }
+        }, edited);
+        t.diagnostic(JSON.stringify({ host, edited, baked: result.baked, draws: result.drawn.length, ms: result.ms, encodes: result.encoded }));
+        return result;
+      };
+      const page = await open();
+      const cold = await bake(page, false);
+      assert.equal(cold.drawn.length, 90);
+      assert.equal(cold.encoded > 0, !host);
+      const repeat = await bake(page, false);
+      assert.deepEqual([repeat.baked, repeat.kept, repeat.drawn.length], [0, 3, 0]);
+      const edit = await bake(page, true);
+      assert.deepEqual([edit.baked, edit.kept, edit.drawn], [1, 2, [45]]);
+      const clean = await open();
+      const rebuilt = await bake(clean, true);
+      assert.equal(rebuilt.drawn.length, 90);
+      for (const second of [0, 1, 2]) {
+        const frames = await decodeMovie(page, edit.movies[second]!);
+        assert.deepEqual(frames, await decodeMovie(clean, rebuilt.movies[second]!));
+        assert.equal(frames.length, 30);
+        frames.forEach((f, i) => assert.ok(Math.abs(f.pts - (i * 1e6) / 30) <= 1));
+        if (second === 1) {
+          const before = await decodeMovie(page, cold.movies[second]!);
+          assert.notEqual(before[15].hash, frames[15].hash);
+        } else assert.deepEqual(edit.movies[second], cold.movies[second]);
+      }
+      await page.close();
+      await clean.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
