@@ -1,4 +1,5 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
+import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch } from '../core/timeline-rpc.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
@@ -63,6 +64,10 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
   );
 }
 
+export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameTime, s?: Win, signal?: AbortSignal): Promise<VisibleFrame>;
+export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameTimes, s?: Win, signal?: AbortSignal): Promise<VisibleFrame[]>;
+export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & TimeStretch, s?: Win, signal?: AbortSignal): Promise<VisibleStretch>;
+export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
 }

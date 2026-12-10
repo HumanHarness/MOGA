@@ -28,3 +28,13 @@ async function library(base: string) {
   void requestOperation(base, 'rename_folder', { folder: 'cards' });
 }
 void library;
+
+function invalidFrameQueries(base: string) {
+  // @ts-expect-error a stretch starts at one time
+  void requestOperation(base, 'elements_at', { composition: 'teaser', t: [0, 1], to: 2 });
+  // @ts-expect-error a frame query needs a composition or an asset
+  void requestOperation(base, 'elements_at', { t: 0 });
+  // @ts-expect-error nearest elements are ranked on one frame
+  void requestOperation(base, 'elements_at', { asset: 'card', t: 0, to: 1, near: ['title'] });
+}
+void invalidFrameQueries;

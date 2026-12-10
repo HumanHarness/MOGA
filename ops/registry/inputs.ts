@@ -1,6 +1,7 @@
 // What operations share about their input: schema pieces (an element or a group, the common properties in S, the
 // agent's engine, model and provider, a list of motion presets) and the small helpers that read an input (the
 // composition or asset it names, a stretch of time or history). Part of the operation registry (DP6).
+import { timeFields } from '../../core/timeline-rpc.ts';
 import { type In } from '../operation.ts';
 import { MG, type Target } from '../project.ts';
 import type { Context } from '../context.ts';
@@ -14,17 +15,7 @@ export const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type
 /** One object, or a list of them. */
 export const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
 export const S = {
-  /** near and max: the elements drawn nearest to some others on a frame (elements_at, timeline). */
-  near: {
-    near: {
-      type: 'array',
-      items: { type: 'string' },
-      minItems: 1,
-      description:
-        'Element ids: answer instead the other elements drawn nearest to them on that frame, nearest first, each with gap (edge to edge, composition pixels; 0 overlaps or touches). Not with to.',
-    },
-    max: { type: 'integer', minimum: 1, maximum: 50, description: 'With near: how many at most (default 8)' },
-  },
+  ...timeFields,
   side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
   format: {
     type: 'string',
@@ -39,17 +30,8 @@ export const S = {
   orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
   fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
-  composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
-  asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
-  reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (search kind reference)' },
   theme: { type: 'string', enum: ['light', 'dark'] },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
-  time: {
-    type: ['number', 'string'],
-    minimum: 0,
-    pattern: '^\\s*\\d+(\\.\\d+)?\\s*[fbs]?\\s*$',
-    description: 'Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). Snapped to a whole frame.',
-  },
   element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
   lang: {
     type: 'string',
