@@ -21,7 +21,7 @@ import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { iconOfComposition, labelOf, LOOK, type Label } from '../ui/labels';
 import { here } from '../scope';
-import { composition, playhead, playing, selection, stamp, timeline } from '../store';
+import { composition, playhead, playing, selection, timeline } from '../store';
 import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
@@ -31,7 +31,8 @@ import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
 import { type Held, togglesOne } from '../ui/held';
 import { openGroup } from './layer-focus';
-import { adjusted } from './adjusted';
+import { ElementTiming } from './element-timing';
+import { adjusted, toggleValues } from './adjusted';
 import { ElementValues } from './param-rows';
 import { LookButton } from './visibility';
 import { missingOf, openMissing } from './missing';
@@ -45,7 +46,19 @@ import { RevertConflicts, RevertRow } from './element-revert';
 import { othersAt, RowFaces } from './presence-rows';
 
 /** `inline`: a composition nested inline (a group of this one), picked as its stretch is on the timeline. */
-type Row = { scene: string; id: string; name: string; icon: IconName; look: Label; nested: boolean; inline: boolean; start: number; removed?: boolean };
+type Row = {
+  scene: string;
+  id: string;
+  name: string;
+  icon: IconName;
+  look: Label;
+  nested: boolean;
+  inline: boolean;
+  start: number;
+  end: number;
+  sound?: boolean;
+  removed?: boolean;
+};
 
 /** The composition's own elements: its inline nested compositions and the elements outside them, by when they start. */
 const rowsOf = (): Row[] => {
@@ -63,6 +76,7 @@ const rowsOf = (): Row[] => {
       nested: true,
       inline: true,
       start: s.start,
+      end: s.end,
     }));
   for (const t of tl.tracks)
     for (const p of t.parts)
@@ -76,13 +90,26 @@ const rowsOf = (): Row[] => {
           nested: !!t.composition,
           inline: false,
           start: p.start,
+          end: p.end,
+          sound: p.sound,
         });
   rows.sort((a, b) => a.start - b.start);
   // compare mode: the elements the version removed are not in the composition shown, so they come after the rest
   const listed = new Set(rows.map((r) => r.id));
   for (const id of removedElements())
     if (!listed.has(id) && (diffUnits().get(id)?.scene ?? '') === parent)
-      rows.push({ scene: '', id, name: id, icon: 'layers', look: DIFF_LOOK.removed, nested: false, inline: false, start: Infinity, removed: true });
+      rows.push({
+        scene: '',
+        id,
+        name: id,
+        icon: 'layers',
+        look: DIFF_LOOK.removed,
+        nested: false,
+        inline: false,
+        start: Infinity,
+        end: Infinity,
+        removed: true,
+      });
   return rows;
 };
 /** Each element inside an inline group, to the group's row: someone on an element in it is on the group's row. */
@@ -153,7 +180,7 @@ export function ElementList() {
     hovered.set(null);
     openLayer(r.scene, r.id);
   };
-  // A plain press inspects this row. A double press enters a composition.
+  // A plain press selects this row. A double press enters a composition.
   const press = (r: Row, held?: Held) => {
     // the lift that ends a sweep picks nothing
     if (sweep.swallow()) return;
@@ -302,6 +329,16 @@ export function ElementList() {
                         testID={`element-missing-${r.id}`}
                       />
                     </If>
+                    <If when={!r.removed && !iconsOnly()}>
+                      <IconButton
+                        icon={adjusted()?.layer === r.id ? 'chevron-down' : 'chevron-right'}
+                        size="sm"
+                        selected={adjusted()?.layer === r.id}
+                        label={adjusted()?.layer === r.id ? tr('preview.params_fold') : tr('preview.params_unfold')}
+                        onPress={() => toggleValues({ composition: composition()!, scene: r.scene, layer: r.id })}
+                        testID={`element-adjust-${r.id}`}
+                      />
+                    </If>
                     {/* a nested composition opens in a tab of its own */}
                     <If when={r.nested && !iconsOnly()}>
                       <IconButton
@@ -322,19 +359,17 @@ export function ElementList() {
                     {row}
                   </RightMenu>
                 );
-                // Keep the row mounted when its menu selects it and opens its values.
+                // Keep the row mounted when its menu selects it or its disclosure changes.
                 return (
                   <View class="gap-(--space-1)">
                     {item}
                     <If when={!r.removed && !iconsOnly() && adjusted()?.layer === r.id}>
-                      {r.inline ? (
-                        <Text class="px-(--space-4) text-muted-foreground" testID={`element-values-${r.id}`}>
-                          {tr('timeline.from')} · {stamp(r.start)}　{tr('curve.duration')} ·{' '}
-                          {stamp((timeline()?.compositions?.find((g) => g.id === r.id)?.end ?? r.start) - r.start)}
-                        </Text>
-                      ) : (
-                        <ElementValues id={r.id} />
-                      )}
+                      <View class="ml-(--space-4) gap-(--space-1)" testID={`element-details-${r.id}`}>
+                        <ElementTiming element={r.id} start={r.start} end={r.end} sound={r.sound} />
+                        <If when={!r.inline}>
+                          <ElementValues id={r.id} />
+                        </If>
+                      </View>
                     </If>
                     <If when={!!status(r) && !iconsOnly()}>
                       <RevertRow id={r.id} name={r.name} />

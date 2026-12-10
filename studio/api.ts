@@ -177,6 +177,7 @@ export type Timeline = {
   height: number;
   /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
   camera?: boolean;
+  sequenceTiming?: Record<string, string | null>;
   compositions?: { camera?: boolean; id: string; parent: string | null; start: number; end: number; transition: string; label?: string; icon?: string }[];
   scenes: { id: string; start: number; end: number; transition: string; label?: string; icon?: string }[];
   /** composition: the composition a nested layer shows (null for any other track). */
@@ -190,7 +191,7 @@ export type Timeline = {
     /** A group (an inline composition): its own colour label and icon. */
     group?: { label?: string; icon?: string };
     /** name: what the element is called (unique in its composition), when it has one. */
-    parts: { parent?: string; scene: string; layer: string; name?: string; start: number; end: number }[];
+    parts: { sound?: boolean; parent?: string; scene: string; layer: string; name?: string; start: number; end: number }[];
   }[];
   examples: Example[];
   notes: Note[];
@@ -198,7 +199,9 @@ export type Timeline = {
 /** What the timeline operation answers: the compositions nested in this one, and each track's parts by element. */
 export type TimelineAnswer = Omit<Timeline, 'scenes' | 'tracks'> & {
   compositions: NonNullable<Timeline['compositions']>;
-  tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; name?: string; start: number; end: number }[] })[];
+  tracks: (Omit<Timeline['tracks'][number], 'parts'> & {
+    parts: { sound?: boolean; in: string; element: string; name?: string; start: number; end: number }[];
+  })[];
 };
 /**
  * The timeline as the panels read it: a row for each composition nested directly in this one (or one row for the
@@ -221,6 +224,7 @@ export function timelineOf(t: TimelineAnswer): Timeline {
     tracks: tracks.map((x) => ({
       ...x,
       parts: x.parts.map((p) => ({
+        ...(p.sound ? { sound: true } : {}),
         parent: p.in,
         scene: top.get(p.in) ?? '',
         layer: p.element,

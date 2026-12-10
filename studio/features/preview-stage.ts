@@ -49,6 +49,7 @@ export type Picked = { scene: string; layers: { layer: string; box: Region }[] }
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
+  lastView: null as { x: number; y: number; width: number; height: number; bakeScale: number } | null,
   /** The web version's media files the stage page has (path → stamp): each handed over once per page, not per load. */
   handed: new Map<string, string>(),
   /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
@@ -57,6 +58,7 @@ export const st = perScope(() => ({
   loadSeq: 0,
   /** What the last load asks the stage to show (`target()`), and what the stage has drawn: while they are the same, a
    * new load is a refresh, drawn over the frame on screen with no cover. */
+  observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
   refreshTimer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -103,7 +105,7 @@ const HEAD_MS = 1000 / 15;
 
 // compare mode has stages of its own (features/compare.tsx); this one is not on screen then
 export const post = (m: object) => {
-  if (!comparing()) st().web?.postMessage(JSON.stringify(m));
+  if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
 };
 
 /** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
@@ -112,7 +114,13 @@ export const stageFrame = scoped<(() => { x: number; y: number; width: number; h
 export function sendView() {
   if (layoutDragging()) return; // a panel's edge dragged, the stage keeps its size until let go (stage-frame.tsx)
   const f = stageFrame()?.();
-  if (f) post({ type: 'view', ...f });
+  const own = st();
+  if (!f || !own.web || comparing()) return;
+  const tier = untracked(bakeScale),
+    last = own.lastView;
+  if (last && last.x === f.x && last.y === f.y && last.width === f.width && last.height === f.height && last.bakeScale === tier) return;
+  own.lastView = { ...f, bakeScale: tier };
+  post({ type: 'view', ...own.lastView });
 }
 
 /**
@@ -234,6 +242,7 @@ const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? '
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
+  own.lastView = null;
   own.drawnKey = '';
   clearTimeout(own.refreshTimer);
   refreshing.set(false);
@@ -605,7 +614,7 @@ export function load() {
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
-    post({ ...m, tune: tuneForLoad() });
+    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad() });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -630,7 +639,7 @@ export function load() {
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), bakeScale: bakeScale(), previewScale: previewScale(), ...l, seq };
+  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
   if (!handsDoc()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)
@@ -655,15 +664,12 @@ export function load() {
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  composition();
-  asset();
-  reference();
-  lang();
-  previewMotion();
-  previewScale();
-  bakeScale();
-  revision();
-  reload();
+  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), revision()]);
+  const own = st();
+  // An inline composition has a tab of its own, but uses the same stage document.
+  if (own.observedInputs === inputs) return;
+  own.observedInputs = inputs;
+  if (inputs !== null) untracked(reload);
 });
 scopeEffect(() => post({ type: 'theme', theme: mode() }));
 // how loud it is heard: the listening volume, told again to each new page once it has loaded
@@ -671,7 +677,8 @@ scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });
 });
 scopeEffect(() => {
-  if (ready()) post({ type: 'solo', ...looking(), selectable: composition() && openGroup() !== null ? directElements().map((p) => p.layer) : undefined });
+  if (!ready() || (composition() && timeline()?.composition !== composition())) return;
+  post({ type: 'solo', ...looking(), selectable: composition() && openGroup() !== null ? directElements().map((p) => p.layer) : undefined });
 });
 // playing, the stage keeps the time; paused, it draws the playhead's frame, paced (frame-owed.ts) unless a video seeks
 scopeEffect(() => {

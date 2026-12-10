@@ -91,7 +91,19 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitFor('id:element-row-demo-inner-card', { timeout: 5000 });
       expect(app.shows('id:element-row-demo-title')).toBe(false);
       await app.press('id:element-row-demo-inner-card');
+      await app.press('id:element-adjust-demo-inner-card');
       await app.waitFor('id:element-values-demo-inner-card', { timeout: 5000 });
+      // The parent starts at 1 s. These values use the parent's clock.
+      const seconds = (field: string) => Number(app.accessibility(`id:timing-${field}`)?.value);
+      expect(seconds('start')).toBe(0);
+      expect(seconds('end')).toBe(2);
+      await app.press('id:timing-duration');
+      await app.clear('id:timing-duration-input');
+      await app.type('id:timing-duration-input', '1.5');
+      await app.submit('id:timing-duration-input');
+      await app.waitUntil(() => seconds('end') === 1.5, {timeout:5000});
+      expect(seconds('start')).toBe(0);
+
       await app.press('id:tab-handle-composition-list-demo');
       await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
       await app.press('id:element-open-demo-inner');

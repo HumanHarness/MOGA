@@ -94,7 +94,7 @@ for (const size of SIZES)
         await app.press('id:element-row-demo-card');
         await app.waitFor('id:picked-box-demo-card', { timeout: 5000 });
         expect(rowOn(app, 'demo-title')).toBe(false);
-        await app.waitFor('id:element-values-demo-card', { timeout: 5000 });
+        expect(app.shows('id:element-values-demo-card')).toBe(false);
 
         // a press on nothing in the frame lets everything go: the toolbar covers the clock now, so Esc first and
         // back to the start (nothing is drawn under the frame's middle at 0.1 s), and the pick again from the list

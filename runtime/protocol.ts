@@ -32,6 +32,7 @@ export type Stage = {
    * time painted (default: the time painted last).
    */
   load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
+  setBakeScale(scale: number): void;
   setTheme(theme: 'light' | 'dark'): void;
   /** Elements whose nodes the host reads while playing (the followed ones' boxes): they are never drawn into a run's
    * canvas (runtime/batch.ts). */

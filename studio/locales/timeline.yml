@@ -61,6 +61,16 @@ timeline.follow_up_placeholder:
   de: 'Weiter'
   fr: 'Continuez'
   pt: 'Continue'
+timeline.end:
+  en: 'End'
+  zh: '结束'
+  zh-Hant: '結束'
+  ja: '終了'
+  ko: '종료'
+  es: 'Fin'
+  de: 'Ende'
+  fr: 'Fin'
+  pt: 'Fim'
 timeline.from:
   en: 'Start'
   zh: '开始'

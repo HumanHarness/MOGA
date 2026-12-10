@@ -55,7 +55,6 @@ import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { setMotionLevel } from './depth.ts';
-import { setBakeScale } from './baked.ts';
 import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
 
@@ -602,6 +601,8 @@ async function handle(m: Msg) {
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
+  // Accept the scale when its message arrives. A later resize wins while a document is in flight.
+  if ((m.type === 'view' || m.type === 'load') && m.bakeScale !== undefined) window.MOGA.setBakeScale(m.bakeScale);
   const ticket = m.type === 'load' ? ++loadGen : loadGen;
   if (m.type === 'load') {
     referenceLoad?.abort();
@@ -663,7 +664,6 @@ async function handle(m: Msg) {
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     document.documentElement.classList.toggle('flat', !!m.flat);
     setMotionLevel(m.motion);
-    setBakeScale(m.bakeScale);
     if (m.tune !== undefined) tuned = m.tune;
     window.MOGA.tune(tuned);
     loading = ticket;
@@ -673,7 +673,7 @@ async function handle(m: Msg) {
         live: true,
         previewScale: m.flat ? undefined : m.previewScale,
         at: t,
-        previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.bakeScale, m.previewScale]),
+        previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.previewScale]),
         isCurrent: () => ticket === loadGen,
         progress: (done, total) => reply({ type: 'progress', done, total, seq: m.seq }),
       });

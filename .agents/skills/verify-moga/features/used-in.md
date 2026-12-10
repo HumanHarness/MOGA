@@ -10,7 +10,7 @@
 
 Open a composition that another composition nests (double-click it in the library, or double-click its element on the preview). The chip sits in the play bar's row, right of the loop button.
 
-An inline composition opens from its row’s open button or a double click on its image. Its tab lists its direct elements. In the parent, hovering the same image outlines the composition. In its own tab the pointer can select what it contains. Shift-click selects a range and Ctrl/Command-click toggles one row. Click one element to inspect its values and keyframes.
+An inline composition opens from its row’s open button or a double click on its image. Its tab lists its direct elements. In the parent, hovering the same image outlines the composition. In its own tab the pointer can select what it contains. Shift-click selects a range and Ctrl/Command-click toggles one row. Use the right-hand chevron to open or close the element’s timing, values and keyframes. Selecting rows leaves disclosure unchanged.
 
 ## Driving it with verify-moga
 

@@ -1,7 +1,7 @@
 import { composition, selection, timeline } from '../store';
 import { scoped, scopedComputed } from '../scope';
 import { elementsOf } from './feedback';
-import { layerFocus, openGroup, type LayerFocus } from './layer-focus';
+import { directElements, layerFocus, openGroup, type LayerFocus } from './layer-focus';
 
 const same = (a: LayerFocus | null, b: LayerFocus | null) => a?.composition === b?.composition && a?.scene === b?.scene && a?.layer === b?.layer;
 
@@ -17,17 +17,22 @@ export const adjustable = scopedComputed<LayerFocus | null>(
   { equals: same },
 );
 
-/** The selected row whose values the person folded. */
-export const foldedAdjustment = scoped<LayerFocus | null>(null);
+const expanded = scoped<LayerFocus | null>(null);
 
-/** Single selection opens its values under the row. */
+export function toggleValues(row: LayerFocus) {
+  expanded.set(same(expanded(), row) ? null : row);
+}
+
+/** Disclosure belongs to a row in this composition, independently of what is selected. */
 export const adjusted = scopedComputed(
   () => {
-    const a = adjustable();
-    return a && !same(a, foldedAdjustment()) ? a : null;
+    const row = expanded();
+    return row && row.composition === composition() && directElements().some((p) => p.layer === row.layer) ? row : null;
   },
   { equals: same },
 );
+
+export const valuesOpen = (row: LayerFocus | null) => !!row && same(row, adjusted());
 
 /** The element whose values and keyframes the Studio shows and sets: a layer's tab's, else the one adjusted in a
  * composition's tab (params.tsx asks element_params for it). */

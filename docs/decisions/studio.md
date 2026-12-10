@@ -449,7 +449,7 @@ own either: it is seen in a composition.
 <a id="adjust-in-composition"></a>
 _Accepted 2026-12-09._
 
-Picking an element alone in a composition opens its values and keyframes under its row: the composition, then the element, then a value
+An element’s disclosure button opens its values and keyframes under its row: the composition, then the element, then a value
 (its chip), then a keyframe (its diamond, then its popover).
 
 - **Under its row, not under the list.** Its values open right after its row in the tab column's element list
@@ -465,5 +465,5 @@ Picking an element alone in a composition opens its values and keyframes under i
   keyframes there are its own, apart from those inside the composition it shows. By default only the values with
   keyframes are listed while it has any; a chip shows all of them, and back. A value without keyframes changed sets
   where it rests; its ◇ starts its keyframes at the playhead.
-- **Follow the selection.** Selecting one element opens its values. The toolbar's 调整 folds or reopens them. In an inline composition, clearing the selection shows the composition's camera values and keyframes when it has a camera.
+- **Selection and disclosure.** Clicking a row selects it. Its chevron opens or closes its values independently. The toolbar's 调整 operates on the selected element. Start and end use the containing composition's clock. Editing duration moves the end. These three fields have no keyframes. A sequence places its parts consecutively, so the start of an unattached part follows the preceding part. In an inline composition, clearing the selection shows the composition's camera values and keyframes when it has a camera.
 - Enforced by `studio/test/element-adjust.test.tsx`, `test/params.test.ts` and `test/shapes.test.ts`.

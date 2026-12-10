@@ -1,7 +1,7 @@
 // Colour labels and composition icons (core/labels.ts) where the Studio reads them: a composition's in info and the
 // library, each inline composition's on the timeline, and every library row's colour by its kind.
 import { DEFAULT_ICON, DEFAULT_LABEL, KIND_LABEL, componentLook, inlineCompositions, isCompositionIcon, isLabel, type Label } from '../core/labels.ts';
-import type { Compiled, Doc } from '../core/types.ts';
+import type { Compiled, Doc, Layer } from '../core/types.ts';
 import * as projects from './projects.ts';
 import { projectSchemas } from './components.ts';
 import type { Project } from './project.ts';
@@ -27,6 +27,19 @@ export function nestedOf(c: Compiled) {
       transition: g.transition?.type ?? 'cut',
       ...labelsOf(own.get(g.id)),
     }));
+}
+
+// A sequence determines its parts' starts. An attachment measures its offset from another part.
+export function sequenceTiming(doc: Doc) {
+  const parts: Record<string, string | null> = Object.create(null);
+  function visit(elements: Layer[], sequence?: boolean) {
+    for (const element of elements) {
+      if (sequence) parts[element.id] = element.attach?.to ?? null;
+      if (element.elements) visit(element.elements, element.sequence);
+    }
+  }
+  visit(doc.elements ?? [], doc.sequence);
+  return Object.keys(parts).length ? { sequenceTiming: parts } : {};
 }
 
 type Row = Labelled & { kind: string; name: string; media?: string; project?: { id: string } };

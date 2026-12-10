@@ -19,18 +19,13 @@ import { bakeScaleOf } from '../core/bake-scale.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
-/** The size the preview's seconds are baked at: one of BAKE_SCALES (core/bake-scale.ts), drawn up to the stage's
- * size). Set by the stage's load (runtime/host.ts). */
-let bakeScale = 1;
-export function setBakeScale(s: unknown) {
-  bakeScale = bakeScaleOf(s);
-}
 // how often the stage looks again for seconds baked since (the Studio bakes while the preview is open)
 const LOOK_MS = 1000;
 /** How long a late baked frame may keep the one before it on screen before the page paints instead. */
 const HOLD_MS = 120;
 
 export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) {
+  let bakeScale = 1;
   let fps = 30;
   /** each second's segment key when it is baked as the film is now, else null */
   let seconds: (string | null)[] = [];
@@ -120,21 +115,29 @@ export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) 
     if (on && compiled && Date.now() - looked > LOOK_MS) void look();
   }
 
+  async function select(c: Compiled, theme: string, live: boolean) {
+    gen++;
+    closeAll();
+    broken.clear();
+    seconds = [];
+    on = live;
+    compiled = live ? { c, theme } : null;
+    if (!live) return;
+    fps = Math.round(c.meta.fps);
+    const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale);
+    keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
+    await look();
+  }
   return {
-    /** Picks the seconds baked from this document and theme as it is now; for the preview (live) only. */
-    async use(c: Compiled, theme: string, live = on) {
+    use(c: Compiled, theme: string, live = on) {
       hide();
-      gen++;
-      closeAll();
-      broken.clear();
-      seconds = [];
-      on = live;
-      compiled = live ? { c, theme } : null;
-      if (!live) return;
-      fps = Math.round(c.meta.fps);
-      const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale);
-      keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
-      await look();
+      return select(c, theme, live);
+    },
+    setScale(scale: unknown) {
+      const next = bakeScaleOf(scale);
+      if (next === bakeScale) return;
+      bakeScale = next;
+      if (compiled) void select(compiled.c, compiled.theme, true);
     },
     /** Playing at t: draws the baked frame over the page and says so, or says the page must paint. */
     frame(t: number): boolean {

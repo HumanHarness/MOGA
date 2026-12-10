@@ -935,6 +935,7 @@ type Theme = 'light' | 'dark';
   window.MOGA = {
     load,
     setTheme,
+    setBakeScale: baked.setScale,
     tune,
     keep(ids: string[]) {
       kept = new Set(ids);

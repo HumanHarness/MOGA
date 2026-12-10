@@ -384,14 +384,15 @@ export function Slider(
  * A number to set by hand: a tap types into it (the caret at its end, so 490 is a backspace and a 5 from 495), a drag
  * across it steps it, as the scrub fields of video editors do. Return keeps what was typed, Escape puts the value back.
  */
-export function NumberField(props: Scrub & { label: string; changed?: boolean; testID?: string }) {
+export function NumberField(props: Scrub & { label: string; changed?: boolean; displayDecimals?: number; testID?: string }) {
+  const display = () => (props.displayDecimals === undefined ? fmt(props.value, props.step) : String(+props.value.toFixed(props.displayDecimals)));
   const editing = signal(false);
   const draft = signal('');
   let before = 0;
   const s = (): Scrub => props;
   const drag = scrubbing(s, () => {
     before = props.value;
-    draft.set(fmt(props.value, props.step));
+    draft.set(display());
     editing.set(true);
   });
   const typed = (t: string) => {
@@ -421,9 +422,7 @@ export function NumberField(props: Scrub & { label: string; changed?: boolean; t
       style={{ cursor: VALUE_DRAG }}
       testID={props.testID}
     >
-      <Text class={`tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>
-        {fmt(props.value, props.step)}
-      </Text>
+      <Text class={`tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>{display()}</Text>
     </View>
   );
   return (

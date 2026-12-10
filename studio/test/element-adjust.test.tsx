@@ -42,7 +42,13 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(1000);
       expect(app.shows('id:tab-doc-layer:list-demo##demo-card')).toBe(false);
 
-      // Picking one element opens its values under its own row.
+      // Selection leaves disclosure alone. The chevron opens and closes the same row.
+      expect(app.shows('id:element-values-demo-card')).toBe(false);
+      await app.press('id:element-adjust-demo-card');
+      await app.waitFor('id:element-values-demo-card');
+      await app.press('id:element-adjust-demo-card');
+      await app.waitUntil(() => !app.shows('id:element-values-demo-card'));
+      await app.press('id:element-adjust-demo-card');
       await app.waitFor('id:element-values-demo-card', { timeout: 5000 });
       await app.waitFor('id:param-row-x', { timeout: 10000 });
       const row = app.layout('id:element-row-demo-card')!;
@@ -69,8 +75,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(400);
       await shot('all');
 
-      // picking nothing hides them
-      await app.keyboard.press('Escape');
+      // Closing disclosure hides the values.
+      await app.press('id:element-adjust-demo-card');
       await app.waitUntil(() => !app.shows('id:element-values-demo-card'), { timeout: 5000 });
       expect(app.shows('id:key-chips')).toBe(false);
     } finally {
