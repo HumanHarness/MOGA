@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "meta": { "width": 96, "height": 64, "fps": 8, "duration": "8f", "theme": "light", "background": "#000000" },
+  "elements": [
+    { "id": "slow", "type": "video", "start": "0f", "end": "4f", "props": { "src": "/media/slow.mov", "in": 0.25, "x": 48, "y": 32, "w": 96, "h": 64 } },
+    { "id": "fast", "type": "video", "start": "4f", "end": "8f", "props": { "src": "/media/fast.mov", "in": 0.125, "x": 48, "y": 32, "w": 96, "h": 64 } },
+    {
+      "id": "key",
+      "type": "shape",
+      "props": { "x": 24, "y": 36, "w": 16, "h": 16, "fill": "#e4e4e4" },
+      "anim": [
+        { "prop": "x", "from": 24, "to": 52, "at": 0, "dur": 0.875, "ease": "linear" },
+        { "prop": "opacity", "from": 0.5, "to": 0.9375, "at": 0, "dur": 0.875, "ease": "linear" }
+      ]
+    },
+    {
+      "id": "glass",
+      "type": "code",
+      "start": "2f",
+      "props": {
+        "x": 48,
+        "y": 36,
+        "w": 64,
+        "h": 32,
+        "start": 0.125,
+        "drive": "seek",
+        "param:green": 80,
+        "html": "<div id='mark' style='position:absolute;top:12px;width:16px;height:12px'></div><script>window.seek = (t, p) => { const m = document.getElementById('mark'); m.style.left = (8 + 4 * Math.round(t * MOGA_CODE.fps)) + 'px'; m.style.backgroundColor = 'rgba(32,' + p.green + ',224,0.5)'; };</script>"
+      },
+      "anim": [{ "prop": "param:green", "from": 80, "to": 160, "at": 0, "dur": 0.625, "ease": "linear" }]
+    },
+    { "id": "inactive", "type": "shape", "start": "0f", "end": "1f", "props": { "x": 88, "y": 56, "w": 8, "h": 8, "fill": "#ff0000" } }
+  ]
+}
