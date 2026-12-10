@@ -10,6 +10,7 @@ import {
   type TimeStretch,
 } from './timeline-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
+import type { Media, Reference } from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -67,6 +68,8 @@ export const rpcInputs = {
     },
   },
   info: empty,
+  list_media: empty,
+  list_references: empty,
   list_projects: empty,
   working_projects: empty,
   open_project: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
@@ -98,6 +101,8 @@ export type RpcResults = LibraryResults & {
   element_params: ElementParams;
   set_param: Doc & { fitted?: number; missed_by?: number };
   info: ProjectInfo;
+  list_media: Media[];
+  list_references: (Reference & { good: string[]; bad: string[] })[];
   list_projects: (ProjectEntry & { working?: boolean })[];
   working_projects: { id: string; dir: string }[];
   open_project: ProjectEntry;

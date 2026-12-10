@@ -303,8 +303,8 @@ export async function refresh() {
     read.result,
     op<Example[]>('list_examples', {}, s),
     op<Template[]>('list_templates', {}, s),
-    op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),
-    op<Media[]>('list_media', {}, s).catch(() => [] as Media[]),
+    rpc('list_references', {}, s).catch(() => []),
+    rpc('list_media', {}, s).catch(() => []),
     still ? op<Note[]>('list_notes', { on: still }, s).catch(() => [] as Note[]) : Promise.resolve([] as Note[]),
   ]);
   s.run(() => {
