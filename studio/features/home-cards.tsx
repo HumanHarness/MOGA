@@ -3,7 +3,7 @@
 // was last opened; the AI at work in it, or done since it was last opened, as a badge on the cover. A cloud project not
 // on this computer is a card too: a press brings it here (cloud_open). A right click (a finger held) opens its menu
 // (launch-menus.ts), where 移动到 moves it to another folder.
-import { computed, signal, Text, View, type JSX } from 'nsh';
+import { computed, signal, Text, View, type JSX, type Signal } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
@@ -43,8 +43,17 @@ export const ago = (iso: string) => {
 
 /** Covers made since the list was read (a project left for the Home): its files, and when, so the picture is asked
  * for again rather than taken from the cache. */
-const fresh = signal<Record<string, { cover: NonNullable<ProjectEntry['cover']>; at: number }>>({});
-export const freshCover = (id: string, cover: NonNullable<ProjectEntry['cover']>) => fresh.set({ ...fresh(), [id]: { cover, at: Date.now() } });
+type FreshCover = { cover: NonNullable<ProjectEntry['cover']>; at: number };
+const fresh = new Map<string, Signal<FreshCover | undefined>>();
+function freshFor(id: string) {
+  let picture = fresh.get(id);
+  if (!picture) {
+    picture = signal<FreshCover | undefined>(undefined);
+    fresh.set(id, picture);
+  }
+  return picture;
+}
+export const freshCover = (id: string, cover: NonNullable<ProjectEntry['cover']>) => freshFor(id).set({ cover, at: Date.now() });
 
 /** The project's cover in the theme on screen (the other theme's when it has only that one), from the server. */
 /** A cloud project's picture on the Hub (sent with its saves: ops/cloud.ts sendCover): a folder in the cloud that has
@@ -52,7 +61,7 @@ export const freshCover = (id: string, cover: NonNullable<ProjectEntry['cover']>
 const cloudCover = (id: string | undefined) => (id ? ((mine()?.projects ?? []).find((c) => c.id === id)?.cover ?? '') : '');
 
 export function coverUrl(p: Pick<ProjectEntry, 'id' | 'cover'>): string {
-  const f = fresh()[p.id];
+  const f = freshFor(p.id)();
   const c = f?.cover ?? p.cover;
   const file = c?.[mode()] ?? c?.light ?? c?.dark;
   return file ? `${server()}/p/${p.id}/${outPath(file)}${f ? `?v=${f.at}` : ''}` : '';
@@ -63,10 +72,11 @@ const placeOf = (p: ProjectEntry) => (p.folder ? folderName(p.folder) : folderNa
 
 /** A card's cover box: the picture, or the kind's mark on a quiet fill, with what is on top of it. */
 function CoverBox(props: { src: string; icon: 'clapperboard' | 'folder' | 'cloud'; children?: JSX.Element; testID?: string }) {
+  const src = computed(() => props.src);
   return (
     <View class="items-center justify-center overflow-hidden bg-surface-container-high" style={{ aspectRatio: 16 / 9, borderRadius: COVER_RADIUS }}>
-      {props.src ? (
-        <Picture src={props.src} class="absolute inset-0 h-full w-full object-cover" testID={props.testID} />
+      {src() ? (
+        <Picture src={src()} class="absolute inset-0 h-full w-full object-cover" testID={props.testID} />
       ) : (
         <Icon name={props.icon} size={24} tone="muted-foreground" />
       )}
@@ -93,38 +103,43 @@ function Badge(props: { done: boolean; testID: string }) {
 }
 
 /** A project's card: one on this computer, or one of the person's cloud projects that is not. */
+type LocalProject = Extract<Row<ProjectEntry>, { remote?: undefined }>;
 export function ProjectCard(props: { p: Row<ProjectEntry>; width: number }) {
-  const p = props.p;
-  if (p.remote) return <CloudCard p={p} width={props.width} />;
-  const busy = () => workingIds().includes(p.id);
-  const done = () => !busy() && doneIds().includes(p.id);
-  const open = () => info()?.id === p.id;
+  if (props.p.remote) return <CloudCard p={props.p} width={props.width} />;
+  return <LocalCard p={props.p} width={props.width} />;
+}
+
+function LocalCard(props: { p: LocalProject; width: number }) {
+  const p = () => props.p;
+  const busy = () => workingIds().includes(p().id);
+  const done = () => !busy() && doneIds().includes(p().id);
+  const open = () => info()?.id === p().id;
   const opener = menuOpener();
-  const where = () => (p.missing ? tr('launcher.missing', { dir: p.dir }) : `${placeOf(p)} · ${open() ? tr('launcher.last_opened') : ago(p.openedAt)}`);
+  const where = () => (p().missing ? tr('launcher.missing', { dir: p().dir }) : `${placeOf(p())} · ${open() ? tr('launcher.last_opened') : ago(p().openedAt)}`);
   return (
-    <RightMenu items={() => projectMenu(p, { enter, reload, cloud: p.cloud })} opener={opener} testID={`launch-project-menu-${p.id}`}>
+    <RightMenu items={() => projectMenu(p(), { enter, reload, cloud: p().cloud })} opener={opener} testID={`launch-project-menu-${p().id}`}>
       <Press
-        onPress={() => !p.missing && void enter(p.id)}
-        disabled={p.missing}
+        onPress={() => !p().missing && void enter(p().id)}
+        disabled={p().missing}
         class="rounded-(--radius-lg) p-(--space-2) hover:bg-surface-container-high"
         style={{ width: props.width }}
         accessibilityLabel={
           busy() || done()
-            ? `${tr('launcher.open_project', { name: p.name })}，${tr(busy() ? 'launcher.working' : 'launcher.done')}`
-            : tr('launcher.open_project', { name: p.name })
+            ? `${tr('launcher.open_project', { name: p().name })}，${tr(busy() ? 'launcher.working' : 'launcher.done')}`
+            : tr('launcher.open_project', { name: p().name })
         }
-        testID={`launch-project-${p.id}`}
+        testID={`launch-project-${p().id}`}
       >
-        <View onLongPress={opener.hold} class={`gap-(--space-2) ${p.missing ? 'opacity-60' : ''}`} testID="launch-project-hold">
-          <CoverBox src={coverUrl(p) || cloudCover(p.cloud)} icon={isSample(p.name) ? 'clapperboard' : 'folder'}>
-            {busy() || done() ? <Badge done={done()} testID={`launch-${busy() ? 'working' : 'done'}-${p.id}`} /> : null}
+        <View onLongPress={opener.hold} class={`gap-(--space-2) ${p().missing ? 'opacity-60' : ''}`} testID="launch-project-hold">
+          <CoverBox src={coverUrl(p()) || cloudCover(p().cloud)} icon={isSample(p().name) ? 'clapperboard' : 'folder'}>
+            {busy() || done() ? <Badge done={done()} testID={`launch-${busy() ? 'working' : 'done'}-${p().id}`} /> : null}
           </CoverBox>
           <View class="gap-(--space-0) px-(--space-1)">
             <View class="flex-row items-center gap-(--space-2)">
-              <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
+              <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p().name}</Text>
               {/* saved to the cloud too: it opens on another computer, or from its link */}
-              {p.cloud ? (
-                <View accessibilityLabel={tr('launcher.in_cloud')} testID={`launch-cloud-mark-${p.id}`}>
+              {p().cloud ? (
+                <View accessibilityLabel={tr('launcher.in_cloud')} testID={`launch-cloud-mark-${p().id}`}>
                   <Icon name="cloud" size={14} tone="muted-foreground" />
                 </View>
               ) : null}
@@ -140,16 +155,16 @@ export function ProjectCard(props: { p: Row<ProjectEntry>; width: number }) {
 /** A cloud project not on this computer: a press brings it here (cloud_open) and goes in; its menu is the cloud
  * project's (its link, another space). */
 function CloudCard(props: { p: Extract<Row<ProjectEntry>, { remote: object }>; width: number }) {
-  const c = props.p.remote;
+  const c = () => props.p.remote;
   const opener = menuOpener();
   const open = async () => {
     if (fetchingCloud()) return;
     const w = here();
-    fetchingCloud.set(c.id);
+    fetchingCloud.set(c().id);
     try {
       // a job of the import module, as a Hub package's download: its bar follows the server's download of the whole
       // project (cloud:<id>), its bytes against the size the cloud lists
-      const e = await openFromHub({ id: c.id, title: c.name, size: c.latestSize }, () => openCloud(c.id));
+      const e = await openFromHub({ id: c().id, title: c().name, size: c().latestSize }, () => openCloud(c().id));
       await w.run(() => enter(e.id));
     } catch (e) {
       if (!(e as { cancelled?: boolean }).cancelled) w.run(() => launchNote.set({ text: (e as Error).message, error: true }));
@@ -157,39 +172,39 @@ function CloudCard(props: { p: Extract<Row<ProjectEntry>, { remote: object }>; w
       fetchingCloud.set('');
     }
   };
-  const org = () => (c.space ? myOrgs()?.find((g) => g.id === c.space)?.name : undefined);
+  const org = () => (c().space ? myOrgs()?.find((g) => g.id === c().space)?.name : undefined);
   return (
     <RightMenu
-      items={() => cloudMenu(c, () => void open(), reloadCloud, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined)}
+      items={() => cloudMenu(c(), () => void open(), reloadCloud, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined)}
       opener={opener}
-      testID={`launch-cloud-menu-${c.id}`}
+      testID={`launch-cloud-menu-${c().id}`}
     >
       <Press
         onPress={() => void open()}
         disabled={!!fetchingCloud()}
         class="rounded-(--radius-lg) p-(--space-2) hover:bg-surface-container-high"
         style={{ width: props.width }}
-        accessibilityLabel={tr('launcher.open_cloud_project', { name: c.name })}
-        testID={`launch-cloud-${c.id}`}
+        accessibilityLabel={tr('launcher.open_cloud_project', { name: c().name })}
+        testID={`launch-cloud-${c().id}`}
       >
         <View onLongPress={opener.hold} class="gap-(--space-2)">
-          <CoverBox src={c.cover ?? ''} icon="cloud" testID="launch-cloud-cover">
-            {fetchingCloud() === c.id ? (
-              <View class="absolute bottom-(--space-3) left-(--space-3) right-(--space-3)" testID={`launch-cloud-opening-${c.id}`}>
-                <LinearProgress value={() => (cloudJob(c.id) ? fraction(cloudJob(c.id)!) : null)} testID={`launch-cloud-bar-${c.id}`} />
+          <CoverBox src={c().cover ?? ''} icon="cloud" testID="launch-cloud-cover">
+            {fetchingCloud() === c().id ? (
+              <View class="absolute bottom-(--space-3) left-(--space-3) right-(--space-3)" testID={`launch-cloud-opening-${c().id}`}>
+                <LinearProgress value={() => (cloudJob(c().id) ? fraction(cloudJob(c().id)!) : null)} testID={`launch-cloud-bar-${c().id}`} />
               </View>
             ) : null}
           </CoverBox>
           <View class="gap-(--space-0) px-(--space-1)">
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{c.name}</Text>
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{c().name}</Text>
             {/* while it comes: how far, in bytes (the import module's words, as a package's bar says them) */}
             <Text
               class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1"
-              testID={`launch-cloud-detail-${c.id}`}
+              testID={`launch-cloud-detail-${c().id}`}
             >
-              {fetchingCloud() === c.id && cloudJob(c.id)
-                ? status(cloudJob(c.id)!)
-                : [org() ?? tr('launcher.cloud_only'), bytes(c.latestSize), ago(c.updated)].join(' · ')}
+              {fetchingCloud() === c().id && cloudJob(c().id)
+                ? status(cloudJob(c().id)!)
+                : [org() ?? tr('launcher.cloud_only'), bytes(c().latestSize), ago(c().updated)].join(' · ')}
             </Text>
           </View>
         </View>
