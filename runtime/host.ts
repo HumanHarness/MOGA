@@ -290,9 +290,11 @@ function atFrames<T>(m: Msg, read: () => T): { times: number[]; frames: T[] } {
   const to = typeof m.to === 'number' && m.to > from ? m.to : from;
   const times = to > from ? [from, to] : [from];
   if (times.length === 1 && Math.abs(from - t) < 1e-6) return { times, frames: [read()] };
-  const frames = times.map((at) => (window.renderFrame(at), read()));
-  window.renderFrame(t);
-  return { times, frames };
+  try {
+    return { times, frames: times.map((at) => (window.renderFrame(at), read())) };
+  } finally {
+    window.renderFrame(t);
+  }
 }
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
@@ -562,8 +564,13 @@ async function handle(m: Msg) {
     if (ticket !== loadGen) return;
     t = Math.min(t, window.TOTAL);
     fit();
-    const meta = window.MOGA.compiled.meta;
-    reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, seq: m.seq });
+    const { meta, nested } = window.MOGA.compiled;
+    // Read the elements, including expanded assets and nested compositions: a missing or broken component is a dependency too.
+    const componentTags = new Set<string>();
+    for (const composition of [window.MOGA.compiled, ...Object.values(nested ?? {})])
+      for (const group of composition.groups)
+        for (const layer of group.layers) if (layer.type === 'component' && typeof layer.props.tag === 'string') componentTags.add(layer.props.tag);
+    reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, componentTags: [...componentTags], seq: m.seq });
     reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
@@ -655,19 +662,18 @@ async function handle(m: Msg) {
   } else if (m.type === 'drawn') {
     // every element and nested composition drawn on the frame shown (or at `t`, a note's start), with its box: the
     // Studio's element list outlines the one under the pointer
-    const at = typeof m.t === 'number' && Math.abs(m.t - t) > 1e-6 ? m.t : null;
-    if (at !== null) window.renderFrame(at);
-    const view = paintedView();
-    const groups: { element: string; scene: string; box: Box }[] = [];
-    for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
-      const id = g.dataset.group;
-      if (selectable || !id || soloedOut(id) || g.style.display === 'none' || !visible(g) || groups.some((d) => d.element === id)) continue;
-      const box = drawnBox(g, view, selectable);
-      if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
-    }
-    const drawn = [...drawnNow(), ...groups];
-    if (at !== null) window.renderFrame(t);
-    reply({ type: 'drawn', drawn });
+    const { frames } = atFrames({ type: 'drawn', t: m.t }, () => {
+      const view = paintedView();
+      const groups: { element: string; scene: string; box: Box }[] = [];
+      for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
+        const id = g.dataset.group;
+        if (selectable || !id || soloedOut(id) || g.style.display === 'none' || !visible(g) || groups.some((d) => d.element === id)) continue;
+        const box = drawnBox(g, view, selectable);
+        if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
+      }
+      return [...drawnNow(), ...groups];
+    });
+    reply({ type: 'drawn', drawn: frames[0] });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
@@ -704,17 +710,20 @@ async function handle(m: Msg) {
       const step = 1 / (window.MOGA.compiled.meta.fps || 30);
       const seen = new Set<string>();
       let first = '';
-      for (let at = m.t; at <= m.to + 1e-6; at += step) {
-        window.renderFrame(at);
-        const { scene, boxes } = inRegion();
-        first ||= scene;
-        for (const l of Object.keys(boxes)) seen.add(l);
+      try {
+        for (let at = m.t; at <= m.to + 1e-6; at += step) {
+          window.renderFrame(at);
+          const { scene, boxes } = inRegion();
+          first ||= scene;
+          for (const l of Object.keys(boxes)) seen.add(l);
+        }
+      } finally {
+        window.renderFrame(t);
       }
-      window.renderFrame(t);
       return reply({ type: 'hit', scene: first, layers: [...seen], boxes: {} });
     }
-    if (typeof m.t === 'number') window.renderFrame((t = m.t));
-    const { scene, boxes } = inRegion();
+    const { frames } = atFrames(m, inRegion);
+    const { scene, boxes } = frames[0]!;
     reply({ type: 'hit', scene, layers: Object.keys(boxes), boxes });
   }
 }

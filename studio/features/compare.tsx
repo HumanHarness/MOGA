@@ -9,7 +9,7 @@ import { ARROW, DIVIDER, VALUE_DRAG } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
-import { computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
+import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { compareLength, duration, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
@@ -173,10 +173,12 @@ scopeEffect(() => {
     set('in-app');
     return;
   }
-  fetch(`${at}/runtime/stage.html`)
+  const request = new AbortController();
+  fetch(`${at}/runtime/stage.html`, { signal: request.signal })
     .then((r) => r.text())
-    .then(set)
-    .catch(() => set(''));
+    .then((page) => !request.signal.aborted && set(page))
+    .catch(() => !request.signal.aborted && set(''));
+  return () => request.abort();
 });
 
 /** The layers to solo: the element looked at, or every layer an asset is used by. */
@@ -199,13 +201,22 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   const length = () => lengths[props.side]();
   const at = () => Math.max(0, Math.min(t(), length() - 1 / 30));
   let tries = 0;
+  let disposed = false;
+  let timeout: ReturnType<typeof setTimeout>;
+  cleanup(() => {
+    disposed = true;
+    tries++;
+    clearTimeout(timeout);
+    web = null;
+  });
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const load = () => {
+    const n = ++tries;
+    clearTimeout(timeout);
     const t = target();
-    if (!t) return;
+    if (!t || disposed) return;
     const alone = (scope() === 'alone' && t.asset) || !t.composition;
     const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: t.composition! };
-    const n = ++tries;
     why.set('loading');
     // the before side changes the element looked at alone: everything else as it is after
     // the whole step: the before side is the old version entire, unchanged parts and its own length included
@@ -213,6 +224,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
       props.side === 'before' && props.version !== 'now' && !whole() && focused() && t.to ? { unit: focused()!, on: t.to } : {};
     const msg = {
       type: 'load',
+      seq: n,
       ...what,
       ...(props.version !== 'now' ? { version: props.version } : {}),
       ...only,
@@ -228,13 +240,14 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
       )
         .then(async (r) => {
           const s = (await r.json()) as { doc?: unknown; tokens?: unknown };
+          if (n !== tries) return;
           // the server answers 404 when the version has no such composition or asset
           if (s.doc) post({ ...msg, ...s });
-          else if (n === tries) why.set(r.status === 404 ? 'missing' : 'failed');
+          else why.set(r.status === 404 ? 'missing' : 'failed');
         })
         .catch(() => n === tries && why.set('failed'));
     // slow or stuck: say so, rather than claim the version lacks it
-    setTimeout(() => n === tries && !ready() && why() === 'loading' && why.set('failed'), 10000);
+    timeout = setTimeout(() => n === tries && !ready() && why() === 'loading' && why.set('failed'), 10000);
   };
   effect(() => {
     target();
@@ -263,14 +276,17 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     if (ready()) post({ type: 'follow', picks });
   });
   const message = (data: string) => {
-    let m: { type: string; duration?: number; message?: string; boxes?: Mark[] };
+    if (disposed) return;
+    let m: { type: string; seq?: number; duration?: number; message?: string; boxes?: Mark[] };
     try {
       m = JSON.parse(data);
     } catch {
       return;
     }
+    if ((m.type === 'loaded' || m.type === 'error') && m.seq !== tries) return;
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
+      clearTimeout(timeout);
       lengths[props.side].set(m.duration && m.duration > 0 ? m.duration : Infinity);
       ready.set(true);
       post({ type: 'frame', t: at() });
