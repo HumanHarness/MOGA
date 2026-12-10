@@ -516,6 +516,7 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   component: 'component',
   skill: 'slash',
   document: 'file-text',
+  codebase: 'folder-code',
 };
 /** By what it became, or before that by the name's extension. */
 export function iconOf(j: Job): IconName {
