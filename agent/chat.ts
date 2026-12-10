@@ -6,7 +6,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import YAML from 'yaml';
+import { skillsFor, type Skill } from './skills.ts';
+export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
 import { elementsAbout, mentionAttrs, noteOnTag, notesOf } from '../ops/feedback.ts';
@@ -150,10 +151,6 @@ export type Chat = {
 };
 /** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
 export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode; orchestrator?: boolean; thinking?: Thinking };
-/** A skill: what "/name" asks for. A guide (front matter `kind: guide`) is also listed to the agent on every turn, so it
- * reads the one that fits a film before building it (lookup skill:<name>), without anyone typing "/name". */
-export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project'; kind?: 'guide' };
-
 const ID = /^c[a-z0-9]{4,24}$/;
 /** The engines that run the API loop (api-chat.ts): their conversation is kept here, message for message. */
 export const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
@@ -327,23 +324,7 @@ export class Chats {
   }
 
   skills(): Skill[] {
-    const read = (dir: string, source: Skill['source']) =>
-      fs.existsSync(dir)
-        ? fs
-            .readdirSync(dir)
-            .filter((n) => fs.existsSync(path.join(dir, n, 'SKILL.md')))
-            .map((n) => {
-              const raw = fs.readFileSync(path.join(dir, n, 'SKILL.md'), 'utf8').replaceAll('{skill_dir}', path.join(dir, n)); // its own folder, for its scripts
-              const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
-              const head = (m ? YAML.parse(m[1]) : {}) as { name?: string; description?: string; kind?: string };
-              const s: Skill = { name: head.name || n, description: head.description || '', body: (m ? m[2] : raw).trim(), source };
-              return head.kind === 'guide' ? { ...s, kind: 'guide' as const } : s;
-            })
-        : [];
-    const own = read(path.join(this.project.dir, 'skills'), 'project');
-    return [...own, ...read(path.join(this.repo, 'skills'), 'moga').filter((s) => !own.some((o) => o.name === s.name))].sort((a, b) =>
-      a.name.localeCompare(b.name),
-    );
+    return skillsFor(this.project.dir, this.repo);
   }
 
   /** The words the engine gets for one message: the skill it invokes, what was quoted and mentioned, then the text.

@@ -4,6 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { REPO, tmpProject } from './helpers.ts';
@@ -64,6 +65,34 @@ after(() => srv?.close());
 test('skills are listed from skills/', async () => {
   const names = (await run('list_skills', {})).map((s: any) => s.name);
   for (const n of ['mark', 'fix-notes', 'reuse', 'lesson']) assert.ok(names.includes(n), n);
+});
+
+test('a running chat sees built-in skill edits, project overrides and removals', async (t) => {
+  const { Chats } = await import('../agent/chat.ts');
+  const { Project } = await import('../ops/project.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-skill-edits-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const project = path.join(dir, 'project');
+  const shipped = path.join(dir, 'skills', 'cards', 'SKILL.md');
+  const local = path.join(project, 'skills', 'cards', 'SKILL.md');
+  fs.mkdirSync(path.dirname(shipped), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'skills', 'README.md'), 'Index');
+  fs.mkdirSync(path.dirname(local), { recursive: true });
+  fs.writeFileSync(path.join(project, 'moga.json'), '{}');
+  const chats = new Chats(new Project(project), dir);
+  fs.writeFileSync(shipped, 'Original');
+  assert.equal(chats.skills()[0].body, 'Original');
+  fs.writeFileSync(shipped, 'Updated instructions');
+  assert.equal(chats.skills()[0].body, 'Updated instructions');
+  fs.writeFileSync(local, 'Local');
+  assert.deepEqual(
+    chats.skills().map((s) => s.body),
+    ['Local'],
+  );
+  fs.unlinkSync(local);
+  assert.equal(chats.skills()[0].body, 'Updated instructions');
+  fs.unlinkSync(shipped);
+  assert.deepEqual(chats.skills(), []);
 });
 
 test('every project has the guides: the agent is told them on every turn and reads one whole with lookup', async () => {
