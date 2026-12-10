@@ -6,7 +6,7 @@ import { Footage, fetchFile, served } from './footage.ts';
 import { canAsk } from './app-fetch.ts';
 import { motionLevel } from './depth.ts';
 import { bakeScaleOf } from '../core/bake-scale.ts';
-import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
+import { bakedPlayed, bakedPlaying, frameBudget } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
 const LOOK_MS = 1000;
@@ -29,9 +29,10 @@ export function bakedPlayer(
   let wanted = -1;
   let drawn = -1;
   let canvas: HTMLCanvasElement | null = null;
-  // Experimental Stage-local references to exact displayed samples. The decoder keeps ownership of its handle.
+  // Stage-local references to exact displayed samples. The decoder keeps ownership of its handle.
   const hot = new Map<number, { frame: VideoFrame; charge: number }>();
-  let limit = new URLSearchParams(location.search).get('frameCache') === 'refs' ? 32 * 1024 ** 2 : 0;
+  let limit = 0;
+  let canClone = true;
   let bytes = 0;
   function forget(n: number) {
     const entry = hot.get(n)!;
@@ -54,6 +55,7 @@ export function bakedPlayer(
       bytes += charge;
     } catch {
       for (const key of hot.keys()) forget(key);
+      canClone = false;
       limit = 0;
     }
   }
@@ -163,6 +165,8 @@ export function bakedPlayer(
     if (!compiled || !opaqueBake(compiled.c, compiled.group)) return;
     const { c, theme, group } = compiled;
     fps = Math.round(c.meta.fps);
+    // Reserve at most a quarter of the Stage's pressure-adjusted picture budget for previous scrubs.
+    if (canClone) limit = Math.min(32 * 1024 ** 2, frameBudget(c.meta.width, c.meta.height, fps).bytes / 4);
     const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale, previewScale(), group);
     keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
     void refresh();
@@ -188,14 +192,16 @@ export function bakedPlayer(
     stop,
     release,
     visible: () => drawn !== -1,
-    frame(t: number, playing: boolean): boolean {
+    frame(t: number, playing: boolean, canSkipLive: boolean): boolean {
       if (!compiled || !keys.length) return false;
       if (!checking && Date.now() - looked > LOOK_MS) void refresh();
       const n = Math.round(t * compiled.c.meta.fps);
       wanted = n;
       const s = Math.floor(n / fps);
       for (const k of open.keys()) if (k !== s && !(playing && k === s + 1)) close(k);
-      const cached = limit && have.has(keys[s]!) && !unreadable.has(s) ? hot.get(n) : undefined;
+      // A selected layer still needs its live geometry. Reusing a large composite then pays for both draws.
+      const reuse = limit && !playing && canSkipLive;
+      const cached = reuse && have.has(keys[s]!) && !unreadable.has(s) ? hot.get(n) : undefined;
       const f = cached ? undefined : want(s);
       if (playing) want(s + 1);
       if (drawn === n && n >= 0) return true;
@@ -211,7 +217,7 @@ export function bakedPlayer(
           return false;
         }
         frame = got.frame;
-        if (limit && !playing) remember(n, frame);
+        if (reuse) remember(n, frame);
       }
       if (!canvas) {
         canvas = document.createElement('canvas');

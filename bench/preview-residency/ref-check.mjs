@@ -93,7 +93,22 @@ try {
   await seek(91); // unpublished second, live fallback remains available
   assert.equal(await visible(), false);
   assert.deepEqual([...errors, ...(await page.evaluate(() => counts.errors))], []);
-  console.log('PASS: edit, published and missing detail, index withdrawal, short read + republication, idle release, clone failure, missing segment.');
+  const constrained = await browser.newPage({ userAgent: 'iPhone' });
+  await constrained.addInitScript(instrument);
+  await constrained.addInitScript(() => localStorage.setItem('moga.baked.step', '3'));
+  await constrained.goto(base + '/runtime/stage.html');
+  await constrained.evaluate(async () => {
+    await ask({ type: 'load', composition: 'promo', group: 'world', theme: 'light', motion: 'off', bakeScale: 1, previewScale: 1 }, 'loaded');
+    for (const n of [8, 122, 34, 8]) {
+      await ask({ type: 'frame', t: n / 30, request: n }, 'shown');
+      await settle();
+    }
+  });
+  assert.equal(await constrained.evaluate(() => counts.clones), 0, 'a full-size frame must bypass the reduced phone budget');
+  await constrained.close();
+  console.log(
+    'PASS: constrained budget, edit, published and missing detail, index withdrawal, short read + republication, idle release, clone failure, missing segment.',
+  );
 } finally {
   await browser.close();
   server.close();

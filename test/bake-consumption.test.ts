@@ -111,6 +111,14 @@ test('a paused, playing or scrubbed preview draws the exact segment frame or the
   await hit(0.5);
   await hit(0.5);
   await hit(2.25);
+  // Cross back to an exact composite while the decoder for second zero is closed.
+  assert.ok(
+    await page.evaluate(() => {
+      window.MOGA.scrub(0.5);
+      return document.querySelector<HTMLCanvasElement>('canvas.baked')?.style.display === '';
+    }),
+  );
+  await hit(0.5);
   await live(1.25);
   await hit(0);
   await page.evaluate(() => window.MOGA.play(0));
@@ -149,14 +157,18 @@ test('a paused, playing or scrubbed preview draws the exact segment frame or the
   );
   const reported = (ok: boolean) =>
     page.waitForFunction((report) => document.documentElement.dataset.decodeReport === report, JSON.stringify([keys[2], ok]), { timeout: 6000 });
-  for (const missing of [{ status: 404 }, { status: 206, body: Buffer.alloc(1) }]) {
+  for (const [at, missing] of [
+    [2.5, { status: 404 }],
+    [2.75, { status: 206, body: Buffer.alloc(1) }],
+  ] as const) {
     await hit(0.5);
     await page.route(
       (r) => r.searchParams.get('src') === 'out/baked/' + keys[2] + '.mp4' && r.searchParams.has('bytes'),
       (r) => r.fulfill(missing),
       { times: 1 },
     );
-    await seek(2.25);
+    // Request a previously unseen sample. A failed read invalidates other resident samples of this second too.
+    await seek(at);
     await reported(false);
     await live(2.25);
     // A publication can restore the same file name. Stay on this frame while the index is confirmed again.
