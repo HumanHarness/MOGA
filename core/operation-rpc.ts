@@ -1,3 +1,4 @@
+import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import type { FromSchema } from 'json-schema-to-ts';
@@ -22,6 +23,7 @@ const composition = { type: 'string', description: 'Composition name (file in co
 const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
+  ...libraryInputs,
   set_param: {
     type: 'object',
     required: ['composition', 'element'],
@@ -89,7 +91,7 @@ export type ElementParams = {
   graded?: Grader[];
 };
 
-export type RpcResults = {
+export type RpcResults = LibraryResults & {
   element_params: ElementParams;
   set_param: Doc & { fitted?: number; missed_by?: number };
   info: ProjectInfo;
@@ -104,7 +106,7 @@ export type RpcName = keyof typeof rpcInputs;
 // Keep additional properties compatible over the wire. Studio authors use the declared property names.
 type Inputs = {
   [K in RpcName]: FromSchema<(typeof rpcInputs)[K] & { additionalProperties: false }, { keepDefaultedPropertiesOptional: true }> &
-    (K extends 'set_param' ? { message?: string; feedback?: string[]; basis?: string[] } : unknown);
+    (K extends 'set_param' | Exclude<keyof LibraryResults, 'browse'> ? { message?: string; feedback?: string[]; basis?: string[] } : unknown);
 };
 export type RpcInput<N extends RpcName> = Inputs[N];
 export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string };

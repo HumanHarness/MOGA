@@ -4,13 +4,13 @@ import { unzoom } from '../ui/zoom';
 import { computed, untracked, platform, Text, View, type PanEvent, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
-import { op } from '../api';
+import { rpc } from '../api';
 import { askName } from '../ui/ask';
 import { tell, tellError } from '../store';
 import { beforeProject } from '../before-project';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopeEffect } from '../scope';
-import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Listing, type Row } from './assets-library';
+import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Row } from './assets-library';
 
 export const enter = (f: string) => {
   folder.set(f);
@@ -18,7 +18,7 @@ export const enter = (f: string) => {
 };
 export async function moveRows(rows: Row[], to: string) {
   const w = here();
-  await op('move_to_folder', { folder: to, items: rows.map((r) => ({ kind: r.kind, name: r.name })) });
+  await rpc('move_to_folder', { folder: to, items: rows.map((r) => ({ kind: r.kind, name: r.name })) });
   await w.run(() => {
     picked.set([]);
     tell(tr('library.moved', { n: rows.length, to: to || tr('library.top') }), { label: tr('common.go_see'), run: () => enter(to) });
@@ -36,7 +36,7 @@ export async function makeFolder() {
   for (let i = 1; taken.has(name); i++) name = `${base} ${i}`;
   const path = folder() ? `${folder()}/${name}` : name;
   const w = here();
-  await op('make_folder', { folder: path });
+  await rpc('make_folder', { folder: path });
   await w.run(async () => {
     await browse();
     newName.set(name);
@@ -53,7 +53,7 @@ export async function renameFolder() {
   if (!name || name === from.slice(parent ? parent.length + 1 : 0)) return;
   const w = here();
   try {
-    await op('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
+    await rpc('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
   } catch (e) {
     w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
   }
@@ -67,7 +67,7 @@ export async function askRenameFolder(f: { path: string; name: string }) {
   const parent = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
   const w = here();
   try {
-    await op('rename_folder', { folder: f.path, to: parent ? `${parent}/${to}` : to });
+    await rpc('rename_folder', { folder: f.path, to: parent ? `${parent}/${to}` : to });
   } catch (e) {
     w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
   }
@@ -78,7 +78,7 @@ export async function moveFolder(from: string, to: string) {
   const name = from.slice(from.lastIndexOf('/') + 1);
   const w = here();
   try {
-    await op('rename_folder', { folder: from, to: to ? `${to}/${name}` : name });
+    await rpc('rename_folder', { folder: from, to: to ? `${to}/${name}` : name });
     w.run(() => tell(tr('library.moved', { n: 1, to: to || tr('library.top') }), { label: tr('common.go_see'), run: () => enter(to) }));
   } catch (e) {
     w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
@@ -89,7 +89,7 @@ export async function moveFolder(from: string, to: string) {
 export async function removeFolder(f: { path: string; name: string }) {
   const w = here();
   try {
-    await op('remove_folder', { folder: f.path });
+    await rpc('remove_folder', { folder: f.path });
     w.run(() => tell(tr('library.folder_removed', { name: f.name })));
   } catch (e) {
     w.run(() => tellError((e as Error).message, e));
@@ -111,7 +111,7 @@ scopeEffect(() => {
   listing();
   if (beforeProject()) return;
   const w = here();
-  void op<{ folders: { path: string }[] }>('browse', {
+  void rpc('browse', {
     folder: '',
     deep: false,
   }).then(async (top) => {
@@ -119,7 +119,7 @@ scopeEffect(() => {
     const walk = async (fs: { path: string }[]) => {
       for (const f of fs) {
         out.push(f.path);
-        await walk((await op<Listing>('browse', { folder: f.path }, w)).folders);
+        await walk((await rpc('browse', { folder: f.path }, w)).folders);
       }
     };
     await walk(top.folders);

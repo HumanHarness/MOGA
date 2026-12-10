@@ -75,6 +75,7 @@
         "ops/sites.ts",
         "ops/documents.ts",
         "ops/site-style.ts",
+        "core/library.ts",
         "ops/organize.ts",
         "ops/tags.ts",
         "ops/item-tags.ts",
@@ -365,6 +366,7 @@
       "modules": [
         "ops/registry.ts",
         "core/operation-rpc.ts",
+        "core/library-rpc.ts",
         "ops/registry/",
         "ops/operation.ts",
         "ops/context.ts",

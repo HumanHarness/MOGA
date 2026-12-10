@@ -4,7 +4,8 @@
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
-import { SORT_INPUT, sortRows } from './library-sort.ts';
+import type { LibraryRow as Row, Kind } from '../core/library.ts';
+import { sortRows } from './library-sort.ts';
 import { filePath, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -84,7 +85,7 @@ import * as elementHistory from './element-history.ts';
 import { reminder } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
-import { labelRows, labelsOf, nestedOf, type Labelled } from './labels.ts';
+import { labelRows, labelsOf, nestedOf } from './labels.ts';
 import { mediaLater } from './media-later.ts';
 import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
@@ -2019,71 +2020,16 @@ export const OPERATIONS: Operation[] = [
     },
   },
   ...MATERIAL_OPERATIONS,
-  {
-    name: 'browse',
+  rpcOperation('browse', {
     fr: 'FR1',
     description:
       'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view; each with a file says when it was created and modified (ms), and sort/order list them by name, duration, created or modified. Each item has its tags, and tags lists the tags of what the view holds, most used first.',
-    input: {
-      type: 'object',
-      properties: {
-        folder: { type: 'string', default: '' },
-        kind: { type: 'array', items: { enum: [...KINDS] } },
-        q: { type: 'string' },
-        tag: { type: 'string' },
-        deep: { type: 'boolean', default: false },
-        scope: {
-          enum: ['here', 'all', 'shared'],
-          default: 'here',
-          description:
-            'here: this project; all: also the compositions and assets of every other project (to import); shared: what of this project other projects use',
-        },
-        ...SORT_INPUT,
-      },
-    },
     run: async (ctx, i) => {
       const at = folderPath(i.folder ?? '');
       const where = filed(ctx.project);
       const mediaOf = (type: string) =>
         (['image', 'video', 'audio'] as const).find((m) => m === type) ?? (/subtitle|caption/.test(type) ? ('subtitle' as const) : ('motion' as const));
       const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
-      type Row = Labelled & {
-        kind: (typeof KINDS)[number];
-        name: string;
-        title: string;
-        detail: string;
-        folder: string;
-        tags: string[];
-        good?: number;
-        bad?: number;
-        verdict?: 'good' | 'bad';
-        /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
-        duration?: number;
-        /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */
-        cloud?: true;
-        /** What kind of 素材 it is: code that moves (motion), or imported media. */
-        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'code' | 'web';
-        /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
-        role?: string;
-        isFolder?: boolean;
-        still?: string;
-        clip?: string;
-        gone?: boolean;
-        /** A file elements show that is not there (missing_media): how they name it, whether refetch_media can download
-         * it again, and how many compositions and assets use it. */
-        missing?: { src: string; refetch: boolean; uses: number };
-        /** In another project (scope all): import_item copies it here. */
-        project?: { id: string; name: string };
-        /** A copy taken from another project. */
-        from?: { project: string; projectName?: string; name: string; version?: string };
-        /** Other projects that copied it. */
-        usedBy?: { project: string; projectName: string; as: string }[];
-        /** A colour token's light and dark. */
-        swatches?: string[];
-        /** A token's type and its value as written. */
-        type?: string;
-        value?: string;
-      };
       const rows: Row[] = [];
       const lib = new Library(ctx.project);
       const ex = lib.examples();
@@ -2320,12 +2266,12 @@ export const OPERATIONS: Operation[] = [
           ? []
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
         items: sortRows(withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
-        counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
+        counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])) as Record<Kind, number>,
         // the tags of what this view holds, below it too, before a tag narrows it: most used first
         tags: tagCounts(rows, at, i.kind),
       };
     },
-  },
+  }),
   ...FILING_OPERATIONS,
   DESCRIBE_OPERATION,
   {

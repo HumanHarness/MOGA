@@ -16,7 +16,7 @@ import { Chip } from '../ui/chip';
 import { kindInk } from './package-kinds';
 import { dialogBox } from '../ui/dialog';
 import { LOOK, kindLabel } from '../ui/labels';
-import { op, projectId, type Ref } from '../api';
+import { rpc, op, projectId, type Ref } from '../api';
 import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
 import { open as showPanel } from '../panels';
@@ -484,7 +484,7 @@ export function Palette() {
     if (!paletteOpen()) return;
     const setRows = rows.set;
     const setCounts = counts.set;
-    op<Listing>('browse', { deep: true, kind: LISTED }, here()).then(
+    rpc('browse', { deep: true, kind: LISTED }, here()).then(
       (l) => {
         setRows(l.items);
         setCounts(l.counts);

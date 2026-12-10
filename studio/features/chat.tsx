@@ -9,7 +9,7 @@ import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { fileUrl, op, outUrl, working, type Codebase } from '../api';
+import { fileUrl, rpc, op, outUrl, working, type Codebase } from '../api';
 import {
   chat,
   error,
@@ -59,10 +59,9 @@ import { SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { phone } from './phone-mode';
-import type { Listing } from './assets-library';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, fade, Messages, type Pane } from './chat-list';
-import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
+import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
@@ -315,7 +314,7 @@ function Composer() {
       void op<Codebase[]>('list_codebases').then(setCodebases, () => setCodebases([]));
       void op<{ name: string; url: string; title: string }[]>('list_sites').then(setSites, () => setSites([]));
       const setRows = mentionRows.set;
-      void op<Listing>('browse', { deep: true, kind: ['composition', 'document', 'rule', 'component', 'token', 'template'] }).then(
+      void rpc('browse', { deep: true, kind: ['composition', 'document', 'rule', 'component', 'token', 'template'] }).then(
         (r) => setRows(r.items),
         () => setRows([]),
       );
@@ -325,7 +324,7 @@ function Composer() {
     if (!latest) return codeHits.set([]);
     const q = latest;
     const setHits = codeHits.set;
-    void op<{ items: CodeRow[] }>('browse', { kind: ['code'], q }).then(
+    void rpc('browse', { kind: ['code'], q }).then(
       (r) => latest === q && setHits(r.items.slice(0, 8)),
       () => setHits([]),
     );

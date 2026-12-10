@@ -4,7 +4,7 @@
 import { signal, Text, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc, op } from '../api';
 import { tellError } from '../store';
 import { Chip } from '../ui/chip';
 import { Hint } from '../ui/button';
@@ -44,7 +44,7 @@ async function describe(r: Row, text: string) {
 /** Puts tags on rows or takes them off, then lists the library again. */
 async function change(rows: Row[], c: { add?: string[]; remove?: string[] }) {
   try {
-    await op('tag', { items: rows.map((r) => ({ kind: r.kind, name: r.name })), ...c });
+    await rpc('tag', { items: rows.map((r) => ({ kind: r.kind, name: r.name })), ...c });
     await browse();
   } catch (e) {
     tellError(tr('library.tags.error', { why: (e as Error).message }), e);
