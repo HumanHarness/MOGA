@@ -105,6 +105,32 @@ try {
     if (!baseline && theme === 'light') {
       await page.keyboard.press('Escape');
       await stage.evaluate(() => {
+        const post = window.nsh.postMessage.bind(window.nsh);
+        const clicks = [];
+        window.nsh.postMessage = (data) => {
+          const m = JSON.parse(data);
+          if (m.type === 'pick' && !m.hover) clicks.push(data);
+          else post(data);
+        };
+        window.clickReplies = clicks;
+        window.releaseClick = (i) => post(clicks[i]);
+      });
+      const frame = await page.getByTestId('inspector').boundingBox();
+      assert(frame);
+      const clickAt = (x) => page.mouse.click(frame.x + (frame.width * x) / 480, frame.y + frame.height / 2);
+      await clickAt(100);
+      await stage.waitForFunction(() => window.clickReplies.length === 1);
+      await clickAt(380);
+      await stage.waitForFunction(() => window.clickReplies.length === 2);
+      await stage.evaluate(() => {
+        window.releaseClick(0);
+        window.releaseClick(1);
+      });
+      await page.getByTestId('toolbar-selected-right-new').waitFor();
+      assert.equal(await page.getByTestId('toolbar-selected-left-original').count(), 0);
+      console.log('An expired point selection left the newer click selected');
+      await page.keyboard.press('Escape');
+      await stage.evaluate(() => {
         window.held.length = 0;
       });
       await select(100);
