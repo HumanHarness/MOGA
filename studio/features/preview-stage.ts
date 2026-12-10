@@ -203,6 +203,8 @@ function tuneForLoad(): Tuned | null {
 }
 
 export const ready = scoped(false);
+/** The document load the current stage has finished drawing. Its measurements belong to this load. */
+export const drawnRevision = scoped(0);
 /** The stage has drawn what is shown and loads it again (an edit, a restore, an agent's change, another language or
  * quality): the frame stays on screen meanwhile, and only a refresh slower than REFRESH_QUIET_MS says so, in the
  * preview header (stage-refresh.tsx), never over the frame. */
@@ -498,6 +500,7 @@ export function onMessage(data: string) {
     refreshSlow.set(false);
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
+    drawnRevision.set(st().loadSeq);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'shown') shown();

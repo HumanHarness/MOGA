@@ -14,7 +14,7 @@
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { asset, composition, mode, playing, selection, stamp, timeline } from '../store';
+import { asset, composition, lang, mode, playing, selection, stamp, timeline } from '../store';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { POINTER } from '../ui/cursors';
@@ -22,7 +22,7 @@ import { LABEL, PASS } from '../ui/floating';
 import { pressing, working } from '../background';
 import { here } from '../scope';
 import { elementsOf, span, toggleLayer } from './feedback';
-import { drawn, near, type Near } from './preview-stage';
+import { drawn, drawnRevision, near, type Near } from './preview-stage';
 import { clearHover } from './element-hover';
 import { peek } from './peek';
 import { elementIcon, elementLabel } from './labels';
@@ -131,10 +131,11 @@ function frameStill(onIn: () => void) {
   let key = '';
   let asked = 0;
   let wait: ReturnType<typeof setTimeout> | undefined;
-  const ask = (t: number) => {
+  const ask = (t: number, version: number) => {
     const target = untracked(composition) ? { composition: untracked(composition) } : untracked(asset) ? { asset: untracked(asset) } : null;
     const theme = untracked(mode);
-    const k = target ? JSON.stringify([base(), target, t, theme]) : '';
+    const language = untracked(lang);
+    const k = target ? JSON.stringify([base(), target, t, theme, language, version]) : '';
     if (k === key) return;
     key = k;
     const n = ++asked;
@@ -151,7 +152,7 @@ function frameStill(onIn: () => void) {
       if (n !== asked) return;
       if (working()) return void (wait = setTimeout(fire, 200));
       // perf: at rest (not while working(); kept per frame in madeNow)
-      void op<{ file: string }[]>('still', { ...target, theme, t: [t] }, w)
+      void op<{ file: string }[]>('still', { ...target, theme, t: [t], cover: true, ...(language ? { lang: language } : {}) }, w)
         .then((r) => w.run(() => n === asked && (r[0]?.file && cache.set(k, r[0].file), url.set(r[0]?.file ?? ''), onIn())))
         .catch(() => w.run(() => n === asked && url.set('')));
     };
@@ -195,7 +196,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
         ...seen()[k.layer],
         scene: k.scene,
         element: k.layer,
-        box: s?.boxes?.[k.layer] ?? (s?.layer === k.layer ? s.box : undefined) ?? seen()[k.layer]?.box,
+        box: seen()[k.layer]?.box ?? s?.boxes?.[k.layer] ?? (s?.layer === k.layer ? s.box : undefined),
       }));
     return [...own, ...found()];
   });
@@ -203,13 +204,14 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   // each card's picture, cut from the still (cut_still): element → its URL. An element is cut once, from the still taken
   // when the pick changed; a card the row offers later is cut then, from that same still
   const cuts = signal<Record<string, string>>({});
+  let cutFile = '';
   let measured = false;
   let cutAsked = 0;
   let cutWait: ReturnType<typeof setTimeout> | undefined;
   const recut = () => {
     const file = untracked(still.url);
     const f = { w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 };
-    const had = untracked(cuts);
+    const had = cutFile === file ? untracked(cuts) : {};
     // a card whose box is from a later frame of the stretch than its start is not on the still: its icon stays
     const from = untracked(span).from;
     const on = untracked(cards).filter((c) => c.box && !had[c.element] && (c.t === undefined || Math.abs(c.t - from) < 1e-3));
@@ -221,7 +223,10 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     const server = base();
     const keyOf = (c: Card) => JSON.stringify([server, file, c.element, c.box]);
     const old = Object.fromEntries(on.flatMap((c) => (m.has(keyOf(c)) ? [[c.element, m.get(keyOf(c))!]] : [])));
-    if (Object.keys(old).length) cuts.set({ ...had, ...old });
+    if (Object.keys(old).length) {
+      cutFile = file;
+      cuts.set({ ...had, ...old });
+    }
     const want = on.filter((c) => !old[c.element]);
     if (!want.length) return;
     const fire = () => {
@@ -235,7 +240,8 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
             if (n !== cutAsked || base() !== server) return;
             const got = want.flatMap((c, i) => (r[i] ? [[c.element, outUrl(r[i].file)] as const] : []));
             want.forEach((c, i) => r[i] && m.set(keyOf(c), outUrl(r[i].file)));
-            cuts.set({ ...untracked(cuts), ...Object.fromEntries(got) });
+            cutFile = file;
+            cuts.set({ ...had, ...old, ...Object.fromEntries(got) });
           }),
         () => {},
       );
@@ -245,7 +251,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
   let asked = 0;
   let wait: ReturnType<typeof setTimeout> | undefined;
   // the pick a card's own press made, at the time the row was asked about: that one grows the row instead of replacing it
-  let kept = { key: '', when: '', source: '' };
+  let kept = { key: '', when: '', source: '', version: -1 };
   let carding = false;
   const ask = (ls: string[], grow: boolean, at: { from: number; to: number }) => {
     const n = ++asked;
@@ -277,20 +283,26 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
     const theme = mode();
     if (playing()) return;
     const when = `${from}|${to}`;
-    const source = JSON.stringify([base(), composition(), asset(), from, theme]);
-    if (k === kept.key && when === kept.when && source === kept.source) return;
+    const source = JSON.stringify([base(), composition(), asset(), from, theme, lang()]);
+    const version = drawnRevision();
+    if (k === kept.key && when === kept.when && source === kept.source && version === kept.version) return;
     // Boxes and a still can arrive in either order. Retire the old crops as soon as their frame changes,
     // and wait for the measurements for this selection before using even a cached still.
     measured = false;
-    if (source !== kept.source) {
+    if (source !== kept.source || version !== kept.version) {
       cutAsked++;
       clearTimeout(cutWait);
-      cuts.set({});
+      // Keep the picture during a same-frame refresh. A content-addressed still keeps the existing crop
+      // if the frame is unchanged and replaces it when the new picture is ready.
+      if (source !== kept.source) {
+        cutFile = '';
+        cuts.set({});
+      }
     }
-    if (k) still.ask(from);
+    if (k) still.ask(from, version);
     const ls = untracked(layers);
     const grow = carding && when === kept.when && source === kept.source;
-    kept = { key: k, when, source };
+    kept = { key: k, when, source, version };
     if (!ls.length) return void (asked++, found.set([]));
     ask(ls, grow, { from, to });
   });
