@@ -267,7 +267,7 @@ export function clearProject(id: string) {
   batch(() => {
     for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
     for (const s of [composition, asset, reference] as const) s.set('');
-    for (const s of [timeline, lint, selection, chat] as const) s.set(null);
+    for (const s of [info, timeline, lint, selection, chat] as const) s.set(null);
     active.set(0);
     playing.set(false);
     playhead.set(0);
