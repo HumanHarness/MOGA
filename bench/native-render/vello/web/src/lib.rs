@@ -210,7 +210,8 @@ impl Stage {
     }
 
     /// Whether frame n of a clip is in the ring.
-    pub fn has_frame(&self, src: &str, n: i64) -> bool {
+    pub fn has_frame(&self, src: &str, n: f64) -> bool {
+        let n = n as i64;
         self.frames
             .get(src)
             .is_some_and(|v| v.iter().any(|f| f.0 == n))
@@ -218,7 +219,8 @@ impl Stage {
 
     /// Frame n of a clip, as the browser decoded it (WebCodecs), copied GPU to GPU into a texture of the ring. The
     /// page may close the VideoFrame once this returns.
-    pub fn add_frame(&mut self, src: &str, n: i64, frame: &web_sys::VideoFrame) {
+    pub fn add_frame(&mut self, src: &str, n: f64, frame: &web_sys::VideoFrame) {
+        let n = n as i64;
         let (w, h) = (frame.display_width(), frame.display_height());
         let ring = self.ring;
         let v = self.frames.entry(src.to_string()).or_default();
@@ -278,7 +280,8 @@ impl Stage {
     }
 
     /// Which frame of a clip the next draw shows: one in the ring (true), else none (false: the clip is left out).
-    pub fn show_frame(&mut self, src: &str, n: i64) -> bool {
+    pub fn show_frame(&mut self, src: &str, n: f64) -> bool {
+        let n = n as i64;
         let img = self
             .frames
             .get(src)

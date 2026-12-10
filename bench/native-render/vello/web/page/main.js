@@ -299,6 +299,11 @@ try {
   // frame i read back as a PNG data URL
   window.still = async (i) => {
     draw(i);
+    // a clip frame not decoded yet (or let go from the ring) is waited for, up to 5 s
+    for (let k = 0; waiting && k < 100; k++) {
+      await new Promise((r) => setTimeout(r, 50));
+      draw(i);
+    }
     const px = await stage.snapshot();
     const cv = new OffscreenCanvas(W, H);
     cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), W, H), 0, 0);
