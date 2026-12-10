@@ -28,6 +28,8 @@ node cli/moga.ts look teaser --t '[0.5, 2, 3.5]' --project $RUN/project   # → 
 
 On the web: `pnpm test:web` (`test/web-boot.test.ts`, "look at several times in the tab") looks at two times of a composition with a code element and checks the grid's size and the code element's colour in each tile; "a model that calls look in the tab is shown the picture" checks the picture reaches the model.
 
+Sparse timelines: run `node scripts/tests.ts render test/stage-load.test.ts`. Seek across one-frame text and shape elements in both directions, repeat a frame, and seek through the outgoing group’s fade. On the first paint, check the mounted elements and their order. Save a code parameter while changing the playhead, then move another element under it while paused and check both appear in order.
+
 Preview resolution: `node scripts/tests.ts render test/stage-load.test.ts` exercises all sizes with real 2D and WebGL buffers, the same layer box, and full-size flat rendering. For the Studio journey, open a composition containing a canvas code layer, pick 1/2 and 1/16 in the quality menu, scrub, then reload the tab and verify the setting is kept. An export must still match Full.
 
 Proof: the answer names the file, the file exists under `$RUN/project/out/`, and you looked at it. For a render, run the same preview twice and check `cached` > 0 the second time.
