@@ -51,14 +51,41 @@ const SEGMENT_VERSION = 1;
  * `previewScale` changes a code element's backing buffers, so only frames that draw it need new keys.
  * Full detail keeps the keys of previously baked seconds. */
 export function bakeSegmentKeyer(c: Compiled, theme: string, motion = 'full', scale = 1, previewScale = 1, group = ''): (s: number) => string {
-  const key = bakeFrameKeyer(c, theme, previewScale);
+  return segmentKeyer(c, bakeFrameKeyer(c, theme, previewScale), motion, scale, group);
+}
+
+function segmentKeyer(c: Compiled, key: (n: number) => string, motion: string, scale: number, group: string) {
   const how = [...(group ? ['group', group] : []), ...(motion === 'full' ? [] : [motion]), ...(scale === 1 ? [] : ['scale', scale])];
   const fps = Math.round(c.meta.fps);
-  return (s) => {
+  return (s: number) => {
     const keys: string[] = [];
     for (let n = s * fps; n < Math.min(c.frames, (s + 1) * fps); n++) keys.push(key(n));
     return fingerprint(['segment', SEGMENT_VERSION, keys, ...how]);
   };
+}
+// Project.compiled returns an immutable snapshot until a project input changes. A status poll needs
+// only the completed segment identities. Frame evaluation and its per-frame memo stay local to the request.
+const projectSegments = new WeakMap<Compiled, { variant: string; keys: Map<number, string> }>();
+
+export function projectBakeKeys(c: Compiled, theme: string, motion = 'full', scale = 1, previewScale = 1, group = '') {
+  const variant = JSON.stringify([theme, motion, scale, previewScale, group]);
+  let entry = projectSegments.get(c);
+  if (entry?.variant !== variant) {
+    entry = { variant, keys: new Map() };
+    projectSegments.set(c, entry);
+  }
+  const { keys } = entry;
+  let evaluate: ((n: number) => string) | undefined;
+  const frame = (n: number) => (evaluate ??= bakeFrameKeyer(c, theme, previewScale))(n);
+  const compute = segmentKeyer(c, frame, motion, scale, group);
+  const segment = (s: number) => {
+    const hit = keys.get(s);
+    if (hit !== undefined) return hit;
+    const value = compute(s);
+    if (Number.isInteger(s) && s >= 0 && s < bakeSeconds(c)) keys.set(s, value);
+    return value;
+  };
+  return { frame, segment };
 }
 /** How many seconds (segments) the film has. */
 export const bakeSeconds = (c: Compiled) => Math.ceil(c.frames / Math.round(c.meta.fps));

@@ -11,7 +11,7 @@ import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, type Stage, canvasPng, inlineCode, stagePayload, type Theme } from './stage.ts';
 import { docPayload, type StagePayload } from './stage-doc.ts';
-import { bakeSegmentKeyer } from '../../core/bake-key.ts';
+import { projectBakeKeys } from '../../core/bake-key.ts';
 import { bakePictures } from './export-frames.ts';
 import { encodeInStages, exportVideo } from './export.ts';
 import { mediaStill, probe } from './media.ts';
@@ -265,8 +265,8 @@ export class Renderer extends EventEmitter {
     // the bake for ever, and every bake queued after it: a second with no frame drawn for STALL_MS fails instead
     o.signal?.throwIfAborted();
     const compiled = this.project.compiled(target);
-    const key = bakeSegmentKeyer(compiled, o.theme ?? compiled.meta.theme ?? 'light', o.motion, o.scale, o.previewScale, o.group);
-    if (key(Math.floor(o.fromFrame / Math.round(compiled.meta.fps))) !== o.expectedKey) return false;
+    const { segment, frame } = projectBakeKeys(compiled, o.theme ?? compiled.meta.theme ?? 'light', o.motion, o.scale, o.previewScale, o.group);
+    if (segment(Math.floor(o.fromFrame / Math.round(compiled.meta.fps))) !== o.expectedKey) return false;
     const stop = new AbortController();
     o.signal?.addEventListener('abort', () => stop.abort(o.signal!.reason), { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -294,7 +294,7 @@ export class Renderer extends EventEmitter {
       const inStage =
         this.stageEncodes && pages.every((p) => p.encode)
           ? encodeInStages(pages, {
-              cache: bakePictures(compiled, this.project.dir, o, 'stage'),
+              cache: bakePictures(compiled, this.project.dir, o, 'stage', frame),
               range,
               scale: o.scale,
               signal: stop.signal,
@@ -321,7 +321,7 @@ export class Renderer extends EventEmitter {
             range,
             scale: o.scale,
             silent: true,
-            bakePictures: bakePictures(compiled, this.project.dir, o, 'host'),
+            bakePictures: bakePictures(compiled, this.project.dir, o, 'host', frame),
             motion: o.motion,
             encode: { codec: 'h264', keyframe: 1 },
             signal: stop.signal,
