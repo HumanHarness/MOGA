@@ -1,4 +1,4 @@
-// Lossless pictures shared by formal exports in one browser engine. The budget covers all projects together.
+// One bounded worker-local store for immutable preview and export pictures. The budget covers all projects together.
 // Each export admits at most a budget's worth of pictures, so scanning a long film again can reuse its prefix.
 import { bakeFrameKeyer, fingerprint } from '../../core/bake-key.ts';
 import { frameKeyer } from '../../core/frame-keyer.ts';
@@ -18,7 +18,7 @@ function retain(id: string, width: number, height: number, bytes: Blob) {
     held -= pictures.get(oldest)!.bytes.size;
     pictures.delete(oldest);
   }
-  pictures.set(id, { width: width, height: height, bytes });
+  pictures.set(id, { width, height, bytes });
   held += bytes.size;
 }
 function recent(id: string) {
@@ -122,7 +122,7 @@ function framePictures(key: (n: number) => string, reuse = true) {
         return shot;
       }
       used += bytes.size;
-      if (used > budget || pictures.has(id)) return shot;
+      if (used > budget || !healthy()) return shot;
       retain(id, shot.width, shot.height, bytes);
       return shot;
     },
