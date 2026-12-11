@@ -24,10 +24,11 @@ export const DOMAIN: Record<string, Domain> = {
   z: [0, 20, -10],
   front: [0, 1],
   blur: [0, 2],
-  clipX: [0, 0.2],
-  clipY: [0, 0.3],
-  clipW: [1, 0.5],
-  clipH: [1, 0.6],
+  // world px: a box about the fixture's elements (test/monkey/more-ops.ts clip sets all five together)
+  clipX: [40, 56],
+  clipY: [28, 40],
+  clipW: [10, 30],
+  clipH: [8, 20],
   clipR: [0, 4],
   // shape
   fill: colors,
@@ -35,13 +36,13 @@ export const DOMAIN: Record<string, Domain> = {
   strokeWidth: [0, 2],
   radius: [0, 6],
   shadow: [null, '0 2px 6px rgba(0,0,0,0.4)'],
-  d: { later: 'a path needs its own generator (valid SVG within the box)' },
-  kind: { later: 'polygon and star kinds need sides and inner together' },
-  sides: { later: 'with kind' },
-  inner: { later: 'with kind' },
+  d: { by: 'path' },
+  kind: { by: 'kind' },
+  sides: { by: 'kind' },
+  inner: { by: 'kind' },
   draw: [1, 0.5],
   drawStart: [0, 0.25],
-  points: { later: 'depth lines need a lens camera fixture' },
+  points: { by: 'points' },
   // text
   text: ['A', 'Hi', 'MOGA'],
   font: ['sans', 'serif', 'mono', '{font.display}'],
@@ -49,16 +50,16 @@ export const DOMAIN: Record<string, Domain> = {
   fontWeight: [400, 700],
   color: ['#000000', '#ffffff', '{md.sys.color.on-surface}', '{brand.a}'],
   align: ['left', 'center', 'right'],
-  wrap: { later: 'wrapping needs a box narrower than the text' },
+  wrap: { by: 'wrap' },
   letterSpacing: [0, 2],
   typed: [1, 0.5],
   caret: [false, true],
-  hold: { later: 'text hold and composition hold share the name; text hold needs typed' },
-  split: { later: 'split text units need char: props' },
-  stagger: { later: 'with split' },
-  staggerFrom: { later: 'with split' },
-  staggerEase: { later: 'with split' },
-  staggerSeed: { later: 'with split' },
+  hold: [false, true],
+  split: { by: 'split' },
+  stagger: { by: 'split' },
+  staggerFrom: { by: 'split' },
+  staggerEase: { by: 'split' },
+  staggerSeed: { by: 'split' },
   // a nested composition
   composition: { by: 'switch' },
   in: [0, 0.5, 1],
@@ -66,7 +67,7 @@ export const DOMAIN: Record<string, Domain> = {
   rate: [1, 0.5, 2],
   loop: [false, true],
   fit: ['cover', 'contain'],
-  crop: { later: 'crop rectangles need their own generator' },
+  crop: { by: 'crop' },
   // a video (in, start, rate and fit above)
   src: { by: 'source' },
   volume: [1, 0.5],
@@ -109,5 +110,5 @@ export const DOMAIN: Record<string, Domain> = {
   attrs: { by: 'attr' },
 };
 export const values = (prop: string): readonly unknown[] | undefined => (Array.isArray(DOMAIN[prop]) ? (DOMAIN[prop] as readonly unknown[]) : undefined);
-// `hold` is a text prop (later) and a nested composition's (a boolean): the composition's is generated here.
-export const valuesFor = (kind: PropType, prop: string) => (kind === 'composition' && prop === 'hold' ? [false, true] : values(prop));
+// `hold` is a text's (with typed: the untyped rest keeps its space) and a nested composition's (its last frame stays).
+export const valuesFor = (_kind: PropType, prop: string) => values(prop);

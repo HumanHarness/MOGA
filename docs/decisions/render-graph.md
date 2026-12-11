@@ -180,7 +180,7 @@ nesting, media, or the order of adjustments and the camera.
 | 5   | The film's own meta: size, fps, duration, ground                                                                                                                                               | `set_format`, `patch_composition`                                                                                                                  | yes                                                      | keys + pixels                     |
 | 6   | Inline groups, sequences (`dur`, `attach`), transitions and presentation, cards, `space: shared`                                                                                               | `edit_elements`, `patch_composition`, `stagger_layers`                                                                                             | yes, but `stagger_layers` (row 8)                        | keys + pixels                     |
 | 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `new_component`, `import_package`, `hub_import`                                           | yes, but `new_component`, `import_package`, `hub_import` | keys + pixels                     |
-| 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | no                                                       | keys + pixels                     |
+| 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | yes, but masks (none exist: `clipX`…`clipR` is the clip) | keys + pixels                     |
 | 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | no                                                       | keys + pixels, files              |
 | 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | partly (`edit_elements` only)                            | files: equal to `edit_elements`'s |
 | 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | no                                                       | files                             |
@@ -218,7 +218,12 @@ for a few (a part of a sequence) still runs; `MONKEY_SEEDS` runs more seeds of t
 showing the site's own picture; the monkey gives the page again (`add_code`), sets and keys the param, saves the
 script by hand, puts the component's source and schema again (`put_component`), switches the tag, sets and keys an
 attr, points the piece at another piece (or one that is not there), and saves the piece or its picture by hand. The
-key monkey's files and the cold project hold `components/` and `sites/`.
+key monkey's files and the cold project hold `components/` and `sites/`. Row 8: a shape's own SVG path, its kind
+(ellipse, polygon, star with its sides and inner radius), a line through a depth space (`points`), a text's wrap and
+split (by character or word, with a stagger, or keyed per character), a nested composition's crop, a clip box (all
+five props together, about the element), motion presets (`edit_elements` and `set_motion`) and `stagger_layers` over
+them, a path of stops, and an element's motion blur, `fixed`, `idle` and `typing`, one operation each; a fast puck in
+the film gives motion blur something to streak.
 
 What the first runs found:
 
@@ -302,6 +307,25 @@ What the first runs found:
   one does.
 - **Mutants:** a component's code version left out of the render key is caught at a `put_component` (seed 7, step
   139; seed 3, step 91); a page's own files left out, at the script saved again (seed 7, step 39; seed 3 missed it).
+- **Clip boxes clipped everything away.** The catalogue's values for `clipX` … `clipH` were fractions (0 to 1), but
+  they are world pixels, so a clip left an element a box of one pixel or none: a test of opacity, not of the clip.
+  The clip is now set as a whole, about the element, and the single-prop values are pixels.
+- **An element's own switches came up once in 150 steps,** mostly as a value that draws nothing (`fixed: false`, motion
+  blur on a still element, typing done before the text fades in): one operation for four fields, with values the
+  fixture could not show. Each is its own operation now, motion blur only on an element that moves, typing slow
+  enough (3 and 6 characters a second) to be seen at the fixture's 4 frames a second.
+- **Mutants:** an element's `typing` left out of its key is caught at a typing changed (seed 2, step 94); `idle`, at an
+  idle bob put on a text whose motion preset already keys its clock (seed 23, step 35); the clip box, at a clip on a
+  film element (seed 3, step 128). `fixed` left out of the element's key alone is equivalent in this fixture: the film
+  holds groups, so the key also names each element's order and whether it is fixed. Left out of both, it is caught
+  under a camera (seed 2, step 17). Motion blur left out of the element's key is equivalent too: the pose holds where
+  the element was when the shutter opened, and an element that does not move draws no streak. A path of stops left
+  out of `moving` (the element keyed by where it starts) goes unseen by the pixel oracle: the fixture's puck moves
+  in every frame of the film, so no two frames share a key, and a stops change on a film element with the same first
+  stop needs two such steps on one element. `test/frame-keys.test.ts` and `test/frame-key-reuse.test.ts` catch it.
+- **The pixel oracle's preview key ignored the kept sites' bytes** (it hashed the media only), so a piece saved again
+  read as a stale preview; an oracle bug. A render failed once more with "no picture for frame 0" (seed 3, step 55,
+  under a mutant) and passed on the run after.
 
 ## Steps
 

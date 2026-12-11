@@ -9,10 +9,25 @@ import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { DOMAIN, valuesFor } from './domain.ts';
 import * as fixture from './fixture.ts';
+import { CODE } from './code-ops.ts';
+import { MORE } from './more-ops.ts';
 
 export { DOMAIN };
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'film' | 'structure' | 'code' | 'history';
+export type Category =
+  | 'property'
+  | 'keyframe'
+  | 'timing'
+  | 'order'
+  | 'composition'
+  | 'media'
+  | 'camera'
+  | 'token'
+  | 'film'
+  | 'structure'
+  | 'code'
+  | 'more'
+  | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
  * under media/ (media/…), the bytes it can bring in by kind (base64), and whether it can undo and redo. */
@@ -46,7 +61,7 @@ export type Operation = {
 
 export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
 /** A value other than the prop's current one, when the domain has one: setting a prop to what it is tests nothing. */
-const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
+export const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
   const rest = xs.filter((v) => JSON.stringify(v) !== JSON.stringify(now));
   return pick(r, rest.length ? rest : xs);
 };
@@ -54,7 +69,7 @@ const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
 /** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
 export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group', 'code', 'html', 'component'];
 const OWN_KINDS: readonly string[] = ['composition', 'text', 'video', 'image', 'adjustment', 'code', 'html', 'component'];
-const kindOf = (e: Layer): PropType =>
+export const kindOf = (e: Layer): PropType =>
   e.type === 'composition' && Array.isArray(e.elements) ? 'group' : OWN_KINDS.includes(e.type ?? '') ? (e.type as PropType) : 'shape';
 /** Every element of a document, those inside its inline groups too (edit_elements finds one by id at any depth). */
 export const flat = (elements: readonly Layer[] = []): Layer[] => elements.flatMap((e) => [e, ...flat(e.elements)]);
@@ -71,17 +86,20 @@ export const settable = (kind: PropType) => propsOf(kind).filter((p) => valuesFo
 const keyable = (kind: PropType) => settable(kind).filter((p) => valuesFor(kind, p)!.every((v) => typeof v === 'number'));
 /** Of those, the ones this element takes: one sharing the outer space has no flat transform of its picture (a nested
  * composition keeps a resting x and y, where it stands in that space, but no track of them). */
-const own = (e: Layer, props: string[], keyed = false) =>
-  e.space === 'shared'
-    ? props.filter((p) => !(PLACEMENT_PROPS as readonly string[]).includes(p) || (!keyed && kindOf(e) === 'composition' && (p === 'x' || p === 'y')))
-    : props;
+const own = (e: Layer, props: string[], keyed = false) => {
+  // a line through depth (points) has its origin at x, y, z and no local box to anchor in
+  const mine = e.props?.points ? props.filter((p) => p !== 'anchorX' && p !== 'anchorY') : props;
+  return e.space === 'shared'
+    ? mine.filter((p) => !(PLACEMENT_PROPS as readonly string[]).includes(p) || (!keyed && kindOf(e) === 'composition' && (p === 'x' || p === 'y')))
+    : mine;
+};
 
 // ------------------------------------------------------------------ operations
-const edit = (s: Scope, e: Layer, change: Record<string, unknown>): Step => ({
+export const edit = (s: Scope, e: Layer, change: Record<string, unknown>): Step => ({
   op: 'edit_elements',
   input: { composition: s.name, elements: [{ element: e.id, ...change }] },
 });
-const EASES = ['linear', [0.4, 0, 0.2, 1], '{md.sys.motion.spring.standard.spatial.default}'];
+export const EASES = ['linear', [0.4, 0, 0.2, 1], '{md.sys.motion.spring.standard.spatial.default}'];
 const TIMES = [0, 0.25, 0.5, 1, 1.5];
 const sec = (v: unknown) => (typeof v === 'number' ? v : 0);
 
@@ -199,7 +217,7 @@ const meta = (s: Scope, r: Rand): Step => {
 };
 
 /** A patch_composition step. */
-const patch = (s: Scope, ops: unknown[]): Step => ({ op: 'patch_composition', input: { name: s.name, patch: ops } });
+export const patch = (s: Scope, ops: unknown[]): Step => ({ op: 'patch_composition', input: { name: s.name, patch: ops } });
 /** The list an element is in (the document's, or its group's). */
 const parentOf = (d: Doc, e: Layer): { list: Layer[]; group?: Layer } => {
   const top = (d.elements ?? []) as Layer[];
@@ -671,101 +689,8 @@ export const OPERATIONS: readonly Operation[] = [
       );
     },
   },
-  // ---- row 7: a page of its own, a project component, a kept site's piece
-  {
-    category: 'code',
-    name: 'page',
-    on: ['code'],
-    enabled: (_, e) => !!e,
-    // The page itself, given again (add_code with the element's id replaces its page and keeps its box).
-    make: (s, e) => ({ op: 'add_code', input: { composition: s.name, id: e!.id, html: fixture.PAGES.find((p) => p !== e!.props?.html) } }),
-  },
-  {
-    category: 'code',
-    name: 'param',
-    on: ['code'],
-    enabled: (_, e) => !!e,
-    // A value the page reads (MOGA_CODE.params, seek's second argument): at rest, keyframed, or its track cleared.
-    make: (s, e, r) => {
-      const k = r();
-      if (k < 0.4) return edit(s, e!, { props: { 'param:level': other(r, [0, 0.3, 0.5, 1], e!.props?.['param:level']) } });
-      if (k < 0.8)
-        return edit(s, e!, {
-          keyframes: {
-            'param:level': [
-              { t: 0, v: pick(r, [0, 0.2]) },
-              { t: pick(r, [1, 2]), v: pick(r, [0.6, 1]), ease: pick(r, EASES) },
-            ],
-          },
-        });
-      return edit(s, e!, { keyframes: { 'param:level': null } });
-    },
-  },
-  {
-    category: 'code',
-    name: 'paint',
-    enabled: () => true,
-    // The script the page loads from the project, saved again by hand with another colour.
-    make: (_, __, r) => ({ op: OUTSIDE, input: { write: 'media/lib/paint.js', data: Buffer.from(pick(r, fixture.PAINTS)).toString('base64') } }),
-  },
-  {
-    category: 'code',
-    name: 'component-code',
-    enabled: () => true,
-    // The project component's source, put again: another version, or the same one.
-    make: (_, __, r) => ({ op: 'put_component', input: { tag: 'mk-chip', code: pick(r, fixture.CHIPS) } }),
-  },
-  {
-    category: 'code',
-    name: 'component-schema',
-    enabled: () => true,
-    // Its props' defaults: what an element that sets no size draws.
-    make: (_, __, r) => ({ op: 'put_component', input: { tag: pick(r, ['mk-chip', 'mk-dot']), schema: pick(r, fixture.SCHEMAS) } }),
-  },
-  {
-    category: 'code',
-    name: 'tag',
-    on: ['component'],
-    enabled: (_, e) => !!e,
-    // Which component the element draws.
-    make: (s, e) => edit(s, e!, { props: { tag: e!.props?.tag === 'mk-chip' ? 'mk-dot' : 'mk-chip' } }),
-  },
-  {
-    category: 'code',
-    name: 'attr',
-    on: ['component'],
-    enabled: (_, e) => !!e,
-    // An attr at rest (or none: the schema's default), or keyframed as "attr:size".
-    make: (s, e, r) => {
-      const k = r();
-      const attrs = { ...(e!.props?.attrs as Record<string, unknown> | undefined) };
-      if (k < 0.3) return edit(s, e!, { props: { attrs: { ...attrs, fill: other(r, ['#e91e63', '#fdd835', '{md.sys.color.primary}'], attrs.fill) } } });
-      if (k < 0.5) {
-        const { size: _size, ...rest } = attrs;
-        return edit(s, e!, { props: { attrs: attrs.size === undefined ? { ...attrs, size: pick(r, [0.3, 1]) } : rest } });
-      }
-      if (k < 0.8)
-        return edit(s, e!, {
-          keyframes: {
-            'attr:size': [
-              { t: 0, v: 0.2 },
-              { t: pick(r, [1, 2]), v: pick(r, [0.7, 1]), ease: pick(r, EASES) },
-            ],
-          },
-        });
-      return edit(s, e!, { keyframes: { 'attr:size': null } });
-    },
-  },
-  {
-    category: 'code',
-    name: 'piece',
-    enabled: () => true,
-    // The kept site's piece, or its picture, saved again by hand.
-    make: (s, _, r) =>
-      r() < 0.5
-        ? { op: OUTSIDE, input: { write: 'sites/demo/html/piece.html', data: Buffer.from(pick(r, fixture.PIECES)).toString('base64') } }
-        : { op: OUTSIDE, input: { write: 'sites/demo/img/dot.png', data: pick(r, s.variants.image) } },
-  },
+  ...CODE,
+  ...MORE,
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];
