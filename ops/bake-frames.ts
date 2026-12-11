@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { encodeFrame, readFrame } from './preview-rgba.ts';
+import { encodeFrame, framePresent, readFrame } from './preview-rgba.ts';
 
 const MiB = 2 ** 20;
 const FRAME_BUDGET = 256 * MiB;
@@ -68,6 +68,9 @@ export function bakeFrameFile(backend: string, key: string) {
   );
 }
 
+// Stands for a kept frame's pixels where the caller asked not to read them.
+const KEPT = Buffer.alloc(0);
+
 export type BakeCounts = { drawn: number; reused: number; encodes: number };
 type CaptureFrames = (frames: number[], got: (n: number, px: Buffer) => Promise<void>) => Promise<void>;
 
@@ -81,6 +84,8 @@ export async function feedBakeFrames(o: {
   size: number;
   previewWidth?: number;
   fresh: boolean;
+  /** false: the caller needs to know which frames are kept, not their pixels (the frame preview's own files). */
+  pixels?: boolean;
   stored: (bytes: number) => void;
   signal?: AbortSignal;
   counts: BakeCounts;
@@ -94,7 +99,13 @@ export async function feedBakeFrames(o: {
   for (let start = 0; start < o.keys.length; start += batch) {
     o.signal?.throwIfAborted();
     const files = o.keys.slice(start, start + batch).map((key) => path.join(o.dir, bakeFrameFile(o.backend, key)));
-    const hits = await Promise.all(files.map((file) => (cacheable && !o.fresh ? readFrame(file, o.size, true) : undefined)));
+    const hits = await Promise.all(
+      files.map(async (file) => {
+        if (!cacheable || o.fresh) return undefined;
+        if (o.pixels !== false) return readFrame(file, o.size, true);
+        return (await framePresent(file, o.size)) ? KEPT : undefined;
+      }),
+    );
     const missing = hits.flatMap((px, i) => (px ? [] : [o.from + start + i]));
     let i = 0;
     const send = async (px: Buffer) => {

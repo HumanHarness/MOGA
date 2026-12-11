@@ -59,6 +59,29 @@ export async function encodeFrame(file: string, px: Buffer, width?: number): Pro
   return bytes;
 }
 
+// A frame whose bytes fail their own checksum (or exceed any frame of its size) is corrupt in every version: remove
+// it, so the next bake captures it again (a bake counts a frame that exists as kept, framePresent). A payload this
+// version cannot decode stays: a newer version may have written it.
+function discard(file: string) {
+  fs.promises.rm(file, { force: true }).catch(() => {});
+}
+
+/** A kept frame for a bake that does not need its pixels: present at a plausible size. Marks it recently used. The
+ * reader checks its checksum (readFrame) and removes it if corrupt. */
+export async function framePresent(file: string, size: number): Promise<boolean> {
+  try {
+    const stat = await fs.promises.stat(file);
+    if (!stat.isFile() || stat.size < 32 || stat.size > size * 1.01 + 1024) return false;
+    if (Date.now() - stat.mtimeMs > 1000) {
+      const now = new Date();
+      await fs.promises.utimes(file, now, now).catch(() => {});
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** `touch` marks a hit as recently used, so pruning (oldest modification first) keeps the frames still being read. */
 export async function readFrame(file: string, size: number, touch = false): Promise<Buffer | undefined> {
   try {
@@ -69,13 +92,13 @@ export async function readFrame(file: string, size: number, touch = false): Prom
       // Even incompressible Zstandard output has less than 1% framing overhead. Bound allocation on a malformed file.
       const stat = await handle.stat();
       lastUse = stat.mtimeMs;
-      if (stat.size > size * 1.01 + 1024) return;
+      if (stat.size > size * 1.01 + 1024) return void discard(file);
       bytes = await handle.readFile();
     } finally {
       await handle.close();
     }
     const packed = bytes.subarray(32);
-    if (!checksum(file, packed).equals(bytes.subarray(0, 32))) return;
+    if (bytes.length < 32 || !checksum(file, packed).equals(bytes.subarray(0, 32))) return void discard(file);
     const filtered = packed.length >= 8 && packed.readUInt32BE(0) === magic;
     const width = filtered ? packed.readUInt32LE(4) : 0;
     if (filtered && (!width || size % (4 * width))) return;
