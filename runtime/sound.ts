@@ -211,7 +211,7 @@ export class Sounds {
   /** Hands the sounds to the app (whole addresses: it fetches them from its own page); the page's own clock runs. */
   private hand(list: Sound[], from: number): null {
     if (!handTo) return null;
-    const whole = (u: string) => new URL(u, location.href).href;
+    const whole = (u: string) => new URL(u, document.baseURI).href;
     handTo({
       voices: voices(list, from, (src) => whole(this.url(src)), this.streamOf && ((src) => (this.streamOf!(src) ? whole(this.streamOf!(src)!) : null))),
       at: Date.now(),
