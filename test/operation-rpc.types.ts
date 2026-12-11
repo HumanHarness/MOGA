@@ -388,3 +388,21 @@ async function describeItem(base: string, ref: string) {
   });
 }
 void describeItem;
+
+async function compositionUses(base: string) {
+  // @ts-expect-error a use is looked up by composition
+  void requestOperation(base, 'used_in', { t: 1 });
+  // @ts-expect-error Studio supplies time in seconds
+  void requestOperation(base, 'used_in', { composition: 'badge', t: '1' });
+  const reply = await (await requestOperation(base, 'used_in', { composition: 'badge' })).json();
+  if (reply.ok)
+    for (const use of reply.result) {
+      use.element.toUpperCase();
+      use.name?.toUpperCase();
+      // @ts-expect-error an untimed read omits at
+      use.at.toFixed();
+      // @ts-expect-error the result names the instance as element
+      void use.layer;
+    }
+}
+void compositionUses;

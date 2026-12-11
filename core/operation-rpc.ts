@@ -2,6 +2,7 @@ import {
   elementsAtInput,
   timelineInput,
   type TimelineResult,
+  type CompositionUse,
   timeFields,
   type VisibleFrame,
   type VisibleStretch,
@@ -50,6 +51,14 @@ export const rpcInputs = {
   search: elementSearchInput,
   elements_at: elementsAtInput,
   timeline: timelineInput,
+  used_in: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition,
+      t: { type: 'number', minimum: 0, description: 'A time in this composition (s): each row gives where it plays there' },
+    },
+  },
   set_param: {
     type: 'object',
     required: ['composition', 'element'],
@@ -195,6 +204,7 @@ export type RpcResults = LibraryResults &
     review_change: Accepted | RolledBack;
     search: ElementHit[];
     timeline: TimelineResult;
+    used_in: CompositionUse[];
     elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
     element_params: ElementParams;
     set_param: Doc & { fitted?: number; missed_by?: number };

@@ -90,12 +90,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(600);
     expect(app.shows('id:selection-toolbar')).toBe(false);
 
-    // an element played alone in its own tab (a code layer, a nested composition) goes up to the composition holding
-    // it, at the same time, nothing picked
+    // Open the upgraded teaser's named composition instance directly from its element row.
     await openComposition(app, 'teaser');
     await app.press('id:element-open-intro');
-    await app.waitFor('id:tab-doc-layer:teaser##intro', { timeout: 5000 });
-    await app.waitFor('id:used-in', { timeout: 5000 });
+    await app.waitFor('id:used-in >> text:Tobs teaser', { timeout: 5000 });
     // the chip is in the preview's header, above the frame
     const up = app.layout('id:used-in')!;
     expect(up.y + up.height <= app.layout('id:stage')!.y).toBe(true);

@@ -54,4 +54,6 @@ The source linking batch migrates both library writes, `add_site` and `link_code
 
 The description batch migrates the library editor’s one `describe` call. At base `82c0d569`, 212 product calls and 30 fixture calls remain. Saving returns the item’s ref and fingerprinted, dated description, including any spans and tags. Clearing returns the ref and `removed: true`. Both refresh the library in the window that submitted the description.
 
+The composition navigation batch migrates both product calls to `used_in`. At base `094e88b5`, 210 product calls and 30 fixture calls remain. The preview header lists each nesting element in order. Going up maps the playhead to the chosen instance’s time in its parent and opens that composition in the requesting window. An inline composition already uses its parent’s clock.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

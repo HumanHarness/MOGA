@@ -45,6 +45,9 @@ export const elementsAtInput = {
   },
 } as const;
 
+/** One element that nests the requested composition. With t, at is its time on the parent's clock. */
+export type CompositionUse = { composition: string; element: string; name?: string; in: string; start: number; end: number; at?: number };
+
 type VisibleElement = {
   element: string;
   name?: string;

@@ -5,7 +5,8 @@
 import { signal, Text, View, untracked } from 'nsh';
 import { Command, Popover, type CommandItem } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import type { CompositionUse } from '../../core/timeline-rpc.ts';
+import { rpc } from '../api';
 import { composition, info, openTab, playhead, revision, selection, stamp, timeline } from '../store';
 import { here, scoped, scopeEffect } from '../scope';
 import { Chip } from '../ui/chip';
@@ -15,18 +16,15 @@ import { compositionIcon, compositionLabel } from './labels';
 import { layerFocus, layerSpan } from './layer-focus';
 import { seek, subject } from './feedback';
 
-/** An element of another composition that shows the one in the preview (used_in), and where in it time t plays (at). */
-export type Use = { composition: string; element: string; name?: string; in: string; start: number; end: number; at?: number };
-
 /** The uses of the composition in the preview, asked again when it or the project changes. */
-export const uses = scoped<Use[]>([]);
+export const uses = scoped<CompositionUse[]>([]);
 /** The list of uses is open (several to pick from). */
 export const usesOpen = scoped(false);
 /** A use gone up to: sought once its composition's timeline is in. */
 const pending = scoped<{ composition: string; at: number } | null>(null);
 
 const titleOf = (name: string) => info()?.compositions.find((c) => c.name === name)?.title || name;
-const keyOf = (u: Use) => `${u.composition}#${u.element}`;
+const keyOf = (u: CompositionUse) => `${u.composition}#${u.element}`;
 
 /** The composition the uses were last asked for: another one's uses go at once, never shown while its own load. */
 const askedFor = scoped('');
@@ -48,9 +46,9 @@ scopeEffect(() => {
   }
   if (!c) return;
   const w = here();
-  void op<Use[]>('used_in', { composition: c })
-    .then((all) => w.run(() => untracked(askedFor) === c && uses.set(all)))
-    .catch(() => w.run(() => uses.set([])));
+  void rpc('used_in', { composition: c }, w)
+    .catch(() => [])
+    .then((all) => w.run(() => untracked(askedFor) === c && uses.set(all)));
 });
 
 // once the composition gone up to is in the preview: the playhead where this one's time plays, and nothing picked or
@@ -68,13 +66,13 @@ scopeEffect(() => {
 });
 
 /** Goes up to a use: where the playhead's time plays there (used_in with t), then its composition in a tab, nothing picked. */
-export async function goUp(u: Use) {
+export async function goUp(u: CompositionUse) {
   const w = here();
   const from = composition();
   const t = playhead();
   usesOpen.set(false);
   const f = layerFocus();
-  const now = f ? [] : await op<Use[]>('used_in', { composition: from, t }).catch(() => [] as Use[]);
+  const now = f ? [] : await rpc('used_in', { composition: from, t }, w).catch(() => []);
   w.run(() => {
     const at = f ? t : (now.find((x) => keyOf(x) === keyOf(u))?.at ?? u.start);
     // the tab first: a layer's tab is on the same composition, so its timeline must not count as the one gone up to
