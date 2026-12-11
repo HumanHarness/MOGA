@@ -5,8 +5,9 @@
 // actions").
 import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
+import * as fixture from './fixture.ts';
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'history';
+export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, and how far it can undo and redo. */
 export type State = { docs: Record<string, Doc>; undoable: number; redoable: number };
@@ -30,9 +31,10 @@ const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
 };
 
 // ------------------------------------------------------------------ property values
-/** A prop's values for the monkey, or why it has none yet. Every prop of every kind in KINDS must be listed here
- * (test/monkey.test.ts): a new prop without an entry fails the catalogue test. */
-type Domain = readonly unknown[] | { later: string };
+/** A prop's values for the monkey, the operation that makes them (when they depend on the project), or why it has none
+ * yet. Every prop of every kind in KINDS must be listed here (test/monkey.test.ts): a new prop without an entry fails
+ * the catalogue test. */
+type Domain = readonly unknown[] | { by: string } | { later: string };
 const colors = ['#ffc600', '#8000ff', '#223344', '{md.sys.color.primary}'];
 export const DOMAIN: Record<string, Domain> = {
   x: [10, 32, 48, 70],
@@ -85,7 +87,7 @@ export const DOMAIN: Record<string, Domain> = {
   staggerEase: { later: 'with split' },
   staggerSeed: { later: 'with split' },
   // a nested composition
-  composition: { later: 'switching which composition is nested needs a second child' },
+  composition: { by: 'switch' },
   in: [0, 0.5, 1],
   start: [0, 0.25, 0.5],
   rate: [1, 0.5, 2],
@@ -124,6 +126,32 @@ const sec = (v: unknown) => (typeof v === 'number' ? v : 0);
 const length = (s: Scope) => sec(s.doc.meta!.duration);
 const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(e.end));
 
+// ------------------------------------------------------------------ compositions
+/** The composition the oracles render; every other one is nested in it, or not shown at all. */
+export const ROOT = 'film';
+/** Every name a nested composition can have: rename and create take a free one, so the project never grows past them. */
+export const NAMES = ['child', 'other', 'shot', 'card'] as const;
+const SIZES = [
+  [96, 64],
+  [64, 48],
+  [40, 40],
+];
+const FPS = [4, 8, 2];
+const DURATIONS = [2, 3, 4, 6];
+const BACKGROUNDS = ['transparent', '#cce0ff', '{md.sys.color.surface}'];
+const free = (s: Scope) => NAMES.filter((n) => !(n in s.docs));
+/** The compositions `name` nests, directly or through others (a name no document has nests nothing). */
+const nestedIn = (docs: Record<string, Doc>, name: string, seen = new Set<string>()): Set<string> => {
+  for (const e of (docs[name]?.elements ?? []) as Layer[]) {
+    const c = e.type === 'composition' ? (e.props?.composition as string | undefined) : undefined;
+    if (c && !seen.has(c)) nestedIn(docs, c, seen.add(c));
+  }
+  return seen;
+};
+/** The compositions an element of `s` showing a composition can switch to: not the one it shows, not its own, and
+ * none that nests its own (a composition cannot nest itself, directly or through others). */
+const nestable = (s: Scope, e: Layer) =>
+  Object.keys(s.docs).filter((n) => n !== ROOT && n !== s.name && n !== e.props?.composition && !nestedIn(s.docs, n).has(s.name));
 export const OPERATIONS: readonly Operation[] = [
   {
     category: 'property',
@@ -216,6 +244,72 @@ export const OPERATIONS: readonly Operation[] = [
     on: KINDS,
     enabled: (s, e) => !!e && s.doc.elements!.length > 1,
     make: (s, e, r) => edit(s, e!, { order: pick(r, ['front', 'forward', 'backward', 'back']) }),
+  },
+  {
+    category: 'property',
+    name: 'switch',
+    on: ['composition'],
+    enabled: (s, e) => !!e && nestable(s, e).length > 0,
+    // Which composition the element shows: any other one of the project it can nest (never one that nests it).
+    make: (s, e, r) => edit(s, e!, { props: { composition: pick(r, nestable(s, e!)) } }),
+  },
+  {
+    category: 'composition',
+    name: 'format',
+    enabled: (s) => s.name !== ROOT,
+    // A nested composition's size and frame rate: its box keeps its size, so its picture is fitted again, and its
+    // frames are counted at the new rate.
+    make: (s, _, r) => {
+      const size = other(r, SIZES, [s.doc.meta!.width, s.doc.meta!.height]) as number[];
+      return { op: 'set_format', input: { composition: s.name, width: size[0], height: size[1], fps: other(r, FPS, s.doc.meta!.fps) } };
+    },
+  },
+  {
+    category: 'composition',
+    name: 'meta',
+    enabled: (s) => s.name !== ROOT,
+    // Its length (where a nested element ends, when it plays its own length, loops or holds) and its background.
+    make: (s, _, r) => {
+      const prop = pick(r, ['duration', 'background'] as const);
+      const value = other(r, prop === 'duration' ? DURATIONS : BACKGROUNDS, s.doc.meta![prop]);
+      return { op: 'patch_composition', input: { name: s.name, patch: [{ op: 'add', path: `/meta/${prop}`, value }] } };
+    },
+  },
+  {
+    category: 'composition',
+    name: 'rename',
+    enabled: (s) => s.name !== ROOT && free(s).length > 0,
+    // Everything that nests it follows (ops/registry.ts rename): the film draws the same.
+    make: (s, _, r) => ({ op: 'rename', input: { kind: 'composition', from: s.name, to: pick(r, free(s)) } }),
+  },
+  {
+    category: 'composition',
+    name: 'delete',
+    enabled: (s) => s.name !== ROOT,
+    // An element that nests it is left naming nothing and draws nothing.
+    make: (s) => ({ op: 'delete_composition', input: { name: s.name } }),
+  },
+  {
+    category: 'composition',
+    name: 'create',
+    enabled: (s) => free(s).length > 0,
+    // A composition under a free name: a deleted one comes back, or one no element names yet.
+    make: (s, _, r) => ({ op: 'put_composition', input: { name: pick(r, free(s)), composition: pick(r, [fixture.child, fixture.other]) } }),
+  },
+  {
+    category: 'composition',
+    name: 'nest',
+    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 8 && Object.keys(s.docs).length > 1,
+    make: (s, _, r) => {
+      const ids = new Set((s.doc.elements ?? []).map((e) => e.id));
+      const id = ['n1', 'n2', 'n3', 'n4', 'n5'].find((x) => !ids.has(x)) ?? 'n' + ids.size;
+      const nested = pick(
+        r,
+        Object.keys(s.docs).filter((n) => n !== ROOT),
+      );
+      const at = { start: pick(r, [0, 0.5, 1]), x: pick(r, DOMAIN.x as number[]), y: pick(r, DOMAIN.y as number[]) };
+      return { op: 'nest_composition', input: { composition: s.name, nested, id, ...at, ...pick(r, [{}, { w: 40, h: 24, fit: 'cover' }]) } };
+    },
   },
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },

@@ -21,7 +21,13 @@ test('every prop of every kind the monkey acts on has values or says why not yet
       .map((p) => `${kind}.${p}`),
   );
   assert.deepEqual(missing, []);
-  for (const [prop, d] of Object.entries(DOMAIN)) if (!Array.isArray(d)) assert.ok((d as { later: string }).later.length > 8, prop);
+  for (const [prop, d] of Object.entries(DOMAIN))
+    if ('by' in d)
+      assert.ok(
+        OPERATIONS.some((o) => o.name === d.by && o.on?.length),
+        `${prop}: no operation ${d.by}`,
+      );
+    else if (!Array.isArray(d)) assert.ok((d as { later: string }).later.length > 8, prop);
 });
 
 for (const seed of [1, 2, 3]) {
