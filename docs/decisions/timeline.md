@@ -311,6 +311,10 @@ there (a copy; Alt moves). Last in phase 1.
 <a id="anatomy"></a>
 _Decided 2026-12-12, from the requester's notes on prototypes A–D; the look is D (A's layout, M3E, C's colours)._
 
+Everything from here to [§7.17](#middle-ellipsis) holds for both kinds of composition unless it names one: a track's
+header renames with a double press and cuts its name in the middle as a layer's does, and both have the cache bar and
+the same playhead, gestures and number fields.
+
 ```text
 ┌ panel header ─────────────────────────────────────────────────────────────┐
 │ [icon] 时间线   [timecode field] [s|f]                      [snap] [＋]     │
