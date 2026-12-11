@@ -4,19 +4,21 @@
 //   frame (WebKit draws that filter on the CPU: about 5 times a frame's cost in the sample's heaviest stretch); off.
 //   Fast unless picked otherwise on a Mac, where the preview's seconds bake as it is drawn (moga-capture), so they
 //   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full.
-// - Resolution: the seconds the preview plays baked (studio/features/bake-preview.ts) are made at the size the frame is
-//   shown at, fitted whole on this screen (its device pixels, rounded up to one of core/bake-scale.ts's sizes): an iPad
-//   shows a 1080p film at about 0.7 of it, so Full bakes at 0.75, and a 4K film shown about 1500 device pixels wide bakes
-//   at 0.5. Lower resolutions reduce the bake further and also reduce the pixels a live code layer is asked to draw,
-//   independently of its on-screen size. Export stays full.
+// - Resolution: the seconds the preview plays baked (studio/features/bake-preview.ts) are made at the largest size this
+//   window could show the composition at, fitted whole in its device pixels and rounded up to one of core/bake-scale.ts's
+//   sizes, measured once when a composition of that size opens in the tab: a 4K film in a 1920 × 1080 window at 2x
+//   bakes whole, at 1x it bakes at 0.5; a 1080p film in a 1440 × 900 window at 1x bakes at 0.75. Resizing the preview,
+//   its panels or the window later bakes nothing again (every size would be a new key for every frame); a preview
+//   shown larger than that draws the baked frame scaled. Lower resolutions reduce the bake further and also reduce the
+//   pixels a live code layer is asked to draw, independently of its on-screen size. Export stays full.
 // - Whether the seconds ahead of the playhead bake while it plays (bake-preview.ts; on by default on a Mac, `false` in
 //   `moga.bake-while-playing` turns it off, with no control yet), so each time through plays smoother: on an M3 with
 //   fast blur, MOGA 宣传片 from 0:40 played 32 %, 82 % and 98 % of its frames baked in passes 1 to 3, the slowest
 //   second 35, 54 and 60 fps (46 with it off); with full blur it bakes too slowly to catch up (#679).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
-import { platform, signal, Storage } from 'nsh';
+import { pixelRatio, platform, signal, Storage, untracked, windowSize } from 'nsh';
 import { bakeScaleFor, bakeSize, PREVIEW_SCALES } from '../../core/bake-scale.ts';
-import { scoped, scopedComputed } from '../scope';
+import { perScope, scoped, scopedComputed } from '../scope';
 import { timeline } from '../store';
 
 export type MotionLevel = 'full' | 'fast' | 'off';
@@ -37,8 +39,25 @@ export const previewResolution = signal<Resolution>('full');
 /** The fitted frame in device pixels relative to the composition, and the pixel ratio used to measure it. */
 export type PreviewFit = { share: number; dpr: number };
 export const shownFit = scoped<() => PreviewFit | null>(() => null);
+// Per tab, the window share each composition size was first measured at.
+const windowShares = perScope(() => new Map<string, number>());
+/** The share of the composition's pixels this window could show it at, fitted whole (at most 1), as measured when a
+ * composition of this size first opened in the tab; the window's size and pixel ratio are read, not followed. */
+export const windowShare = scopedComputed(() => {
+  const film = timeline();
+  if (!film?.width || !film.height) return 1;
+  const key = `${film.width}x${film.height}`;
+  const kept = windowShares().get(key);
+  if (kept !== undefined) return kept;
+  const { width, height } = untracked(windowSize);
+  if (!(width > 0 && height > 0)) return 1;
+  const dpr = untracked(pixelRatio);
+  const share = Math.min(1, (width * dpr) / film.width, (height * dpr) / film.height);
+  windowShares().set(key, share);
+  return share;
+});
 /** The size the preview's seconds are baked at. */
-export const bakeScale = scopedComputed(() => bakeScaleFor(shownFit()()?.share ?? 1, previewScale()));
+export const bakeScale = scopedComputed(() => bakeScaleFor(windowShare(), previewScale()));
 /** The numbers behind the quality chip, once the frame has been measured. */
 export const bakeDetails = scopedComputed(() => {
   const fit = shownFit()();

@@ -1,10 +1,10 @@
 // Frame preview off vs on, on projects shaped like real work, through the real WebKit stage and native capture:
-//   MOGA_CAPTURE_VIEWS=1 node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N]
+//   MOGA_CAPTURE_VIEWS=1 node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N] [--keep GiB]
 // <footage.mp4> is any 1080p clip (compression.md uses Jellyfish, SHA-256 1d17815c…). The harness derives 4K and 1080p
 // clips from it (hue shifts and film grain, so no two clips compress alike), builds the projects in a temporary folder
 // and removes it at the end.
 //
-// Per scenario and mode it measures, as Studio drives them (full resolution, fast motion blur, a 2 GiB budget):
+// Per scenario and mode it measures, as Studio drives them (full resolution, fast motion blur, a 16 GiB budget or --keep GiB):
 // - cold: the first full bake (wall time, frames drawn, video encodes, bytes on disk);
 // - scrub: a jump to a baked frame until the baked picture shows, then a jump back to it (RAM or decoded segment);
 // - edit: after each edit, the time until the frame at the playhead shows baked again, then the background refill;
@@ -21,9 +21,12 @@ import { webkit } from 'playwright';
 
 const args = process.argv.slice(2);
 const footage = path.resolve(args.find((a) => a.endsWith('.mp4')) ?? '');
-assert.ok(fs.existsSync(footage), 'usage: node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N]');
+assert.ok(fs.existsSync(footage), 'usage: node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N] [--keep GiB]');
 const editsAt = args.indexOf('--edits');
 const EDITS = editsAt >= 0 ? Number(args[editsAt + 1]) : 16;
+const keepAt = args.indexOf('--keep');
+// GiB of disk the baked frames may take: Studio's default on a computer (preview-quality.ts bakeCache).
+const KEEP = keepAt >= 0 ? Number(args[keepAt + 1]) : 16;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-scenarios-'));
 process.env.MOGA_HOME = path.join(tmp, 'home');
 delete process.env.MOGA_FRAME_PREVIEW;
@@ -267,7 +270,7 @@ try {
       try {
         // The stage keys its baked seconds by the same motion level and size the bake uses, as Studio sets them.
         await page.goto(base + '/runtime/stage.html?motion=fast');
-        const look = { composition: 'film', scale: 1, previewScale: 1, motion: 'fast', keep: 2, framePreview };
+        const look = { composition: 'film', scale: 1, previewScale: 1, motion: 'fast', keep: KEEP, framePreview };
         const put = (i) => registry.run('put_composition', { name: 'film', composition: s.doc(i) }, ctx);
         const status = () => registry.run('bake_status', look, ctx);
         const sync = async () => {
@@ -338,7 +341,11 @@ try {
             editMs.push(Infinity);
           }
           t = performance.now();
-          const fill = await registry.run('bake', look, ctx);
+          // As Studio refills (bake-preview.ts): the playhead with each bake, the seconds from it to the end first.
+          const seconds = Math.ceil(frames / 30),
+            from = Math.floor(s.at / 30);
+          const order = [...Array.from({ length: seconds - from }, (_, j) => from + j), ...Array.from({ length: from }, (_, j) => j)];
+          const fill = await registry.run('bake', { ...look, seconds: order, playhead: s.at / 30 }, ctx);
           refillMs.push(performance.now() - t);
           refillFrames.push(fill.drawn ?? 0);
           refillEncodes.push(fill.encodes ?? 0);

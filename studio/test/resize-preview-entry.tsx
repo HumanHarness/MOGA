@@ -1,4 +1,4 @@
-import { keymap, mount, signal, Storage, View } from 'nsh';
+import { keymap, mount, pixelRatio, signal, Storage, View, windowSize } from 'nsh';
 import { composition, timeline } from '../store';
 import { closeScope, newScope } from '../scope';
 import { TabSide } from '../features/tab-column';
@@ -26,6 +26,10 @@ keymap.bind(
     },
     f7: () => void Storage.setItem('test.after', JSON.stringify({ loads: st().loadSeq, initial, scale: bakeScale(), samples, heldWrongScale })),
     f8: () => timeline.set({ ...timeline()!, width: 400, height: 224 }),
+    f10: () => {
+      timeline.set({ ...timeline()!, width: 3840, height: 2160 });
+      void Storage.setItem('test.uhd', JSON.stringify({ scale: bakeScale(), window: windowSize(), dpr: pixelRatio() }));
+    },
     f9: () => {
       const film = timeline()!;
       const before = bakeScale();
