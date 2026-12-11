@@ -7,7 +7,7 @@
 // (close-project.ts) before the operation stops the reply and lets go of the project (close: true).
 import { Clipboard, platform } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, WEB, type ProjectEntry } from '../api';
+import { op, rpc, WEB, type ProjectEntry } from '../api';
 import { askFirst, askName } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { info, tellError } from '../store';
@@ -100,13 +100,15 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
   const rename = async () => {
     const name = await askName({ title: tr('launcher.menu.rename_ask', { name: p.name }), name: p.name, action: tr('menu.rename') });
     if (!name) return;
-    const w = here();
-    await act(async () => {
-      await op('rename_project', { id, name }, w);
-      // a window on it shows its new name at once
-      for (const s of [w, windowOf(id)]) s?.run(() => info()?.id === id && info.set({ ...info()!, name }));
-      return tr('launcher.menu.renamed', { name });
-    }, o.reload);
+    await act(
+      async () => {
+        await rpc('rename_project', { id, name }, at);
+        for (const s of [at, windowOf(id)]) s?.run(() => info()?.id === id && info.set({ ...info()!, name }));
+        return tr('launcher.menu.renamed', { name });
+      },
+      o.reload,
+      at,
+    );
   };
   const duplicate = async () => {
     const name = await askName({

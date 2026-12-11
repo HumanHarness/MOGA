@@ -197,6 +197,15 @@ export const rpcInputs = {
   },
   list_media: empty,
   list_references: empty,
+  project_settings: {
+    type: 'object',
+    properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, about: { type: 'string', maxLength: 2000 } },
+  },
+  rename_project: {
+    type: 'object',
+    required: ['id', 'name'],
+    properties: { id: { type: 'string', pattern: '^p[0-9a-f]{10}$' }, name: { type: 'string', minLength: 1, maxLength: 80 } },
+  },
   list_projects: empty,
   working_projects: empty,
   open_project: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
@@ -225,6 +234,8 @@ export type RpcResults = CurvePresetResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {
+    project_settings: { name: string; about: string; lang: string; dir: string };
+    rename_project: ProjectEntry;
     project_cover: ProjectCover;
     set_cover: ProjectCover;
     import_file: ImportedFile;

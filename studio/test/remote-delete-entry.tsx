@@ -3,7 +3,7 @@
 // second composition removed and the project's settings written in the same moment, so remote-delete.test.tsx sees its
 // tab close (#600); and F8, which renames it in the same way, so its tab stays under the new name.
 import { keymap } from 'nsh';
-import { op } from '../api';
+import { op, rpc } from '../api';
 import { info, loadProject, openTab } from '../store';
 import '../App';
 
@@ -29,14 +29,14 @@ async function remote() {
   // a few milliseconds apart, as live sync writes one revision's files: the delete first, the settings after it
   const gone = op('delete_composition', { name: 'gone-b' });
   await new Promise((r) => setTimeout(r, 5));
-  await Promise.all([gone, op('rename_project', { id, name: '另一台设备改了' })]);
+  await Promise.all([gone, rpc('rename_project', { id, name: '另一台设备改了' })]);
 }
 
 async function renamed() {
   const id = info()!.id;
   const moved = op('rename', { kind: 'composition', from: 'gone-b', to: 'renamed-b' });
   await new Promise((r) => setTimeout(r, 5));
-  await Promise.all([moved, op('rename_project', { id, name: '另一台设备改了' })]);
+  await Promise.all([moved, rpc('rename_project', { id, name: '另一台设备改了' })]);
 }
 
 keymap.bind({ f6: () => void seed(), f7: () => void remote(), f8: () => void renamed() }, { when: 'always' });

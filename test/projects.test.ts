@@ -475,6 +475,40 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     fs.mkdirSync(ctx.outDir, { recursive: true });
     fs.writeFileSync(path.join(ctx.outDir, '样例 工程.moga'), 'zip');
     assert.equal(await fetch(`${base}/files/${encodeURIComponent('样例 工程.moga')}`).then((r) => r.text()), 'zip');
+    await t.test('settings address the request project and Home renames the explicit id without a history entry', async () => {
+      const heads = () => [head(ctx.project)?.id, head(other.project)?.id];
+      const before = heads();
+      const file = path.join(other.project.dir, 'moga.json');
+      const saved = fs.readFileSync(file, 'utf8');
+      const root = await (await requestOperation(base, 'project_settings', {})).json();
+      const read = await (await requestOperation(scoped, 'project_settings', {})).json();
+      assert.deepEqual(read, { ok: true, result: { name: '另一个工程', about: '', lang: other.project.sourceLang, dir: other.project.dir } });
+      const plain = (op: string, body?: object) => fetch(scoped + '/api/ops/' + op, { method: 'POST', body: JSON.stringify(body) });
+      assert.deepEqual(await (await plain('project_settings')).json(), read);
+      assert.equal(fs.readFileSync(file, 'utf8'), saved);
+      for (const [op, body] of [
+        ['project_settings', { name: '   ' }],
+        ['project_settings', { name: 'a'.repeat(81) }],
+        ['project_settings', { about: 'a'.repeat(2001) }],
+        ['rename_project', { name: 'missing id' }],
+        ['rename_project', { id: 'bad', name: 'Film' }],
+        ['rename_project', { id: e.id, name: '' }],
+      ] as const) {
+        const r = await plain(op, body);
+        assert.equal(r.status, 400);
+        assert.ok((await r.json()).ref);
+      }
+      assert.equal(fs.readFileSync(file, 'utf8'), saved);
+      const changed = await (await requestOperation(scoped, 'project_settings', { about: '  About  ' })).json();
+      assert.deepEqual(changed, { ok: true, result: { ...read.result, about: 'About' } });
+      // The public rename accepts whitespace, then trims it. Settings rejects an empty trimmed name.
+      const rename = await (await requestOperation(base, 'rename_project', { id: e.id, name: '   ' })).json();
+      assert.ok(rename.ok);
+      assert.deepEqual([rename.result.id, rename.result.name, rename.result.dir], [e.id, '', other.project.dir]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...JSON.parse(saved), name: '', about: 'About' });
+      assert.deepEqual(await (await requestOperation(base, 'project_settings', {})).json(), root);
+      assert.deepEqual(heads(), before);
+    });
     await t.test('mention lists keep their public schema and read the addressed project', async () => {
       const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mention-code-'));
       const site = await seedMentionSources(other.project.dir, folder);

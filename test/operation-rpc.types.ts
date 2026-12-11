@@ -595,3 +595,29 @@ async function projectCovers(base: string) {
   });
 }
 void projectCovers;
+
+async function projectSettings(base: string) {
+  void requestOperation(base, 'project_settings', {});
+  void requestOperation(base, 'project_settings', { about: '' });
+  // @ts-expect-error settings are scoped by the request URL
+  void requestOperation(base, 'project_settings', { id: 'p0123456789' });
+  // @ts-expect-error the project's source language is read-only here
+  void requestOperation(base, 'project_settings', { lang: 'en' });
+  // @ts-expect-error Home must name the project to rename
+  void requestOperation(base, 'rename_project', { name: 'New name' });
+  const settings = await (await requestOperation(base, 'project_settings', { name: 'New name' })).json();
+  if (settings.ok) {
+    settings.result.about.trim();
+    // @ts-expect-error settings are returned without a history commit
+    void settings.result.commit;
+  }
+  const renamed = await (await requestOperation(base, 'rename_project', { id: 'p0123456789', name: 'Film' })).json();
+  if (renamed.ok) renamed.result.openedAt.toString();
+  rpcOperation('project_settings', {
+    fr: 'FR1',
+    description: 'Read project settings',
+    // @ts-expect-error even a project with no about returns a string
+    run: () => ({ name: 'Film', lang: 'en', dir: '/films' }),
+  });
+}
+void projectSettings;
