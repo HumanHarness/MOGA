@@ -16,7 +16,7 @@ import { LinearProgress } from '../ui/progress';
 import { Picture } from '../ui/surface';
 import { fraction, hubJob, openProjectFromHub, size, status, stopJob, type Job } from './imports';
 import { concentric } from '../ui/shape';
-import { rpc, op, WEB, type ProjectEntry } from '../api';
+import { rpc, op, WEB } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
@@ -252,7 +252,8 @@ export function loadMine(force?: boolean) {
   if (!who) return;
   void loadOrgs();
   loadSpacePackages(force);
-  mineQuery.to(['cloud_projects', 'all', who.id], () => op<Mine>('cloud_projects', { space: 'all' }));
+  const w = here();
+  mineQuery.to(['cloud_projects', 'all', who.id], () => rpc('cloud_projects', { space: 'all' }, w));
   mineQuery.fresh(force);
 }
 
@@ -274,7 +275,7 @@ export function ProjectShelves(props: {
     try {
       // a project from the Marketplace downloads as a job of the import module (hub_import), its bar on the card, and
       // opens as a new project of one's own; one's own cloud project opens from the cloud
-      const p = c ? await openProjectFromHub(c) : await op<ProjectEntry>('cloud_open', { id, later: true });
+      const p = c ? await openProjectFromHub(c) : await rpc('cloud_open', { id, later: true }, w);
       if (!p) return;
       await w.run(() => props.enter(p.id));
     } catch (e) {

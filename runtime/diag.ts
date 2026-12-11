@@ -57,8 +57,45 @@ export const tally = { frames: 0, painted: 0, still: 0 };
 export function box(e: { _box?: string }, p: Record<string, any>, more: string) {
   const now = `${p.x},${p.y},${p.anchorX},${p.anchorY},${p.tiltX},${p.tiltY},${p.rotate},${p.scale},${p.opacity},${more}`;
   tally.painted++;
-  if (e._box === now) tally.still++;
+  lastStill = e._box === now;
+  if (lastStill) tally.still++;
   e._box = now;
+}
+let lastStill = false;
+
+/**
+ * What each element cost while `costs.on` (the profile operation turns it on in its own page; otherwise nothing is
+ * kept): per element id, the frames it was painted in, the ms of the stage's own work for it (its props, a component's
+ * renderAt), the ms a code layer's page took to draw its frame, and the frames its box came out as the frame before.
+ */
+export const costs = { on: false, by: new Map<string, { n: number; ms: number; waitMs: number; still: number }>() };
+const costOf = (id: string) => costs.by.get(id) ?? (costs.by.set(id, { n: 0, ms: 0, waitMs: 0, still: 0 }), costs.by.get(id)!);
+/** Where one element's paint starts (0 when costs are off); costEnd counts it against the element. */
+export function costStart(): number {
+  if (!costs.on) return 0;
+  lastStill = false;
+  return now();
+}
+export function costEnd(id: string, t0: number): void {
+  if (!t0) return;
+  const c = costOf(id);
+  c.n++;
+  c.ms += now() - t0;
+  if (lastStill) c.still++;
+}
+/** The costs so far; `on` given starts the count over (true) or stops it (false). */
+export function costsSince(on?: boolean) {
+  if (on !== undefined) {
+    costs.on = on;
+    costs.by.clear();
+  }
+  return Object.fromEntries(costs.by);
+}
+/** A code layer's frame, timed until its page has drawn it when costs are on. */
+export function waited<T>(id: string, p: Promise<T>): Promise<T> {
+  if (!costs.on) return p;
+  const t0 = now();
+  return p.finally(() => (costOf(id).waitMs += now() - t0));
 }
 if ('document' in globalThis) (globalThis as { MOGA_TALLY?: typeof tally }).MOGA_TALLY = tally;
 

@@ -19,7 +19,7 @@ import { monkeyProject, random } from './monkey/project.ts';
 test('every prop of every kind the monkey acts on has values or says why not yet', () => {
   const missing = KINDS.flatMap((kind) =>
     propsOf(kind)
-      .filter((p) => !(p in DOMAIN) && !(kind === 'composition' && p === 'hold'))
+      .filter((p) => !(p in DOMAIN))
       .map((p) => `${kind}.${p}`),
   );
   assert.deepEqual(missing, []);

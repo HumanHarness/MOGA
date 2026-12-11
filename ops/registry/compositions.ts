@@ -457,7 +457,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set static props on an element, or on several at once with elements (each merged over what the element has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}".',
+      'Set static props on an element, or on several at once with elements (each merged over what the element has and its asset, so a prop it takes from its asset is set too; null removes one). Values may be token refs like "{md.sys.color.primary}".',
     mutates: true,
     input: {
       type: 'object',
@@ -484,7 +484,10 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         for (const x of each) {
           const l = elementOf(d, x.element);
           if (CAMERA.test(x.element)) cameraEdit(x, d);
-          l.props = { ...l.props, ...x.props };
+          // null removes a prop, as edit_elements takes it
+          const props: Record<string, unknown> = { ...l.props, ...x.props };
+          for (const [k, v] of Object.entries(x.props ?? {})) if (v === null) delete props[k];
+          l.props = props as Layer['props'];
         }
       });
     },

@@ -8,7 +8,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import { CURVE_PRESET_OPERATIONS } from './curve-presets.ts';
 import * as projects from '../projects.ts';
 import { memoryState, setMemoryCap } from '../memory.ts';
-import { PERIODS, recordActivity, usageReport } from '../usage.ts';
+import { recordActivity, usageReport } from '../usage.ts';
 import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
 import { logBundle, queryLog, scrubHome } from '../log-store.ts';
@@ -48,23 +48,13 @@ export const HOME_OPERATIONS: Operation[] = [
       return memoryState();
     },
   },
-  {
-    name: 'usage',
+  rpcOperation('usage', {
     fr: 'FR10',
     description:
       "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; each project (null: outside any project), the most recently used first, with its last call, calls, tokens and cost, and the models it used with each one's calls, tokens, cost and share of the project's tokens; and the latest calls. Covers conversations on every engine, in every project, or in one with project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
-    input: {
-      type: 'object',
-      properties: {
-        period: { enum: PERIODS, default: '7d' },
-        by: { enum: ['model', 'provider'], default: 'model' },
-        recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
-        project: { type: 'string', description: "Only this project's calls (its name, as projects lists it)" },
-      },
-    },
     positional: ['period'],
     run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent, project: i.project }),
-  },
+  }),
   {
     name: 'activity',
     fr: 'FR10',
@@ -168,24 +158,18 @@ export const HOME_OPERATIONS: Operation[] = [
         ...(i.screenshot !== undefined ? { screenshot: i.screenshot } : {}),
       }),
   },
-  {
-    name: 'share_feedback',
+  rpcOperation('share_feedback', {
     writes: true,
     fr: 'FR12',
     description:
       'Share one piece of feedback (a comment or a good or bad mark, by id) with the MOGA team, as the person chose in set_feedback_text: kept as out/feedback/shared/<id>.zip with the feedback as given, the conversation before it (session) and its frame with what was framed boxed (screenshot). The Studio calls it for the feedback that brought the question, once the person said yes; later feedback is shared as it is given. Nothing happens while sharing is off.',
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: { id: { type: 'string' }, session: { type: 'boolean' }, screenshot: { type: 'boolean' } },
-    },
     positional: ['id'],
     run: (ctx, i) =>
       shareFeedback(ctx, i.id, {
         ...(i.session !== undefined ? { session: i.session } : {}),
         ...(i.screenshot !== undefined ? { screenshot: i.screenshot } : {}),
       }),
-  },
+  }),
   {
     name: 'track',
     writes: true,
@@ -199,112 +183,59 @@ export const HOME_OPERATIONS: Operation[] = [
     },
     run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
   },
-  {
-    name: 'beta',
+  rpcOperation('beta', {
     fr: 'FR13',
     description:
       'Whether this computer may use the MOGA beta: unlocked, the member (email, name) and, when locked, why (none). Unlocking is once: the pass is kept in the MOGA home, checked on this computer only (never with the network) and never runs out; only signing out forgets it. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
-    input: { type: 'object', properties: {} },
     run: () => betaStatus(),
-  },
-  {
-    name: 'beta_redeem',
+  }),
+  rpcOperation('beta_redeem', {
     writes: true,
     fr: 'FR13',
     description:
       "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. Nothing else is asked: whoever joined the waitlist told the site who they are there. Refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
-    input: {
-      type: 'object',
-      required: ['code', 'email'],
-      properties: {
-        code: { type: 'string' },
-        email: { type: 'string' },
-        appVersion: { type: 'string' },
-      },
-    },
     positional: ['code', 'email'],
     run: (_ctx, i) => betaRedeem({ ...i, code: i.code, email: i.email }),
-  },
-  {
-    name: 'beta_apply',
+  }),
+  rpcOperation('beta_apply', {
     writes: true,
     fr: 'FR13',
     description:
       "Join the MOGA beta waitlist for someone without an invite code: who they are (tags), where they publish, how to reach them and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
-    input: {
-      type: 'object',
-      required: ['email', 'name', 'useCase'],
-      properties: {
-        email: { type: 'string' },
-        name: { type: 'string' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Who they are: tag ids from beta_tags (vtuber, editor, …) or new labels, at most 8.' },
-        platforms: {
-          type: 'array',
-          items: {
-            type: 'string',
-            enum: ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'],
-          },
-          description: 'Where they publish.',
-        },
-        contactType: { type: 'string', enum: ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'], description: 'Where contact is.' },
-        contact: { type: 'string', description: 'Their handle there (an @handle, a WeChat ID, …).' },
-        about: { type: 'string', description: 'Anything else: videos they made, their channel.' },
-        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
-        links: { type: 'string', description: 'Their work: a site, GitHub, videos.' },
-        lang: { type: 'string', description: 'The language the invite email is written in (zh, en, …).' },
-      },
-    },
     run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, useCase: i.useCase }),
-  },
-  {
-    name: 'beta_tags',
+  }),
+  rpcOperation('beta_tags', {
     fr: 'FR13',
     description:
       'The tags people chose for who they are on the beta waitlist, most chosen first, each with how many chose it (count). A seeded tag (seed: true) is named by its id (vtuber, editor, …); a new tag shows once three people chose it.',
-    input: { type: 'object', properties: {} },
     run: () => betaTags(),
-  },
-  {
-    name: 'beta_related_tags',
+  }),
+  rpcOperation('beta_related_tags', {
     fr: 'FR13',
     description:
       'The tags people most often chose together with one tag on the beta waitlist (in the same application), most first, each with how many applications carry both (together) and its own count: what the waitlist form suggests once that tag is chosen. Only tags that show.',
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', description: 'The tag: its id from beta_tags (vtuber) or its words.' },
-        limit: { type: 'number', description: 'How many, 1 to 20 (6).' },
-      },
-    },
     positional: ['id'],
     run: (_ctx, i) => betaRelatedTags({ id: i.id, limit: i.limit }),
-  },
-  {
-    name: 'beta_invites',
+  }),
+  rpcOperation('beta_invites', {
     writes: true,
     fr: 'FR13',
     description:
       "The member's own invite codes to give to friends (made up to their quota the first time they look), each with its link, whether it was used and by whom. Needs the beta unlocked on this computer.",
-    input: { type: 'object', properties: {} },
     run: () => betaInvites(),
-  },
-  {
-    name: 'beta_sign_out',
+  }),
+  rpcOperation('beta_sign_out', {
     writes: true,
     idempotent: true,
     fr: 'FR13',
     description: "Forget this computer's beta pass: the released app asks for the invite code and email again.",
-    input: { type: 'object', properties: {} },
     run: () => betaSignOut(),
-  },
-  {
-    name: 'list_prices',
+  }),
+  rpcOperation('list_prices', {
     fr: 'FR10',
     description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
-    input: { type: 'object', properties: {} },
     run: () => ({ asOf: PRICES_AS_OF, prices: prices() }),
-  },
+  }),
   {
     name: 'set_price',
     writes: true,

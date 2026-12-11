@@ -4,8 +4,10 @@
 // Chromium preview (WebView2) all paint here, so the picture judged is the picture rendered.
 //
 // Where the browser cannot draw HTML into a canvas (WKWebView, Safari, Firefox), the same elements sit in a plain box
-// under an SVG filter that does the same steps except the LUT, and `exact` says so; renders never take this path.
+// under an SVG filter that does the same steps with the LUT fitted to what a filter can do (core/lut-fit.ts), and
+// `exact` says so; renders never take this path.
 import { GRADE_GLSL, NEUTRAL, balance, curveTable, parseCube, type Cube, type Grade } from '../core/grade.ts';
+import { fitLut, type LutFit } from '../core/lut-fit.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 let filters = 0;
@@ -22,7 +24,7 @@ export type Pass = {
   readonly node: HTMLElement;
   /** Where the elements under it go. */
   readonly holder: HTMLElement;
-  /** False on the fallback path (no LUT, filter steps rounded in between). */
+  /** False on the fallback path (the LUT fitted, filter steps rounded in between). */
   readonly exact: boolean;
   set(g: Grade, mix: number, cube: Cube | null): void;
 };
@@ -236,7 +238,18 @@ function glPass(width: number, height: number): Pass | null {
   };
 }
 
-/** No HTML in canvas: a box under an SVG filter (linear-light steps in linearRGB, the curve in sRGB), no LUT. */
+/** A LUT's fit is worked out once per LUT the stage loaded (about 0.2 s). */
+const fits = new WeakMap<Cube, LutFit>();
+const fitOf = (cube: Cube) => {
+  let fit = fits.get(cube);
+  if (!fit) fits.set(cube, (fit = fitLut(cube)));
+  return fit;
+};
+const IDENTITY_TABLE = '0 1';
+
+/** No HTML in canvas: a box under an SVG filter (linear-light steps in linearRGB, the curve and the LUT in sRGB). An SVG
+ * filter has no 3D look-up, so the LUT is its fit (core/lut-fit.ts): tables, a matrix, tables. Close on looks that are
+ * tone and a cast, only nearer on looks that move each hue its own way. */
 function filterPass(n: number, width: number, height: number): Pass {
   const holder = document.createElement('div');
   holder.className = 'adjust';
@@ -266,7 +279,16 @@ function filterPass(n: number, width: number, height: number): Pass {
   const sat = el('feColorMatrix', { type: 'matrix', result: 'sat' });
   const curve = el('feComponentTransfer', { 'color-interpolation-filters': 'sRGB', result: 'curve' });
   const cu = ['R', 'G', 'B'].map((c) => el(`feFunc${c}`, { type: 'table' }, curve));
-  const mixer = el('feComposite', { in: 'curve', in2: 'SourceGraphic', operator: 'arithmetic', 'color-interpolation-filters': 'sRGB' });
+  const sRGB = { 'color-interpolation-filters': 'sRGB' };
+  const lut1 = el('feComponentTransfer', { ...sRGB, in: 'curve' });
+  const l1 = ['R', 'G', 'B'].map((c) => el(`feFunc${c}`, { type: 'table', tableValues: IDENTITY_TABLE }, lut1));
+  const lutM = el('feColorMatrix', { ...sRGB, type: 'matrix' });
+  const lut2 = el('feComponentTransfer', { ...sRGB });
+  const l2 = ['R', 'G', 'B'].map((c) => el(`feFunc${c}`, { type: 'table', tableValues: IDENTITY_TABLE }, lut2));
+  // lutMix: how much of the LUT's change to take, as the shader mixes it
+  const lutMix = el('feComposite', { ...sRGB, in2: 'curve', operator: 'arithmetic', result: 'graded' });
+  const mixer = el('feComposite', { in: 'graded', in2: 'SourceGraphic', operator: 'arithmetic', 'color-interpolation-filters': 'sRGB' });
+  let fitted: Cube | null = null;
   svg.appendChild(f);
   holder.appendChild(svg);
   holder.style.filter = `url(#${id})`;
@@ -274,7 +296,21 @@ function filterPass(n: number, width: number, height: number): Pass {
     node: holder,
     holder,
     exact: false,
-    set(g, mix) {
+    set(g, mix, cube) {
+      if (cube !== fitted) {
+        fitted = cube;
+        const fit = cube && fitOf(cube);
+        for (let c = 0; c < 3; c++) {
+          l1[c]!.setAttribute('tableValues', fit ? fit.t1[c]!.map((v) => v.toFixed(5)).join(' ') : IDENTITY_TABLE);
+          l2[c]!.setAttribute('tableValues', fit ? fit.t2[c]!.map((v) => v.toFixed(5)).join(' ') : IDENTITY_TABLE);
+        }
+        const m = fit ? fit.m : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+        const row = (c: number) => `${m[c * 4]} ${m[c * 4 + 1]} ${m[c * 4 + 2]} 0 ${m[c * 4 + 3]}`;
+        lutM.setAttribute('values', `${row(0)}  ${row(1)}  ${row(2)}  0 0 0 1 0`);
+      }
+      const take = cube ? g.lutMix : 0;
+      lutMix.setAttribute('k2', String(take));
+      lutMix.setAttribute('k3', String(1 - take));
       const b = balance(g.temperature, g.tint).map((v) => v * Math.pow(2, g.exposure));
       wb.setAttribute('values', `${b[0]} 0 0 0 0  0 ${b[1]} 0 0 0  0 0 ${b[2]} 0 0  0 0 0 1 0`);
       const k = 1 + g.contrast;

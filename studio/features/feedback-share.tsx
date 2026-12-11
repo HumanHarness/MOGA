@@ -9,7 +9,8 @@ import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Switch } from '../ui/switch';
 import { dialogBox } from '../ui/dialog';
-import { op } from '../api';
+import { rpc } from '../api';
+import { here } from '../scope';
 import { analytics, setFeedbackText, type Share } from './consent';
 
 /** The feedback that brought the question, while it is open. */
@@ -52,11 +53,12 @@ export function ShareOptions(props: { value: Share; onChange: (v: Share) => void
 
 export function FeedbackShareDialog() {
   const answer = async (yes: boolean) => {
+    const w = here();
     const id = asking();
     asking.set(null);
     try {
       await setFeedbackText(yes, picked());
-      if (yes && id) await op('share_feedback', { id });
+      if (yes && id) await rpc('share_feedback', { id }, w);
     } catch {
       /* the answer is asked again with the next feedback */
     }

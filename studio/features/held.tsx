@@ -3,7 +3,7 @@
 import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op, type Message } from '../api';
+import { rpc, type Message } from '../api';
 import { here } from '../scope';
 import { chat, draftQuotes, draftRefs, focusRef, withTab } from '../store';
 import { Icon } from '../ui/icon';
@@ -19,14 +19,20 @@ export async function sendDuring(text: string, skill: string | undefined, queue:
   const quotes = draftQuotes();
   draftQuotes.set([]);
   draftRefs.set([]);
-  const r = await op<{ reply: Message }>('chat_send', {
-    chat: c.id,
-    text,
-    ...(skill ? { skill } : {}),
-    ...(refs.length ? { refs } : {}),
-    ...(quotes.length ? { quotes } : {}),
-    ...(queue ? { queue } : {}),
-  });
+  const r = await rpc(
+    'chat_send',
+    {
+      chat: c.id,
+      text,
+      ...(skill ? { skill } : {}),
+      ...(refs.length ? { refs } : {}),
+      ...(quotes.length ? { quotes } : {}),
+      ...(queue ? { queue } : {}),
+    },
+    w,
+  );
+  // the conversation's home device runs it: what it said shows once that device answers
+  if (!('reply' in r)) return;
   w.run(() => {
     const cur = chat();
     if (cur?.id === c.id) chat.set({ ...cur, messages: [...cur.messages, r.reply] });
@@ -40,7 +46,7 @@ export async function withdrawMessage(m: Message) {
   const w = here();
   const c = chat();
   if (!c) return;
-  await op('withdraw_message', { chat: c.id, message: m.id });
+  await rpc('withdraw_message', { chat: c.id, message: m.id }, w);
   w.run(() => {
     const cur = chat();
     if (cur?.id === c.id) chat.set({ ...cur, messages: cur.messages.filter((x) => x.id !== m.id) });

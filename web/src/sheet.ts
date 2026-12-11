@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
 
-type Still = { frame: number; t: number; file: string };
+type Still = { frame: number; t: number; file: string; label?: string };
 /** ffmpeg's colours: the band and padding (#1c1b1f), the band's words (#e6e1e5). */
 const GROUND = '#1c1b1f';
 const WORDS = '#e6e1e5';
-const caption = (f: Still) => `${f.t.toFixed(2)}s  f${f.frame}`;
+const caption = (f: Still) => `${f.label ? f.label + '  ' : ''}${f.t.toFixed(2)}s  f${f.frame}`;
 const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
 
 const decode = (files: Still[]) => Promise.all(files.map((f) => createImageBitmap(new Blob([fs.readFileSync(f.file)]))));
