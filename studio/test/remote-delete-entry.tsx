@@ -34,7 +34,7 @@ async function remote() {
 
 async function renamed() {
   const id = info()!.id;
-  const moved = op('rename', { kind: 'composition', from: 'gone-b', to: 'renamed-b' });
+  const moved = rpc('rename', { kind: 'composition', from: 'gone-b', to: 'renamed-b' });
   await new Promise((r) => setTimeout(r, 5));
   await Promise.all([moved, rpc('rename_project', { id, name: '另一台设备改了' })]);
 }
