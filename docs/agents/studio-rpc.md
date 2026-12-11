@@ -44,4 +44,6 @@ The undo and redo batch migrates the shared keyboard and play bar action and the
 
 The design tokens and fonts batch migrates three product calls to `list_tokens` and `list_fonts`. At base `bb4d2366`, 223 product calls and 32 fixture calls remain. Studio caches each composition's tokens in its project window and shares installed font families across windows using the same server.
 
+The design token writes batch migrates five product calls and two fixture calls to `put_token` and `delete_token`. The fixture also writes two tokens through the second project's explicit handle. At base `effd03c6`, 218 product calls and 30 fixture calls remain. Dragging previews the token in its project window and releasing a changed value writes one history entry.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

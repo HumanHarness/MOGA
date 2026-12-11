@@ -524,6 +524,10 @@ export type StageComponent = {
   props: Record<string, { type: string; default?: unknown }>;
 };
 
+/** The DTCG types a project can write and carry in a package. */
+export const TOKEN_TYPES = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier', 'curve', 'transition'] as const;
+export type TokenType = (typeof TOKEN_TYPES)[number];
+
 export type Token = { type?: string; value: any; dark?: any };
 export type Tokens = Record<string, Token>;
 export type TokenTree = { [k: string]: unknown };

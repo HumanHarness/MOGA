@@ -5,7 +5,8 @@
 // of the history, so undo takes it back.
 import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import type { TokenType } from '../../core/types.ts';
+import { rpc } from '../api';
 import { composition, openTab } from '../store';
 import { here, scoped } from '../scope';
 import { Button } from '../ui/button';
@@ -23,7 +24,7 @@ import { drafts, holdToken, putToken } from './held-token';
 
 type TokenKind = 'color' | 'size' | 'font' | 'motion';
 /** The token types each tab holds, the first the one a new token takes. */
-export const KIND_TYPES: Record<TokenKind, string[]> = {
+export const KIND_TYPES: Record<TokenKind, TokenType[]> = {
   color: ['color'],
   size: ['dimension', 'number'],
   font: ['fontFamily'],
@@ -81,15 +82,15 @@ export function openTokens(kind: TokenKind, o: { token?: string; create?: boolea
   openTab({ kind: 'doc', name: 'tokens:project' });
 }
 /** The kind of token a type is. */
-export const kindOf = (type: string) => (Object.keys(KIND_TYPES) as TokenKind[]).find((k) => KIND_TYPES[k].includes(type)) ?? 'color';
+export const kindOf = (type: string) => (Object.keys(KIND_TYPES) as TokenKind[]).find((k) => KIND_TYPES[k].some((t) => t === type)) ?? 'color';
 
 /** The project's tokens, open in a tab: its own by kind, then the design system's (set one and it becomes the
  * project's). Each is a 素材 of the library too, filed in folders there. */
 export function TokensPane() {
   const all = useTokens();
-  const mine = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type ?? '') && t.own && !t.kit);
+  const mine = () => all().filter((t) => KIND_TYPES[tokenTab()].some((type) => type === t.type) && t.own && !t.kit);
   // a design system token set here stays among them (marked), so a row being set does not jump away
-  const kit = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type ?? '') && (!t.own || t.kit) && offered(t));
+  const kit = () => all().filter((t) => KIND_TYPES[tokenTab()].some((type) => type === t.type) && (!t.own || t.kit) && offered(t));
   return (
     <View class="flex-1 gap-(--space-2) pl-(--space-3)" testID="tokens">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
@@ -214,7 +215,7 @@ function NameField(props: { t: Token }) {
   const send = () => {
     if (name().trim() === (props.t.name ?? '')) return;
     const w = here();
-    void op('put_token', { ref: props.t.ref, name: name().trim() }).then(() => w.run(reloadTokens));
+    void rpc('put_token', { ref: props.t.ref, name: name().trim() }).then(() => w.run(reloadTokens));
   };
   return (
     <Labelled text={tr('tokens.label')}>
@@ -362,7 +363,7 @@ function Removal(props: { t: Token; all: Token[] }) {
   const remove = () => {
     const w = here();
     error.set('');
-    void op('delete_token', { ref: props.t.ref, ...(instead() ? { replace: instead() } : {}) })
+    void rpc('delete_token', { ref: props.t.ref, replace: instead() ?? undefined })
       .then(() =>
         w.run(() => {
           opened.set(null);
@@ -408,7 +409,7 @@ function Removal(props: { t: Token; all: Token[] }) {
 }
 
 /** A new token of the tab's kind: a name, its type when the tab holds several, a value. */
-function NewToken(props: { kind: TokenKind; value?: unknown; type?: string; onDone: (ref?: string) => void; testID?: string }) {
+function NewToken(props: { kind: TokenKind; value?: unknown; type?: TokenType; onDone: (ref?: string) => void; testID?: string }) {
   const types = KIND_TYPES[props.kind];
   const type = signal(props.type ?? types[0]!);
   const start = (ty: string): unknown =>
@@ -449,7 +450,7 @@ function NewToken(props: { kind: TokenKind; value?: unknown; type?: string; onDo
     const v = value();
     const s = v as { stiffness?: number; damping?: number };
     const sent = type() === 'spring' && s && typeof s === 'object' ? { stiffness: s.stiffness, dampingRatio: s.damping } : v;
-    void op('put_token', {
+    void rpc('put_token', {
       ref,
       type: type(),
       value: sent,

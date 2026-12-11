@@ -93,7 +93,10 @@ export const DRAFT_SPRING = { bounce: 0.3, dur: 0.6 };
 /** An ease as the value of a project token that names the same curve (put_token): a speed curve as cubicBezier, a
  * spring by feel or a spring token's own numbers as spring, a named curve as curve (both spanning the keyframe's time
  * where they are used), linear as the straight speed curve. Another ease token is kept as itself (null). */
-export function asToken(ease: unknown, tokens: Record<string, { type?: string; value: any }>): { type: string; value: unknown } | null {
+export function asToken(
+  ease: unknown,
+  tokens: Record<string, { type?: string; value: any }>,
+): { type: 'cubicBezier' | 'curve' | 'spring'; value: unknown } | null {
   if (Array.isArray(ease)) return { type: 'cubicBezier', value: ease };
   if (ease === 'linear') return { type: 'cubicBezier', value: [0, 0, 1, 1] };
   if (ease && typeof ease === 'object' && 'bezier' in ease) return { type: 'cubicBezier', value: (ease as { bezier: unknown }).bezier };

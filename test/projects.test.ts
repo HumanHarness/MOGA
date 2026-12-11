@@ -94,6 +94,28 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       for (const op of ['undo', 'redo']) assert.ok(recent().some((e) => e.ev === `op.${op}` && e.surface === 'http' && e.ok && e.call));
       assert.equal(head(other.project)?.id, redone.id);
     });
+    await t.test('token writes keep the public replies and history in the addressed project', async () => {
+      const ref = 'brand.sky';
+      const token = '{brand.sky}';
+      const root = head(ctx.project)?.id;
+      const before = head(other.project)!.id;
+      const made = await fetch(`${scoped}/api/ops/put_token`, { method: 'POST', body: JSON.stringify({ ref, type: 'color', value: '#0088aa' }) });
+      assert.deepEqual(await made.json(), { ok: true, result: { token, uses: 0 } });
+      const edit = head(other.project)!;
+      assert.equal(edit.parent, before);
+      assert.equal(edit.op, 'put_token');
+      const named = await (await requestOperation(scoped, 'put_token', { ref: token, name: 'Sky', message: 'Name the sky color' })).json();
+      assert.deepEqual(named, { ok: true, result: { token, uses: 0 } });
+      const rename = head(other.project)!;
+      assert.equal(rename.parent, edit.id);
+      assert.equal(rename.message, 'Name the sky color');
+      const wrong = await (await requestOperation(base, 'delete_token', { ref })).json();
+      assert.ok(!wrong.ok && wrong.ref);
+      const deleted = await (await requestOperation(scoped, 'delete_token', { ref, replace: '{md.sys.color.primary}' })).json();
+      assert.deepEqual(deleted, { ok: true, result: { deleted: ref, replaced: 0, with: '{md.sys.color.primary}' } });
+      assert.equal(head(other.project)!.parent, rename.id);
+      assert.equal(head(ctx.project)?.id, root);
+    });
     const scopedInfo = await (await requestOperation(scoped, 'info', {})).json();
     assert.ok(scopedInfo.ok && scopedInfo.result.name === p.result.name);
     const failure = await (await requestOperation(base, 'element_params', { ...input, element: 'no-such-element' })).json();
@@ -381,6 +403,8 @@ test('one server serves every project at /p/<id>/, each with its own operations 
           await (await requestOperation(scoped, 'remove_example', id)).json(),
           await (await requestOperation(scoped, 'restore', { commit: latest })).json(),
           await (await requestOperation(scoped, 'revert', { commit: latest })).json(),
+          await (await requestOperation(scoped, 'put_token', { ref: 'brand.sky', type: 'color', value: '#0088aa' })).json(),
+          await (await requestOperation(scoped, 'delete_token', { ref: 'brand.sky' })).json(),
           await (await requestOperation(scoped, 'undo', {})).json(),
           await (await requestOperation(scoped, 'redo', {})).json(),
         ]) {

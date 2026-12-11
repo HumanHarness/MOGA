@@ -5,7 +5,7 @@
 // nsh test --target web test/tokens.test.tsx, against `moga serve` with the standard seed (scripts/studio-seed.ts): each
 // test sets up what it looks at itself (tokens-entry.tsx, F6): brand.primary filed in 品牌, and a second project 品牌规范
 // with tokens of its own.
-import { open, test } from 'nsh/test';
+import { expect, open, test } from 'nsh/test';
 import { pickFilter } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -50,8 +50,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:tokens-kind-size');
     await app.press(`id:token-open-${HEADLINE}`);
     await app.waitFor(`id:token-edit-${HEADLINE}-value`, { timeout: 3000 });
+    const writes = () => app.requests().filter((r) => r.url.endsWith('/api/ops/put_token')).length;
+    const before = writes();
     await app.drag(`id:token-edit-${HEADLINE}-value`, { x: 24 });
     await app.waitFor(`id:token-delete-${HEADLINE}`, { timeout: 8000 });
+    expect(writes() - before).toBe(1);
     await app.scroll('id:tokens', -3000);
     await app.wait(1500);
     await app.screenshot(out(`tokens-size-set-${colorScheme}`));

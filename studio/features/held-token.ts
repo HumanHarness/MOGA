@@ -1,7 +1,7 @@
 // A design token's value held under the hand in the tokens tab (tokens.tsx): the `token` adapter of held-value.ts. A
 // number or a colour dragged shows at once in the list (drafts) and is written once, with put_token, as it is let go.
 import { untracked } from 'nsh';
-import { op } from '../api';
+import { rpc } from '../api';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
@@ -16,29 +16,28 @@ const docOf = (t: Token): TokenValue => ({ value: t.light ?? t.value, ...(t.dark
 
 /** The adapter for one token, as the list had it when the hold started. */
 export function tokenHeld(t: Token): Adapter {
+  const w = here();
+  const draft = drafts.of(w);
   const forget = () =>
-    drafts.update((x) => {
+    draft.update((x) => {
       const { [t.ref]: _, ...rest } = x;
       return rest;
     });
   return {
     key: `token:${t.ref}`,
     doc: () => docOf(t),
-    draw: (v) => drafts.update((d) => ({ ...d, [t.ref]: v as TokenValue })),
+    draw: (v) => draft.update((d) => ({ ...d, [t.ref]: v as TokenValue })),
     write: (v) => {
-      const w = here();
       const d = v as TokenValue;
       // a colour is sent light and dark together, so setting a kit colour keeps its dark one
-      const input: Record<string, unknown> = { ref: t.ref, value: d.value };
-      if (t.type === 'color' && d.dark !== undefined) input.dark = d.dark;
-      return op('put_token', input)
+      return rpc('put_token', { ref: t.ref, value: d.value, ...(t.type === 'color' && d.dark !== undefined ? { dark: d.dark } : {}) }, w)
         .then(() => w.run(() => (reloadTokens(), true)))
         .catch(() => false);
     },
     // nothing on the stage: the list shows the token as written once the tokens are read again
     settle: (written) => written.then(() => undefined),
     drop: (v) => {
-      if (untracked(drafts)[t.ref] === v) forget();
+      if (untracked(draft)[t.ref] === v) forget();
     },
     undraw: forget,
   };
