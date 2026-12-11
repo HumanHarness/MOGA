@@ -16,6 +16,7 @@ test/grade-render.test.ts
 test/ground-render.test.ts
 test/library-sort-sound.test.ts
 test/media-pack.test.ts
+test/monkey-pixels.test.ts
 test/nest-elements.test.ts
 test/nested-pick.test.ts
 test/open-package.test.ts

@@ -1,0 +1,230 @@
+# Render graph
+
+Date: 2026-12-11 · Status: proposed
+
+## Context
+
+A frame is painted today without an explicit graph: the browser's DOM is the graph and CSS stacking decides the
+composite order.
+
+- **The tree.** `compile()` (`core/core.ts:390`) turns a document into groups whose `children` are the draw order
+  (`core/types.ts:579`). The stage builds one `View` per composition (`runtime/runtime.ts:59`), a nested composition
+  element being a child `View` (`subs`, `runtime/runtime.ts:198`). Each view is `div.scene` › `div.world` ›
+  `div.layer` (`runtime/runtime.ts:125–165`).
+- **Per frame.** `paint(t)` runs `groupsAt` and paints each live group's look, camera and layers in document order
+  (`runtime/runtime.ts:454–571`). A flat camera orders by `z`; a lens camera sorts every element by depth
+  (`runtime/depth.ts:14–35`).
+- **Adjustment layers already behave as After Effects' do.** One grades what was drawn before it in its own group (the
+  ground, earlier elements, earlier child groups and nested compositions) and nothing above it: `splitWorlds` moves
+  the earlier siblings into a pass that a WebGL grade (or an SVG filter) draws (`runtime/adjust.ts:56–292`).
+- **The camera is a property, not a layer.** It belongs to a composition or a group (`Doc.camera`, `Layer.camera`) and
+  compiles to a pseudo-layer `@camera` (`core/core.ts:405–421`).
+- **Transitions** composite two groups' scenes with CSS looks (`runtime/transitions.ts:61–216`). Precomposition cuts
+  are rewritten into inline groups first (`presentation`, `core/composition-transitions.ts:27–71`).
+- **Exports use the same paint** (`renderFrameIndex`); only the capture differs (`ops/render.ts:263–399`).
+
+The frame keys that decide what a cache may reuse (`core/frame-keyer.ts`) describe the same picture a second time, by
+hand. The two have drifted before. Until #957 a video frame was keyed by its whole document rather than by the
+source frame it shows, and nothing checks that every property the paint reads is one the key names.
+
+Coming features need a declared order of operations rather than one implied by DOM nesting:
+
+- a camera that is a layer with its own start and end, as in After Effects;
+- effects and masks per layer;
+- blend modes and track mattes;
+- the rule for 2D layers and adjustment layers inside a depth space.
+
+## Decision (proposed)
+
+### One plan, folded two ways
+
+`plan(compiled)` builds a **render plan** per composition: an ordered list of steps, the same at every depth. The
+paint and the frame keys become two folds over it:
+
+- **paint** executes it (the DOM and CSS backend today);
+- **key** hashes it.
+
+A property the paint reads is, by construction, an input the key names.
+
+| Node        | What it is                                                                                        | Inputs                                                                                                                                                        | Output                              |
+| ----------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Composition | a composition at one of its frames                                                                | size, fps, ground, its steps                                                                                                                                  | a picture                           |
+| Layer       | one element                                                                                       | source, time map, mask and clip, effects, transform, depth flag, blend, visibility                                                                            | a picture placed in its composition |
+| Source      | what the layer shows                                                                              | shape or text document, picture or clip file stamp and source frame, code page and seek time, component and props, a **composition node at the mapped frame** | pixels before transform             |
+| Time map    | `start`, `end`, `in`, `rate`, `loop`, `hold` and their keys (`nestedTime`, `core/core.ts:677`)    | the layer's time                                                                                                                                              | the source's frame, or none         |
+| Adjustment  | a grade over everything below it in its composition                                               | grade, LUT stamp, opacity                                                                                                                                     | the composite so far, graded        |
+| Camera      | a layer that views the depth layers of its composition while it is live and no camera above it is | lens, focus, aperture, shutter, path, start and end                                                                                                           | a projection                        |
+| Transition  | two group pictures and a look                                                                     | type, progress                                                                                                                                                | one picture                         |
+
+A nested composition is a layer whose source is a composition node evaluated at the time map's frame. This is the
+edge that makes the project a graph of compositions rather than a tree (`docs/decisions/document-model.md`).
+
+### Order of operations in a composition
+
+The composition's steps run bottom to top:
+
+1. **Ground:** the composition's background.
+2. **Each step in document order:**
+   - **A layer:** its source at the mapped frame, then mask and clip, then effects (blur, motion blur), then the
+     transform. A depth layer is projected through the active camera. The result is composited over the steps below it
+     (blend: normal for now).
+   - **An adjustment layer:** grades the composite so far.
+3. **Depth runs:** in a composition with a lens camera, consecutive depth layers form a run that is sorted by depth
+   before it is composited, as After Effects sorts consecutive 3D layers. An adjustment layer or a `fixed` layer ends
+   the run.
+
+   Today every element of a depth space is sorted together, so adjustments across depth are ill-defined. Making the run
+   rule explicit changes pixels only where an adjustment sits inside a depth space. That case gets a lint first and a
+   render version (`meta.render`) before its behaviour changes.
+
+### Cameras are layers
+
+As in After Effects:
+
+- **Several cameras.** A composition may hold several camera layers, each with its own start and end.
+- **Topmost live camera wins.** At any frame the active camera is the topmost one live then. For example, with one
+  camera at 0–10 s below another at 0–5 s, the upper one views 0–5 s and the lower one views 5–10 s.
+- **Not drawn.** A camera layer is not drawn. Its place in the order decides only which camera wins, and the person
+  can move it like any layer.
+- **Older documents.** A document's `camera` field (or a group's) is read as one camera layer at the top of its
+  composition, spanning it. Nothing changes on screen. The Studio writes camera layers from then on.
+
+### Keys come from the plan
+
+- **Node keys:** each node's key is its static inputs plus its children's keys plus what it samples at the frame
+  (pose, source frame, seek time).
+- **Frame key:** the key of the composition node.
+
+`core/frame-keyer.ts` keeps its window and cross-snapshot reuse, but over plan nodes instead of documents. The first
+step reproduces today's keys exactly (golden test over the examples and the randomized edit runs), so no cache is lost
+when the plan arrives.
+
+### Cache at the composition level only
+
+As in After Effects, pictures are cached per composition frame, keyed by the composition node's key. Today's caches are
+the film's frames (render cache, baked preview frames and seconds). A nested composition's frames could be cached the
+same way, by its own node key, when a backend can draw a composition alone. There are no per-layer or per-effect
+caches.
+
+### Blend modes and track mattes
+
+Later: they need offscreen pictures in the DOM backend and are not part of this plan's first steps.
+
+### The catalogue of what can be edited
+
+Every editable thing is an input of some node, or is declared not to affect pixels (sound volume, labels, notes).
+`catalogue(compiled)` lists them from `core/props.ts`, `core/params.ts`, the `Layer`, `Camera` and `Meta` fields, and
+the plan's inputs. A test fails when:
+
+- **Undeclared property:** a property exists that the catalogue neither maps to a node input nor declares silent.
+- **Wrong key (correctness):** a generated edit of a catalogue entry leaves a frame's key unchanged while a cold render
+  of that frame changes.
+- **Over-invalidation (precision):** it reports frames whose key changed while their pixels did not, as the
+  left-edge trim of a nested composition did before #957.
+
+### Operations as states and actions: the monkey test feeds the model
+
+What can be done to a project is a finite set: for each kind of element and composition, the operations the Studio
+and the agents offer (set a property, add, move or delete a keyframe and change its ease, trim either edge, move,
+retime with `in` and `rate`, reorder, nest and un-nest, link a card, add, move or delete a camera layer, replace a
+media file, edit a code page), each over a small domain of values. Each operation has a precondition on the state of
+the project (a keyframe to move must exist; un-nesting needs a nested composition), exactly as an action in a TLA+
+model has an enabling condition.
+
+1. **The catalogue declares the operations.** Each has its precondition and its value domain. It is generated from
+   the property tables, plus a hand-kept list of structural operations whose coverage the catalogue test enforces.
+2. **The monkey test drives the real operations.** It walks random sequences of enabled operations through the
+   registry (`edit_elements`, `set_props`, `set_param`, undo and redo), as the Studio and the agents do, so a bug in
+   an operation is found as well as one in the keys.
+3. **The oracle is a cold render, not an expectation written by hand.**
+   - For every revision, each frame's key and its pixels from a project with an empty cache are recorded.
+   - **Must hold:** a key that is unchanged between two revisions has unchanged pixels.
+   - **Reported:** frames whose pixels are unchanged but whose key changed (over-invalidation).
+   - **Written expectations where an operation's effect is known exactly:** for example, a left-edge trim changes
+     only the frames it uncovers.
+4. **TLC explores the interleavings over those observations.** `formal/bake-cache/check.mjs` already binds TLC's
+   observation classes to real keys and cold pictures, but for 24 hand-picked revisions. The monkey's revisions
+   replace that list.
+   - **What TLC interleaves:** edits and undo with bakes pinned to a revision, scrubbing, late reads, eviction and
+     pruning.
+   - **What it checks:** that a frame shown or published is the cold picture of the revision it claims.
+
+The cheap half runs in every CI run: keys for a seeded sample of a few thousand operations, and the catalogue coverage
+test. The expensive half runs nightly: cold renders for a few hundred revisions, then TLC.
+
+### What the monkey covers, and what it does not yet
+
+Audited on 2026-12-11 against main (`90704e92`): the registry holds 310 operations, 78 of them edits (`mutates`). The
+monkey runs `edit_elements`, `undo` and `redo` on a shape, a text, a nested composition and a video. Which oracle fits:
+
+- **keys + pixels:** an edit that changes what a frame shows. Warm keys equal a cold project's (fast list), and one
+  key never shows two pictures (`test/monkey-pixels.test.ts`, render list).
+- **files:** an edit that lands in the history. The same project files give the same keys, so undo, redo, restore and
+  revert return the keys of the revision they bring back. Files means every file a key reads: compositions, tokens,
+  components, media.
+- **silent:** an edit that must not change a frame (notes, folders, tags, chats). Its keys and composition files are
+  unchanged after it.
+- **other:** live sync, the bake status and the media library, checked by their own models (`formal/sync`,
+  `formal/frame-preview`, `formal/held`, `formal/bake-cache`, `formal/media`) and the verify skills
+  (`verify-live-sync`, `verify-media-quota`, `verify-opfs-mirror`).
+
+Ordered by how likely they are to hide a stale frame or a wrong picture: what a frame shows through time mapping,
+nesting, media, or the order of adjustments and the camera.
+
+| #   | What                                                                                                                                                                                           | Operations                                                                                                                                         | Covered                       | Oracle                            |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------- |
+| 1   | Switching which composition is nested; the nested composition's size, fps, duration and ground; renaming or deleting it                                                                        | `edit_elements` (`composition`), `set_format`, `patch_composition` on `/meta`, `rename`, `nest_composition`, `nest_elements`, `delete_composition` | yes, but `nest_elements`      | keys + pixels, files              |
+| 2   | Media replaced in place, relinked, moved or switched (`src`); image elements                                                                                                                   | `import_file`, `relink_media`, `move_media`, `edit_elements` (`src`)                                                                               | no (video: partly)            | keys + pixels, files              |
+| 3   | Adjustment and camera: grades, curve and LUT, the camera's props and keyframes, lens and depth, the adjustment's place among the elements                                                      | `add_adjustment`, `edit_elements` (`@camera`, adjustment props, `order`), `move_element`                                                           | no                            | keys + pixels                     |
+| 4   | Tokens and theme: a colour or size the elements name                                                                                                                                           | `put_token`, `delete_token`, `import_tokens`                                                                                                       | no                            | keys + pixels, files              |
+| 5   | The film's own meta: size, fps, duration, ground                                                                                                                                               | `set_format`, `patch_composition`                                                                                                                  | no                            | keys + pixels                     |
+| 6   | Inline groups, sequences (`dur`, `attach`), transitions and presentation, cards, `space: shared`                                                                                               | `edit_elements`, `patch_composition`, `stagger_layers`                                                                                             | no                            | keys + pixels                     |
+| 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `new_component`, `import_package`, `hub_import`                                           | no                            | keys + pixels                     |
+| 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | no                            | keys + pixels                     |
+| 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | no                            | keys + pixels, files              |
+| 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | partly (`edit_elements` only) | files: equal to `edit_elements`'s |
+| 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | no                            | files                             |
+| 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | no (models only)              | other                             |
+| 13  | Edits that must not change a frame: notes, feedback, examples, rules, folders, tags, chats, references, sites, documents, labels, media info, `clean`, `put_strings` without a language picked | 40 operations                                                                                                                                      | no                            | silent                            |
+
+Covered today: shape, text, nested composition and video elements; props with a domain; keyframe tracks; move, trim
+start and end; retime (`in`, `rate`, `loop`, `hold`); restack; undo and redo. Row 1: the project has two compositions
+to nest (`child` and `other`, which differ in size, fps, length and ground; `test/monkey/fixture.ts`), and the monkey
+switches which one an element shows, changes a nested one's format, duration and ground, renames, deletes and makes
+them again under four names, and nests one more in the film. An element left naming a deleted composition draws
+nothing, and is still edited.
+
+What the first runs found:
+
+- **No stale key yet** in 6 seeds of 150 steps (cold pictures of every frame after each step), nor after row 1 in
+  seeds 1, 2, 3 and 7 of 150 steps and 3 seeds of 400 keyed steps.
+- **The pixel oracle was blind to the video** until it copied the project's media table: the project names a file by
+  its id (`media:clip`) as soon as it reads a document naming it by path, and a cold project without the table draws an
+  empty box.
+- **A read rewrites another composition's file outside its commit.** Editing `child` reads `film`, and
+  `Project.get` writes `film` back with its media ids, but the commit lists `child` only, so the history's tree no longer
+  matches the files on disk. The picture is the same; history and sync invariants (row 11, 12) should check it.
+- **Edges differ with the order of an element that is not live.** Restacking a nested composition after it ends changes
+  how Chromium anti-aliases the edges of the video beside it (up to 6 pixels, none beyond anti-aliasing). The oracle
+  counts these and fails only on pixels that differ beyond anti-aliasing.
+- **Mutants:** dropping pose keyframes from the reuse inputs is caught by both monkeys; keying a nested composition's
+  frame without `in` and `rate`, and a video's source frame without `rate`, only by the pixel oracle. The last was missed
+  until `retime` existed: `set` picks one prop of some thirty, so a video's `rate` came up once in a thousand steps.
+  Keying a nested composition without its meta (its head) is caught by the pixel oracle once row 1 changes a nested
+  composition's ground (seed 3, step 23), and missed by the catalogue before it in 150 steps.
+- **A render failed once with "no picture for frame 0"** (`ops/frame-grab.ts`: five begin-frames without a screenshot)
+  while two pixel oracles ran at once on 4 cores; the same seed passed alone and again beside two others. Not
+  reproduced; a render under load that never gets a first picture would fail the same way.
+
+## Steps
+
+Each step is one PR with its own tests:
+
+1. **Catalogue, coverage test and the monkey test** (keys, plus cold renders on a small fixture). The monkey's
+   revisions feed `formal/bake-cache`. No change in behaviour.
+2. **`plan()` and the key fold.** Keys stay byte-for-byte equal to today's.
+3. **The stage builds and paints from the plan** (DOM backend). Pixel equality with the current renders across the
+   examples.
+4. **Depth-run and adjustment rule made explicit:** lint first, then `meta.render` for the behaviour change.
+5. **Camera layers** (above), with older documents read as one camera layer at the top.
+6. **Composition-level caching of nested compositions**, if measurements show it pays.
